@@ -1,0 +1,1 @@
+﻿; Switch to Protected Mode

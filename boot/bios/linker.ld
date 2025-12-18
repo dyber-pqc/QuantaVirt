@@ -1,0 +1,1 @@
+﻿/* Bootloader Linker Script */

@@ -1,0 +1,12 @@
+﻿version: '3.8'
+services:
+  quantavirt-manager:
+    build: .
+    privileged: true
+    devices:
+      - /dev/kvm
+    volumes:
+      - /var/lib/quantavirt:/var/lib/quantavirt
+    ports:
+      - "8080:8080"
+      - "6443:6443"

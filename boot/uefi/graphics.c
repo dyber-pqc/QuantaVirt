@@ -1,0 +1,1 @@
+﻿// GOP Graphics Initialization

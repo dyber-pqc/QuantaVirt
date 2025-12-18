@@ -1,0 +1,1 @@
+﻿// UEFI Memory Map Retrieval
