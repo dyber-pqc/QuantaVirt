@@ -110,7 +110,7 @@ void vm_attestation_cleanup(struct vm *vm)
     memset(ctx->measurements, 0, sizeof(ctx->measurements));
     memset(ctx->quote, 0, sizeof(ctx->quote));
     
-    pr_info("VM%u: Attestation cleaned up (quotes=%llu)\n",
+    pr_info("VM%u: Attestation cleaned up (quotes=%lu)\n",
             vm->vmid, atomic64_read(&ctx->quotes_generated));
     
     kfree(ctx);

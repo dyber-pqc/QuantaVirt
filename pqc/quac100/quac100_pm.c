@@ -16,6 +16,12 @@
 #include <quantavirt/log.h>
 #include "quac100_core.h"
 
+#include <stdio.h>
+
+/* Forward declarations for PCI helper functions */
+extern int pci_enable_device(pci_device_t *dev);
+extern void pci_disable_device(pci_device_t *dev);
+
 /* Power management states */
 typedef enum {
     QUAC100_PM_D0 = 0,     /* Fully operational */

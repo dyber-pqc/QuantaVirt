@@ -539,7 +539,7 @@ void virtio_device_destroy(virtio_device_t *dev) {
     if (!dev)
         return;
 
-    pr_info("virtio: Destroyed device type=%u (notif_sent=%llu recv=%llu)\n",
+    pr_info("virtio: Destroyed device type=%u (notif_sent=%lu recv=%lu)\n",
             dev->device_type, dev->notifications_sent,
             dev->notifications_received);
 

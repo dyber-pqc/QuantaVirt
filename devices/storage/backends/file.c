@@ -28,6 +28,9 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+/* Forward declaration */
+extern char *kstrdup(const char *s, int flags);
+
 /* ===========================================================================
  * Constants
  * ===========================================================================
@@ -422,7 +425,7 @@ static int file_open(blk_backend_t *backend) {
     backend->size = fb->size;
     backend->sector_size = fb->sector_size;
 
-    pr_info("file: Opened %s (size=%llu cache=%zu blocks=%zu writeback=%d)\n",
+    pr_info("file: Opened %s (size=%lu cache=%zu blocks=%zu writeback=%d)\n",
             backend->path, fb->size, fb->cache_size, fb->cache_blocks,
             fb->writeback);
 
@@ -443,8 +446,8 @@ static void file_close(blk_backend_t *backend) {
         kfree(fb->entries[i].data);
     }
 
-    pr_info("file: Closed %s (hits=%llu misses=%llu evictions=%llu "
-            "writebacks=%llu)\n",
+    pr_info("file: Closed %s (hits=%lu misses=%lu evictions=%lu "
+            "writebacks=%lu)\n",
             backend->path, fb->cache_stats.hits, fb->cache_stats.misses,
             fb->cache_stats.evictions, fb->cache_stats.writebacks);
 

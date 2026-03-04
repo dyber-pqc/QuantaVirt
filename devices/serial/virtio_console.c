@@ -353,13 +353,13 @@ static void virtio_console_handle_control(virtio_console_state_t *s) {
                 break;
 
             case VIRTIO_CONSOLE_PORT_READY:
-                if (ctrl.id < s->num_ports) {
+                if (ctrl.id < (uint32_t)s->num_ports) {
                     pr_info("virtio-console: Port %d ready\n", ctrl.id);
                 }
                 break;
 
             case VIRTIO_CONSOLE_PORT_OPEN:
-                if (ctrl.id < s->num_ports) {
+                if (ctrl.id < (uint32_t)s->num_ports) {
                     s->ports[ctrl.id].guest_connected = (ctrl.value != 0);
                     pr_info("virtio-console: Port %d %s by guest\n", ctrl.id,
                             ctrl.value ? "opened" : "closed");

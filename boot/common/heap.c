@@ -243,7 +243,7 @@ int heap_init(void *base, uint64_t initial_size, uint64_t max_size)
         return -1;
     }
     
-    kprintf("[HEAP] Initializing heap at 0x%p, size %llu KB\n", 
+    kprintf("[HEAP] Initializing heap at 0x%p, size %lu KB\n", 
             base, initial_size / 1024);
     
     g_heap.base = base;
@@ -284,7 +284,7 @@ int heap_init_auto(uint64_t initial_pages)
     /* Allocate pages for heap */
     uint64_t heap_phys = page_alloc_contiguous(initial_pages);
     if (heap_phys == 0) {
-        kprintf("[HEAP] Error: Failed to allocate %llu pages for heap\n", initial_pages);
+        kprintf("[HEAP] Error: Failed to allocate %lu pages for heap\n", initial_pages);
         return -1;
     }
     
@@ -501,7 +501,7 @@ void kfree(void *ptr)
         /* This was a large allocation that went directly to page allocator */
         uint64_t block_size = BLOCK_SIZE(block);
         uint64_t pages = block_size / PAGE_SIZE;
-        page_free_contiguous((uint64_t)block, pages);
+        page_free_contiguous(block, pages);
         return;
     }
     
@@ -583,11 +583,11 @@ int heap_grow(uint64_t additional)
     uint64_t new_addr = page_alloc_contiguous(pages);
     
     if (new_addr == 0) {
-        kprintf("[HEAP] Failed to grow heap by %llu bytes\n", grow_size);
+        kprintf("[HEAP] Failed to grow heap by %lu bytes\n", grow_size);
         return -1;
     }
     
-    kprintf("[HEAP] Growing heap by %llu KB\n", grow_size / 1024);
+    kprintf("[HEAP] Growing heap by %lu KB\n", grow_size / 1024);
     
     /* Create new free block */
     heap_block_t *new_block = (heap_block_t *)new_addr;
@@ -688,19 +688,19 @@ void heap_dump_stats(void)
     
     kprintf("\n=== Heap Statistics ===\n");
     kprintf("Base address:    0x%p\n", g_heap.base);
-    kprintf("Total size:      %llu KB\n", stats.total_size / 1024);
-    kprintf("Used size:       %llu KB\n", stats.used_size / 1024);
-    kprintf("Free size:       %llu KB\n", stats.free_size / 1024);
-    kprintf("Block count:     %llu\n", stats.block_count);
-    kprintf("Free blocks:     %llu\n", stats.free_block_count);
-    kprintf("Largest free:    %llu bytes\n", stats.largest_free);
-    kprintf("Allocations:     %llu\n", stats.alloc_count);
-    kprintf("Frees:           %llu\n", stats.free_count);
-    kprintf("Reallocs:        %llu\n", stats.realloc_count);
-    kprintf("Failed allocs:   %llu\n", stats.failed_allocs);
-    kprintf("Coalesces:       %llu\n", stats.coalesce_count);
-    kprintf("Splits:          %llu\n", stats.split_count);
-    kprintf("Peak usage:      %llu KB\n", stats.peak_usage / 1024);
+    kprintf("Total size:      %lu KB\n", stats.total_size / 1024);
+    kprintf("Used size:       %lu KB\n", stats.used_size / 1024);
+    kprintf("Free size:       %lu KB\n", stats.free_size / 1024);
+    kprintf("Block count:     %lu\n", stats.block_count);
+    kprintf("Free blocks:     %lu\n", stats.free_block_count);
+    kprintf("Largest free:    %lu bytes\n", stats.largest_free);
+    kprintf("Allocations:     %lu\n", stats.alloc_count);
+    kprintf("Frees:           %lu\n", stats.free_count);
+    kprintf("Reallocs:        %lu\n", stats.realloc_count);
+    kprintf("Failed allocs:   %lu\n", stats.failed_allocs);
+    kprintf("Coalesces:       %lu\n", stats.coalesce_count);
+    kprintf("Splits:          %lu\n", stats.split_count);
+    kprintf("Peak usage:      %lu KB\n", stats.peak_usage / 1024);
 }
 
 /**
@@ -720,7 +720,7 @@ void heap_dump_blocks(void)
         uint64_t size = BLOCK_SIZE(block);
         bool allocated = BLOCK_IS_ALLOCATED(block);
         
-        kprintf("[%d] 0x%p: %llu bytes (%s)\n",
+        kprintf("[%d] 0x%p: %lu bytes (%s)\n",
                 count,
                 block,
                 size,
@@ -770,7 +770,7 @@ int heap_verify(void)
     }
     
     if (total_size != g_heap.size) {
-        kprintf("[HEAP] Integrity error: size mismatch (%llu vs %llu)\n",
+        kprintf("[HEAP] Integrity error: size mismatch (%lu vs %lu)\n",
                 total_size, g_heap.size);
         return -1;
     }

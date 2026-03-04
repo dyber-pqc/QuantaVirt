@@ -327,7 +327,7 @@ int acpi_init(void)
         /* HPET base address is at offset 44 in the HPET table */
         g_acpi.hpet_address = *(uint64_t *)((uint8_t *)table + 44);
         g_acpi.hpet_present = true;
-        pr_info("acpi: HPET found at 0x%llx", g_acpi.hpet_address);
+        pr_info("acpi: HPET found at 0x%lx", g_acpi.hpet_address);
     }
 
     /* Check for DMAR (Intel VT-d) */

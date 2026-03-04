@@ -149,7 +149,9 @@ extern phys_addr_t virt_to_phys(void *vaddr);
  * =========================================================================== */
 
 #define cpu_relax() __asm__ volatile("pause" ::: "memory")
+#ifndef barrier
 #define barrier()   __asm__ volatile("" ::: "memory")
+#endif
 
 static inline void vtd_lock(vtd_unit_t *u)
 {
@@ -259,7 +261,7 @@ static vtd_context_entry_t *vtd_get_context_entry(vtd_unit_t *u,
 static int vtd_map_page(iommu_domain_t *domain, uint64_t iova,
                          uint64_t paddr, uint32_t perm)
 {
-    uint64_t *table = domain->page_table_root;
+    uint64_t *table = (uint64_t *)(uintptr_t)domain->page_table_root;
     uint64_t *pte;
     uint64_t entry;
     int level;
@@ -302,7 +304,7 @@ static int vtd_map_page(iommu_domain_t *domain, uint64_t iova,
  */
 static int vtd_unmap_page(iommu_domain_t *domain, uint64_t iova)
 {
-    uint64_t *table = domain->page_table_root;
+    uint64_t *table = (uint64_t *)(uintptr_t)domain->page_table_root;
     int level;
     uint32_t index;
 
@@ -408,7 +410,7 @@ static void vtd_handle_fault(vtd_unit_t *u)
 
         uint16_t source = (uint16_t)(lo & 0xFFFF);
         uint8_t reason = (uint8_t)((lo >> 32) & 0xFF);
-        pr_err("vtd: DMA fault: src=%04x reason=%u addr=0x%llx",
+        pr_err("vtd: DMA fault: src=%04x reason=%u addr=0x%lx",
                source, reason, hi);
 
         /* Clear the fault by writing back the F bit */
@@ -467,9 +469,10 @@ static void vtd_shutdown(void)
 
 static int vtd_domain_create(iommu_domain_t *domain)
 {
-    domain->page_table_root = kzalloc(VTD_PAGE_SIZE, GFP_KERNEL);
-    if (!domain->page_table_root)
+    void *pt = kzalloc(VTD_PAGE_SIZE, GFP_KERNEL);
+    if (!pt)
         return -12;
+    domain->page_table_root = (phys_addr_t)(uintptr_t)pt;
     return 0;
 }
 
@@ -477,8 +480,8 @@ static void vtd_domain_destroy(iommu_domain_t *domain)
 {
     /* A full implementation would recursively free all page table pages */
     if (domain->page_table_root) {
-        kfree(domain->page_table_root);
-        domain->page_table_root = NULL;
+        kfree((void *)(uintptr_t)domain->page_table_root);
+        domain->page_table_root = 0;
     }
 }
 
@@ -534,7 +537,7 @@ static int vtd_attach_device(iommu_domain_t *domain, uint16_t bdf)
 
     /* Program context: present, multi-level PT, ASR = page table root */
     ctx->lo = VTD_CTX_PRESENT |
-              (virt_to_phys(domain->page_table_root) & VTD_PAGE_MASK);
+              (virt_to_phys((void *)(uintptr_t)domain->page_table_root) & VTD_PAGE_MASK);
     ctx->hi = (uint64_t)(domain->domain_id & 0xFFFF) |
               ((uint64_t)(u->agaw == 48 ? 2 : 1) << 16);
     barrier();
@@ -548,7 +551,7 @@ static int vtd_attach_device(iommu_domain_t *domain, uint16_t bdf)
     return 0;
 }
 
-static int vtd_detach_device(iommu_domain_t *domain, uint16_t bdf)
+static void vtd_detach_device(iommu_domain_t *domain, uint16_t bdf)
 {
     vtd_unit_t *u;
     vtd_context_entry_t *ctx;
@@ -556,11 +559,11 @@ static int vtd_detach_device(iommu_domain_t *domain, uint16_t bdf)
     uint8_t devfn = bdf & 0xFF;
 
     if (g_vtd_unit_count == 0)
-        return -19;
+        return;
 
     u = &g_vtd_units[0];
     if (!u->active || !u->root_table)
-        return -19;
+        return;
 
     vtd_lock(u);
 
@@ -577,7 +580,6 @@ static int vtd_detach_device(iommu_domain_t *domain, uint16_t bdf)
     vtd_flush_iotlb_domain(u, domain->domain_id);
 
     pr_info("vtd: detached device %04x from domain %u", bdf, domain->domain_id);
-    return 0;
 }
 
 static void vtd_flush_tlb(iommu_domain_t *domain)

@@ -379,10 +379,18 @@
  * IA32_EFER MSR Bits
  * ===========================================================================
  */
+#ifndef EFER_SCE
 #define EFER_SCE                                (1UL << 0)   /* SYSCALL Enable */
+#endif
+#ifndef EFER_LME
 #define EFER_LME                                (1UL << 8)   /* Long Mode Enable */
+#endif
+#ifndef EFER_LMA
 #define EFER_LMA                                (1UL << 10)  /* Long Mode Active */
+#endif
+#ifndef EFER_NXE
 #define EFER_NXE                                (1UL << 11)  /* No-Execute Enable */
+#endif
 
 #define EFER_VALID_BITS     (EFER_SCE | EFER_LME | EFER_LMA | EFER_NXE)
 

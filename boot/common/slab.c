@@ -195,7 +195,7 @@ static void slab_destroy(slab_t *slab)
     cache->stats.total_objects -= slab->total_count;
     
     /* Free pages */
-    page_free_contiguous((uint64_t)slab->objects, cache->pages_per_slab);
+    page_free_contiguous(slab->objects, cache->pages_per_slab);
 }
 
 /**
@@ -315,7 +315,7 @@ int slab_init(void)
     /* Create general-purpose size caches */
     for (size_t i = 0; i < NUM_SIZE_CACHES; i++) {
         char name[SLAB_NAME_MAX];
-        kprintf("[SLAB] Creating size-%llu cache\n", (uint64_t)size_cache_sizes[i]);
+        kprintf("[SLAB] Creating size-%lu cache\n", (uint64_t)size_cache_sizes[i]);
         
         /* Format name */
         /* Simple integer to string */
@@ -349,7 +349,7 @@ int slab_init(void)
         );
         
         if (!g_slab.size_caches[i]) {
-            kprintf("[SLAB] Warning: Failed to create size-%llu cache\n",
+            kprintf("[SLAB] Warning: Failed to create size-%lu cache\n",
                     (uint64_t)size_cache_sizes[i]);
         }
     }
@@ -444,7 +444,7 @@ slab_cache_t *slab_cache_create(const char *name, size_t size, size_t align,
     
     cache->initialized = true;
     
-    kprintf("[SLAB] Created cache '%s': obj_size=%llu, aligned=%llu, per_slab=%u\n",
+    kprintf("[SLAB] Created cache '%s': obj_size=%lu, aligned=%lu, per_slab=%u\n",
             cache->name,
             (uint64_t)cache->obj_size,
             (uint64_t)cache->obj_size_aligned,
@@ -466,7 +466,7 @@ void slab_cache_destroy(slab_cache_t *cache)
     
     /* Check for active objects */
     if (cache->stats.active_objects > 0) {
-        kprintf("[SLAB] Warning: Cache '%s' has %llu active objects\n",
+        kprintf("[SLAB] Warning: Cache '%s' has %lu active objects\n",
                 cache->name, cache->stats.active_objects);
     }
     
@@ -770,9 +770,9 @@ void slab_cache_dump(slab_cache_t *cache)
     }
     
     kprintf("\n--- Slab Cache '%s' ---\n", cache->name);
-    kprintf("Object size:     %llu bytes (aligned: %llu)\n",
+    kprintf("Object size:     %lu bytes (aligned: %lu)\n",
             (uint64_t)cache->obj_size, (uint64_t)cache->obj_size_aligned);
-    kprintf("Alignment:       %llu bytes\n", (uint64_t)cache->obj_align);
+    kprintf("Alignment:       %lu bytes\n", (uint64_t)cache->obj_align);
     kprintf("Objects/slab:    %u\n", cache->objects_per_slab);
     kprintf("Pages/slab:      %u\n", cache->pages_per_slab);
     kprintf("Slabs:           %u (empty: %u, partial: %u, full: %u)\n",
@@ -780,11 +780,11 @@ void slab_cache_dump(slab_cache_t *cache)
             cache->stats.empty_slabs,
             cache->stats.partial_slabs,
             cache->stats.full_slabs);
-    kprintf("Objects:         %llu active / %llu total\n",
+    kprintf("Objects:         %lu active / %lu total\n",
             cache->stats.active_objects, cache->stats.total_objects);
-    kprintf("Allocations:     %llu (failed: %llu)\n",
+    kprintf("Allocations:     %lu (failed: %lu)\n",
             cache->stats.alloc_count, cache->stats.alloc_failures);
-    kprintf("Frees:           %llu\n", cache->stats.free_count);
+    kprintf("Frees:           %lu\n", cache->stats.free_count);
 }
 
 /**

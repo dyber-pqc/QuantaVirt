@@ -270,7 +270,7 @@ int memregion_add(phys_addr_t base, size_t size, uint32_t type,
                           g_memmap.regions[i].base,
                           g_memmap.regions[i].size)) {
             memregion_unlock();
-            pr_err("memregion: overlap with existing region '%s' at 0x%llx",
+            pr_err("memregion: overlap with existing region '%s' at 0x%lx",
                    g_memmap.regions[i].name, g_memmap.regions[i].base);
             return -EEXIST;
         }
@@ -297,7 +297,7 @@ int memregion_add(phys_addr_t base, size_t size, uint32_t type,
 
     memregion_unlock();
 
-    pr_info("memregion: added '%s' [0x%llx - 0x%llx] %s (%llu KB)",
+    pr_info("memregion: added '%s' [0x%lx - 0x%lx] %s (%lu KB)",
             region.name, base, base + size,
             region_type_name(type), size / 1024);
     return 0;
@@ -334,7 +334,7 @@ int memregion_remove(phys_addr_t base)
 
             memregion_unlock();
 
-            pr_info("memregion: removed '%s' at 0x%llx", name, base);
+            pr_info("memregion: removed '%s' at 0x%lx", name, base);
             return 0;
         }
     }
@@ -472,7 +472,7 @@ void memregion_print_map(void)
     for (i = 0; i < g_memmap.count; i++) {
         memregion_t *r = &g_memmap.regions[i];
 
-        pr_info("  [%2u] 0x%012llx - 0x%012llx  %8s  %c%c%c  %s",
+        pr_info("  [%2u] 0x%012lx - 0x%012lx  %8s  %c%c%c  %s",
                 i,
                 r->base,
                 r->base + r->size,
@@ -485,6 +485,6 @@ void memregion_print_map(void)
 
     memregion_unlock();
 
-    pr_info("memregion: total RAM: %llu MB",
+    pr_info("memregion: total RAM: %lu MB",
             memregion_total_ram() / (1024 * 1024));
 }

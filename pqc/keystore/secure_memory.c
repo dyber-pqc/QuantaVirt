@@ -154,7 +154,8 @@ static secure_memory_pool_t g_secure_pool = {0};
 extern void *kmalloc(size_t size);
 extern void kfree(void *ptr);
 extern void *page_alloc(size_t num_pages);
-extern void page_free(void *ptr, size_t num_pages);
+extern void page_free(void *ptr);
+extern void page_free_contiguous(void *addr, size_t count);
 
 static void *platform_alloc(size_t size)
 {
@@ -173,7 +174,7 @@ static void *platform_alloc_pages(size_t num_pages)
 
 static void platform_free_pages(void *ptr, size_t num_pages)
 {
-    page_free(ptr, num_pages);
+    page_free_contiguous(ptr, num_pages);
 }
 
 static int platform_lock_memory(void *addr, size_t size)
@@ -1220,7 +1221,8 @@ int secure_copy(void *dest, size_t dest_size, const void *src, size_t count)
     const uint8_t *src_end = (const uint8_t *)src + count;
     const uint8_t *dest_end = (uint8_t *)dest + count;
     
-    if ((src < dest && src_end > dest) || (dest < src && dest_end > src)) {
+    if (((const uint8_t *)src < (const uint8_t *)dest && src_end > (const uint8_t *)dest) ||
+        ((const uint8_t *)dest < (const uint8_t *)src && dest_end > (const uint8_t *)src)) {
         /* Overlapping - use memmove semantics */
         volatile uint8_t *d = (volatile uint8_t *)dest;
         const volatile uint8_t *s = (const volatile uint8_t *)src;
@@ -1268,9 +1270,9 @@ void secure_memory_dump_stats(void)
     printf("Free:               %zu bytes\n", stats.free_size);
     printf("Active allocations: %u\n", stats.num_allocations);
     printf("Total allocations:  %u\n", stats.total_allocations);
-    printf("Alloc calls:        %llu\n", (unsigned long long)stats.alloc_count);
-    printf("Free calls:         %llu\n", (unsigned long long)stats.free_count);
-    printf("Lock failures:      %llu\n", (unsigned long long)stats.lock_failures);
+    printf("Alloc calls:        %lu\n", (unsigned long long)stats.alloc_count);
+    printf("Free calls:         %lu\n", (unsigned long long)stats.free_count);
+    printf("Lock failures:      %lu\n", (unsigned long long)stats.lock_failures);
     printf("Pool locked:        %s\n", stats.pool_locked ? "yes" : "no");
     printf("================================\n");
 }

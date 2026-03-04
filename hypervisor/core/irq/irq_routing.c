@@ -278,7 +278,7 @@ int irq_routing_add_msi(uint32_t vm_id, uint32_t guest_gsi,
 
     route_unlock(table);
 
-    pr_debug("irq_routing: VM %u GSI %u -> MSI addr=0x%llx data=0x%x",
+    pr_debug("irq_routing: VM %u GSI %u -> MSI addr=0x%lx data=0x%x",
              vm_id, guest_gsi, msi_addr, msi_data);
     return 0;
 }

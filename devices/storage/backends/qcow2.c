@@ -25,7 +25,11 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <string.h>
 #include <unistd.h>
+
+/* Forward declaration */
+extern char *kstrdup(const char *s, int flags);
 
 #ifdef HAVE_ZLIB
 #include <zlib.h>
@@ -546,7 +550,7 @@ static int qcow2_open(blk_backend_t *backend) {
     backend->size = q->size;
     backend->sector_size = BLK_SECTOR_SIZE;
 
-    pr_info("qcow2: Opened %s (size=%llu clusters=%llu backing=%s)\n",
+    pr_info("qcow2: Opened %s (size=%lu clusters=%lu backing=%s)\n",
             backend->path, q->size, q->size / q->cluster_size,
             q->backing_file ? q->backing_file : "none");
 
@@ -857,7 +861,7 @@ int blk_qcow2_create(const char *path, uint64_t size, uint32_t cluster_size,
     kfree(refcount_table);
 
     close(fd);
-    pr_info("qcow2: Created %s (size=%llu cluster=%u)\n", path, size,
+    pr_info("qcow2: Created %s (size=%lu cluster=%u)\n", path, size,
             cluster_size);
     return 0;
 }

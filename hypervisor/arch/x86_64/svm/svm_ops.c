@@ -313,6 +313,7 @@ uint64_t svm_vmrun(svm_vcpu_t *vcpu)
     }
 
     svm_state = svm_get_state();
+    (void)svm_state;
     vmcb = vcpu->vmcb;
 
     /* Mark vCPU as running */
@@ -669,7 +670,7 @@ cleanup:
     print_str("[SVM TEST] Cleaning up...\n");
 
     if (guest_code) {
-        page_free((uint64_t)(uintptr_t)guest_code);
+        page_free(guest_code);
     }
 
     if (vcpu) {
@@ -712,6 +713,7 @@ int svm_run_guest(svm_vcpu_t *vcpu)
 
         /* Enter guest */
         exit_code = svm_vmrun(vcpu);
+        (void)exit_code;
 
         /* Handle exit */
         handled = svm_handle_exit(vcpu);

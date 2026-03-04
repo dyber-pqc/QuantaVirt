@@ -32,6 +32,17 @@
 #include <boot/print.h>
 #include <boot/string.h>
 
+/* Aliases for raw VMX instruction wrappers */
+#ifndef vmread
+#define vmread(field) ({ uint64_t __val; vmx_vmread((field), &__val); __val; })
+#endif
+#ifndef vmwrite
+#define vmwrite(field, val) vmx_vmwrite((field), (val))
+#endif
+#ifndef vmptrld
+#define vmptrld(pa) vmx_vmptrld(pa)
+#endif
+
 /* ---- Constants used by this file but not in boot/vmx.h ---- */
 
 /* Guest interruptibility state bits */

@@ -91,7 +91,7 @@ static acpi_rsdp_t *find_rsdp(uint64_t hint)
         /* Verify the hint */
         if (memcmp(rsdp->signature, ACPI_SIG_RSDP, 8) == 0 &&
             acpi_verify_checksum(rsdp, 20)) {
-            kprintf("[ACPI] Found RSDP at hint address 0x%llx\n", hint);
+            kprintf("[ACPI] Found RSDP at hint address 0x%lx\n", hint);
             return rsdp;
         }
     }
@@ -113,7 +113,7 @@ static acpi_rsdp_t *find_rsdp(uint64_t hint)
     if (ebda_addr >= 0x80000 && ebda_addr < 0xA0000) {
         rsdp = find_rsdp_in_range(ebda_addr, ebda_addr + 1024);
         if (rsdp) {
-            kprintf("[ACPI] Found RSDP in EBDA at 0x%llx\n", (uint64_t)rsdp);
+            kprintf("[ACPI] Found RSDP in EBDA at 0x%lx\n", (uint64_t)rsdp);
             return rsdp;
         }
     }
@@ -121,7 +121,7 @@ static acpi_rsdp_t *find_rsdp(uint64_t hint)
     /* Search BIOS ROM area: 0xE0000 - 0xFFFFF */
     rsdp = find_rsdp_in_range(ACPI_RSDP_BIOS_START, ACPI_RSDP_BIOS_END);
     if (rsdp) {
-        kprintf("[ACPI] Found RSDP in BIOS ROM at 0x%llx\n", (uint64_t)rsdp);
+        kprintf("[ACPI] Found RSDP in BIOS ROM at 0x%lx\n", (uint64_t)rsdp);
         return rsdp;
     }
     
@@ -222,7 +222,7 @@ static int parse_madt(const acpi_madt_t *madt)
             const acpi_madt_lapic_addr_override_t *ovr = 
                 (const acpi_madt_lapic_addr_override_t *)entry;
             acpi_info.local_apic_addr = ovr->local_apic_addr;
-            kprintf("[ACPI]   Local APIC Address Override: 0x%016llx\n",
+            kprintf("[ACPI]   Local APIC Address Override: 0x%016lx\n",
                     acpi_info.local_apic_addr);
             break;
         }
@@ -319,7 +319,7 @@ static int parse_mcfg(const acpi_mcfg_t *mcfg)
         config->end_bus = entries[i].end_bus;
         acpi_info.pcie_config_count++;
         
-        kprintf("[ACPI]   PCIe Segment %u: Base 0x%016llx, Buses %u-%u\n",
+        kprintf("[ACPI]   PCIe Segment %u: Base 0x%016lx, Buses %u-%u\n",
                 config->segment,
                 config->base_address,
                 config->start_bus,
@@ -346,7 +346,7 @@ static int parse_hpet(const acpi_hpet_t *hpet)
     /* GAS format: addr_space_id(1), bit_width(1), bit_offset(1), access_size(1), address(8) */
     acpi_info.hpet_address = *(uint64_t *)(hpet->base_address + 4);
     
-    kprintf("[ACPI]   HPET Address: 0x%016llx\n", acpi_info.hpet_address);
+    kprintf("[ACPI]   HPET Address: 0x%016lx\n", acpi_info.hpet_address);
     kprintf("[ACPI]   HPET Number: %u\n", hpet->hpet_number);
     kprintf("[ACPI]   Minimum Tick: %u\n", hpet->minimum_tick);
     
@@ -404,7 +404,7 @@ static int parse_tables(bool use_xsdt)
             char sig[5] = {0};
             memcpy(sig, header->signature, 4);
             
-            kprintf("[ACPI]   Table: %.4s at 0x%016llx (len %u)\n",
+            kprintf("[ACPI]   Table: %.4s at 0x%016lx (len %u)\n",
                     sig, addr, header->length);
             
             /* Parse known tables */
@@ -501,7 +501,7 @@ int acpi_init(uint64_t rsdp_hint)
     memcpy(acpi_info.oem_id, rsdp->oem_id, 6);
     acpi_info.oem_id[6] = '\0';
     
-    kprintf("[ACPI] RSDP found at 0x%016llx\n", acpi_info.rsdp_addr);
+    kprintf("[ACPI] RSDP found at 0x%016lx\n", acpi_info.rsdp_addr);
     kprintf("[ACPI]   Revision: %u (%s)\n", 
             rsdp->revision,
             rsdp->revision >= 2 ? "ACPI 2.0+" : "ACPI 1.0");
@@ -514,7 +514,7 @@ int acpi_init(uint64_t rsdp_hint)
     bool use_xsdt = false;
     if (rsdp->revision >= 2 && rsdp->xsdt_address != 0) {
         acpi_info.xsdt_addr = rsdp->xsdt_address;
-        kprintf("[ACPI]   XSDT Address: 0x%016llx\n", acpi_info.xsdt_addr);
+        kprintf("[ACPI]   XSDT Address: 0x%016lx\n", acpi_info.xsdt_addr);
         use_xsdt = true;
     }
     
@@ -674,7 +674,7 @@ void acpi_dump_info(void)
     kprintf("  HW-Reduced ACPI:   %s\n", acpi_info.hw_reduced ? "Yes" : "No");
     
     kprintf("\nInterrupt Controller:\n");
-    kprintf("  Local APIC:        0x%016llx\n", acpi_info.local_apic_addr);
+    kprintf("  Local APIC:        0x%016lx\n", acpi_info.local_apic_addr);
     kprintf("  8259 PICs:         %s\n", acpi_info.pcat_compat ? "Present" : "Not present");
     kprintf("  I/O APICs:         %u\n", acpi_info.ioapic_count);
     kprintf("  IRQ Overrides:     %u\n", acpi_info.int_override_count);
@@ -693,7 +693,7 @@ void acpi_dump_info(void)
     if (acpi_info.pcie_config_count > 0) {
         kprintf("\nPCIe Configuration:\n");
         for (uint32_t i = 0; i < acpi_info.pcie_config_count; i++) {
-            kprintf("  Segment %u:         0x%016llx (buses %u-%u)\n",
+            kprintf("  Segment %u:         0x%016lx (buses %u-%u)\n",
                     acpi_info.pcie_configs[i].segment,
                     acpi_info.pcie_configs[i].base_address,
                     acpi_info.pcie_configs[i].start_bus,
@@ -704,7 +704,7 @@ void acpi_dump_info(void)
     kprintf("\nTimer:\n");
     kprintf("  HPET:              %s\n", acpi_info.hpet_present ? "Present" : "Not found");
     if (acpi_info.hpet_present) {
-        kprintf("  HPET Address:      0x%016llx\n", acpi_info.hpet_address);
+        kprintf("  HPET Address:      0x%016lx\n", acpi_info.hpet_address);
     }
     
     kprintf("\nIOMMU:\n");
@@ -727,31 +727,31 @@ void acpi_dump_tables(void)
     }
     
     kprintf("\n=== ACPI Table Addresses ===\n");
-    kprintf("  RSDP:              0x%016llx\n", acpi_info.rsdp_addr);
-    kprintf("  RSDT:              0x%016llx\n", acpi_info.rsdt_addr);
+    kprintf("  RSDP:              0x%016lx\n", acpi_info.rsdp_addr);
+    kprintf("  RSDT:              0x%016lx\n", acpi_info.rsdt_addr);
     
     if (acpi_info.xsdt_addr) {
-        kprintf("  XSDT:              0x%016llx\n", acpi_info.xsdt_addr);
+        kprintf("  XSDT:              0x%016lx\n", acpi_info.xsdt_addr);
     }
     
     if (acpi_info.fadt_addr) {
-        kprintf("  FADT:              0x%016llx\n", acpi_info.fadt_addr);
+        kprintf("  FADT:              0x%016lx\n", acpi_info.fadt_addr);
     }
     
     if (acpi_info.madt_addr) {
-        kprintf("  MADT:              0x%016llx\n", acpi_info.madt_addr);
+        kprintf("  MADT:              0x%016lx\n", acpi_info.madt_addr);
     }
     
     if (acpi_info.mcfg_addr) {
-        kprintf("  MCFG:              0x%016llx\n", acpi_info.mcfg_addr);
+        kprintf("  MCFG:              0x%016lx\n", acpi_info.mcfg_addr);
     }
     
     if (acpi_info.hpet_addr) {
-        kprintf("  HPET:              0x%016llx\n", acpi_info.hpet_addr);
+        kprintf("  HPET:              0x%016lx\n", acpi_info.hpet_addr);
     }
     
     if (acpi_info.dmar_addr) {
-        kprintf("  DMAR:              0x%016llx\n", acpi_info.dmar_addr);
+        kprintf("  DMAR:              0x%016lx\n", acpi_info.dmar_addr);
     }
     
     /* Dump all CPUs */

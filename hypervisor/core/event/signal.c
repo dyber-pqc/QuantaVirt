@@ -59,6 +59,10 @@ static signal_state_t g_signals;
 extern size_t qv_strlcpy(char *, const char *, size_t);
 extern int qv_strcmp(const char *, const char *);
 
+/* Forward declaration for signal_register_priority (defined later in this file) */
+int signal_register_priority(uint32_t signal_id, signal_handler_t handler,
+                             void *data, uint32_t priority);
+
 #define cpu_relax() __asm__ volatile("pause" ::: "memory")
 
 static inline void sig_lock(void)
@@ -445,7 +449,7 @@ void signal_dump(void)
         if (!sig->defined)
             continue;
 
-        pr_info("  [%2u] '%s' handlers=%u fired=%llu %s%s",
+        pr_info("  [%2u] '%s' handlers=%u fired=%lu %s%s",
                 i, sig->name, sig->handler_count, sig->fire_count,
                 sig->masked ? "masked " : "",
                 sig->deferred_pending ? "[deferred]" : "");

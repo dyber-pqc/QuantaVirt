@@ -200,13 +200,13 @@ static void nmi_watchdog_check(void)
     delta = now - nmi_watchdog_last_tsc;
 
     if (delta > NMI_WATCHDOG_THRESHOLD * 2) {
-        pr_emerg("NMI: watchdog detected stuck CPU! delta=%llu ticks\n",
+        pr_emerg("NMI: watchdog detected stuck CPU! delta=%lu ticks\n",
                  delta);
-        pr_emerg("NMI: last activity at TSC=%llu, now=%llu\n",
+        pr_emerg("NMI: last activity at TSC=%lu, now=%lu\n",
                  nmi_watchdog_last_tsc, now);
 
         /* Dump CPU state for debugging */
-        pr_emerg("NMI: CR3=0x%016llx RFLAGS=0x%016llx\n",
+        pr_emerg("NMI: CR3=0x%016lx RFLAGS=0x%016lx\n",
                  read_cr3(), read_rflags());
 
         /* Dispatch to callbacks for potential recovery or crash dump */
@@ -255,12 +255,12 @@ static void nmi_handler(uint8_t vector, uint64_t error_code, void *frame)
 
     case NMI_SRC_HARDWARE:
         nmi_hardware_count++;
-        pr_emerg("NMI: hardware error NMI #%llu\n", nmi_hardware_count);
+        pr_emerg("NMI: hardware error NMI #%lu\n", nmi_hardware_count);
         break;
 
     case NMI_SRC_EXTERNAL:
         nmi_external_count++;
-        pr_info("NMI: external NMI #%llu\n", nmi_external_count);
+        pr_info("NMI: external NMI #%lu\n", nmi_external_count);
         break;
 
     case NMI_SRC_MCE:
@@ -271,7 +271,7 @@ static void nmi_handler(uint8_t vector, uint64_t error_code, void *frame)
 
     default:
         nmi_unknown_count++;
-        pr_debug("NMI: unknown source NMI #%llu\n", nmi_unknown_count);
+        pr_debug("NMI: unknown source NMI #%lu\n", nmi_unknown_count);
         break;
     }
 
@@ -279,13 +279,13 @@ static void nmi_handler(uint8_t vector, uint64_t error_code, void *frame)
     handled = nmi_dispatch_callbacks(source);
 
     if (!handled && source == NMI_SRC_UNKNOWN) {
-        pr_debug("NMI: unhandled NMI (total=%llu)\n", nmi_count);
+        pr_debug("NMI: unhandled NMI (total=%lu)\n", nmi_count);
     }
 
     /* Print frame info for hardware NMIs */
     if (source == NMI_SRC_HARDWARE && frame) {
         interrupt_frame_t *ctx = (interrupt_frame_t *)frame;
-        pr_emerg("NMI: RIP=0x%016llx RSP=0x%016llx RFLAGS=0x%016llx\n",
+        pr_emerg("NMI: RIP=0x%016lx RSP=0x%016lx RFLAGS=0x%016lx\n",
                  ctx->rip, ctx->rsp, ctx->rflags);
     }
 
@@ -507,12 +507,12 @@ void __noreturn nmi_panic(const char *reason)
     pr_emerg("========================================\n");
     pr_emerg("NMI PANIC: %s\n", reason ? reason : "unspecified");
     pr_emerg("========================================\n");
-    pr_emerg("NMI: total=%llu watchdog=%llu hw=%llu ext=%llu unknown=%llu\n",
+    pr_emerg("NMI: total=%lu watchdog=%lu hw=%lu ext=%lu unknown=%lu\n",
              nmi_count, nmi_watchdog_count, nmi_hardware_count,
              nmi_external_count, nmi_unknown_count);
-    pr_emerg("NMI: CR0=0x%016llx CR3=0x%016llx CR4=0x%016llx\n",
+    pr_emerg("NMI: CR0=0x%016lx CR3=0x%016lx CR4=0x%016lx\n",
              read_cr0(), read_cr3(), read_cr4());
-    pr_emerg("NMI: RFLAGS=0x%016llx TSC=%llu\n", read_rflags(), rdtsc());
+    pr_emerg("NMI: RFLAGS=0x%016lx TSC=%lu\n", read_rflags(), rdtsc());
     pr_emerg("NMI: system halted\n");
 
     for (;;)
@@ -531,11 +531,11 @@ void nmi_dump_stats(void)
     uint32_t i;
 
     pr_info("NMI: statistics:\n");
-    pr_info("  Total NMIs    : %llu\n", nmi_count);
-    pr_info("  Watchdog NMIs : %llu\n", nmi_watchdog_count);
-    pr_info("  Hardware NMIs : %llu\n", nmi_hardware_count);
-    pr_info("  External NMIs : %llu\n", nmi_external_count);
-    pr_info("  Unknown NMIs  : %llu\n", nmi_unknown_count);
+    pr_info("  Total NMIs    : %lu\n", nmi_count);
+    pr_info("  Watchdog NMIs : %lu\n", nmi_watchdog_count);
+    pr_info("  Hardware NMIs : %lu\n", nmi_hardware_count);
+    pr_info("  External NMIs : %lu\n", nmi_external_count);
+    pr_info("  Unknown NMIs  : %lu\n", nmi_unknown_count);
     pr_info("  Watchdog      : %s\n",
             nmi_watchdog_enabled ? "enabled" : "disabled");
 

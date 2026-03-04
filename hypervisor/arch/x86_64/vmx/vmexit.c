@@ -153,7 +153,7 @@ int vmx_handle_exit(struct vcpu *vcpu)
     /* Update statistics */
     vcpu->stats.exits++;
     
-    pr_debug("VM-Exit: reason=%u (%s) qual=0x%llx\n",
+    pr_debug("VM-Exit: reason=%u (%s) qual=0x%lx\n",
              vcpu->exit.reason, get_exit_reason_name(vcpu->exit.reason),
              exit_qual);
     

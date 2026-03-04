@@ -293,7 +293,7 @@ static int vhost_init(net_backend_t *backend, net_backend_config_t *config) {
         goto err_close;
     }
 
-    pr_debug("vhost: Available features: 0x%llx\n", vhost->features);
+    pr_debug("vhost: Available features: 0x%lx\n", vhost->features);
 
     /* Create underlying TAP backend */
     vhost->tap_backend = net_backend_tap_create();

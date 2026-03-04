@@ -67,23 +67,23 @@ void vmx_handle_vmentry_failure(struct vcpu *vcpu)
     exit_reason = vmcs_read32(VMCS_RO_EXIT_REASON);
     exit_qual = vmcs_readl(VMCS_RO_EXIT_QUALIFICATION);
     
-    pr_err("VM-entry failed for vCPU %u: reason=0x%x qual=0x%llx\n",
+    pr_err("VM-entry failed for vCPU %u: reason=0x%x qual=0x%lx\n",
            vcpu->vcpu_id, exit_reason, exit_qual);
     
     /* Check specific failure reasons */
     if (exit_reason & (1U << 31)) {
         /* VM-entry failure due to invalid guest state */
         pr_err("Invalid guest state:\n");
-        pr_err("  CS: selector=0x%x base=0x%llx limit=0x%x ar=0x%x\n",
+        pr_err("  CS: selector=0x%x base=0x%lx limit=0x%x ar=0x%x\n",
                vmcs_read16(VMCS_GUEST_CS_SELECTOR),
                vmcs_readl(VMCS_GUEST_CS_BASE),
                vmcs_read32(VMCS_GUEST_CS_LIMIT),
                vmcs_read32(VMCS_GUEST_CS_AR));
-        pr_err("  RIP: 0x%llx\n", vmcs_readl(VMCS_GUEST_RIP));
-        pr_err("  RFLAGS: 0x%llx\n", vmcs_readl(VMCS_GUEST_RFLAGS));
-        pr_err("  CR0: 0x%llx\n", vmcs_readl(VMCS_GUEST_CR0));
-        pr_err("  CR3: 0x%llx\n", vmcs_readl(VMCS_GUEST_CR3));
-        pr_err("  CR4: 0x%llx\n", vmcs_readl(VMCS_GUEST_CR4));
+        pr_err("  RIP: 0x%lx\n", vmcs_readl(VMCS_GUEST_RIP));
+        pr_err("  RFLAGS: 0x%lx\n", vmcs_readl(VMCS_GUEST_RFLAGS));
+        pr_err("  CR0: 0x%lx\n", vmcs_readl(VMCS_GUEST_CR0));
+        pr_err("  CR3: 0x%lx\n", vmcs_readl(VMCS_GUEST_CR3));
+        pr_err("  CR4: 0x%lx\n", vmcs_readl(VMCS_GUEST_CR4));
     }
     
     /* Mark vCPU as failed */

@@ -757,7 +757,8 @@ int key_import_from_transport(keystore_ctx_t *ctx,
     /* Get the secret key for unwrapping */
     /* This requires internal keystore access - for now we need to extract it */
     sk_len = sizeof(secret_key);
-    
+    (void)sk_len;
+
     /* TODO: In a real implementation, this would use keystore internal API
      * to perform decapsulation without extracting the key.
      * For now, we assume the key is extractable for testing. */
@@ -767,7 +768,8 @@ int key_import_from_transport(keystore_ctx_t *ctx,
     
     /* Unwrap the key */
     key_data_len = sizeof(key_data);
-    
+    (void)key_data_len;
+
     /* We need to use the keystore's decapsulation capability */
     /* Since we can't extract private keys directly, we use a callback approach */
     

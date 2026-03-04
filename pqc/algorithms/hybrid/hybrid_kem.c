@@ -332,7 +332,7 @@ int hybrid_kem_encaps(hybrid_kem_variant_t variant,
     }
 
     /* Step 2: ML-KEM encapsulation */
-    ret = mlkem_encaps(mlkem_var, pk->mlkem_pk, ct->mlkem_ct, mlkem_ss);
+    ret = mlkem_encaps(mlkem_var, ct->mlkem_ct, mlkem_ss, pk->mlkem_pk);
     if (ret) {
         pr_err("HYBRID-KEM: ML-KEM encaps failed: %d\n", ret);
         goto err_cleanup;
@@ -397,7 +397,7 @@ int hybrid_kem_decaps(hybrid_kem_variant_t variant,
     }
 
     /* Step 2: ML-KEM decapsulation */
-    ret = mlkem_decaps(mlkem_var, sk->mlkem_sk, ct->mlkem_ct, mlkem_ss);
+    ret = mlkem_decaps(mlkem_var, mlkem_ss, ct->mlkem_ct, sk->mlkem_sk);
     if (ret) {
         pr_err("HYBRID-KEM: ML-KEM decaps failed: %d\n", ret);
         goto err_cleanup;

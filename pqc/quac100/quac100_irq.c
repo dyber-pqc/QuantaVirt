@@ -16,6 +16,11 @@
 #include <quantavirt/log.h>
 #include "quac100_core.h"
 
+#include <stdio.h>
+
+/* Forward declaration for PCI IRQ helper */
+extern int pci_get_irq(pci_device_t *dev);
+
 /* MSI-X vector assignments */
 #define QUAC100_MSIX_VEC_CMD_COMPLETE   0   /* Command completion */
 #define QUAC100_MSIX_VEC_ERROR          1   /* Error interrupt */

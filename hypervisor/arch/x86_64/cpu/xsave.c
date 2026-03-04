@@ -385,7 +385,7 @@ int xsave_detect(void)
             "compact_size=%u)\n",
             g_xsave.nr_components, g_xsave.standard_size,
             g_xsave.compact_size);
-    pr_info("xsave: user_mask=0x%llx supervisor_mask=0x%llx\n",
+    pr_info("xsave: user_mask=0x%lx supervisor_mask=0x%lx\n",
             g_xsave.user_mask, g_xsave.supervisor_mask);
     pr_info("xsave: XSAVEOPT=%u XSAVEC=%u XSAVES=%u XFD=%u\n",
             g_xsave.xsaveopt_supported, g_xsave.xsavec_supported,
@@ -514,7 +514,7 @@ void *xsave_alloc_area(uint64_t mask, uint32_t *size)
     if (size)
         *size = area_size;
 
-    pr_debug("xsave: allocated %u byte area at %p for mask 0x%llx\n",
+    pr_debug("xsave: allocated %u byte area at %p for mask 0x%lx\n",
              area_size, area, mask);
 
     return area;
@@ -984,7 +984,7 @@ void xsave_dump(void)
             g_xsave.xsaves_supported, g_xsave.xfd_supported);
     pr_info("  standard_size=%u compact_size=%u\n",
             g_xsave.standard_size, g_xsave.compact_size);
-    pr_info("  user_mask=0x%llx supervisor=0x%llx\n",
+    pr_info("  user_mask=0x%lx supervisor=0x%lx\n",
             g_xsave.user_mask, g_xsave.supervisor_mask);
 
     pr_info("  Components (%u):\n", g_xsave.nr_components);
@@ -999,7 +999,7 @@ void xsave_dump(void)
     }
 
     if (g_xsave.xsave_supported)
-        pr_info("  Current XCR0: 0x%llx\n", xsave_get_xcr0());
+        pr_info("  Current XCR0: 0x%lx\n", xsave_get_xcr0());
 
     pr_info("=== End XSAVE Configuration ===\n");
 }

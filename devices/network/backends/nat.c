@@ -26,9 +26,15 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <netinet/in.h>
+#include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
+
+/* Forward declarations for spinlock and time functions */
+extern void spin_lock(spinlock_t *lock);
+extern void spin_unlock(spinlock_t *lock);
+extern uint64_t get_time_ns(void);
 
 /* ===========================================================================
  * Constants
@@ -61,9 +67,15 @@
 #define DNS_PORT 53
 
 /* Protocol numbers */
+#ifndef IPPROTO_ICMP
 #define IPPROTO_ICMP 1
+#endif
+#ifndef IPPROTO_TCP
 #define IPPROTO_TCP 6
+#endif
+#ifndef IPPROTO_UDP
 #define IPPROTO_UDP 17
+#endif
 
 /* Packet buffer */
 #define NAT_BUFFER_SIZE 65536
@@ -279,7 +291,7 @@ static nat_conn_t *nat_conn_create(nat_backend_t *nat, uint8_t proto,
 
     /* Allocate host port */
     conn->host_port = nat->next_port++;
-    if (nat->next_port > NAT_PORT_MAX) {
+    if (nat->next_port >= NAT_PORT_MAX) {
         nat->next_port = NAT_PORT_MIN;
     }
 

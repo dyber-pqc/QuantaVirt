@@ -528,8 +528,8 @@ void virtio_rng_destroy(virtio_rng_t *rng) {
     if (!rng)
         return;
 
-    pr_info("virtio_rng: Destroyed (bytes=%llu requests=%llu throttled=%llu "
-            "reseeds=%llu)\n",
+    pr_info("virtio_rng: Destroyed (bytes=%lu requests=%lu throttled=%lu "
+            "reseeds=%lu)\n",
             rng->bytes_generated, rng->requests_processed,
             rng->requests_throttled, rng->reseeds_performed);
 

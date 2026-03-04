@@ -1419,8 +1419,8 @@ void ide_destroy(ide_state_t *s) {
         for (int drv = 0; drv < IDE_DRIVES_PER_CHANNEL; drv++) {
             ide_drive_t *d = &s->channels[ch].drives[drv];
             if (d->present) {
-                pr_info("ide: Drive %d/%d stats: reads=%llu writes=%llu "
-                        "flushes=%llu\n",
+                pr_info("ide: Drive %d/%d stats: reads=%lu writes=%lu "
+                        "flushes=%lu\n",
                         ch, drv, d->read_ops, d->write_ops, d->flush_ops);
             }
         }
@@ -1484,7 +1484,7 @@ int ide_attach_drive(ide_state_t *s, int channel, int drive_num,
         ch->status = IDE_STATUS_DRDY | IDE_STATUS_DSC;
     }
 
-    pr_info("ide: Attached drive %d/%d (sectors=%llu, CHS=%u/%u/%u)\n",
+    pr_info("ide: Attached drive %d/%d (sectors=%lu, CHS=%u/%u/%u)\n",
             channel, drive_num, drive->total_sectors,
             drive->cylinders, drive->heads, drive->sectors_per_track);
 

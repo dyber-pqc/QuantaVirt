@@ -358,7 +358,7 @@ int pqc_boot_verify_component(uint32_t comp_id,
             result->verify_state = PQC_BOOT_FAILED;
             result->digest_match = false;
             snprintf(result->reason, PQC_BOOT_MAX_NAME_LEN,
-                     "digest mismatch for '%s'", comp->name);
+                     "digest mismatch for '%.40s'", comp->name);
             g_pqc_boot_ctx->total_failed++;
             pr_err("pqc_secure_boot: digest mismatch for '%s'\n",
                    comp->name);
@@ -379,7 +379,7 @@ int pqc_boot_verify_component(uint32_t comp_id,
         comp->verify_state = PQC_BOOT_FAILED;
         result->verify_state = PQC_BOOT_FAILED;
         snprintf(result->reason, PQC_BOOT_MAX_NAME_LEN,
-                 "signature invalid for '%s'", comp->name);
+                 "signature invalid for '%.38s'", comp->name);
         g_pqc_boot_ctx->total_failed++;
         pr_err("pqc_secure_boot: signature verification failed for '%s'\n",
                comp->name);

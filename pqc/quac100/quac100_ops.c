@@ -13,6 +13,9 @@
 #include <quantavirt/log.h>
 #include "quac100_core.h"
 
+#include <stdio.h>
+#include <stdlib.h>
+
 /* Command submission timeout (iterations) */
 #define QUAC100_CMD_TIMEOUT_ITERS  500000
 

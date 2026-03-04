@@ -302,7 +302,7 @@ int pat_init(void)
 
     /* Read current PAT configuration */
     old_msr = rdmsr(MSR_IA32_PAT);
-    pr_info("PAT: current MSR value = 0x%016llx\n", old_msr);
+    pr_info("PAT: current MSR value = 0x%016lx\n", old_msr);
 
     /* Decode current entries for logging */
     pat_decode_msr(old_msr, pat_state.entries);
@@ -343,7 +343,7 @@ int pat_init(void)
     /* Decode the new configuration */
     pat_decode_msr(pat_state.msr_value, pat_state.entries);
 
-    pr_info("PAT: programmed new MSR value = 0x%016llx\n", pat_state.msr_value);
+    pr_info("PAT: programmed new MSR value = 0x%016lx\n", pat_state.msr_value);
     for (uint32_t i = 0; i < PAT_NUM_ENTRIES; i++) {
         pr_info("PAT: [%u] = %s\n", i, pat_type_name(pat_state.entries[i]));
     }
@@ -467,7 +467,7 @@ int pat_set_range(uint64_t vaddr, size_t size, uint8_t type)
 
     pat_flags = pat_pte_flags_for_type(type, false);
 
-    pr_debug("PAT: setting range 0x%llx-0x%llx to %s\n",
+    pr_debug("PAT: setting range 0x%lx-0x%lx to %s\n",
              vaddr, vaddr + size - 1, pat_type_name(type));
 
     while (offset < size) {
@@ -487,7 +487,7 @@ int pat_set_range(uint64_t vaddr, size_t size, uint8_t type)
 
             ret = paging_protect(ctx, va, PAGE_SIZE, new_flags);
             if (ret != 0)
-                pr_warn("PAT: failed to update flags at 0x%llx: %d\n", va, ret);
+                pr_warn("PAT: failed to update flags at 0x%lx: %d\n", va, ret);
         }
 
         offset += PAGE_SIZE;
@@ -559,7 +559,7 @@ void pat_dump(void)
 {
     uint32_t i;
 
-    pr_info("PAT: configuration dump (MSR=0x%016llx)\n", pat_state.msr_value);
+    pr_info("PAT: configuration dump (MSR=0x%016lx)\n", pat_state.msr_value);
     pr_info("PAT: supported=%s initialized=%s\n",
             pat_state.supported ? "yes" : "no",
             pat_state.initialized ? "yes" : "no");

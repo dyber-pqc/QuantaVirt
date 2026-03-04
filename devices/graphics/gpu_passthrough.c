@@ -341,10 +341,11 @@ static int gpu_map_bar(gpu_passthrough_t *gpu, int bar_idx)
     
     if (bar_idx >= gpu->num_bars) return -EINVAL;
     bar = &gpu->bars[bar_idx];
-    
+    (void)bar;
+
     if (!gpu->iommu_domain) return -ENODEV;
     
-    pr_debug("gpu-pt: Mapped BAR%d: guest=0x%llx -> host=0x%llx size=0x%llx\n",
+    pr_debug("gpu-pt: Mapped BAR%d: guest=0x%lx -> host=0x%lx size=0x%lx\n",
              bar_idx, bar->guest_addr, bar->host_addr, bar->size);
     
     return 0;
@@ -688,7 +689,7 @@ void gpu_passthrough_destroy(gpu_passthrough_t *gpu)
     if (gpu->irq.msix_pba) kfree(gpu->irq.msix_pba);
     if (gpu->rom) kfree(gpu->rom);
     
-    pr_info("gpu-pt: Destroyed (cfg=%llu/%llu mmio=%llu/%llu irqs=%llu)\n",
+    pr_info("gpu-pt: Destroyed (cfg=%lu/%lu mmio=%lu/%lu irqs=%lu)\n",
             gpu->config_reads, gpu->config_writes,
             gpu->mmio_reads, gpu->mmio_writes, gpu->irq_count);
     
@@ -786,7 +787,7 @@ void gpu_passthrough_dump(gpu_passthrough_t *gpu)
     pr_info("  Reset method: %d\n", gpu->reset_method);
     
     for (int i = 0; i < gpu->num_bars; i++) {
-        pr_info("  BAR%d: guest=0x%llx host=0x%llx size=0x%llx type=%d\n",
+        pr_info("  BAR%d: guest=0x%lx host=0x%lx size=0x%lx type=%d\n",
                 i, gpu->bars[i].guest_addr, gpu->bars[i].host_addr,
                 gpu->bars[i].size, gpu->bars[i].type);
     }

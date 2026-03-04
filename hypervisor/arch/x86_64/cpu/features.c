@@ -670,7 +670,7 @@ int features_enable(void)
         pr_debug("features: enabling EFER.SCE\n");
     }
 
-    pr_info("features: CPU features enabled (CR4=0x%llx)\n", read_cr4());
+    pr_info("features: CPU features enabled (CR4=0x%lx)\n", read_cr4());
     return 0;
 }
 

@@ -329,7 +329,7 @@ slab_cache_t *slab_cache_create(const char *name, size_t obj_size,
     g_slab_cache_count++;
     slab_global_unlock();
 
-    pr_debug("slab: created cache '%s' obj_size=%llu objs_per_slab=%u",
+    pr_debug("slab: created cache '%s' obj_size=%lu objs_per_slab=%u",
              name, obj_size, cache->objs_per_slab);
 
     return cache;
@@ -389,7 +389,7 @@ void slab_cache_destroy(slab_cache_t *cache)
         cache_unlock((uint32_t)idx);
     }
 
-    pr_debug("slab: destroyed cache '%s' (allocs=%llu frees=%llu)",
+    pr_debug("slab: destroyed cache '%s' (allocs=%lu frees=%lu)",
              cache->name, cache->alloc_count, cache->free_count);
 }
 

@@ -33,6 +33,8 @@
 #include <quantavirt/debug.h>
 #include <quantavirt/pci.h>
 
+#include <stdlib.h>
+
 /* ===========================================================================
  * QXL Constants
  * ===========================================================================
@@ -298,6 +300,9 @@ typedef struct qxl_state {
     
 } qxl_state_t;
 
+/* Forward declaration for qxl_reset (defined later in this file) */
+void qxl_reset(qxl_state_t *qxl);
+
 /* ===========================================================================
  * Helper Functions
  * ===========================================================================
@@ -485,7 +490,7 @@ void qxl_pio_write(void *opaque, uint16_t port, uint32_t val, int size)
         break;
         
     case QXL_IO_SET_MODE:
-        if (val < qxl->num_modes) {
+        if (val < (uint32_t)qxl->num_modes) {
             qxl->current_mode_index = val;
             qxl->mode = QXL_MODE_NATIVE;
         }
@@ -651,7 +656,7 @@ void qxl_destroy(qxl_state_t *qxl)
     if (qxl->ram) kfree(qxl->ram);
     if (qxl->vram) kfree(qxl->vram);
     
-    pr_info("qxl: Destroyed (cmds=%llu draws=%llu updates=%llu)\n",
+    pr_info("qxl: Destroyed (cmds=%lu draws=%lu updates=%lu)\n",
             qxl->cmd_count, qxl->draw_count, qxl->update_count);
     
     kfree(qxl);

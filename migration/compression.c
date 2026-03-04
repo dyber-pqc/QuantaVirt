@@ -693,7 +693,7 @@ int64_t compress_pages(compress_ctx_t *ctx,
     /* Release thread context */
     lz4->in_use = false;
 
-    pr_debug("compression: compressed %u pages -> %llu bytes "
+    pr_debug("compression: compressed %u pages -> %lu bytes "
              "(ratio=%.2f%%)\n",
              num_pages, (unsigned long long)total_output,
              (total_output * 100.0) / (num_pages * COMPRESS_PAGE_SIZE));

@@ -248,7 +248,7 @@ static int vmx_adjust_cr0_cr4(void)
     
     /* Adjust CR0 */
     cr0 = read_cr0();
-    kprintf("[VMX] CR0 before: 0x%llx\n", cr0);
+    kprintf("[VMX] CR0 before: 0x%lx\n", cr0);
     
     /* Set bits that must be 1 */
     cr0 |= caps->cr0_fixed0;
@@ -256,11 +256,11 @@ static int vmx_adjust_cr0_cr4(void)
     cr0 &= caps->cr0_fixed1;
     
     write_cr0(cr0);
-    kprintf("[VMX] CR0 after:  0x%llx\n", read_cr0());
+    kprintf("[VMX] CR0 after:  0x%lx\n", read_cr0());
     
     /* Adjust CR4 - must set VMXE bit before VMXON */
     cr4 = read_cr4();
-    kprintf("[VMX] CR4 before: 0x%llx\n", cr4);
+    kprintf("[VMX] CR4 before: 0x%lx\n", cr4);
     
     /* Set VMXE (bit 13) to enable VMX */
     cr4 |= CR4_VMXE;
@@ -271,7 +271,7 @@ static int vmx_adjust_cr0_cr4(void)
     cr4 &= caps->cr4_fixed1;
     
     write_cr4(cr4);
-    kprintf("[VMX] CR4 after:  0x%llx (VMXE set)\n", read_cr4());
+    kprintf("[VMX] CR4 after:  0x%lx (VMXE set)\n", read_cr4());
     
     return 0;
 }
@@ -307,7 +307,7 @@ static int vmx_alloc_vmxon_region(void)
     g_vmx_state.vmxon_region = region;
     g_vmx_state.vmxon_region_pa = pa;
     
-    kprintf("[VMX] VMXON region: VA=0x%llx PA=0x%llx\n", 
+    kprintf("[VMX] VMXON region: VA=0x%lx PA=0x%lx\n", 
             (uint64_t)region, pa);
     kprintf("[VMX] VMXON revision ID: 0x%x\n", region->revision_id);
     
@@ -346,7 +346,7 @@ static int vmx_alloc_bitmaps(void)
     /* Default: intercept all I/O ports (all bits set to 1) */
     memset(bitmap, 0xFF, VMX_IO_BITMAP_SIZE);
     
-    kprintf("[VMX] I/O bitmap A: VA=0x%llx PA=0x%llx\n", 
+    kprintf("[VMX] I/O bitmap A: VA=0x%lx PA=0x%lx\n", 
             (uint64_t)bitmap, pa);
     
     /* Allocate I/O Bitmap B */
@@ -362,7 +362,7 @@ static int vmx_alloc_bitmaps(void)
     /* Default: intercept all I/O ports */
     memset(bitmap, 0xFF, VMX_IO_BITMAP_SIZE);
     
-    kprintf("[VMX] I/O bitmap B: VA=0x%llx PA=0x%llx\n", 
+    kprintf("[VMX] I/O bitmap B: VA=0x%lx PA=0x%lx\n", 
             (uint64_t)bitmap, pa);
     
     /* Allocate MSR bitmap */
@@ -384,7 +384,7 @@ static int vmx_alloc_bitmaps(void)
      */
     memset(bitmap, 0xFF, VMX_MSR_BITMAP_SIZE);
     
-    kprintf("[VMX] MSR bitmap: VA=0x%llx PA=0x%llx\n", 
+    kprintf("[VMX] MSR bitmap: VA=0x%lx PA=0x%lx\n", 
             (uint64_t)bitmap, pa);
     
     return 0;
@@ -584,8 +584,8 @@ void vmx_dump_state(void)
     }
     
     kprintf("\n  VMXON region:\n");
-    kprintf("    VA: 0x%llx\n", (uint64_t)g_vmx_state.vmxon_region);
-    kprintf("    PA: 0x%llx\n", g_vmx_state.vmxon_region_pa);
+    kprintf("    VA: 0x%lx\n", (uint64_t)g_vmx_state.vmxon_region);
+    kprintf("    PA: 0x%lx\n", g_vmx_state.vmxon_region_pa);
     
     kprintf("\n  Capabilities:\n");
     kprintf("    VMCS revision: 0x%x\n", caps->vmcs_revision);
@@ -608,8 +608,8 @@ void vmx_dump_state(void)
     }
     
     kprintf("\n  Statistics:\n");
-    kprintf("    VM entries: %llu\n", g_vmx_state.vmentry_count);
-    kprintf("    VM exits: %llu\n", g_vmx_state.vmexit_count);
+    kprintf("    VM entries: %lu\n", g_vmx_state.vmentry_count);
+    kprintf("    VM exits: %lu\n", g_vmx_state.vmexit_count);
     kprintf("    Next VPID: %u\n", g_vmx_state.next_vpid);
 }
 

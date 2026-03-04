@@ -81,6 +81,9 @@ typedef struct ps2_keyboard {
     uint64_t        commands;
 } ps2_keyboard_t;
 
+/* Forward declaration for ps2_keyboard_reset (defined later in this file) */
+void ps2_keyboard_reset(ps2_keyboard_t *kbd);
+
 static void kbd_send(ps2_keyboard_t *kbd, uint8_t data) {
     if (kbd->send) kbd->send(kbd->send_opaque, data);
 }
@@ -182,7 +185,7 @@ ps2_keyboard_t *ps2_keyboard_create(void) {
 
 void ps2_keyboard_destroy(ps2_keyboard_t *kbd) {
     if (!kbd) return;
-    pr_info("keyboard: Destroyed (keys=%llu cmds=%llu)\n", kbd->keystrokes, kbd->commands);
+    pr_info("keyboard: Destroyed (keys=%lu cmds=%lu)\n", kbd->keystrokes, kbd->commands);
     kfree(kbd);
 }
 

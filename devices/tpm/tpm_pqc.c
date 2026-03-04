@@ -742,7 +742,7 @@ void tpm_pqc_destroy(tpm_pqc_ctx_t *ctx) {
         }
     }
 
-    pr_info("tpm_pqc: Destroyed (keys=%llu sigs=%llu/%llu encaps=%llu/%llu)\n",
+    pr_info("tpm_pqc: Destroyed (keys=%lu sigs=%lu/%lu encaps=%lu/%lu)\n",
             ctx->keys_generated, ctx->signatures_created,
             ctx->signatures_verified, ctx->encapsulations, ctx->decapsulations);
 

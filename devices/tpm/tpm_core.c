@@ -648,7 +648,7 @@ void tpm_destroy(tpm_state_t *tpm) {
     for (int i = 0; i < tpm->num_nv_indices; i++)
         if (tpm->nv_indices[i].data)
             kfree(tpm->nv_indices[i].data);
-    pr_info("tpm: Destroyed (commands=%llu pcr_extends=%llu)\n",
+    pr_info("tpm: Destroyed (commands=%lu pcr_extends=%lu)\n",
             tpm->commands_processed, tpm->pcr_extends);
     kfree(tpm);
 }

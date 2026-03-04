@@ -447,7 +447,7 @@ tpm_crb_state_t *tpm_crb_create(tpm_state_t *tpm) {
 void tpm_crb_destroy(tpm_crb_state_t *s) {
     if (!s)
         return;
-    pr_info("tpm_crb: Destroyed (commands=%llu)\n", s->commands_executed);
+    pr_info("tpm_crb: Destroyed (commands=%lu)\n", s->commands_executed);
     kfree(s);
 }
 

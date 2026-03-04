@@ -21,6 +21,8 @@
 #include <quantavirt/types.h>
 #include <quantavirt/virtio.h>
 
+#include <string.h>
+
 /* ===========================================================================
  * Constants
  * ===========================================================================
@@ -950,7 +952,7 @@ void virtio_fs_destroy(virtio_fs_t *fs) {
     if (!fs)
         return;
 
-    pr_info("virtio_fs: Destroyed (requests=%llu read=%llu written=%llu)\n",
+    pr_info("virtio_fs: Destroyed (requests=%lu read=%lu written=%lu)\n",
             fs->requests_processed, fs->bytes_read, fs->bytes_written);
 
     /* Free inode data */

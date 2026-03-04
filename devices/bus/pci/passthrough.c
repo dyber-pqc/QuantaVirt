@@ -605,7 +605,8 @@ static int pt_read_device_info(passthrough_device_t *pt)
         .argsz = sizeof(dev_info)
     };
     struct vfio_region_info reg_info;
-    int ret, i;
+    int ret;
+    uint32_t i;
     
     ret = ioctl(pt->device_fd, VFIO_DEVICE_GET_INFO, &dev_info);
     if (ret < 0) {
@@ -634,7 +635,7 @@ static int pt_read_device_info(passthrough_device_t *pt)
         pt->bars[i].host_addr = reg_info.offset;
         pt->bars[i].is_io = (reg_info.flags & VFIO_REGION_INFO_FLAG_CAPS) ? false : true;
         
-        pr_debug("pt: BAR%d: size=0x%llx offset=0x%llx flags=0x%x\n",
+        pr_debug("pt: BAR%d: size=0x%lx offset=0x%lx flags=0x%x\n",
                  i, reg_info.size, reg_info.offset, reg_info.flags);
     }
     
@@ -796,7 +797,7 @@ static void pt_handle_bar_write(passthrough_device_t *pt, int bar, uint32_t val)
         b->guest_addr = val & PCI_BAR_MEM_ADDR_MASK;
     }
     
-    pr_debug("pt: BAR%d guest address set to 0x%llx\n", bar, b->guest_addr);
+    pr_debug("pt: BAR%d guest address set to 0x%lx\n", bar, b->guest_addr);
     
     /* Update IOMMU mapping if needed */
     if (b->type == PT_BAR_MAPPED && pt->iommu_domain) {

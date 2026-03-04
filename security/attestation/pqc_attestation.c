@@ -584,6 +584,7 @@ int pqc_attest_verify_quote(const uint8_t *quote, size_t quote_len,
 
     /* Reconstruct quote body hash */
     body_size = header->signature_offset;
+    (void)body_size;
     sha3_256_init(&hash_ctx);
     sha3_update(&hash_ctx, quote, sizeof(pqc_quote_header_t));
     sha3_update(&hash_ctx,

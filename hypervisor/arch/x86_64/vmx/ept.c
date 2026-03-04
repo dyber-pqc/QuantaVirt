@@ -79,7 +79,7 @@ int ept_create_context(struct vm *vm)
     
     vm->memory.ept_root = ctx;
     
-    pr_debug("EPT: Created context for VM %u, EPTP=0x%016llx\n",
+    pr_debug("EPT: Created context for VM %u, EPTP=0x%016lx\n",
              vm->vmid, ctx->eptp);
     
     return 0;
@@ -193,8 +193,10 @@ int ept_handle_violation(struct vcpu *vcpu)
     
     gpa = vmcs_read64(VMCS_RO_GUEST_PHYSICAL_ADDRESS);
     qual = vmcs_readl(VMCS_RO_EXIT_QUALIFICATION);
-    
-    pr_debug("EPT violation: GPA=0x%llx qual=0x%llx\n", gpa, qual);
+
+    pr_debug("EPT violation: GPA=0x%lx qual=0x%lx\n", gpa, qual);
+    (void)gpa;
+    (void)qual;
     
     /* TODO: Handle page fault, allocate backing page */
     
@@ -206,7 +208,7 @@ int ept_handle_misconfig(struct vcpu *vcpu)
 {
     uint64_t gpa = vmcs_read64(VMCS_RO_GUEST_PHYSICAL_ADDRESS);
     
-    pr_err("EPT misconfiguration at GPA=0x%llx\n", gpa);
+    pr_err("EPT misconfiguration at GPA=0x%lx\n", gpa);
     
     return -EFAULT;
 }

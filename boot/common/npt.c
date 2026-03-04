@@ -53,7 +53,7 @@ static npt_table_t *npt_alloc_table(npt_context_t *ctx)
 static void npt_free_table(npt_table_t *table)
 {
     if (table) {
-        page_free((uint64_t)table);
+        page_free(table);
     }
 }
 
@@ -212,7 +212,7 @@ void npt_destroy_context(npt_context_t *ctx)
     /* Free guest memory if allocated */
     if (ctx->guest_memory_base && ctx->guest_memory_size) {
         uint32_t pages = (uint32_t)(ctx->guest_memory_size / NPT_PAGE_SIZE_4K);
-        page_free_contiguous(ctx->guest_memory_base, pages);
+        page_free_contiguous((void *)(uintptr_t)ctx->guest_memory_base, pages);
     }
     
     kfree(ctx);
@@ -583,7 +583,7 @@ int npt_setup_identity_map(npt_context_t *ctx)
     ret = npt_map_range(ctx, 0, hpa, ctx->guest_memory_size, NPT_RW);
     if (ret < 0) {
         kprintf("NPT: Failed to map guest memory range\n");
-        page_free_contiguous(hpa, pages_needed);
+        page_free_contiguous((void *)(uintptr_t)hpa, pages_needed);
         ctx->guest_memory_base = 0;
         return ret;
     }

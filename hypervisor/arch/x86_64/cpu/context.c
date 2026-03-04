@@ -574,7 +574,7 @@ int context_init(cpu_context_t *ctx, uint32_t vcpu_id,
     ctx->saved       = false;
     ctx->switch_count = 0;
 
-    pr_debug("context: initialized context for vcpu %u (rip=0x%llx)\n",
+    pr_debug("context: initialized context for vcpu %u (rip=0x%lx)\n",
              vcpu_id, entry_rip);
 
     return 0;
@@ -932,72 +932,72 @@ void context_dump(const cpu_context_t *ctx)
     }
 
     pr_info("=== CPU Context Dump (vcpu %u) ===\n", ctx->vcpu_id);
-    pr_info("  State: init=%d saved=%d switches=%llu\n",
+    pr_info("  State: init=%d saved=%d switches=%lu\n",
             ctx->initialized, ctx->saved, ctx->switch_count);
 
     /* General-purpose registers */
     pr_info("  GPRs:\n");
-    pr_info("    RAX=%016llx RBX=%016llx RCX=%016llx RDX=%016llx\n",
+    pr_info("    RAX=%016lx RBX=%016lx RCX=%016lx RDX=%016lx\n",
             ctx->rax, ctx->rbx, ctx->rcx, ctx->rdx);
-    pr_info("    RSI=%016llx RDI=%016llx RBP=%016llx RSP=%016llx\n",
+    pr_info("    RSI=%016lx RDI=%016lx RBP=%016lx RSP=%016lx\n",
             ctx->rsi, ctx->rdi, ctx->rbp, ctx->rsp);
-    pr_info("    R8 =%016llx R9 =%016llx R10=%016llx R11=%016llx\n",
+    pr_info("    R8 =%016lx R9 =%016lx R10=%016lx R11=%016lx\n",
             ctx->r8,  ctx->r9,  ctx->r10, ctx->r11);
-    pr_info("    R12=%016llx R13=%016llx R14=%016llx R15=%016llx\n",
+    pr_info("    R12=%016lx R13=%016lx R14=%016lx R15=%016lx\n",
             ctx->r12, ctx->r13, ctx->r14, ctx->r15);
-    pr_info("    RIP=%016llx RFLAGS=%016llx\n",
+    pr_info("    RIP=%016lx RFLAGS=%016lx\n",
             ctx->rip, ctx->rflags);
 
     /* Control registers */
     pr_info("  Control Registers:\n");
-    pr_info("    CR0=%016llx CR2=%016llx CR3=%016llx CR4=%016llx\n",
+    pr_info("    CR0=%016lx CR2=%016lx CR3=%016lx CR4=%016lx\n",
             ctx->cr0, ctx->cr2, ctx->cr3, ctx->cr4);
-    pr_info("    CR8=%016llx EFER=%016llx\n",
+    pr_info("    CR8=%016lx EFER=%016lx\n",
             ctx->cr8, ctx->efer);
 
     /* Segment registers */
     pr_info("  Segments:\n");
-    pr_info("    CS:  sel=%04x base=%016llx limit=%08x access=%08x\n",
+    pr_info("    CS:  sel=%04x base=%016lx limit=%08x access=%08x\n",
             ctx->cs.selector, ctx->cs.base, ctx->cs.limit, ctx->cs.access);
-    pr_info("    DS:  sel=%04x base=%016llx limit=%08x access=%08x\n",
+    pr_info("    DS:  sel=%04x base=%016lx limit=%08x access=%08x\n",
             ctx->ds.selector, ctx->ds.base, ctx->ds.limit, ctx->ds.access);
-    pr_info("    SS:  sel=%04x base=%016llx limit=%08x access=%08x\n",
+    pr_info("    SS:  sel=%04x base=%016lx limit=%08x access=%08x\n",
             ctx->ss.selector, ctx->ss.base, ctx->ss.limit, ctx->ss.access);
-    pr_info("    ES:  sel=%04x base=%016llx limit=%08x access=%08x\n",
+    pr_info("    ES:  sel=%04x base=%016lx limit=%08x access=%08x\n",
             ctx->es.selector, ctx->es.base, ctx->es.limit, ctx->es.access);
-    pr_info("    FS:  sel=%04x base=%016llx limit=%08x access=%08x\n",
+    pr_info("    FS:  sel=%04x base=%016lx limit=%08x access=%08x\n",
             ctx->fs.selector, ctx->fs.base, ctx->fs.limit, ctx->fs.access);
-    pr_info("    GS:  sel=%04x base=%016llx limit=%08x access=%08x\n",
+    pr_info("    GS:  sel=%04x base=%016lx limit=%08x access=%08x\n",
             ctx->gs.selector, ctx->gs.base, ctx->gs.limit, ctx->gs.access);
-    pr_info("    TR:  sel=%04x base=%016llx limit=%08x access=%08x\n",
+    pr_info("    TR:  sel=%04x base=%016lx limit=%08x access=%08x\n",
             ctx->tr.selector, ctx->tr.base, ctx->tr.limit, ctx->tr.access);
-    pr_info("    LDTR:sel=%04x base=%016llx limit=%08x access=%08x\n",
+    pr_info("    LDTR:sel=%04x base=%016lx limit=%08x access=%08x\n",
             ctx->ldtr.selector, ctx->ldtr.base, ctx->ldtr.limit,
             ctx->ldtr.access);
 
     /* Descriptor tables */
     pr_info("  Descriptor Tables:\n");
-    pr_info("    GDTR: base=%016llx limit=%08x\n",
+    pr_info("    GDTR: base=%016lx limit=%08x\n",
             ctx->gdtr_base, ctx->gdtr_limit);
-    pr_info("    IDTR: base=%016llx limit=%08x\n",
+    pr_info("    IDTR: base=%016lx limit=%08x\n",
             ctx->idtr_base, ctx->idtr_limit);
 
     /* Debug registers */
     pr_info("  Debug Registers:\n");
-    pr_info("    DR0=%016llx DR1=%016llx DR2=%016llx DR3=%016llx\n",
+    pr_info("    DR0=%016lx DR1=%016lx DR2=%016lx DR3=%016lx\n",
             ctx->dr0, ctx->dr1, ctx->dr2, ctx->dr3);
-    pr_info("    DR6=%016llx DR7=%016llx\n",
+    pr_info("    DR6=%016lx DR7=%016lx\n",
             ctx->dr6, ctx->dr7);
 
     /* Key MSRs */
     pr_info("  MSRs:\n");
-    pr_info("    STAR=%016llx LSTAR=%016llx CSTAR=%016llx\n",
+    pr_info("    STAR=%016lx LSTAR=%016lx CSTAR=%016lx\n",
             ctx->star, ctx->lstar, ctx->cstar);
-    pr_info("    SFMASK=%016llx KernGSBase=%016llx\n",
+    pr_info("    SFMASK=%016lx KernGSBase=%016lx\n",
             ctx->sfmask, ctx->kernel_gs_base);
-    pr_info("    SYSENTER_CS=%016llx ESP=%016llx EIP=%016llx\n",
+    pr_info("    SYSENTER_CS=%016lx ESP=%016lx EIP=%016lx\n",
             ctx->sysenter_cs, ctx->sysenter_esp, ctx->sysenter_eip);
-    pr_info("    PAT=%016llx TSC_AUX=%016llx\n",
+    pr_info("    PAT=%016lx TSC_AUX=%016lx\n",
             ctx->pat, ctx->tsc_aux);
 
     /* FPU state */
@@ -1009,7 +1009,7 @@ void context_dump(const cpu_context_t *ctx)
     if (ctx->nr_msr_entries > 0) {
         pr_info("  Extra MSRs (%u):\n", ctx->nr_msr_entries);
         for (i = 0; i < ctx->nr_msr_entries; i++) {
-            pr_info("    [%u] MSR 0x%08x = 0x%016llx\n",
+            pr_info("    [%u] MSR 0x%08x = 0x%016lx\n",
                     i, ctx->msr_entries[i].index,
                     ctx->msr_entries[i].value);
         }

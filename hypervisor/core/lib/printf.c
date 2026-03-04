@@ -5,7 +5,7 @@
  * QuantaVirt Hypervisor - Formatted Output (printf family)
  *
  * Minimal printf implementation for kernel-mode logging. Supports
- * %d, %u, %x, %X, %p, %s, %c, %ld, %lu, %lx, %lld, %llu, %llx,
+ * %d, %u, %x, %X, %p, %s, %c, %ld, %lu, %lx, %ld, %lu, %lx,
  * and width/zero-padding modifiers.
  */
 

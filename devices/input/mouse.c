@@ -149,6 +149,9 @@ typedef struct ps2_mouse {
     
 } ps2_mouse_t;
 
+/* Forward declaration for ps2_mouse_reset (defined later in this file) */
+void ps2_mouse_reset(ps2_mouse_t *mouse);
+
 /* ===========================================================================
  * Helper Functions
  * ===========================================================================
@@ -495,7 +498,7 @@ void ps2_mouse_destroy(ps2_mouse_t *mouse)
 {
     if (!mouse) return;
     
-    pr_info("mouse: Destroyed (packets=%llu cmds=%llu)\n",
+    pr_info("mouse: Destroyed (packets=%lu cmds=%lu)\n",
             mouse->packets, mouse->commands);
     
     kfree(mouse);

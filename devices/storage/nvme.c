@@ -568,7 +568,7 @@ static void nvme_admin_identify(nvme_state_t *s, nvme_sqe_t *sqe) {
 
     switch (cns) {
     case NVME_ID_CNS_NS:
-        if (nsid == 0 || nsid > s->num_namespaces) {
+        if (nsid == 0 || nsid > (uint32_t)s->num_namespaces) {
             nvme_complete_cmd(s, &s->sq[0], sqe->cid,
                               (NVME_SCT_GENERIC << 8) | NVME_SC_INVALID_NS, 0);
             return;
@@ -743,7 +743,7 @@ static void nvme_io_read(nvme_state_t *s, nvme_queue_t *sq, nvme_sqe_t *sqe) {
     uint64_t slba = sqe->cdw10 | ((uint64_t)sqe->cdw11 << 32);
     uint16_t nlb = (sqe->cdw12 & 0xFFFF) + 1;
 
-    if (nsid == 0 || nsid > s->num_namespaces) {
+    if (nsid == 0 || nsid > (uint32_t)s->num_namespaces) {
         nvme_complete_cmd(s, sq, sqe->cid,
                           (NVME_SCT_GENERIC << 8) | NVME_SC_INVALID_NS, 0);
         return;
@@ -775,7 +775,7 @@ static void nvme_io_write(nvme_state_t *s, nvme_queue_t *sq, nvme_sqe_t *sqe) {
     uint64_t slba = sqe->cdw10 | ((uint64_t)sqe->cdw11 << 32);
     uint16_t nlb = (sqe->cdw12 & 0xFFFF) + 1;
 
-    if (nsid == 0 || nsid > s->num_namespaces) {
+    if (nsid == 0 || nsid > (uint32_t)s->num_namespaces) {
         nvme_complete_cmd(s, sq, sqe->cid,
                           (NVME_SCT_GENERIC << 8) | NVME_SC_INVALID_NS, 0);
         return;
@@ -805,7 +805,7 @@ static void nvme_io_write(nvme_state_t *s, nvme_queue_t *sq, nvme_sqe_t *sqe) {
 static void nvme_io_flush(nvme_state_t *s, nvme_queue_t *sq, nvme_sqe_t *sqe) {
     uint32_t nsid = sqe->nsid;
 
-    if (nsid == 0 || nsid > s->num_namespaces) {
+    if (nsid == 0 || nsid > (uint32_t)s->num_namespaces) {
         nvme_complete_cmd(s, sq, sqe->cid,
                           (NVME_SCT_GENERIC << 8) | NVME_SC_INVALID_NS, 0);
         return;
@@ -1064,7 +1064,7 @@ int nvme_attach_namespace(nvme_state_t *s, int nsid, blk_backend_t *backend) {
 
     s->num_namespaces = nsid;
 
-    pr_info("nvme: Attached namespace %d (size=%llu blocks)\n", nsid, ns->size);
+    pr_info("nvme: Attached namespace %d (size=%lu blocks)\n", nsid, ns->size);
     return 0;
 }
 

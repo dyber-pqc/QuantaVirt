@@ -273,10 +273,10 @@ int page_alloc_init(multiboot2_tag_mmap_t *mmap)
     g_page_alloc.total_pages = g_page_alloc.highest_pfn;
     g_page_alloc.bitmap_size = (g_page_alloc.total_pages + 7) / 8;
     
-    kprintf("[PAGE_ALLOC] Memory range: 0 - 0x%llx (%llu MB)\n", 
+    kprintf("[PAGE_ALLOC] Memory range: 0 - 0x%lx (%lu MB)\n", 
             highest_addr, highest_addr / (1024 * 1024));
-    kprintf("[PAGE_ALLOC] Total pages: %llu\n", g_page_alloc.total_pages);
-    kprintf("[PAGE_ALLOC] Bitmap size: %llu bytes\n", g_page_alloc.bitmap_size);
+    kprintf("[PAGE_ALLOC] Total pages: %lu\n", g_page_alloc.total_pages);
+    kprintf("[PAGE_ALLOC] Bitmap size: %lu bytes\n", g_page_alloc.bitmap_size);
     
     /* Allocate bitmap from early heap */
     g_page_alloc.bitmap = early_alloc_aligned(g_page_alloc.bitmap_size, PAGE_SIZE);
@@ -320,7 +320,7 @@ int page_alloc_init(multiboot2_tag_mmap_t *mmap)
                 g_page_alloc.stats.reserved_pages--;
             }
             
-            kprintf("[PAGE_ALLOC] Usable: 0x%llx - 0x%llx (%llu pages)\n",
+            kprintf("[PAGE_ALLOC] Usable: 0x%lx - 0x%lx (%lu pages)\n",
                     start, end, end_pfn - start_pfn);
         }
     }
@@ -329,7 +329,7 @@ int page_alloc_init(multiboot2_tag_mmap_t *mmap)
     uint64_t kernel_start = (uint64_t)__kernel_start;
     uint64_t kernel_end = (uint64_t)__kernel_end;
     
-    kprintf("[PAGE_ALLOC] Reserving kernel: 0x%llx - 0x%llx\n", 
+    kprintf("[PAGE_ALLOC] Reserving kernel: 0x%lx - 0x%lx\n", 
             kernel_start, kernel_end);
     page_reserve_range(kernel_start, kernel_end);
     
@@ -337,7 +337,7 @@ int page_alloc_init(multiboot2_tag_mmap_t *mmap)
     uint64_t bitmap_start = (uint64_t)g_page_alloc.bitmap;
     uint64_t bitmap_end = bitmap_start + g_page_alloc.bitmap_size;
     
-    kprintf("[PAGE_ALLOC] Reserving bitmap: 0x%llx - 0x%llx\n",
+    kprintf("[PAGE_ALLOC] Reserving bitmap: 0x%lx - 0x%lx\n",
             bitmap_start, bitmap_end);
     page_reserve_range(bitmap_start, bitmap_end);
     
@@ -350,9 +350,9 @@ int page_alloc_init(multiboot2_tag_mmap_t *mmap)
     g_page_alloc.initialized = true;
     
     kprintf("[PAGE_ALLOC] Initialization complete\n");
-    kprintf("[PAGE_ALLOC] Free pages: %llu (%llu MB)\n",
+    kprintf("[PAGE_ALLOC] Free pages: %lu (%llu MB)\n",
             g_page_alloc.stats.free_pages,
-            (g_page_alloc.stats.free_pages * PAGE_SIZE) / (1024 * 1024));
+            (unsigned long long)(g_page_alloc.stats.free_pages * PAGE_SIZE) / (1024 * 1024));
     
     return 0;
 }
@@ -548,42 +548,44 @@ uint64_t page_alloc_aligned(uint64_t count, uint64_t align_pages)
 /**
  * Free a single physical page
  */
-void page_free(uint64_t addr)
+void page_free(void *addr)
 {
-    if (!g_page_alloc.initialized || addr == 0)
+    uint64_t phys = (uint64_t)(uintptr_t)addr;
+    if (!g_page_alloc.initialized || phys == 0)
         return;
-    
-    uint64_t pfn = ADDR_TO_PFN(addr);
+
+    uint64_t pfn = ADDR_TO_PFN(phys);
     
     if (pfn >= g_page_alloc.total_pages) {
-        kprintf("[PAGE_ALLOC] Warning: Freeing invalid address 0x%llx\n", addr);
+        kprintf("[PAGE_ALLOC] Warning: Freeing invalid address 0x%lx\n", phys);
         return;
     }
-    
+
     if (!bitmap_test(pfn)) {
-        kprintf("[PAGE_ALLOC] Warning: Double-free of page at 0x%llx\n", addr);
+        kprintf("[PAGE_ALLOC] Warning: Double-free of page at 0x%lx\n", phys);
         return;
     }
-    
+
     bitmap_clear(pfn);
     g_page_alloc.stats.free_pages++;
     g_page_alloc.stats.allocated_pages--;
     g_page_alloc.stats.free_calls++;
-    
+
     /* Update zone stats */
-    int zone = get_zone_for_addr(addr);
+    int zone = get_zone_for_addr(phys);
     g_page_alloc.zones[zone].free_pages++;
 }
 
 /**
  * Free multiple contiguous physical pages
  */
-void page_free_contiguous(uint64_t addr, uint64_t count)
+void page_free_contiguous(void *addr, size_t count)
 {
-    if (!g_page_alloc.initialized || addr == 0 || count == 0)
+    uint64_t phys = (uint64_t)(uintptr_t)addr;
+    if (!g_page_alloc.initialized || phys == 0 || count == 0)
         return;
-    
-    uint64_t pfn = ADDR_TO_PFN(addr);
+
+    uint64_t pfn = ADDR_TO_PFN(phys);
     
     for (uint64_t i = 0; i < count; i++) {
         if (pfn + i < g_page_alloc.total_pages && bitmap_test(pfn + i)) {
@@ -699,22 +701,22 @@ void page_alloc_dump_stats(void)
     }
     
     kprintf("\n=== Page Allocator Statistics ===\n");
-    kprintf("Total pages:     %llu (%llu MB)\n", 
+    kprintf("Total pages:     %lu (%llu MB)\n",
             g_page_alloc.stats.total_pages,
-            (g_page_alloc.stats.total_pages * PAGE_SIZE) / (1024 * 1024));
-    kprintf("Free pages:      %llu (%llu MB)\n",
+            (unsigned long long)(g_page_alloc.stats.total_pages * PAGE_SIZE) / (1024 * 1024));
+    kprintf("Free pages:      %lu (%llu MB)\n",
             g_page_alloc.stats.free_pages,
-            (g_page_alloc.stats.free_pages * PAGE_SIZE) / (1024 * 1024));
-    kprintf("Allocated pages: %llu (%llu MB)\n",
+            (unsigned long long)(g_page_alloc.stats.free_pages * PAGE_SIZE) / (1024 * 1024));
+    kprintf("Allocated pages: %lu (%llu MB)\n",
             g_page_alloc.stats.allocated_pages,
-            (g_page_alloc.stats.allocated_pages * PAGE_SIZE) / (1024 * 1024));
-    kprintf("Reserved pages:  %llu (%llu MB)\n",
+            (unsigned long long)(g_page_alloc.stats.allocated_pages * PAGE_SIZE) / (1024 * 1024));
+    kprintf("Reserved pages:  %lu (%llu MB)\n",
             g_page_alloc.stats.reserved_pages,
-            (g_page_alloc.stats.reserved_pages * PAGE_SIZE) / (1024 * 1024));
-    kprintf("Peak usage:      %llu pages\n", g_page_alloc.stats.peak_usage);
-    kprintf("Alloc calls:     %llu\n", g_page_alloc.stats.alloc_calls);
-    kprintf("Free calls:      %llu\n", g_page_alloc.stats.free_calls);
-    kprintf("Alloc failures:  %llu\n", g_page_alloc.stats.alloc_failures);
+            (unsigned long long)(g_page_alloc.stats.reserved_pages * PAGE_SIZE) / (1024 * 1024));
+    kprintf("Peak usage:      %lu pages\n", g_page_alloc.stats.peak_usage);
+    kprintf("Alloc calls:     %lu\n", g_page_alloc.stats.alloc_calls);
+    kprintf("Free calls:      %lu\n", g_page_alloc.stats.free_calls);
+    kprintf("Alloc failures:  %lu\n", g_page_alloc.stats.alloc_failures);
 }
 
 /**
@@ -729,7 +731,7 @@ void page_alloc_dump_zones(void)
     kprintf("\n=== Memory Zones ===\n");
     for (int z = 0; z < ZONE_COUNT; z++) {
         memory_zone_t *zone = &g_page_alloc.zones[z];
-        kprintf("Zone %s: PFN %llu-%llu, %llu free / %llu total\n",
+        kprintf("Zone %s: PFN %lu-%lu, %lu free / %lu total\n",
                 zone->name,
                 zone->start_pfn,
                 zone->end_pfn,
@@ -754,7 +756,7 @@ int page_alloc_verify(void)
     }
     
     if (counted_free != g_page_alloc.stats.free_pages) {
-        kprintf("[PAGE_ALLOC] Integrity check failed: counted %llu free, stats say %llu\n",
+        kprintf("[PAGE_ALLOC] Integrity check failed: counted %lu free, stats say %lu\n",
                 counted_free, g_page_alloc.stats.free_pages);
         return -1;
     }

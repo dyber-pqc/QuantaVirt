@@ -35,6 +35,23 @@
 #include <quantavirt/management.h>
 #include <quantavirt/version.h>
 
+/* Forward declarations for subsystem init/shutdown functions */
+extern int confidential_init(void);
+extern int logger_init(void);
+extern int config_init(void);
+extern int api_server_init(void);
+extern int metrics_init(void);
+extern void console_early_init(uint64_t fb_addr, uint32_t width,
+                               uint32_t height, uint32_t pitch);
+extern void api_server_shutdown(void);
+extern void metrics_shutdown(void);
+extern void logger_shutdown(void);
+extern void security_shutdown(void);
+extern void keystore_shutdown(void);
+extern void pqc_shutdown(void);
+extern void quac100_shutdown(void);
+extern void device_subsystem_shutdown(void);
+
 /* ===========================================================================
  * Boot Information
  * ===========================================================================

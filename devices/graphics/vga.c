@@ -193,6 +193,9 @@ typedef struct vga_state {
     
 } vga_state_t;
 
+/* Forward declaration for vga_reset (defined later in this file) */
+void vga_reset(vga_state_t *vga);
+
 /* ===========================================================================
  * Default VGA Palette
  * ===========================================================================
@@ -608,7 +611,7 @@ void vga_destroy(vga_state_t *vga)
 {
     if (!vga) return;
     if (vga->vram) kfree(vga->vram);
-    pr_info("vga: Destroyed (pio=%llu/%llu mmio=%llu/%llu)\n",
+    pr_info("vga: Destroyed (pio=%lu/%lu mmio=%lu/%lu)\n",
             vga->pio_reads, vga->pio_writes, vga->mmio_reads, vga->mmio_writes);
     kfree(vga);
 }

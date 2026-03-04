@@ -54,7 +54,9 @@ typedef struct timer_mgr {
 
 static timer_mgr_t g_timer_mgr;
 
+#ifndef barrier
 #define barrier()       __asm__ volatile("" ::: "memory")
+#endif
 #define cpu_relax()     __asm__ volatile("pause" ::: "memory")
 
 /* External time source */

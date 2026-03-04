@@ -113,7 +113,7 @@ static int svm_alloc_structures(void)
     /* Allocate IOPM (12KB = 3 pages) */
     addr = page_alloc_contiguous(3);
     if (!addr) {
-        page_free(g_svm_state.host_save_pa);
+        page_free((void *)(uintptr_t)g_svm_state.host_save_pa);
         kprintf("SVM: Failed to allocate IOPM\n");
         return -ENOMEM;
     }
@@ -125,8 +125,8 @@ static int svm_alloc_structures(void)
     /* Allocate MSRPM (8KB = 2 pages) */
     addr = page_alloc_contiguous(2);
     if (!addr) {
-        page_free(g_svm_state.host_save_pa);
-        page_free_contiguous((uint64_t)g_svm_state.iopm, 3);
+        page_free((void *)(uintptr_t)g_svm_state.host_save_pa);
+        page_free_contiguous(g_svm_state.iopm, 3);
         kprintf("SVM: Failed to allocate MSRPM\n");
         return -ENOMEM;
     }
@@ -313,9 +313,9 @@ int svm_init(void)
     ret = svm_enable_hardware();
     if (ret < 0) {
         /* Clean up on failure */
-        page_free(g_svm_state.host_save_pa);
-        page_free_contiguous(g_svm_state.iopm_pa, 3);
-        page_free_contiguous(g_svm_state.msrpm_pa, 2);
+        page_free((void *)(uintptr_t)g_svm_state.host_save_pa);
+        page_free_contiguous((void *)(uintptr_t)g_svm_state.iopm_pa, 3);
+        page_free_contiguous((void *)(uintptr_t)g_svm_state.msrpm_pa, 2);
         return ret;
     }
 
@@ -342,13 +342,13 @@ void svm_shutdown(void)
 
     /* Free allocated memory */
     if (g_svm_state.host_save_pa) {
-        page_free(g_svm_state.host_save_pa);
+        page_free((void *)(uintptr_t)g_svm_state.host_save_pa);
     }
     if (g_svm_state.iopm_pa) {
-        page_free_contiguous(g_svm_state.iopm_pa, 3);
+        page_free_contiguous((void *)(uintptr_t)g_svm_state.iopm_pa, 3);
     }
     if (g_svm_state.msrpm_pa) {
-        page_free_contiguous(g_svm_state.msrpm_pa, 2);
+        page_free_contiguous((void *)(uintptr_t)g_svm_state.msrpm_pa, 2);
     }
 
     memset(&g_svm_state, 0, sizeof(g_svm_state));
@@ -425,7 +425,7 @@ void svm_vcpu_destroy(svm_vcpu_t *vcpu)
     }
 
     if (vcpu->vmcb_pa) {
-        page_free(vcpu->vmcb_pa);
+        page_free((void *)(uintptr_t)vcpu->vmcb_pa);
         vcpu->vmcb = NULL;
         vcpu->vmcb_pa = 0;
     }

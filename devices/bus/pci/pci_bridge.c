@@ -353,7 +353,7 @@ void pci_bridge_update_pref_window(pci_device_t *dev)
                        (dev->command & PCI_CMD_MEM_SPACE);
     
     if (br->pref_enabled) {
-        pr_debug("pci-bridge: Prefetch window: 0x%llx-0x%llx%s\n",
+        pr_debug("pci-bridge: Prefetch window: 0x%lx-0x%lx%s\n",
                  br->pref_base, br->pref_limit,
                  br->pref_64bit ? " (64-bit)" : "");
     }
@@ -634,7 +634,7 @@ void pci_bridge_dump(pci_device_t *dev)
     }
     
     if (br->pref_enabled) {
-        pr_info("  Pref:  0x%llx-0x%llx%s\n",
+        pr_info("  Pref:  0x%lx-0x%lx%s\n",
                 br->pref_base, br->pref_limit,
                 br->pref_64bit ? " (64-bit)" : "");
     } else {

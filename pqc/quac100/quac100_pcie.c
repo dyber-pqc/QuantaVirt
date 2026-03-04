@@ -15,6 +15,22 @@
 #include <quantavirt/log.h>
 #include "quac100_core.h"
 
+#include <stdio.h>
+
+/* Forward declarations for PCI helper functions */
+extern int pci_enable_device(pci_device_t *dev);
+extern void pci_disable_device(pci_device_t *dev);
+extern void *pci_map_bar(pci_device_t *dev, int bar, size_t size);
+extern void pci_unmap_bar(pci_device_t *dev, int bar);
+extern uint16_t pci_read_config16(pci_device_t *dev, uint32_t offset);
+extern void pci_write_config16(pci_device_t *dev, uint32_t offset, uint16_t val);
+extern uint32_t pci_read_config32(pci_device_t *dev, uint32_t offset);
+extern void pci_write_config32(pci_device_t *dev, uint32_t offset, uint32_t val);
+
+/* Forward declarations for x86 port I/O */
+extern void outl(uint32_t val, uint16_t port);
+extern uint32_t inl(uint16_t port);
+
 /* PCIe configuration space offsets */
 #define PCI_CFG_VENDOR_ID       0x00
 #define PCI_CFG_DEVICE_ID       0x02
@@ -50,7 +66,9 @@
 #define PCI_CAP_PM              0x01
 
 /* BAR type masks */
+#ifndef PCI_BAR_TYPE_MASK
 #define PCI_BAR_TYPE_MASK       0x06
+#endif
 #define PCI_BAR_TYPE_32BIT      0x00
 #define PCI_BAR_TYPE_64BIT      0x04
 #define PCI_BAR_IO_MASK         0x01
@@ -287,7 +305,7 @@ static void quac100_pcie_unmap_bars(struct quac100_device *dev)
         return;
 
     if (dev->mmio) {
-        pci_unmap_bar(dev->pdev, (void *)dev->mmio);
+        pci_unmap_bar(dev->pdev, 0);
         dev->mmio = NULL;
         printf("[QUAC100] BAR0 unmapped\n");
     }

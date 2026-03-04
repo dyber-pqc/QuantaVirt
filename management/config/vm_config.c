@@ -457,7 +457,7 @@ vm_config_t *vm_config_parse(const char *json_str)
 
     root = json_parse(json_str, error_buf, sizeof(error_buf));
     if (!root) {
-        snprintf(cfg->error, sizeof(cfg->error), "JSON parse error: %s",
+        snprintf(cfg->error, sizeof(cfg->error), "JSON parse error: %.237s",
                  error_buf);
         return cfg;
     }

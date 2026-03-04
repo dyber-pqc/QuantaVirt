@@ -25,6 +25,9 @@
 #include <boot/string.h>
 #include <boot/types.h>
 
+/* Forward declaration for snprintf (not in boot/print.h) */
+extern int snprintf(char *buf, size_t size, const char *fmt, ...);
+
 /* ===========================================================================
  * VM Structure
  * ===========================================================================
@@ -340,7 +343,7 @@ int vm_add_memory_region(struct vm *vm, uint64_t gpa, uint64_t size,
 
     /* Allocate host pages */
     /* For now, assume identity mapping - HPA = HVA */
-    hva = page_alloc_contiguous(size / 4096);
+    hva = (void *)(uintptr_t)page_alloc_contiguous(size / 4096);
     if (!hva) {
         serial_print("[VM] ERROR: Failed to allocate host memory\n");
         return -1;

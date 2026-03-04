@@ -428,4 +428,32 @@ void slhdsa_params_192s(slhdsa_params_t *params);
 void slhdsa_params_256f(slhdsa_params_t *params);
 void slhdsa_params_256s(slhdsa_params_t *params);
 
+/* ===========================================================================
+ * Function Declarations - Hash Utilities
+ * ===========================================================================
+ */
+
+/**
+ * Parse FORS message into tree indices
+ */
+void slhdsa_parse_fors_message(uint32_t *indices, const uint8_t *digest,
+                                const slhdsa_params_t *params);
+
+/**
+ * Parse tree and leaf indices from digest
+ */
+void slhdsa_parse_tree_indices(uint64_t *tree_idx, uint32_t *leaf_idx,
+                                const uint8_t *digest,
+                                const slhdsa_params_t *params);
+
+/**
+ * Get digest size for a given parameter set
+ */
+uint32_t slhdsa_digest_size(const slhdsa_params_t *params);
+
+/**
+ * Get FORS signature size for a given parameter set
+ */
+uint32_t slhdsa_fors_sig_bytes(const slhdsa_params_t *params);
+
 #endif /* QUANTAVIRT_PQC_SLHDSA_INTERNAL_H */

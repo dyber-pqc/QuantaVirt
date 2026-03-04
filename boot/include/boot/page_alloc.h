@@ -224,15 +224,15 @@ static inline void *page_alloc_zero(void)
  *
  * @param addr          Physical address of page to free
  */
-void page_free(uint64_t addr);
+void page_free(void *addr);
 
 /**
  * Free multiple contiguous physical pages
- * 
- * @param addr          Physical address of first page
+ *
+ * @param addr          Address of first page
  * @param count         Number of pages to free
  */
-void page_free_contiguous(uint64_t addr, uint64_t count);
+void page_free_contiguous(void *addr, size_t count);
 
 /**
  * Reserve a range of physical pages (mark as allocated)

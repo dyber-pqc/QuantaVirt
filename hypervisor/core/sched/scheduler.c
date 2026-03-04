@@ -108,7 +108,7 @@ int scheduler_init(void)
     }
 
     g_sched.initialized = true;
-    pr_info("scheduler: framework initialized (tick=%llu ms)",
+    pr_info("scheduler: framework initialized (tick=%u ms)",
             SCHED_DEFAULT_SLICE_MS);
     return 0;
 }

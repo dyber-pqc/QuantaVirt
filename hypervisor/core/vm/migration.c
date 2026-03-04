@@ -287,7 +287,7 @@ static void dirty_tracker_destroy(dirty_tracker_t *tracker)
     }
 
     uint64_t bitmap_pages = (tracker->bitmap_size + PAGE_SIZE - 1) / PAGE_SIZE;
-    page_free_contiguous((uint64_t)(uintptr_t)tracker->bitmap, bitmap_pages);
+    page_free_contiguous(tracker->bitmap, bitmap_pages);
 
     tracker->bitmap = NULL;
     tracker->bitmap_size = 0;
@@ -1035,7 +1035,7 @@ int vm_migration_abort(uint32_t vmid, int reason)
     if (ctx->device_state_buf) {
         uint64_t buf_pages = (ctx->device_state_size + PAGE_SIZE - 1) /
                               PAGE_SIZE;
-        page_free_contiguous((uint64_t)(uintptr_t)ctx->device_state_buf,
+        page_free_contiguous(ctx->device_state_buf,
                              buf_pages);
         ctx->device_state_buf = NULL;
         ctx->device_state_size = 0;
@@ -1250,7 +1250,7 @@ int vm_migration_cleanup(uint32_t vmid)
     if (ctx->device_state_buf) {
         uint64_t buf_pages = (ctx->device_state_size + PAGE_SIZE - 1) /
                               PAGE_SIZE;
-        page_free_contiguous((uint64_t)(uintptr_t)ctx->device_state_buf,
+        page_free_contiguous(ctx->device_state_buf,
                              buf_pages);
         ctx->device_state_buf = NULL;
     }

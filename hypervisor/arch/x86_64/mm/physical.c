@@ -409,7 +409,7 @@ int phys_init(const void *e820_map, uint32_t e820_count)
     for (i = 0; i < e820_count; i++) {
         phys_addr_t end = entries[i].base + entries[i].length;
 
-        pr_info("phys: E820 [%2u] 0x%012llx - 0x%012llx  %s\n",
+        pr_info("phys: E820 [%2u] 0x%012lx - 0x%012lx  %s\n",
                 i, entries[i].base, end - 1,
                 e820_type_name(entries[i].type));
 
@@ -418,13 +418,13 @@ int phys_init(const void *e820_map, uint32_t e820_count)
     }
 
     phys_page_count = phys_addr_to_pfn(ALIGN_UP(phys_max_addr, PAGE_SIZE));
-    pr_info("phys: max physical address = 0x%012llx (%llu pages)\n",
+    pr_info("phys: max physical address = 0x%012lx (%lu pages)\n",
             phys_max_addr, phys_page_count);
 
     /* Allocate page frame array from early heap */
     phys_page_array = kzalloc(phys_page_count * sizeof(page_frame_t));
     if (!phys_page_array) {
-        pr_err("phys: failed to allocate page frame array (%llu bytes)\n",
+        pr_err("phys: failed to allocate page frame array (%lu bytes)\n",
                phys_page_count * sizeof(page_frame_t));
         return -ENOMEM;
     }
@@ -499,11 +499,11 @@ int phys_init(const void *e820_map, uint32_t e820_count)
 
     phys_initialized = true;
 
-    pr_info("phys: initialized with %llu usable pages (%llu MB)\n",
-            usable_pages, (usable_pages * PAGE_SIZE) / (1024 * 1024));
+    pr_info("phys: initialized with %lu usable pages (%llu MB)\n",
+            usable_pages, (unsigned long long)(usable_pages * PAGE_SIZE) / (1024 * 1024));
 
     for (i = 0; i < ZONE_COUNT; i++) {
-        pr_info("phys: zone %-6s: total=%llu free=%llu reserved=%llu\n",
+        pr_info("phys: zone %-6s: total=%lu free=%lu reserved=%lu\n",
                 zone_names[i],
                 phys_zones[i].total_pages,
                 phys_zones[i].free_pages,
@@ -566,7 +566,7 @@ void phys_free_page(phys_addr_t addr)
         return;
 
     if (!(phys_page_array[pfn].flags & PF_ALLOCATED)) {
-        pr_warn("phys: double free at PFN %llu (addr 0x%llx)\n", pfn, addr);
+        pr_warn("phys: double free at PFN %lu (addr 0x%lx)\n", pfn, addr);
         return;
     }
 
@@ -668,11 +668,11 @@ void phys_dump_stats(void)
     uint64_t total_free = 0, total_total = 0;
 
     pr_info("phys: memory statistics\n");
-    pr_info("phys: max_addr=0x%012llx page_count=%llu\n",
+    pr_info("phys: max_addr=0x%012lx page_count=%lu\n",
             phys_max_addr, phys_page_count);
 
     for (i = 0; i < ZONE_COUNT; i++) {
-        pr_info("phys: zone %-6s: total=%-8llu free=%-8llu alloc=%-8llu rsv=%-8llu\n",
+        pr_info("phys: zone %-6s: total=%-8lu free=%-8lu alloc=%-8lu rsv=%-8lu\n",
                 zone_names[i],
                 phys_zones[i].total_pages,
                 phys_zones[i].free_pages,
@@ -682,16 +682,16 @@ void phys_dump_stats(void)
         total_total += phys_zones[i].total_pages;
     }
 
-    pr_info("phys: total: %llu pages (%llu MB), free: %llu pages (%llu MB)\n",
-            total_total, (total_total * PAGE_SIZE) / (1024 * 1024),
-            total_free, (total_free * PAGE_SIZE) / (1024 * 1024));
+    pr_info("phys: total: %lu pages (%llu MB), free: %lu pages (%llu MB)\n",
+            total_total, (unsigned long long)(total_total * PAGE_SIZE) / (1024 * 1024),
+            total_free, (unsigned long long)(total_free * PAGE_SIZE) / (1024 * 1024));
 
     /* Buddy allocator state */
     pr_info("phys: buddy allocator:\n");
     for (i = 0; i <= MAX_ORDER; i++) {
         if (buddy_free_count[i] > 0) {
             pr_info("phys:   order %2u (%6llu KB): %u free blocks\n",
-                    i, (PAGE_SIZE << i) / 1024, buddy_free_count[i]);
+                    i, (unsigned long long)(PAGE_SIZE << i) / 1024, buddy_free_count[i]);
         }
     }
 }

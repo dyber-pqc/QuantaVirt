@@ -15,6 +15,20 @@
 #include <quantavirt/log.h>
 #include "quac100_core.h"
 
+#include <stdio.h>
+#include <stdlib.h>
+
+/* Forward declarations for PCI helper functions used by QUAC100 driver */
+extern int pci_enable_device(pci_device_t *dev);
+extern void pci_disable_device(pci_device_t *dev);
+extern void *pci_map_bar(pci_device_t *dev, int bar, size_t size);
+extern void pci_unmap_bar(pci_device_t *dev, int bar);
+extern pci_device_t *pci_find_device(uint16_t vendor, uint16_t device);
+
+/* Forward declarations for spinlock functions */
+extern void spin_lock(spinlock_t *lock);
+extern void spin_unlock(spinlock_t *lock);
+
 /*
  * All PCI IDs, register offsets, control/status bits, capability bits,
  * ring sizes, and struct definitions are provided by quac100_core.h.
@@ -242,7 +256,7 @@ int quac100_probe(pci_device_t *pdev, uint32_t device_id_param)
 err_rings:
     quac100_cleanup_rings(dev);
 err_unmap:
-    pci_unmap_bar(pdev, (void *)dev->mmio);
+    pci_unmap_bar(pdev, 0);
 err_disable:
     pci_disable_device(pdev);
 err_free:
@@ -275,7 +289,7 @@ void quac100_remove(pci_device_t *pdev)
     /* Cleanup resources */
     quac100_cleanup_rings(dev);
     if (dev->mmio)
-        pci_unmap_bar(pdev, (void *)dev->mmio);
+        pci_unmap_bar(pdev, 0);
     pci_disable_device(pdev);
 
     free(dev);

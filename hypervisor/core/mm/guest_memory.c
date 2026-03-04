@@ -328,8 +328,7 @@ static void free_dirty_bitmap(guest_mem_slot_t *slot)
 
     uint64_t bitmap_pages = (slot->dirty_bitmap_size + PAGE_SIZE - 1) /
                              PAGE_SIZE;
-    page_free_contiguous((uint64_t)(uintptr_t)slot->dirty_bitmap,
-                         bitmap_pages);
+    page_free_contiguous(slot->dirty_bitmap, bitmap_pages);
 
     slot->dirty_bitmap = NULL;
     slot->dirty_bitmap_size = 0;

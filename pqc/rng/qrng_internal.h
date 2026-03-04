@@ -402,8 +402,10 @@ extern qrng_internal_ctx_t *g_qrng;
  * ===========================================================================
  */
 
-#ifdef QRNG_DEBUG
+/* debug_printf is used by both QRNG_DBG (conditional) and QRNG_ERR (always) */
 extern void debug_printf(const char *fmt, ...);
+
+#ifdef QRNG_DEBUG
 #define QRNG_DBG(fmt, ...) debug_printf("[QRNG] " fmt "\n", ##__VA_ARGS__)
 #else
 #define QRNG_DBG(fmt, ...) ((void)0)

@@ -318,7 +318,7 @@ void mmio_dispatch_destroy(mmio_dispatch_t *mmio)
         return;
     }
     
-    pr_info("mmio: Destroyed (reads=%llu writes=%llu unhandled_r=%llu unhandled_w=%llu)\n",
+    pr_info("mmio: Destroyed (reads=%lu writes=%lu unhandled_r=%lu unhandled_w=%lu)\n",
             mmio->total_reads, mmio->total_writes,
             mmio->unhandled_reads, mmio->unhandled_writes);
     
@@ -418,7 +418,7 @@ int mmio_register_region(mmio_dispatch_t *mmio, uint64_t base, uint64_t size,
     
     spin_unlock_irqrestore(&mmio->lock, lock_flags);
     
-    pr_debug("mmio: Registered '%s' at 0x%llx-0x%llx (priority %d, flags 0x%x)\n",
+    pr_debug("mmio: Registered '%s' at 0x%lx-0x%lx (priority %d, flags 0x%x)\n",
              name ? name : "unnamed", base, base + size - 1, priority, flags);
     
     return idx;
@@ -480,7 +480,7 @@ void mmio_unregister_region(mmio_dispatch_t *mmio, int region_id)
     /* Remove from interval tree */
     mmio_tree_remove(mmio, region);
     
-    pr_debug("mmio: Unregistered '%s' from 0x%llx-0x%llx\n",
+    pr_debug("mmio: Unregistered '%s' from 0x%lx-0x%lx\n",
              region->name ? region->name : "unnamed",
              region->base, region->base + region->size - 1);
     
@@ -824,20 +824,20 @@ void mmio_dump(mmio_dispatch_t *mmio)
     }
     
     pr_info("MMIO Dispatch State:\n");
-    pr_info("  Total reads:      %llu\n", mmio->total_reads);
-    pr_info("  Total writes:     %llu\n", mmio->total_writes);
-    pr_info("  Unhandled reads:  %llu\n", mmio->unhandled_reads);
-    pr_info("  Unhandled writes: %llu\n", mmio->unhandled_writes);
+    pr_info("  Total reads:      %lu\n", mmio->total_reads);
+    pr_info("  Total writes:     %lu\n", mmio->total_writes);
+    pr_info("  Unhandled reads:  %lu\n", mmio->unhandled_reads);
+    pr_info("  Unhandled writes: %lu\n", mmio->unhandled_writes);
     pr_info("  Regions (%d):\n", mmio->region_count);
     
     for (i = 0; i < mmio->region_count; i++) {
         mmio_region_t *r = &mmio->regions[i];
         if (r->flags & MMIO_REGION_ACTIVE) {
-            pr_info("    [%d] 0x%llx-0x%llx '%s' pri=%d flags=0x%x\n",
+            pr_info("    [%d] 0x%lx-0x%lx '%s' pri=%d flags=0x%x\n",
                     i, r->base, r->base + r->size - 1,
                     r->name ? r->name : "unnamed",
                     r->priority, r->flags);
-            pr_info("        reads=%llu (%llu bytes) writes=%llu (%llu bytes)\n",
+            pr_info("        reads=%lu (%lu bytes) writes=%lu (%lu bytes)\n",
                     r->read_count, r->read_bytes,
                     r->write_count, r->write_bytes);
         }

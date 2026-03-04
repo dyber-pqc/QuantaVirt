@@ -752,7 +752,7 @@ void e1000_destroy(e1000_state_t *s) {
     if (!s)
         return;
 
-    pr_info("e1000: Destroyed (tx=%llu rx=%llu)\n", s->tx_packets,
+    pr_info("e1000: Destroyed (tx=%lu rx=%lu)\n", s->tx_packets,
             s->rx_packets);
 
     if (s->tx_buf)

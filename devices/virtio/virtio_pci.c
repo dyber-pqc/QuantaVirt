@@ -666,7 +666,7 @@ void virtio_pci_destroy(virtio_pci_t *pci) {
     if (!pci)
         return;
 
-    pr_info("virtio_pci: Destroyed (common_r=%llu common_w=%llu notify=%llu)\n",
+    pr_info("virtio_pci: Destroyed (common_r=%lu common_w=%lu notify=%lu)\n",
             pci->common_reads, pci->common_writes, pci->notify_writes);
 
     kfree(pci);

@@ -397,7 +397,7 @@ void pci_bus_reset(pci_bus_t *bus)
  */
 pci_device_t *pci_bus_find_device(pci_bus_t *bus, uint8_t devfn)
 {
-    if (!bus || devfn >= PCI_MAX_DEVICES * PCI_MAX_FUNCTIONS) {
+    if (!bus) {
         return NULL;
     }
     return bus->devices[devfn];
@@ -845,9 +845,11 @@ int pci_msi_deliver(pci_device_t *dev, int vector)
     
     address = msi->address;
     data = (msi->data & ~(msi->num_vectors - 1)) | vector;
-    
+
     /* TODO: Deliver via host bridge */
-    pr_debug("pci: MSI delivery addr=0x%llx data=0x%x\n", address, data);
+    pr_debug("pci: MSI delivery addr=0x%lx data=0x%x\n", address, data);
+    (void)address;
+    (void)data;
     
     return 0;
 }
@@ -885,9 +887,11 @@ int pci_msix_deliver(pci_device_t *dev, int vector)
     
     address = msix->table[vector].address;
     data = msix->table[vector].data;
-    
+
     /* TODO: Deliver via host bridge */
-    pr_debug("pci: MSI-X delivery addr=0x%llx data=0x%x\n", address, data);
+    pr_debug("pci: MSI-X delivery addr=0x%lx data=0x%x\n", address, data);
+    (void)address;
+    (void)data;
     
     return 0;
 }
@@ -902,8 +906,7 @@ int pci_msix_deliver(pci_device_t *dev, int vector)
  */
 const char *pci_class_name(uint8_t class_code)
 {
-    if (class_code < sizeof(pci_class_names) / sizeof(pci_class_names[0]) &&
-        pci_class_names[class_code]) {
+    if (pci_class_names[class_code]) {
         return pci_class_names[class_code];
     }
     return "Unknown";
@@ -935,7 +938,7 @@ void pci_device_dump(pci_device_t *dev)
     /* Dump BARs */
     for (i = 0; i < PCI_MAX_BARS; i++) {
         if (dev->bars[i].size > 0) {
-            pr_info("  BAR%d: %016llx size=%llx %s%s\n",
+            pr_info("  BAR%d: %016lx size=%lx %s%s\n",
                     i, dev->bars[i].base, dev->bars[i].size,
                     (dev->bars[i].type & PCI_BAR_TYPE_IO) ? "I/O" : "MEM",
                     dev->bars[i].is_64bit ? " 64-bit" : "");
@@ -961,7 +964,7 @@ void pci_bus_dump(pci_bus_t *bus)
     }
     
     pr_info("PCI Bus %02x: %u devices\n", bus->bus_num, bus->device_count);
-    pr_info("  Config reads: %llu  writes: %llu\n",
+    pr_info("  Config reads: %lu  writes: %lu\n",
             bus->config_reads, bus->config_writes);
     
     for (i = 0; i < PCI_MAX_DEVICES * PCI_MAX_FUNCTIONS; i++) {

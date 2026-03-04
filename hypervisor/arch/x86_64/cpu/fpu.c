@@ -317,7 +317,7 @@ int fpu_init(void)
             g_fpu_config.compact_area_size = g_fpu_config.xsave_area_size;
         }
 
-        pr_info("fpu: XSAVE supported, area_size=%u, mask=0x%llx\n",
+        pr_info("fpu: XSAVE supported, area_size=%u, mask=0x%lx\n",
                 g_fpu_config.xsave_area_size, g_fpu_config.supported_mask);
         pr_info("fpu: XSAVEOPT=%d XSAVEC=%d XSAVES=%d\n",
                 g_fpu_config.use_xsaveopt, g_fpu_config.use_xsavec,
@@ -703,9 +703,9 @@ void fpu_dump_config(void)
     pr_info("  Mode: %s\n",
             g_fpu_config.use_xsave ? "XSAVE" : "FXSAVE (legacy)");
     pr_info("  Area size: %u bytes\n", g_fpu_config.xsave_area_size);
-    pr_info("  Supported mask: 0x%llx\n", g_fpu_config.supported_mask);
-    pr_info("  User mask: 0x%llx\n", g_fpu_config.user_mask);
-    pr_info("  Supervisor mask: 0x%llx\n", g_fpu_config.supervisor_mask);
+    pr_info("  Supported mask: 0x%lx\n", g_fpu_config.supported_mask);
+    pr_info("  User mask: 0x%lx\n", g_fpu_config.user_mask);
+    pr_info("  Supervisor mask: 0x%lx\n", g_fpu_config.supervisor_mask);
     pr_info("  XSAVEOPT: %d  XSAVEC: %d  XSAVES: %d\n",
             g_fpu_config.use_xsaveopt, g_fpu_config.use_xsavec,
             g_fpu_config.use_xsaves);

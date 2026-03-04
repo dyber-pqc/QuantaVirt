@@ -608,7 +608,7 @@ void uart_8250_destroy(uart_8250_state_t *s) {
     if (!s)
         return;
 
-    pr_info("uart: Destroyed (tx=%llu rx=%llu)\n", s->tx_bytes, s->rx_bytes);
+    pr_info("uart: Destroyed (tx=%lu rx=%lu)\n", s->tx_bytes, s->rx_bytes);
     kfree(s);
 }
 

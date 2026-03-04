@@ -22,6 +22,13 @@
 #include <quantavirt/mm.h>
 #include <quantavirt/types.h>
 
+#include <string.h>
+
+/* Forward declarations */
+extern char *kstrdup(const char *s, int flags);
+extern int get_random_bytes(void *buf, size_t len);
+extern int blk_raw_create(const char *path, size_t size, bool encrypted);
+
 /* ===========================================================================
  * Constants
  * ===========================================================================
@@ -360,7 +367,7 @@ static int encrypted_open(blk_backend_t *backend) {
     backend->size = eb->size;
     backend->sector_size = BLK_SECTOR_SIZE;
 
-    pr_info("encrypted: Opened (size=%llu sector=%u cipher=%d hw_accel=%d)\n",
+    pr_info("encrypted: Opened (size=%lu sector=%u cipher=%d hw_accel=%d)\n",
             eb->size, eb->sector_size, eb->crypto.cipher_mode,
             eb->crypto.hw_accel);
 
@@ -675,7 +682,7 @@ int blk_encrypted_create(const char *path, uint64_t size, const char *password,
     memset(master_key, 0, sizeof(master_key));
     memset(derived_key, 0, sizeof(derived_key));
 
-    pr_info("encrypted: Created %s (size=%llu cipher=%d)\n", path, size,
+    pr_info("encrypted: Created %s (size=%lu cipher=%d)\n", path, size,
             cipher_mode);
     return 0;
 }

@@ -77,7 +77,7 @@ static int init_early_heap(multiboot2_tag_mmap_t *mmap)
         return -1;
     }
     
-    kprintf("[INIT] Early heap: 0x%llx - 0x%llx (%llu KB)\n",
+    kprintf("[INIT] Early heap: 0x%lx - 0x%lx (%lu KB)\n",
             early_heap_start, 
             early_heap_start + early_heap_size,
             early_heap_size / 1024);
@@ -278,7 +278,7 @@ static void test_cpu_detection(void)
     
     /* Address sizes for memory management */
     kprintf("\nAddress Space:\n");
-    kprintf("  Physical bits: %u (max %llu GB)\n", 
+    kprintf("  Physical bits: %u (max %llu GB)\n",
             info->phys_addr_bits,
             (1ULL << info->phys_addr_bits) / (1024ULL * 1024 * 1024));
     kprintf("  Virtual bits:  %u\n", info->virt_addr_bits);
@@ -343,7 +343,7 @@ static void test_tss(void)
     kprintf("\nTest 3: GDT Configuration\n");
     gdt_pointer_t gdtp;
     sgdt(&gdtp);
-    kprintf("  GDT base:  0x%016llx\n", gdtp.base);
+    kprintf("  GDT base:  0x%016lx\n", gdtp.base);
     kprintf("  GDT limit: 0x%04x (%u entries)\n", 
             gdtp.limit, (gdtp.limit + 1) / 8);
     kprintf("  Status: %s\n", (gdtp.limit >= 0x37) ? "PASS" : "FAIL");
@@ -355,11 +355,11 @@ static void test_tss(void)
     uint64_t ist2 = tss_get_ist(IST_MACHINE_CHECK);
     uint64_t ist3 = tss_get_ist(IST_NMI);
     
-    kprintf("  IST1 (Double Fault):  0x%016llx - %s\n", 
+    kprintf("  IST1 (Double Fault):  0x%016lx - %s\n", 
             ist1, ist1 ? "CONFIGURED" : "NOT SET");
-    kprintf("  IST2 (Machine Check): 0x%016llx - %s\n", 
+    kprintf("  IST2 (Machine Check): 0x%016lx - %s\n", 
             ist2, ist2 ? "CONFIGURED" : "NOT SET");
-    kprintf("  IST3 (NMI):           0x%016llx - %s\n", 
+    kprintf("  IST3 (NMI):           0x%016lx - %s\n", 
             ist3, ist3 ? "CONFIGURED" : "NOT SET");
     
     bool ist_ok = (ist1 != 0) && (ist2 != 0) && (ist3 != 0);
@@ -367,7 +367,7 @@ static void test_tss(void)
     
     /* Test 5: Verify RSP0 */
     kprintf("\nTest 5: Ring 0 Stack Pointer\n");
-    kprintf("  RSP0: 0x%016llx\n", tss->rsp0);
+    kprintf("  RSP0: 0x%016lx\n", tss->rsp0);
     kprintf("  Status: %s\n", (tss->rsp0 != 0) ? "PASS" : "FAIL");
     
     /* Test 6: Verify IOPB */
@@ -420,8 +420,8 @@ static void page_fault_handler(interrupt_frame_t *frame)
     __asm__ volatile("mov %%cr2, %0" : "=r"(fault_addr));
     
     kprintf("\n!!! PAGE FAULT !!!\n");
-    kprintf("Fault Address: 0x%016llx\n", fault_addr);
-    kprintf("Error Code:    0x%016llx\n", frame->error_code);
+    kprintf("Fault Address: 0x%016lx\n", fault_addr);
+    kprintf("Error Code:    0x%016lx\n", frame->error_code);
     kprintf("  - %s\n", (frame->error_code & PF_PRESENT) ? "Protection violation" : "Page not present");
     kprintf("  - %s access\n", (frame->error_code & PF_WRITE) ? "Write" : "Read");
     kprintf("  - %s mode\n", (frame->error_code & PF_USER) ? "User" : "Supervisor");
@@ -444,7 +444,7 @@ static void page_fault_handler(interrupt_frame_t *frame)
 static void gpf_handler(interrupt_frame_t *frame)
 {
     kprintf("\n!!! GENERAL PROTECTION FAULT !!!\n");
-    kprintf("Error Code: 0x%016llx\n", frame->error_code);
+    kprintf("Error Code: 0x%016lx\n", frame->error_code);
     
     /* Decode the selector error code */
     if (frame->error_code != 0) {
@@ -453,7 +453,7 @@ static void gpf_handler(interrupt_frame_t *frame)
                 ((frame->error_code >> 1) & 3) == 0 ? "GDT" :
                 ((frame->error_code >> 1) & 3) == 1 ? "IDT" :
                 ((frame->error_code >> 1) & 3) == 2 ? "LDT" : "IDT");
-        kprintf("  - Selector Index: %llu\n", (frame->error_code >> 3) & 0x1FFF);
+        kprintf("  - Selector Index: %lu\n", (frame->error_code >> 3) & 0x1FFF);
     }
     
     dump_interrupt_frame(frame);
@@ -568,7 +568,7 @@ static void test_pit(void)
     
     /* Test 2: Verify timer is ticking */
     kprintf("\nTest 2: Timer Tick Verification\n");
-    kprintf("  Initial ticks: %llu\n", pit_get_ticks());
+    kprintf("  Initial ticks: %lu\n", pit_get_ticks());
     
     /* Enable interrupts and wait for ticks */
     kprintf("  Enabling interrupts...\n");
@@ -581,13 +581,13 @@ static void test_pit(void)
     pit_wait_ticks(10);
     
     uint64_t elapsed = pit_get_ticks() - start_ticks;
-    kprintf("\n  Elapsed ticks: %llu\n", elapsed);
+    kprintf("\n  Elapsed ticks: %lu\n", elapsed);
     kprintf("  Status: %s\n", (elapsed >= 10) ? "PASS" : "FAIL");
     
     /* Test 3: Time measurement */
     kprintf("\nTest 3: Time Measurement\n");
-    kprintf("  Uptime: %llu ms\n", pit_get_time_ms());
-    kprintf("  Ticks:  %llu\n", pit_get_ticks());
+    kprintf("  Uptime: %lu ms\n", pit_get_time_ms());
+    kprintf("  Ticks:  %lu\n", pit_get_ticks());
     
     /* Test 4: Wait function accuracy */
     kprintf("\nTest 4: Wait Function Accuracy\n");
@@ -596,7 +596,7 @@ static void test_pit(void)
     pit_wait_ms(500);
     uint64_t after = pit_get_ticks();
     kprintf(" done\n");
-    kprintf("  Ticks elapsed: %llu (expected ~50 at 100Hz)\n", after - before);
+    kprintf("  Ticks elapsed: %lu (expected ~50 at 100Hz)\n", after - before);
     
     /* Disable interrupts */
     interrupts_disable();
@@ -607,8 +607,8 @@ static void test_pit(void)
     
     /* Summary */
     kprintf("\n--- PIT Test Summary ---\n");
-    kprintf("  Total ticks:    %llu\n", pit_get_ticks());
-    kprintf("  Uptime:         %llu ms\n", pit_get_time_ms());
+    kprintf("  Total ticks:    %lu\n", pit_get_ticks());
+    kprintf("  Uptime:         %lu ms\n", pit_get_time_ms());
     kprintf("  Status:         %s\n", 
             (pit_get_ticks() > 0) ? "PASS - Timer working" : "FAIL - No ticks");
 }
@@ -755,7 +755,7 @@ static void test_acpi(void)
     for (uint32_t i = 0; i < info->ioapic_count; i++) {
         const acpi_ioapic_info_t *ioapic = acpi_get_ioapic(i);
         if (ioapic) {
-            kprintf("    IOAPIC %u: ID=%u, Addr=0x%08llx, GSI Base=%u\n",
+            kprintf("    IOAPIC %u: ID=%u, Addr=0x%08lx, GSI Base=%u\n",
                     i, ioapic->id, ioapic->address, ioapic->gsi_base);
         }
     }
@@ -764,7 +764,7 @@ static void test_acpi(void)
     for (uint32_t i = 0; i < info->pcie_config_count; i++) {
         const acpi_pcie_config_t *pcie = acpi_get_pcie_config(i);
         if (pcie) {
-            kprintf("    Config %u: Base=0x%016llx, Seg=%u, Bus %u-%u\n",
+            kprintf("    Config %u: Base=0x%016lx, Seg=%u, Bus %u-%u\n",
                     i, pcie->base_address, pcie->segment,
                     pcie->start_bus, pcie->end_bus);
         }
@@ -789,10 +789,10 @@ static void test_acpi(void)
     
     /* Display important addresses */
     kprintf("\nTest 5: Important Addresses\n");
-    kprintf("  Local APIC: 0x%08llx\n", info->local_apic_addr);
+    kprintf("  Local APIC: 0x%08lx\n", info->local_apic_addr);
     
     if (info->hpet_present) {
-        kprintf("  HPET: 0x%016llx\n", info->hpet_address);
+        kprintf("  HPET: 0x%016lx\n", info->hpet_address);
     } else {
         kprintf("  HPET: Not present\n");
     }
@@ -808,7 +808,7 @@ static void test_acpi(void)
     
     /* Summary */
     kprintf("\n--- ACPI Test Summary ---\n");
-    kprintf("  RSDP:              0x%016llx\n", info->rsdp_addr);
+    kprintf("  RSDP:              0x%016lx\n", info->rsdp_addr);
     kprintf("  Revision:          ACPI %s\n", (info->xsdt_addr != 0) ? "2.0+ (XSDT)" : "1.0 (RSDT)");
     kprintf("  CPUs:              %u detected\n", info->cpu_count);
     kprintf("  I/O APICs:         %u detected\n", info->ioapic_count);
@@ -832,8 +832,8 @@ static void test_page_allocator(void)
     kprintf("\nTest 1: Single page allocation\n");
     uint64_t page1 = page_alloc();
     if (page1) {
-        kprintf("  Allocated page at 0x%llx\n", page1);
-        page_free(page1);
+        kprintf("  Allocated page at 0x%lx\n", page1);
+        page_free((void *)(uintptr_t)page1);
         kprintf("  Freed page\n");
     } else {
         kprintf("  FAILED: Could not allocate page\n");
@@ -844,10 +844,10 @@ static void test_page_allocator(void)
     uint64_t pages[5];
     for (int i = 0; i < 5; i++) {
         pages[i] = page_alloc();
-        kprintf("  Page %d: 0x%llx\n", i, pages[i]);
+        kprintf("  Page %d: 0x%lx\n", i, pages[i]);
     }
     for (int i = 0; i < 5; i++) {
-        page_free(pages[i]);
+        page_free((void *)(uintptr_t)pages[i]);
     }
     kprintf("  Freed all pages\n");
     
@@ -855,8 +855,8 @@ static void test_page_allocator(void)
     kprintf("\nTest 3: Contiguous allocation (16 pages = 64KB)\n");
     uint64_t contig = page_alloc_contiguous(16);
     if (contig) {
-        kprintf("  Allocated 16 contiguous pages at 0x%llx\n", contig);
-        page_free_contiguous(contig, 16);
+        kprintf("  Allocated 16 contiguous pages at 0x%lx\n", contig);
+        page_free_contiguous((void *)(uintptr_t)contig, 16);
         kprintf("  Freed contiguous pages\n");
     } else {
         kprintf("  FAILED: Could not allocate contiguous pages\n");
@@ -866,10 +866,10 @@ static void test_page_allocator(void)
     kprintf("\nTest 4: Aligned allocation (8 pages, 1MB aligned)\n");
     uint64_t aligned = page_alloc_aligned(8, 256);  /* 256 pages = 1MB alignment */
     if (aligned) {
-        kprintf("  Allocated at 0x%llx (1MB aligned: %s)\n", 
+        kprintf("  Allocated at 0x%lx (1MB aligned: %s)\n", 
                 aligned, 
                 (aligned & 0xFFFFF) == 0 ? "YES" : "NO");
-        page_free_contiguous(aligned, 8);
+        page_free_contiguous((void *)(uintptr_t)aligned, 8);
         kprintf("  Freed aligned pages\n");
     } else {
         kprintf("  FAILED: Could not allocate aligned pages\n");
@@ -921,7 +921,7 @@ static void test_heap_allocator(void)
     
     for (int i = 0; i < 10; i++) {
         ptrs[i] = kmalloc(sizes[i]);
-        kprintf("  Alloc %5llu bytes: 0x%p\n", (uint64_t)sizes[i], ptrs[i]);
+        kprintf("  Alloc %5lu bytes: 0x%p\n", (uint64_t)sizes[i], ptrs[i]);
     }
     
     /* Free in reverse order */
@@ -948,7 +948,7 @@ static void test_heap_allocator(void)
     kprintf("\nTest 5: kmalloc_size\n");
     void *ptr4 = kmalloc(100);
     size_t actual_size = kmalloc_size(ptr4);
-    kprintf("  Requested 100, usable size: %llu\n", (uint64_t)actual_size);
+    kprintf("  Requested 100, usable size: %lu\n", (uint64_t)actual_size);
     kfree(ptr4);
     
     /* Test fragmentation and coalescing */
@@ -1003,7 +1003,7 @@ static void test_slab_allocator(void)
     );
     
     if (test_cache) {
-        kprintf("  Created cache 'test-obj' for %llu-byte objects\n",
+        kprintf("  Created cache 'test-obj' for %lu-byte objects\n",
                 (uint64_t)sizeof(test_obj_t));
     } else {
         kprintf("  FAILED: Could not create cache\n");
@@ -1019,7 +1019,7 @@ static void test_slab_allocator(void)
         objs[i] = slab_alloc(test_cache);
         if (objs[i]) {
             objs[i]->id = i;
-            kprintf("  Allocated obj %d at 0x%p, id=%llu\n", 
+            kprintf("  Allocated obj %d at 0x%p, id=%lu\n", 
                     i, objs[i], objs[i]->id);
         } else {
             kprintf("  FAILED: Could not allocate obj %d\n", i);
@@ -1056,7 +1056,7 @@ static void test_slab_allocator(void)
         test_obj_t *new_obj = slab_alloc(test_cache);
         if (new_obj) {
             new_obj->id = 100 + i;
-            kprintf("    New obj at 0x%p, id=%llu\n", new_obj, new_obj->id);
+            kprintf("    New obj at 0x%p, id=%lu\n", new_obj, new_obj->id);
             slab_free(test_cache, new_obj);
         }
     }
@@ -1124,7 +1124,7 @@ static void test_slab_allocator(void)
     kprintf("\nTest 7: Cache shrink\n");
     slab_cache_dump(test_cache);
     uint64_t freed_pages = slab_cache_shrink(test_cache);
-    kprintf("  Shrink freed %llu pages\n", freed_pages);
+    kprintf("  Shrink freed %lu pages\n", freed_pages);
     slab_cache_dump(test_cache);
     
     /* Test 8: Destroy custom cache */
@@ -1420,8 +1420,8 @@ void kernel_main(uint32_t magic, void *mbi)
     kprintf("    - IST support:      OK (DF/MCE/NMI)\n");
     kprintf("  Timer:\n");
     kprintf("    - PIT:              OK (%u Hz)\n", pit_get_frequency());
-    kprintf("    - Total ticks:      %llu\n", pit_get_ticks());
-    kprintf("    - Uptime:           %llu ms\n", pit_get_time_ms());
+    kprintf("    - Total ticks:      %lu\n", pit_get_ticks());
+    kprintf("    - Uptime:           %lu ms\n", pit_get_time_ms());
     
     /* ACPI status */
     kprintf("  ACPI:\n");
@@ -1434,7 +1434,7 @@ void kernel_main(uint32_t magic, void *mbi)
         kprintf("    - I/O APICs:        %u\n", acpi_info->ioapic_count);
         kprintf("    - PCIe configs:     %u\n", acpi_info->pcie_config_count);
         if (acpi_info->hpet_address) {
-            kprintf("    - HPET:             Present (0x%llx)\n", acpi_info->hpet_address);
+            kprintf("    - HPET:             Present (0x%lx)\n", acpi_info->hpet_address);
         }
         if (acpi_info->dmar_present) {
             kprintf("    - Intel VT-d:       Present%s\n",

@@ -5,7 +5,7 @@
 [![Build](https://github.com/dyber-pqc/quantavirt/actions/workflows/build.yml/badge.svg)](https://github.com/dyber-pqc/quantavirt/actions/workflows/build.yml)
 [![Tests](https://github.com/dyber-pqc/quantavirt/actions/workflows/test.yml/badge.svg)](https://github.com/dyber-pqc/quantavirt/actions/workflows/test.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0%20OR%20GPL--2.0-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.0.0.1-orange.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.0.0.2-orange.svg)](CHANGELOG.md)
 
 > **Dyber, Inc.** | [dyber.org](https://dyber.org) | [github.com/dyber-pqc/quantavirt](https://github.com/dyber-pqc/quantavirt)
 
@@ -100,7 +100,7 @@ The QUAC100 PCIe accelerator provides hardware-accelerated PQC operations and tr
 
 ### Build & Test Status
 
-- **Build**: Clean compilation (0 errors, GCC 13.3)
+- **Build**: Clean compilation (0 errors, 0 warnings, GCC 13.3)
 - **Tests**: 24/24 passing (100%)
   - 8 unit tests (80 sub-tests)
   - 5 integration tests (49 sub-tests)
@@ -661,7 +661,7 @@ cd tools/quantavirt-cli && cargo clippy -- -D warnings
 ```bash
 cd packaging/debian
 dpkg-buildpackage -us -uc
-# Output: ../quantavirt_1.0.0.1-1_amd64.deb
+# Output: ../quantavirt_1.0.0.2-1_amd64.deb
 ```
 
 ### RPM (Fedora/RHEL)
@@ -713,7 +713,8 @@ We welcome contributions from the community! Please read our [Contributing Guide
 
 | Version | Target | Key Features |
 |---------|--------|-------------|
-| v1.0.0.1 | **Current** | Core hypervisor, PQC crypto, CLI, full test suite, 24/24 tests passing |
+| v1.0.0.2 | **Current** | Warning-free build (0 errors, 0 warnings), all 24/24 tests passing |
+| v1.0.0.1 | 2026-03-03 | Core hypervisor, PQC crypto, CLI, full test suite, 24/24 tests passing |
 | v1.1.0 | Q2 2026 | ARM64 support, VirtIO-fs, enhanced GUI |
 | v1.2.0 | Q3 2026 | VFIO passthrough, nested virtualization, bare-metal boot image |
 | v1.3.0 | Q4 2026 | Production hardening, FIPS 140-3 validation |

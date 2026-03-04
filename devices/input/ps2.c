@@ -111,6 +111,9 @@ typedef struct ps2_controller {
     uint64_t        cmd_writes;
 } ps2_controller_t;
 
+/* Forward declaration for ps2_reset (defined later in this file) */
+void ps2_reset(ps2_controller_t *ctrl);
+
 static void queue_init(ps2_queue_t *q) { q->head = q->tail = q->count = 0; }
 static bool queue_empty(ps2_queue_t *q) { return q->count == 0; }
 static bool queue_full(ps2_queue_t *q) { return q->count >= PS2_QUEUE_SIZE; }
@@ -314,7 +317,7 @@ ps2_controller_t *ps2_create(void) {
 
 void ps2_destroy(ps2_controller_t *ps2) {
     if (!ps2) return;
-    pr_info("ps2: Destroyed (r=%llu w=%llu cmd=%llu)\n", ps2->data_reads, ps2->data_writes, ps2->cmd_writes);
+    pr_info("ps2: Destroyed (r=%lu w=%lu cmd=%lu)\n", ps2->data_reads, ps2->data_writes, ps2->cmd_writes);
     kfree(ps2);
 }
 

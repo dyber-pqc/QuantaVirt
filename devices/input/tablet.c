@@ -266,6 +266,9 @@ typedef struct usb_tablet {
 
 } usb_tablet_t;
 
+/* Forward declaration for usb_tablet_reset (defined later in this file) */
+void usb_tablet_reset(usb_tablet_t *tablet);
+
 /* ===========================================================================
  * Report Generation
  * ===========================================================================
@@ -403,7 +406,7 @@ void usb_tablet_destroy(usb_tablet_t *tablet) {
     if (!tablet)
         return;
 
-    pr_info("tablet: Destroyed (reports=%llu events=%llu)\n",
+    pr_info("tablet: Destroyed (reports=%lu events=%lu)\n",
             tablet->reports_sent, tablet->events_received);
 
     kfree(tablet);

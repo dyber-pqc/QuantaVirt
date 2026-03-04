@@ -58,7 +58,9 @@ typedef struct eventfd_mgr {
 static eventfd_mgr_t g_eventfd;
 
 #define cpu_relax() __asm__ volatile("pause" ::: "memory")
+#ifndef barrier
 #define barrier()   __asm__ volatile("" ::: "memory")
+#endif
 
 static inline void efd_lock(eventfd_t *efd)
 {
@@ -139,7 +141,7 @@ int eventfd_create(uint64_t initial_value, uint32_t flags)
             efd->in_use = true;
             g_eventfd.count++;
 
-            pr_debug("eventfd: created id=%u (init=%llu flags=0x%x)",
+            pr_debug("eventfd: created id=%u (init=%lu flags=0x%x)",
                      efd->id, initial_value, flags);
             return (int)efd->id;
         }
@@ -292,7 +294,7 @@ int eventfd_bind_ioeventfd(uint32_t id, uint64_t addr, uint32_t len,
 
     efd_unlock(efd);
 
-    pr_debug("eventfd: id=%u bound ioeventfd addr=0x%llx len=%u",
+    pr_debug("eventfd: id=%u bound ioeventfd addr=0x%lx len=%u",
              id, addr, len);
     return 0;
 }

@@ -27,6 +27,11 @@
 #include <boot/types.h>
 #include <boot/cpu.h>
 
+/* BIT64 macro: same as BIT but explicitly for 64-bit shifts */
+#ifndef BIT64
+#define BIT64(n) (1ULL << (n))
+#endif
+
 /* ===========================================================================
  * Control Register Bits
  * ===========================================================================
@@ -67,35 +72,79 @@
  * ===========================================================================
  */
 
+#ifndef MSR_IA32_VMX_BASIC
 #define MSR_IA32_VMX_BASIC              0x480
+#endif
+#ifndef MSR_IA32_VMX_PINBASED_CTLS
 #define MSR_IA32_VMX_PINBASED_CTLS      0x481
+#endif
+#ifndef MSR_IA32_VMX_PROCBASED_CTLS
 #define MSR_IA32_VMX_PROCBASED_CTLS     0x482
+#endif
+#ifndef MSR_IA32_VMX_EXIT_CTLS
 #define MSR_IA32_VMX_EXIT_CTLS          0x483
+#endif
+#ifndef MSR_IA32_VMX_ENTRY_CTLS
 #define MSR_IA32_VMX_ENTRY_CTLS         0x484
+#endif
+#ifndef MSR_IA32_VMX_MISC
 #define MSR_IA32_VMX_MISC               0x485
+#endif
+#ifndef MSR_IA32_VMX_CR0_FIXED0
 #define MSR_IA32_VMX_CR0_FIXED0         0x486
+#endif
+#ifndef MSR_IA32_VMX_CR0_FIXED1
 #define MSR_IA32_VMX_CR0_FIXED1         0x487
+#endif
+#ifndef MSR_IA32_VMX_CR4_FIXED0
 #define MSR_IA32_VMX_CR4_FIXED0         0x488
+#endif
+#ifndef MSR_IA32_VMX_CR4_FIXED1
 #define MSR_IA32_VMX_CR4_FIXED1         0x489
+#endif
+#ifndef MSR_IA32_VMX_VMCS_ENUM
 #define MSR_IA32_VMX_VMCS_ENUM          0x48A
+#endif
+#ifndef MSR_IA32_VMX_PROCBASED_CTLS2
 #define MSR_IA32_VMX_PROCBASED_CTLS2    0x48B
+#endif
+#ifndef MSR_IA32_VMX_EPT_VPID_CAP
 #define MSR_IA32_VMX_EPT_VPID_CAP       0x48C
+#endif
+#ifndef MSR_IA32_VMX_TRUE_PINBASED_CTLS
 #define MSR_IA32_VMX_TRUE_PINBASED_CTLS 0x48D
+#endif
+#ifndef MSR_IA32_VMX_TRUE_PROCBASED_CTLS
 #define MSR_IA32_VMX_TRUE_PROCBASED_CTLS 0x48E
+#endif
+#ifndef MSR_IA32_VMX_TRUE_EXIT_CTLS
 #define MSR_IA32_VMX_TRUE_EXIT_CTLS     0x48F
+#endif
+#ifndef MSR_IA32_VMX_TRUE_ENTRY_CTLS
 #define MSR_IA32_VMX_TRUE_ENTRY_CTLS    0x490
+#endif
+#ifndef MSR_IA32_VMX_VMFUNC
 #define MSR_IA32_VMX_VMFUNC             0x491
+#endif
+#ifndef MSR_IA32_VMX_PROCBASED_CTLS3
 #define MSR_IA32_VMX_PROCBASED_CTLS3    0x492
+#endif
 
 /* IA32_VMX_BASIC MSR fields */
 #define VMX_BASIC_VMCS_REVISION_MASK    0x7FFFFFFF
 #define VMX_BASIC_VMCS_SIZE_SHIFT       32
+#ifndef VMX_BASIC_VMCS_SIZE_MASK
 #define VMX_BASIC_VMCS_SIZE_MASK        (0x1FFFULL << 32)
+#endif
 #define VMX_BASIC_MEM_TYPE_SHIFT        50
+#ifndef VMX_BASIC_MEM_TYPE_MASK
 #define VMX_BASIC_MEM_TYPE_MASK         (0xFULL << 50)
+#endif
 #define VMX_BASIC_DUAL_MON              BIT64(49)
 #define VMX_BASIC_INOUT_INFO            BIT64(54)
+#ifndef VMX_BASIC_TRUE_CTLS
 #define VMX_BASIC_TRUE_CTLS             BIT64(55)
+#endif
 
 /* ===========================================================================
  * Pin-Based VM-Execution Controls (VMCS field 0x4000)

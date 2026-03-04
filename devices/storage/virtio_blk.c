@@ -626,7 +626,7 @@ void virtio_blk_destroy(virtio_blk_state_t *s) {
     if (!s)
         return;
 
-    pr_info("virtio_blk: Destroyed (reads=%llu writes=%llu flushes=%llu)\n",
+    pr_info("virtio_blk: Destroyed (reads=%lu writes=%lu flushes=%lu)\n",
             s->read_ops, s->write_ops, s->flush_ops);
 
     kfree(s);
@@ -670,7 +670,7 @@ int virtio_blk_attach_backend(virtio_blk_state_t *s, blk_backend_t *backend) {
         s->config.write_zeroes_may_unmap = 1;
     }
 
-    pr_info("virtio_blk: Attached backend (capacity=%llu sectors)\n",
+    pr_info("virtio_blk: Attached backend (capacity=%lu sectors)\n",
             s->config.capacity);
 
     return 0;

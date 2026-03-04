@@ -32,6 +32,37 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+/* Forward declarations for spinlock functions */
+extern void spin_lock(spinlock_t *lock);
+extern void spin_unlock(spinlock_t *lock);
+
+/* Forward declarations for random bytes */
+extern int get_random_bytes(void *buf, size_t len);
+
+/* Forward declarations for QUAC100 hardware acceleration */
+extern void *quac100_get_context(void);
+extern int quac100_mlkem_keygen(void *ctx, uint8_t *pk, uint8_t *sk);
+extern int quac100_mlkem_encaps(void *ctx, const uint8_t *pk, uint8_t *ct, uint8_t *ss);
+extern int quac100_mlkem_decaps(void *ctx, const uint8_t *sk, const uint8_t *ct, uint8_t *ss);
+extern int quac100_mldsa_keygen(void *ctx, uint8_t *pk, uint8_t *sk);
+extern int quac100_mldsa_sign(void *ctx, const uint8_t *sk, const uint8_t *msg, size_t msg_len, uint8_t *sig, size_t *sig_len);
+extern int quac100_mldsa_verify(void *ctx, const uint8_t *pk, const uint8_t *msg, size_t msg_len, const uint8_t *sig, size_t sig_len);
+extern int quac100_aes_gcm_encrypt(void *ctx, const uint8_t *key, const uint8_t *iv, const uint8_t *aad, size_t aad_len, const uint8_t *pt, size_t pt_len, uint8_t *ct, uint8_t *tag);
+extern int quac100_aes_gcm_decrypt(void *ctx, const uint8_t *key, const uint8_t *iv, const uint8_t *aad, size_t aad_len, const uint8_t *ct, size_t ct_len, uint8_t *pt, const uint8_t *tag);
+
+/* Forward declarations for software PQC fallback functions */
+extern int mlkem_768_keygen(uint8_t *pk, uint8_t *sk);
+extern int mlkem_768_encaps(const uint8_t *pk, uint8_t *ct, uint8_t *ss);
+extern int mlkem_768_decaps(const uint8_t *sk, const uint8_t *ct, uint8_t *ss);
+extern int mldsa_65_keygen(uint8_t *pk, uint8_t *sk);
+extern int mldsa_65_sign(const uint8_t *sk, const uint8_t *msg, size_t msg_len, uint8_t *sig, size_t *sig_len);
+extern int mldsa_65_verify(const uint8_t *pk, const uint8_t *msg, size_t msg_len, const uint8_t *sig, size_t sig_len);
+
+/* Forward declarations for symmetric crypto */
+extern int aes_gcm_encrypt(const uint8_t *key, const uint8_t *iv, const uint8_t *aad, size_t aad_len, const uint8_t *pt, size_t pt_len, uint8_t *ct, uint8_t *tag);
+extern int aes_gcm_decrypt(const uint8_t *key, const uint8_t *iv, const uint8_t *aad, size_t aad_len, const uint8_t *ct, size_t ct_len, uint8_t *pt, const uint8_t *tag);
+extern int hkdf_sha3_256(const uint8_t *ikm, size_t ikm_len, const uint8_t *info, size_t info_len, uint8_t *okm, size_t okm_len);
+
 /* ===========================================================================
  * Constants
  * ===========================================================================
@@ -404,11 +435,11 @@ static int pqc_decrypt_packet(pqc_tunnel_backend_t *tunnel,
         ret = quac100_aes_gcm_decrypt(tunnel->crypto_ctx, session->keys.rx_key,
                                       hdr->nonce, (uint8_t *)hdr,
                                       sizeof(pqc_tunnel_header_t), ct_data,
-                                      data_len, ct_data + data_len, plaintext);
+                                      data_len, plaintext, ct_data + data_len);
     } else {
         ret = aes_gcm_decrypt(session->keys.rx_key, hdr->nonce, (uint8_t *)hdr,
                               sizeof(pqc_tunnel_header_t), ct_data, data_len,
-                              ct_data + data_len, plaintext);
+                              plaintext, ct_data + data_len);
     }
 
     if (ret != 0) {
@@ -597,7 +628,7 @@ static void pqc_tunnel_cleanup(net_backend_t *backend) {
     memset(&tunnel->session.keys, 0, sizeof(tunnel->session.keys));
 
     pr_info(
-        "pqc_tunnel: Destroyed (encrypted=%llu decrypted=%llu rekeys=%llu)\n",
+        "pqc_tunnel: Destroyed (encrypted=%lu decrypted=%lu rekeys=%lu)\n",
         tunnel->bytes_encrypted, tunnel->bytes_decrypted, tunnel->rekeys);
 
     kfree(tunnel);

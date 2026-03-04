@@ -206,7 +206,7 @@ int ioapic_init(uint8_t id, phys_addr_t phys_addr, uint32_t gsi_base)
     ver = ioapic_read(apic, IOAPIC_REG_VER);
     apic->max_entries = (ver >> 16) & 0xFF;
 
-    pr_info("IOAPIC: id=%u base=0x%016llx gsi_base=%u max_entries=%u ver=0x%02x\n",
+    pr_info("IOAPIC: id=%u base=0x%016lx gsi_base=%u max_entries=%u ver=0x%02x\n",
             id, (uint64_t)phys_addr, gsi_base, apic->max_entries + 1,
             ver & 0xFF);
 
@@ -434,7 +434,7 @@ void ioapic_dump(void)
     for (i = 0; i < ioapic_count; i++) {
         const ioapic_t *apic = &ioapic_table[i];
 
-        pr_debug("IOAPIC %u (id=%u, base=0x%016llx, GSI %u-%u):\n",
+        pr_debug("IOAPIC %u (id=%u, base=0x%016lx, GSI %u-%u):\n",
                  i, apic->id, (uint64_t)apic->phys_base,
                  apic->gsi_base, apic->gsi_base + apic->max_entries);
 

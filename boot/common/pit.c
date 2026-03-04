@@ -313,8 +313,8 @@ void pit_dump_status(void)
     kprintf("Initialized:    %s\n", g_pit.initialized ? "Yes" : "No");
     kprintf("Frequency:      %u Hz\n", g_pit.frequency);
     kprintf("Divisor:        %u\n", g_pit.divisor);
-    kprintf("Total ticks:    %llu\n", g_pit.ticks);
-    kprintf("Uptime:         %llu ms\n", pit_get_time_ms());
+    kprintf("Total ticks:    %lu\n", g_pit.ticks);
+    kprintf("Uptime:         %lu ms\n", pit_get_time_ms());
     kprintf("Current count:  %u\n", pit_read_count());
     kprintf("Callback:       %s\n", g_pit.callback ? "Registered" : "None");
 }
