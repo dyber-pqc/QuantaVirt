@@ -18,6 +18,17 @@
 #include <boot/cpu.h>
 #include <boot/types.h>
 #include <boot/memory.h>
+#include <boot/insn_decode.h>
+#include <boot/device_init.h>
+
+/* PIO dispatch (devices/common/pio.c) */
+extern uint32_t pio_read(void *pio, uint16_t port, int size);
+extern void pio_write(void *pio, uint16_t port, uint32_t val, int size);
+
+/* MMIO dispatch (devices/common/mmio.c) */
+extern uint64_t mmio_read(void *mmio, uint64_t addr, int size);
+extern void mmio_write(void *mmio, uint64_t addr, uint64_t val, int size);
+extern int mmio_find_region(void *mmio, uint64_t addr);
 
 /* ===========================================================================
  * Static Data
@@ -83,20 +94,21 @@ bool vmexit_guest_interruptible(svm_vcpu_t *vcpu)
 vmexit_result_t handle_exit_hlt(svm_vcpu_t *vcpu)
 {
     exit_stats.hlt_exits++;
-    
+
     /* Advance past HLT instruction (1 byte) */
     vmexit_advance_rip(vcpu, 1);
-    
-    /* 
-     * In a real hypervisor, we'd check for pending interrupts and either:
-     * - Resume immediately if interrupt pending
-     * - Block the vCPU until an interrupt arrives
-     * 
-     * For now, we just halt (signal test completion)
-     */
-    kprintf("  [EXIT] HLT at RIP=0x%llx\n", 
+
+    kprintf("  [EXIT] HLT at RIP=0x%llx\n",
             (unsigned long long)(vcpu->vmcb->state.rip - 1));
-    
+
+    /* If an interrupt injection is pending, resume the guest immediately.
+     * The event_inj field will cause the processor to deliver the interrupt
+     * on the next VMRUN before executing the instruction at RIP. */
+    if (vcpu->pending_event) {
+        vcpu->pending_event = false;
+        return VMEXIT_CONTINUE;
+    }
+
     return VMEXIT_HALT;
 }
 
@@ -188,39 +200,15 @@ vmexit_result_t handle_exit_ioio(svm_vcpu_t *vcpu)
             is_string ? " [STR]" : "",
             is_rep ? " [REP]" : "");
     
-    /* Simple I/O emulation for testing */
+    /* Route I/O through PIO dispatch framework */
     if (is_in) {
-        uint32_t value = 0xFFFFFFFF;  /* Default: all bits set (no device) */
-        
-        /* Emulate specific ports */
-        switch (port) {
-            case 0x64:  /* Keyboard controller status */
-                value = 0x00;  /* No keys pending */
-                break;
-            case 0x3DA: /* VGA status register */
-                value = 0x00;  /* Not in retrace */
-                break;
-            case 0xCF8: /* PCI config address */
-            case 0xCFC: /* PCI config data */
-                value = 0xFFFFFFFF;  /* No PCI device */
-                break;
-        }
-        
-        /* Store result based on size */
-        vmcb->state.rax = (vmcb->state.rax & ~((1ULL << (size * 8)) - 1)) | 
-                          (value & ((1ULL << (size * 8)) - 1));
+        uint32_t value = pio_read(NULL, port, size);
+        uint64_t mask = (size < 4) ? ((1ULL << (size * 8)) - 1) : 0xFFFFFFFF;
+        vmcb->state.rax = (vmcb->state.rax & ~mask) | (value & mask);
     } else {
-        /* OUT instruction - just log it */
-        uint32_t value = (uint32_t)(vmcb->state.rax & ((1ULL << (size * 8)) - 1));
-        
-        /* Handle debug port */
-        if (port == 0xE9) {
-            /* Debug port - print character */
-            kprintf("  [GUEST] '%c'\n", (char)value);
-        } else if (port == 0x3F8) {
-            /* COM1 output */
-            kprintf("  [COM1] '%c'\n", (char)value);
-        }
+        uint64_t mask = (size < 4) ? ((1ULL << (size * 8)) - 1) : 0xFFFFFFFF;
+        uint32_t value = (uint32_t)(vmcb->state.rax & mask);
+        pio_write(NULL, port, value, size);
     }
     
     /* Advance past I/O instruction */
@@ -232,7 +220,14 @@ vmexit_result_t handle_exit_ioio(svm_vcpu_t *vcpu)
         /* For simplicity, check if immediate port was used */
         vmexit_advance_rip(vcpu, (vmcb->control.exit_info_2 != 0) ? 2 : 1);
     }
-    
+
+    /* Check if PIO handler requested an interrupt injection */
+    int pending_vec = device_get_pending_irq();
+    if (pending_vec >= 0) {
+        vmcb->control.event_inj = SVM_EVTINJ_INTERRUPT((uint8_t)pending_vec);
+        kprintf("  [IRQ] Injecting vector 0x%x\n", pending_vec);
+    }
+
     return VMEXIT_CONTINUE;
 }
 
@@ -437,16 +432,115 @@ vmexit_result_t handle_exit_exception(svm_vcpu_t *vcpu, uint8_t vector)
 }
 
 /**
+ * Get pointer to an SVM guest register by x86 encoding index.
+ * 0=RAX, 1=RCX, 2=RDX, 3=RBX, 4=RSP, 5=RBP, 6=RSI, 7=RDI, 8-15=R8-R15
+ */
+static uint64_t *svm_get_reg(svm_vcpu_t *vcpu, int reg_idx)
+{
+    switch (reg_idx) {
+    case 0:  return &vcpu->vmcb->state.rax;
+    case 1:  return &vcpu->rcx;
+    case 2:  return &vcpu->rdx;
+    case 3:  return &vcpu->rbx;
+    case 4:  return (uint64_t *)&vcpu->vmcb->state.rsp;
+    case 5:  return &vcpu->rbp;
+    case 6:  return &vcpu->rsi;
+    case 7:  return &vcpu->rdi;
+    case 8:  return &vcpu->r8;
+    case 9:  return &vcpu->r9;
+    case 10: return &vcpu->r10;
+    case 11: return &vcpu->r11;
+    case 12: return &vcpu->r12;
+    case 13: return &vcpu->r13;
+    case 14: return &vcpu->r14;
+    case 15: return &vcpu->r15;
+    default: return NULL;
+    }
+}
+
+/**
+ * Handle MMIO access via NPT fault.
+ * Decodes the faulting instruction, dispatches to MMIO, updates guest state.
+ */
+static vmexit_result_t handle_npf_mmio(svm_vcpu_t *vcpu, uint64_t gpa)
+{
+    vmcb_t *vmcb = vcpu->vmcb;
+
+    /* Read instruction bytes from guest RIP.
+     * Guest code is identity-mapped (GPA == HPA for mapped pages)
+     * and the code page IS mapped in NPT. */
+    uint64_t rip = vmcb->state.rip;
+    const uint8_t *insn = (const uint8_t *)(uintptr_t)rip;
+
+    /* Determine CPU mode from CS attributes */
+    int mode = INSN_MODE_16;
+    uint16_t cs_attrib = vmcb->state.cs.attrib;
+    if (cs_attrib & (1 << 9))        /* L bit — 64-bit */
+        mode = INSN_MODE_64;
+    else if (cs_attrib & (1 << 10))   /* D bit — 32-bit */
+        mode = INSN_MODE_32;
+
+    /* Decode instruction */
+    insn_mmio_decode_t decode;
+    if (insn_decode_mmio(insn, 15, mode, &decode) != 0 || !decode.valid) {
+        kprintf("  [MMIO] Failed to decode instruction at RIP=0x%llx\n",
+                (unsigned long long)rip);
+        return VMEXIT_ERROR;
+    }
+
+    kprintf("  [MMIO] %s size=%d reg=%d at GPA=0x%llx (insn_len=%d)\n",
+            decode.is_write ? "WRITE" : "READ",
+            decode.access_size, decode.reg_index,
+            (unsigned long long)gpa, decode.insn_len);
+
+    if (decode.is_write) {
+        uint64_t val = 0;
+        if (decode.reg_index >= 0) {
+            uint64_t *reg = svm_get_reg(vcpu, decode.reg_index);
+            if (reg) {
+                uint64_t mask = (decode.access_size < 8)
+                    ? ((1ULL << (decode.access_size * 8)) - 1) : ~0ULL;
+                val = *reg & mask;
+            }
+        }
+        mmio_write(NULL, gpa, val, decode.access_size);
+    } else {
+        uint64_t val = mmio_read(NULL, gpa, decode.access_size);
+
+        if (decode.sign_extend && decode.access_size < 8) {
+            int shift = 64 - (decode.access_size * 8);
+            val = (uint64_t)((int64_t)(val << shift) >> shift);
+        }
+
+        uint64_t *reg = svm_get_reg(vcpu, decode.reg_index);
+        if (reg) {
+            int write_size = decode.extend_size ? decode.extend_size : decode.access_size;
+            if (write_size >= 4) {
+                *reg = val & ((write_size >= 8) ? ~0ULL : 0xFFFFFFFFULL);
+            } else {
+                uint64_t mask = (1ULL << (write_size * 8)) - 1;
+                *reg = (*reg & ~mask) | (val & mask);
+            }
+        }
+    }
+
+    /* Advance RIP past the decoded instruction */
+    vmcb->state.rip += decode.insn_len;
+
+    return VMEXIT_CONTINUE;
+}
+
+/**
  * Handle nested page fault
  */
 vmexit_result_t handle_exit_npf(svm_vcpu_t *vcpu)
 {
     vmcb_t *vmcb = vcpu->vmcb;
     exit_stats.npf_exits++;
-    
+
     uint64_t error = vmcb->control.exit_info_1;
     uint64_t gpa = vmcb->control.exit_info_2;
-    
+
     kprintf("  [EXIT] Nested Page Fault at GPA=0x%llx\n",
             (unsigned long long)gpa);
     kprintf("         Error: P=%d W=%d U=%d RSVD=%d ID=%d\n",
@@ -455,28 +549,29 @@ vmexit_result_t handle_exit_npf(svm_vcpu_t *vcpu)
             (int)((error >> 2) & 1),
             (int)((error >> 3) & 1),
             (int)((error >> 4) & 1));
-    
+
     /* If vCPU has NPT context, try to handle the fault */
     if (vcpu->npt && vcpu->use_npt) {
         npt_fault_info_t fault;
         int ret;
-        
+
         /* Parse fault information */
         npt_parse_fault(error, gpa, &fault);
-        
+
         /* Try to handle the fault (map page on demand) */
         ret = npt_handle_fault(vcpu->npt, &fault);
         if (ret == 0) {
-            /* Page mapped, resume guest */
             kprintf("  [NPF] Page mapped, resuming guest\n");
             return VMEXIT_CONTINUE;
         }
-        
-        kprintf("  [NPF] Failed to handle fault: %d\n", ret);
+
+        /* NPT mapping failed — try MMIO dispatch */
+        kprintf("  [NPF] Page mapping failed, trying MMIO dispatch\n");
+        return handle_npf_mmio(vcpu, gpa);
     } else {
         kprintf("  [NPF] No NPT context for vCPU\n");
     }
-    
+
     return VMEXIT_ERROR;
 }
 

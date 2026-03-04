@@ -231,34 +231,40 @@ check_long_mode:
 
 ; ============================================================================
 ; setup_page_tables - Setup 4-level page tables for long mode
-; Identity maps first 2GB using 2MB pages
+; Identity maps first 2GB + 3-4GB range using 2MB pages
+; The 3-4GB range is needed for APIC MMIO (0xFEC00000, 0xFEE00000)
 ; ============================================================================
 setup_page_tables:
     push    eax
     push    ecx
     push    edi
-    
-    ; Clear all page table memory (16KB total)
+
+    ; Clear all page table memory (20KB total = 5 page tables)
     mov     edi, pml4_table
     xor     eax, eax
-    mov     ecx, 4096               ; 16KB / 4 = 4096 dwords
+    mov     ecx, 5120               ; 20KB / 4 = 5120 dwords
     rep     stosd
-    
+
     ; PML4[0] -> PDPT (Present + Writable)
     mov     eax, pdpt_table
     or      eax, 0x03               ; Present + Writable
     mov     [pml4_table], eax
-    
+
     ; PDPT[0] -> PD (Present + Writable)
     mov     eax, pd_table
     or      eax, 0x03               ; Present + Writable
     mov     [pdpt_table], eax
-    
+
     ; PDPT[1] -> PD2 for second GB (Present + Writable)
     mov     eax, pd_table2
     or      eax, 0x03
     mov     [pdpt_table + 8], eax
-    
+
+    ; PDPT[3] -> PD3 for fourth GB (3-4GB, APIC MMIO region)
+    mov     eax, pd_table3
+    or      eax, 0x03
+    mov     [pdpt_table + 24], eax
+
     ; Setup PD entries for first 1GB (512 x 2MB pages)
     mov     edi, pd_table
     mov     eax, 0x83               ; Present + Writable + 2MB page (PS bit)
@@ -270,7 +276,7 @@ setup_page_tables:
     add     edi, 8
     dec     ecx
     jnz     .pd_loop1
-    
+
     ; Setup PD2 entries for second 1GB
     mov     edi, pd_table2
     mov     eax, 0x40000083         ; 1GB offset + Present + Writable + 2MB
@@ -282,7 +288,20 @@ setup_page_tables:
     add     edi, 8
     dec     ecx
     jnz     .pd_loop2
-    
+
+    ; Setup PD3 entries for fourth GB (3-4GB)
+    ; Maps 0xC0000000 - 0xFFFFFFFF (covers APIC at 0xFEE00000, IOAPIC at 0xFEC00000)
+    mov     edi, pd_table3
+    mov     eax, 0xC0000083         ; 3GB offset + Present + Writable + 2MB
+    mov     ecx, 512
+.pd_loop3:
+    mov     [edi], eax
+    mov     dword [edi + 4], 0
+    add     eax, 0x200000
+    add     edi, 8
+    dec     ecx
+    jnz     .pd_loop3
+
     pop     edi
     pop     ecx
     pop     eax
@@ -451,6 +470,10 @@ pd_table:
 align 4096
 pd_table2:
     resb 4096                       ; Page Directory (second 1GB)
+
+align 4096
+pd_table3:
+    resb 4096                       ; Page Directory (fourth 1GB: 3-4GB, APIC MMIO)
 
 ; ============================================================================
 ; Note Section - Prevent executable stack warning

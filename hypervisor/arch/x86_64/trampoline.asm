@@ -4,18 +4,21 @@
 ;
 ; Copyright (c) 2024 Dyber, Inc.
 ;
-; This code is copied to a page-aligned address below 1 MiB (typically 0x8000)
-; by the BSP before sending INIT-SIPI-SIPI. Each AP wakes in 16-bit real mode
-; at the trampoline address and must transition through:
+; This code is copied to AP_TRAMPOLINE_ADDR (0x8000) by the BSP before
+; sending INIT-SIPI-SIPI. Each AP wakes in 16-bit real mode at the
+; trampoline address and must transition through:
 ;
 ;   Real mode (16-bit) -> Protected mode (32-bit) -> Long mode (64-bit)
 ;
-; The BSP fills in ap_page_table and ap_stack_ptr before issuing the SIPI.
+; The BSP patches ap_page_table and ap_stack_ptr before issuing the SIPI.
+;
+; All data references use absolute addresses (TRAMP_BASE + offset) to be
+; correct after the trampoline is copied from its link address to 0x8000.
 ;
 ; Reference: Intel SDM Volume 3A, Chapter 8 - Multiple-Processor Management
 
 ; ===========================================================================
-; External Symbols (resolved at link time, patched by BSP on copy)
+; External Symbols
 ; ===========================================================================
 
 extern smp_ap_entry             ; C entry point for APs
@@ -26,6 +29,9 @@ extern smp_ap_entry             ; C entry point for APs
 
 KERNEL_CS64         equ 0x08    ; 64-bit code segment in final GDT
 KERNEL_DS64         equ 0x10    ; 64-bit data segment in final GDT
+
+; Physical address where trampoline is copied (must be below 1MB, page-aligned)
+TRAMP_BASE          equ 0x8000
 
 ; CR0 bits
 CR0_PE              equ (1 << 0)    ; Protected Mode Enable
@@ -39,7 +45,6 @@ CR4_OSXMMEXCPT      equ (1 << 10)   ; SSE exception support
 ; EFER MSR
 MSR_EFER            equ 0xC0000080
 EFER_LME            equ (1 << 8)    ; Long Mode Enable
-EFER_LMA            equ (1 << 10)   ; Long Mode Active
 EFER_NXE            equ (1 << 11)   ; No-Execute Enable
 
 ; Trampoline GDT selectors (local, temporary)
@@ -48,9 +53,16 @@ TRAMP_DS32          equ 0x10    ; 32-bit data segment
 TRAMP_CS64          equ 0x18    ; 64-bit code segment (temporary)
 
 ; ===========================================================================
+; Helper macros for computing absolute addresses at runtime
+; ===========================================================================
+
+; Compute the absolute physical address of a symbol within the trampoline
+%define TADDR(sym) (TRAMP_BASE + ((sym) - ap_trampoline_start))
+
+; ===========================================================================
 ; 16-bit Real Mode Section
 ;
-; AP wakes here after SIPI. CS:IP = trampoline_base:0000
+; AP wakes here after SIPI. CS:IP = (TRAMP_BASE >> 4):0000
 ; ===========================================================================
 
 section .trampoline progbits alloc exec nowrite
@@ -63,14 +75,14 @@ ap_trampoline_start:
     cli
     cld
 
-    ; Set up real-mode segments
+    ; Set up real-mode segments: DS=0 for flat addressing below 1MB
     xor     ax, ax
     mov     ds, ax
     mov     es, ax
     mov     ss, ax
 
-    ; Load the trampoline GDT
-    lgdt    [tramp_gdt_pointer - ap_trampoline_start]
+    ; Load the trampoline GDT using absolute address (DS=0, flat)
+    lgdt    [TADDR(tramp_gdt_pointer)]
 
     ; Enable Protected Mode (set CR0.PE)
     mov     eax, cr0
@@ -78,7 +90,7 @@ ap_trampoline_start:
     mov     cr0, eax
 
     ; Far jump to flush prefetch queue and enter 32-bit protected mode
-    jmp     TRAMP_CS32:(.protected_mode - ap_trampoline_start)
+    jmp     TRAMP_CS32:TADDR(.protected_mode)
 
 ; ===========================================================================
 ; 32-bit Protected Mode
@@ -87,7 +99,7 @@ ap_trampoline_start:
 BITS 32
 
 .protected_mode:
-    ; Set up 32-bit data segments
+    ; Set up 32-bit data segments (flat 4GB segments)
     mov     ax, TRAMP_DS32
     mov     ds, ax
     mov     es, ax
@@ -103,9 +115,9 @@ BITS 32
     mov     cr4, eax
 
     ; -----------------------------------------------------------------------
-    ; Load page table base from BSP-provided variable
+    ; Load page table base from BSP-provided variable (absolute address)
     ; -----------------------------------------------------------------------
-    mov     eax, [ap_page_table - ap_trampoline_start]
+    mov     eax, [TADDR(ap_page_table)]
     mov     cr3, eax
 
     ; -----------------------------------------------------------------------
@@ -123,8 +135,8 @@ BITS 32
     or      eax, CR0_PG
     mov     cr0, eax
 
-    ; Far jump to 64-bit code segment
-    jmp     TRAMP_CS64:(.long_mode - ap_trampoline_start)
+    ; Far jump to 64-bit code segment (absolute address)
+    jmp     TRAMP_CS64:TADDR(.long_mode)
 
 ; ===========================================================================
 ; 64-bit Long Mode
@@ -134,9 +146,7 @@ BITS 64
 
 .long_mode:
     ; -----------------------------------------------------------------------
-    ; Load the final 64-bit GDT (shared with BSP)
-    ; We use the trampoline's temporary GDT64 entries for now, then the
-    ; C code will load the real GDT.
+    ; Load the kernel's 64-bit data segments
     ; -----------------------------------------------------------------------
     mov     ax, KERNEL_DS64
     mov     ds, ax
@@ -159,8 +169,9 @@ BITS 64
 
     ; -----------------------------------------------------------------------
     ; Load per-AP stack pointer (set by BSP before SIPI)
+    ; Use absolute address (identity mapped)
     ; -----------------------------------------------------------------------
-    mov     rsp, [rel ap_stack_ptr]
+    mov     rsp, [TADDR(ap_stack_ptr)]
 
     ; Align stack to 16 bytes
     and     rsp, ~0xF
@@ -168,9 +179,10 @@ BITS 64
     ; -----------------------------------------------------------------------
     ; Jump to C entry point
     ; -----------------------------------------------------------------------
-    ; No arguments needed -- smp_ap_entry reads its CPU ID from a global
+    ; smp_ap_entry reads its CPU ID from a global variable
     xor     rdi, rdi
-    call    smp_ap_entry
+    mov     rax, smp_ap_entry
+    call    rax
 
     ; Should never return; halt if it does
 .ap_halt:
@@ -232,7 +244,9 @@ tramp_gdt_start:
 tramp_gdt_end:
 
 tramp_gdt_pointer:
-    dw tramp_gdt_end - tramp_gdt_start - 1
-    dd tramp_gdt_start - ap_trampoline_start    ; Relative to trampoline base
+    dw tramp_gdt_end - tramp_gdt_start - 1     ; GDT limit
+    dd TADDR(tramp_gdt_start)                   ; GDT base (absolute)
 
 ap_trampoline_end:
+
+section .note.GNU-stack noalloc noexec nowrite progbits

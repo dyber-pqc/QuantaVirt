@@ -9,4 +9,6 @@ boot/CMakeFiles/quantavirt_boot.dir/common/vmexit.c.o: \
  /mnt/h/quantavirt-main/boot/include/boot/cpu.h \
  /mnt/h/quantavirt-main/boot/include/boot/npt.h \
  /mnt/h/quantavirt-main/boot/include/boot/print.h \
- /mnt/h/quantavirt-main/boot/include/boot/memory.h
+ /mnt/h/quantavirt-main/boot/include/boot/memory.h \
+ /mnt/h/quantavirt-main/boot/include/boot/insn_decode.h \
+ /mnt/h/quantavirt-main/boot/include/boot/device_init.h

@@ -17,4 +17,7 @@ boot/CMakeFiles/quantavirt_boot.dir/common/kernel_main.c.o: \
  /mnt/h/quantavirt-main/boot/include/boot/acpi.h \
  /mnt/h/quantavirt-main/boot/include/boot/svm.h \
  /mnt/h/quantavirt-main/boot/include/boot/guest_test.h \
+ /mnt/h/quantavirt-main/boot/include/boot/lapic.h \
+ /mnt/h/quantavirt-main/boot/include/boot/ioapic.h \
+ /mnt/h/quantavirt-main/boot/include/boot/device_init.h \
  /mnt/h/quantavirt-main/hypervisor/include/quantavirt/types.h

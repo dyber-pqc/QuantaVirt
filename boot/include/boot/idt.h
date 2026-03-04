@@ -323,6 +323,12 @@ void pic_send_eoi(uint8_t irq);
 void pic_disable(void);
 
 /**
+ * Switch interrupt EOI to use Local APIC instead of 8259 PIC.
+ * @param use_apic  true to use APIC EOI, false for PIC EOI
+ */
+void idt_set_use_apic(bool use_apic);
+
+/**
  * Set PIC IRQ mask (disable specific IRQ)
  * 
  * @param irq       IRQ number (0-15)

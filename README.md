@@ -5,7 +5,7 @@
 [![Build](https://github.com/dyber-pqc/quantavirt/actions/workflows/build.yml/badge.svg)](https://github.com/dyber-pqc/quantavirt/actions/workflows/build.yml)
 [![Tests](https://github.com/dyber-pqc/quantavirt/actions/workflows/test.yml/badge.svg)](https://github.com/dyber-pqc/quantavirt/actions/workflows/test.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0%20OR%20GPL--2.0-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.0.0.2-orange.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.0.0.6-orange.svg)](CHANGELOG.md)
 
 > **Dyber, Inc.** | [dyber.org](https://dyber.org) | [github.com/dyber-pqc/quantavirt](https://github.com/dyber-pqc/quantavirt)
 
@@ -48,6 +48,26 @@ The QUAC100 PCIe accelerator provides hardware-accelerated PQC operations and tr
 +--------------------------------------------------------------+
 ```
 
+## Kernel Boot Status
+
+QuantaVirt boots on bare metal and passes **9 guest virtualization tests** on both Intel VMX and AMD SVM:
+
+| Test | Description | VMX | SVM |
+|------|-------------|-----|-----|
+| 1 | Debug I/O (port 0xE9) | PASS | PASS |
+| 2 | Port echo (IN/OUT) | PASS | PASS |
+| 3 | CPUID interception | PASS | PASS |
+| 4 | HLT exit handling | PASS | PASS |
+| 5 | MSR read | PASS | PASS |
+| 6 | PCI bus enumeration | PASS | PASS |
+| 7 | MMIO instruction decode (EPT/NPT) | PASS | SKIP* |
+| 8 | Interrupt injection (vector 0x30) | PASS | PASS |
+| 9 | VirtIO initialization (full status dance) | PASS | PASS |
+
+\*SVM MMIO test requires nested page tables (skipped on emulated CPUs without NPT).
+
+Verified on Intel Core Ultra 9 285 (VMX with EPT, VPID, Unrestricted Guest) and QEMU emulated AMD SVM.
+
 ## Features
 
 ### Core Hypervisor
@@ -57,6 +77,7 @@ The QUAC100 PCIe accelerator provides hardware-accelerated PQC operations and tr
 - **Memory Management**: EPT/NPT, buddy allocator, slab allocator, KSM, ballooning
 - **IOMMU**: Intel VT-d and AMD-Vi for DMA remapping and device passthrough
 - **Device Emulation**: PCI/PCIe, USB/xHCI, NVMe, AHCI, VirtIO, serial, graphics
+- **Virtual Device Integration**: PIO/MMIO dispatch, PCI config space, VirtIO console with interrupt injection
 - **Hardware Passthrough**: PCIe device passthrough with IOMMU isolation
 
 ### Post-Quantum Cryptography
@@ -101,7 +122,8 @@ The QUAC100 PCIe accelerator provides hardware-accelerated PQC operations and tr
 ### Build & Test Status
 
 - **Build**: Clean compilation (0 errors, 0 warnings, GCC 13.3)
-- **Tests**: 24/24 passing (100%)
+- **Kernel Guest Tests**: 9/9 VMX, 8/9 SVM (1 skipped)
+- **Test Suites**: 24/24 passing (100%)
   - 8 unit tests (80 sub-tests)
   - 5 integration tests (49 sub-tests)
   - 4 compliance/KAT tests (39 sub-tests)
@@ -360,43 +382,87 @@ cd build && make && cd ..
 
 ## Testing with QEMU
 
-You can boot QuantaVirt in QEMU for development testing:
+You can boot QuantaVirt in QEMU for development testing.
+
+### Build the Bootable Kernel
 
 ```bash
-# Build the multiboot kernel first
-mkdir -p build && cd build
-cmake -DCMAKE_BUILD_TYPE=Debug ..
-make -j$(nproc)
+# Build the multiboot ELF
+mkdir -p build-kernel && cd build-kernel
+cmake -DBUILD_KERNEL=ON -DCMAKE_BUILD_TYPE=Debug ..
+make -j$(nproc) quantavirt-mb.elf
 cd ..
 
-# Boot in QEMU (serial output to terminal)
-./scripts/testing/qemu-test.sh
+# Create bootable ISO (requires grub-pc-bin, xorriso, mtools)
+bash scripts/testing/create-test-iso.sh build-kernel
+```
 
-# Or manually:
+### Test AMD SVM (Emulated)
+
+```bash
+# QEMU with emulated SVM CPU
 qemu-system-x86_64 \
     -machine q35 \
-    -cpu qemu64 \
+    -cpu qemu64,+svm \
     -m 128M \
-    -kernel build/boot/bin/quantavirt-mb.elf \
-    -append "console=serial loglevel=7" \
+    -cdrom build-kernel/quantavirt.iso \
     -serial stdio \
     -display none \
     -no-reboot
 
-# Press Ctrl+A then X to exit QEMU
+# Expected: 9 tests (8 PASS, 1 SKIP for MMIO/NPT)
 ```
 
-### QEMU with KVM Acceleration (Linux host only)
+### Test Intel VMX (KVM Nested — Linux host only)
+
+```bash
+# KVM with host CPU passthrough (requires Intel VT-x)
+qemu-system-x86_64 \
+    -machine q35 \
+    -cpu host \
+    -enable-kvm \
+    -m 128M \
+    -cdrom build-kernel/quantavirt.iso \
+    -serial stdio \
+    -display none \
+    -no-reboot
+
+# Expected: 9/9 tests PASS
+```
+
+### Test SMP (Multiple CPUs)
 
 ```bash
 qemu-system-x86_64 \
-    -machine q35,accel=kvm \
-    -cpu host \
-    -m 256M \
-    -kernel build/boot/bin/quantavirt-mb.elf \
+    -machine q35 \
+    -cpu qemu64,+svm \
+    -smp 4 \
+    -m 128M \
+    -cdrom build-kernel/quantavirt.iso \
     -serial stdio \
-    -display none
+    -display none \
+    -no-reboot
+
+# Expected: 4 CPUs detected, all tests pass
 ```
+
+### Windows (WSL2)
+
+```powershell
+# Build
+wsl -d Ubuntu-24.04 -- bash -c "cd /mnt/h/quantavirt-main/build-kernel && make -j4 quantavirt-mb.elf"
+
+# Create ISO
+wsl -d Ubuntu-24.04 -- bash -c "cd /mnt/h/quantavirt-main && bash scripts/testing/create-test-iso.sh build-kernel"
+
+# Test SVM
+wsl -d Ubuntu-24.04 -- bash -c "cd /mnt/h/quantavirt-main && timeout 20 qemu-system-x86_64 -machine q35 -cpu qemu64,+svm -m 128M -cdrom build-kernel/quantavirt.iso -serial stdio -display none -no-reboot"
+
+# Test VMX (requires Intel VT-x + nested KVM)
+wsl -d Ubuntu-24.04 -- bash -c "cd /mnt/h/quantavirt-main && timeout 20 qemu-system-x86_64 -machine q35 -cpu host -enable-kvm -m 128M -cdrom build-kernel/quantavirt.iso -serial stdio -display none -no-reboot"
+```
+
+Press `Ctrl+A` then `X` to exit QEMU.
 
 ---
 
@@ -661,7 +727,7 @@ cd tools/quantavirt-cli && cargo clippy -- -D warnings
 ```bash
 cd packaging/debian
 dpkg-buildpackage -us -uc
-# Output: ../quantavirt_1.0.0.2-1_amd64.deb
+# Output: ../quantavirt_1.0.0.6-1_amd64.deb
 ```
 
 ### RPM (Fedora/RHEL)
@@ -713,9 +779,11 @@ We welcome contributions from the community! Please read our [Contributing Guide
 
 | Version | Target | Key Features |
 |---------|--------|-------------|
-| v1.0.0.2 | **Current** | Warning-free build (0 errors, 0 warnings), all 24/24 tests passing |
-| v1.0.0.1 | 2026-03-03 | Core hypervisor, PQC crypto, CLI, full test suite, 24/24 tests passing |
-| v1.1.0 | Q2 2026 | ARM64 support, VirtIO-fs, enhanced GUI |
+| v1.0.0.6 | **Current** | Virtual device emulation: PIO/MMIO dispatch, PCI bus, VirtIO console, interrupt injection, 9 guest tests |
+| v1.0.0.5 | 2026-03-04 | Bare-metal kernel boot: CPU detection, SMP, AMD SVM (5 tests), Intel VMX (5 tests) |
+| v1.0.0.2 | 2026-03-04 | Warning-free build (0 errors, 0 warnings), all 24/24 test suites passing |
+| v1.0.0.1 | 2026-03-03 | Core hypervisor, PQC crypto, CLI, full test suite, 24/24 test suites passing |
+| v1.1.0 | Q2 2026 | ARM64 support, VirtIO-blk/net, boot a real guest OS |
 | v1.2.0 | Q3 2026 | VFIO passthrough, nested virtualization, bare-metal boot image |
 | v1.3.0 | Q4 2026 | Production hardening, FIPS 140-3 validation |
 | v2.0.0 | 2027 | Production-ready release with QUAC100 silicon support |

@@ -6,6 +6,8 @@ Archive member included to satisfy reference by file (symbol)
                               handlers_1d45ccf0.o (interrupt_handler)
 ../boot/libquantavirt_boot.a(kernel_main.c.o)
                               entry_0a8ee27b.o (kernel_main)
+../boot/libquantavirt_boot.a(lapic.c.o)
+                              ../boot/libquantavirt_boot.a(kernel_main.c.o) (lapic_init)
 ../boot/libquantavirt_boot.a(memory.c.o)
                               ../boot/libquantavirt_boot.a(heap.c.o) (memset)
 ../boot/libquantavirt_boot.a(multiboot2.c.o)
@@ -22,14 +24,22 @@ Archive member included to satisfy reference by file (symbol)
                               ../boot/libquantavirt_boot.a(kernel_main.c.o) (svm_init)
 ../boot/libquantavirt_boot.a(tss.c.o)
                               ../boot/libquantavirt_boot.a(kernel_main.c.o) (tss_init)
+../boot/libquantavirt_boot.a(vmx_guest_test.c.o)
+                              ../boot/libquantavirt_boot.a(kernel_main.c.o) (init_vmx_subsystem)
 ../boot/libquantavirt_boot.a(info_parser.c.o)
                               entry_0a8ee27b.o (parse_multiboot2_info)
 ../boot/libquantavirt_boot.a(acpi.c.o)
                               ../boot/libquantavirt_boot.a(kernel_main.c.o) (acpi_init)
 ../boot/libquantavirt_boot.a(cpu.c.o)
                               ../boot/libquantavirt_boot.a(svm.c.o) (cpuid)
+../boot/libquantavirt_boot.a(device_init.c.o)
+                              ../boot/libquantavirt_boot.a(vmx_guest_test.c.o) (device_get_pending_irq)
 ../boot/libquantavirt_boot.a(guest_test.c.o)
                               ../boot/libquantavirt_boot.a(kernel_main.c.o) (svm_run_guest_tests)
+../boot/libquantavirt_boot.a(insn_decode.c.o)
+                              ../boot/libquantavirt_boot.a(vmx_guest_test.c.o) (insn_decode_mmio)
+../boot/libquantavirt_boot.a(ioapic.c.o)
+                              ../boot/libquantavirt_boot.a(kernel_main.c.o) (boot_ioapic_init)
 ../boot/libquantavirt_boot.a(npt.c.o)
                               ../boot/libquantavirt_boot.a(svm.c.o) (npt_init)
 ../boot/libquantavirt_boot.a(string.c.o)
@@ -40,8 +50,28 @@ Archive member included to satisfy reference by file (symbol)
                               trampoline_f322a9c9.o (smp_ap_entry)
 ../hypervisor/libquantavirt_hypervisor.a(idt.c.o)
                               handlers_bf790a64.o (idt_common_handler)
+../hypervisor/libquantavirt_hypervisor.a(vmcs.c.o)
+                              ../boot/libquantavirt_boot.a(vmx_guest_test.c.o) (vmx_vcpu_create)
+../hypervisor/libquantavirt_hypervisor.a(vmx_init.c.o)
+                              ../boot/libquantavirt_boot.a(vmx_guest_test.c.o) (vmx_init)
 ../hypervisor/libquantavirt_hypervisor.a(printf.c.o)
                               ../hypervisor/libquantavirt_hypervisor.a(smp.c.o) (qv_printk)
+../devices/libquantavirt_devices.a(pci_core.c.o)
+                              ../boot/libquantavirt_boot.a(device_init.c.o) (pci_host_create)
+../devices/libquantavirt_devices.a(mmio.c.o)
+                              ../boot/libquantavirt_boot.a(device_init.c.o) (mmio_init)
+../devices/libquantavirt_devices.a(pio.c.o)
+                              ../boot/libquantavirt_boot.a(device_init.c.o) (pio_init)
+../devices/libquantavirt_devices.a(virtio_core.c.o)
+                              ../boot/libquantavirt_boot.a(device_init.c.o) (virtio_device_create)
+../devices/libquantavirt_devices.a(virtio_pci.c.o)
+                              ../boot/libquantavirt_boot.a(device_init.c.o) (virtio_pci_common_read)
+../devices/libquantavirt_devices.a(pci_bar.c.o)
+                              ../devices/libquantavirt_devices.a(pci_core.c.o) (pci_bar_update)
+../hypervisor/libquantavirt_hypervisor.a(heap.c.o)
+                              ../devices/libquantavirt_devices.a(pci_core.c.o) (_kzalloc)
+../hypervisor/libquantavirt_hypervisor.a(spinlock.c.o)
+                              ../devices/libquantavirt_devices.a(mmio.c.o) (spinlock_init)
 
 Merging program properties
 
@@ -49,6 +79,7 @@ Removed property 0xc0000002 to merge CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o 
 Removed property 0xc0000002 to merge CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o (not found) and ../boot/libquantavirt_boot.a(heap.c.o) (0x3)
 Removed property 0xc0000002 to merge CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o (not found) and ../boot/libquantavirt_boot.a(idt.c.o) (0x3)
 Removed property 0xc0000002 to merge CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o (not found) and ../boot/libquantavirt_boot.a(kernel_main.c.o) (0x3)
+Removed property 0xc0000002 to merge CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o (not found) and ../boot/libquantavirt_boot.a(lapic.c.o) (0x3)
 Removed property 0xc0000002 to merge CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o (not found) and ../boot/libquantavirt_boot.a(memory.c.o) (0x3)
 Removed property 0xc0000002 to merge CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o (not found) and ../boot/libquantavirt_boot.a(multiboot2.c.o) (0x3)
 Removed property 0xc0000002 to merge CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o (not found) and ../boot/libquantavirt_boot.a(page_alloc.c.o) (0x3)
@@ -57,16 +88,30 @@ Removed property 0xc0000002 to merge CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o 
 Removed property 0xc0000002 to merge CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o (not found) and ../boot/libquantavirt_boot.a(slab.c.o) (0x3)
 Removed property 0xc0000002 to merge CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o (not found) and ../boot/libquantavirt_boot.a(svm.c.o) (0x3)
 Removed property 0xc0000002 to merge CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o (not found) and ../boot/libquantavirt_boot.a(tss.c.o) (0x3)
+Removed property 0xc0000002 to merge CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o (not found) and ../boot/libquantavirt_boot.a(vmx_guest_test.c.o) (0x3)
 Removed property 0xc0000002 to merge CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o (not found) and ../boot/libquantavirt_boot.a(info_parser.c.o) (0x3)
 Removed property 0xc0000002 to merge CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o (not found) and ../boot/libquantavirt_boot.a(acpi.c.o) (0x3)
 Removed property 0xc0000002 to merge CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o (not found) and ../boot/libquantavirt_boot.a(cpu.c.o) (0x3)
+Removed property 0xc0000002 to merge CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o (not found) and ../boot/libquantavirt_boot.a(device_init.c.o) (0x3)
 Removed property 0xc0000002 to merge CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o (not found) and ../boot/libquantavirt_boot.a(guest_test.c.o) (0x3)
+Removed property 0xc0000002 to merge CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o (not found) and ../boot/libquantavirt_boot.a(insn_decode.c.o) (0x3)
+Removed property 0xc0000002 to merge CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o (not found) and ../boot/libquantavirt_boot.a(ioapic.c.o) (0x3)
 Removed property 0xc0000002 to merge CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o (not found) and ../boot/libquantavirt_boot.a(npt.c.o) (0x3)
 Removed property 0xc0000002 to merge CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o (not found) and ../boot/libquantavirt_boot.a(string.c.o) (0x3)
 Removed property 0xc0000002 to merge CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o (not found) and ../boot/libquantavirt_boot.a(vmexit.c.o) (0x3)
 Removed property 0xc0000002 to merge CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o (not found) and ../hypervisor/libquantavirt_hypervisor.a(smp.c.o) (0x3)
 Removed property 0xc0000002 to merge CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o (not found) and ../hypervisor/libquantavirt_hypervisor.a(idt.c.o) (0x3)
+Removed property 0xc0000002 to merge CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o (not found) and ../hypervisor/libquantavirt_hypervisor.a(vmcs.c.o) (0x3)
+Removed property 0xc0000002 to merge CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o (not found) and ../hypervisor/libquantavirt_hypervisor.a(vmx_init.c.o) (0x3)
 Removed property 0xc0000002 to merge CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o (not found) and ../hypervisor/libquantavirt_hypervisor.a(printf.c.o) (0x3)
+Removed property 0xc0000002 to merge CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o (not found) and ../devices/libquantavirt_devices.a(pci_core.c.o) (0x3)
+Removed property 0xc0000002 to merge CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o (not found) and ../devices/libquantavirt_devices.a(mmio.c.o) (0x3)
+Removed property 0xc0000002 to merge CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o (not found) and ../devices/libquantavirt_devices.a(pio.c.o) (0x3)
+Removed property 0xc0000002 to merge CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o (not found) and ../devices/libquantavirt_devices.a(virtio_core.c.o) (0x3)
+Removed property 0xc0000002 to merge CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o (not found) and ../devices/libquantavirt_devices.a(virtio_pci.c.o) (0x3)
+Removed property 0xc0000002 to merge CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o (not found) and ../devices/libquantavirt_devices.a(pci_bar.c.o) (0x3)
+Removed property 0xc0000002 to merge CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o (not found) and ../hypervisor/libquantavirt_hypervisor.a(heap.c.o) (0x3)
+Removed property 0xc0000002 to merge CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o (not found) and ../hypervisor/libquantavirt_hypervisor.a(spinlock.c.o) (0x3)
 
 Discarded input sections
 
@@ -84,6 +129,8 @@ Discarded input sections
  .note.GNU-stack
                 0x0000000000000000        0x0 svm_asm_954546e7.o
  .note.GNU-stack
+                0x0000000000000000        0x0 trampoline_f322a9c9.o
+ .note.GNU-stack
                 0x0000000000000000        0x0 ../boot/libquantavirt_boot.a(heap.c.o)
  .note.gnu.property
                 0x0000000000000000       0x20 ../boot/libquantavirt_boot.a(heap.c.o)
@@ -92,12 +139,17 @@ Discarded input sections
                 0x0000000000000000        0x0 ../boot/libquantavirt_boot.a(idt.c.o)
  .note.gnu.property
                 0x0000000000000000       0x20 ../boot/libquantavirt_boot.a(idt.c.o)
- .eh_frame      0x0000000000000000      0x1d8 ../boot/libquantavirt_boot.a(idt.c.o)
+ .eh_frame      0x0000000000000000      0x1f0 ../boot/libquantavirt_boot.a(idt.c.o)
  .note.GNU-stack
                 0x0000000000000000        0x0 ../boot/libquantavirt_boot.a(kernel_main.c.o)
  .note.gnu.property
                 0x0000000000000000       0x20 ../boot/libquantavirt_boot.a(kernel_main.c.o)
  .eh_frame      0x0000000000000000      0x100 ../boot/libquantavirt_boot.a(kernel_main.c.o)
+ .note.GNU-stack
+                0x0000000000000000        0x0 ../boot/libquantavirt_boot.a(lapic.c.o)
+ .note.gnu.property
+                0x0000000000000000       0x20 ../boot/libquantavirt_boot.a(lapic.c.o)
+ .eh_frame      0x0000000000000000       0xe8 ../boot/libquantavirt_boot.a(lapic.c.o)
  .note.GNU-stack
                 0x0000000000000000        0x0 ../boot/libquantavirt_boot.a(memory.c.o)
  .note.gnu.property
@@ -139,6 +191,11 @@ Discarded input sections
                 0x0000000000000000       0x20 ../boot/libquantavirt_boot.a(tss.c.o)
  .eh_frame      0x0000000000000000      0x150 ../boot/libquantavirt_boot.a(tss.c.o)
  .note.GNU-stack
+                0x0000000000000000        0x0 ../boot/libquantavirt_boot.a(vmx_guest_test.c.o)
+ .note.gnu.property
+                0x0000000000000000       0x20 ../boot/libquantavirt_boot.a(vmx_guest_test.c.o)
+ .eh_frame      0x0000000000000000      0x338 ../boot/libquantavirt_boot.a(vmx_guest_test.c.o)
+ .note.GNU-stack
                 0x0000000000000000        0x0 ../boot/libquantavirt_boot.a(info_parser.c.o)
  .note.gnu.property
                 0x0000000000000000       0x20 ../boot/libquantavirt_boot.a(info_parser.c.o)
@@ -154,10 +211,25 @@ Discarded input sections
                 0x0000000000000000       0x20 ../boot/libquantavirt_boot.a(cpu.c.o)
  .eh_frame      0x0000000000000000      0x1b8 ../boot/libquantavirt_boot.a(cpu.c.o)
  .note.GNU-stack
+                0x0000000000000000        0x0 ../boot/libquantavirt_boot.a(device_init.c.o)
+ .note.gnu.property
+                0x0000000000000000       0x20 ../boot/libquantavirt_boot.a(device_init.c.o)
+ .eh_frame      0x0000000000000000      0x338 ../boot/libquantavirt_boot.a(device_init.c.o)
+ .note.GNU-stack
                 0x0000000000000000        0x0 ../boot/libquantavirt_boot.a(guest_test.c.o)
  .note.gnu.property
                 0x0000000000000000       0x20 ../boot/libquantavirt_boot.a(guest_test.c.o)
- .eh_frame      0x0000000000000000      0x180 ../boot/libquantavirt_boot.a(guest_test.c.o)
+ .eh_frame      0x0000000000000000      0x280 ../boot/libquantavirt_boot.a(guest_test.c.o)
+ .note.GNU-stack
+                0x0000000000000000        0x0 ../boot/libquantavirt_boot.a(insn_decode.c.o)
+ .note.gnu.property
+                0x0000000000000000       0x20 ../boot/libquantavirt_boot.a(insn_decode.c.o)
+ .eh_frame      0x0000000000000000       0x90 ../boot/libquantavirt_boot.a(insn_decode.c.o)
+ .note.GNU-stack
+                0x0000000000000000        0x0 ../boot/libquantavirt_boot.a(ioapic.c.o)
+ .note.gnu.property
+                0x0000000000000000       0x20 ../boot/libquantavirt_boot.a(ioapic.c.o)
+ .eh_frame      0x0000000000000000       0xa8 ../boot/libquantavirt_boot.a(ioapic.c.o)
  .note.GNU-stack
                 0x0000000000000000        0x0 ../boot/libquantavirt_boot.a(npt.c.o)
  .note.gnu.property
@@ -172,22 +244,72 @@ Discarded input sections
                 0x0000000000000000        0x0 ../boot/libquantavirt_boot.a(vmexit.c.o)
  .note.gnu.property
                 0x0000000000000000       0x20 ../boot/libquantavirt_boot.a(vmexit.c.o)
- .eh_frame      0x0000000000000000      0x370 ../boot/libquantavirt_boot.a(vmexit.c.o)
+ .eh_frame      0x0000000000000000      0x3c0 ../boot/libquantavirt_boot.a(vmexit.c.o)
  .note.GNU-stack
                 0x0000000000000000        0x0 ../hypervisor/libquantavirt_hypervisor.a(smp.c.o)
  .note.gnu.property
                 0x0000000000000000       0x20 ../hypervisor/libquantavirt_hypervisor.a(smp.c.o)
- .eh_frame      0x0000000000000000      0x1d8 ../hypervisor/libquantavirt_hypervisor.a(smp.c.o)
+ .eh_frame      0x0000000000000000      0x1f0 ../hypervisor/libquantavirt_hypervisor.a(smp.c.o)
  .note.GNU-stack
                 0x0000000000000000        0x0 ../hypervisor/libquantavirt_hypervisor.a(idt.c.o)
  .note.gnu.property
                 0x0000000000000000       0x20 ../hypervisor/libquantavirt_hypervisor.a(idt.c.o)
  .eh_frame      0x0000000000000000      0x300 ../hypervisor/libquantavirt_hypervisor.a(idt.c.o)
  .note.GNU-stack
+                0x0000000000000000        0x0 ../hypervisor/libquantavirt_hypervisor.a(vmcs.c.o)
+ .note.gnu.property
+                0x0000000000000000       0x20 ../hypervisor/libquantavirt_hypervisor.a(vmcs.c.o)
+ .eh_frame      0x0000000000000000      0x188 ../hypervisor/libquantavirt_hypervisor.a(vmcs.c.o)
+ .note.GNU-stack
+                0x0000000000000000        0x0 ../hypervisor/libquantavirt_hypervisor.a(vmx_init.c.o)
+ .note.gnu.property
+                0x0000000000000000       0x20 ../hypervisor/libquantavirt_hypervisor.a(vmx_init.c.o)
+ .eh_frame      0x0000000000000000       0xf0 ../hypervisor/libquantavirt_hypervisor.a(vmx_init.c.o)
+ .note.GNU-stack
                 0x0000000000000000        0x0 ../hypervisor/libquantavirt_hypervisor.a(printf.c.o)
  .note.gnu.property
                 0x0000000000000000       0x20 ../hypervisor/libquantavirt_hypervisor.a(printf.c.o)
  .eh_frame      0x0000000000000000      0x268 ../hypervisor/libquantavirt_hypervisor.a(printf.c.o)
+ .note.GNU-stack
+                0x0000000000000000        0x0 ../devices/libquantavirt_devices.a(pci_core.c.o)
+ .note.gnu.property
+                0x0000000000000000       0x20 ../devices/libquantavirt_devices.a(pci_core.c.o)
+ .eh_frame      0x0000000000000000      0x4c0 ../devices/libquantavirt_devices.a(pci_core.c.o)
+ .note.GNU-stack
+                0x0000000000000000        0x0 ../devices/libquantavirt_devices.a(mmio.c.o)
+ .note.gnu.property
+                0x0000000000000000       0x20 ../devices/libquantavirt_devices.a(mmio.c.o)
+ .eh_frame      0x0000000000000000      0x4b0 ../devices/libquantavirt_devices.a(mmio.c.o)
+ .note.GNU-stack
+                0x0000000000000000        0x0 ../devices/libquantavirt_devices.a(pio.c.o)
+ .note.gnu.property
+                0x0000000000000000       0x20 ../devices/libquantavirt_devices.a(pio.c.o)
+ .eh_frame      0x0000000000000000      0x350 ../devices/libquantavirt_devices.a(pio.c.o)
+ .note.GNU-stack
+                0x0000000000000000        0x0 ../devices/libquantavirt_devices.a(virtio_core.c.o)
+ .note.gnu.property
+                0x0000000000000000       0x20 ../devices/libquantavirt_devices.a(virtio_core.c.o)
+ .eh_frame      0x0000000000000000      0x4e8 ../devices/libquantavirt_devices.a(virtio_core.c.o)
+ .note.GNU-stack
+                0x0000000000000000        0x0 ../devices/libquantavirt_devices.a(virtio_pci.c.o)
+ .note.gnu.property
+                0x0000000000000000       0x20 ../devices/libquantavirt_devices.a(virtio_pci.c.o)
+ .eh_frame      0x0000000000000000      0x2f8 ../devices/libquantavirt_devices.a(virtio_pci.c.o)
+ .note.GNU-stack
+                0x0000000000000000        0x0 ../devices/libquantavirt_devices.a(pci_bar.c.o)
+ .note.gnu.property
+                0x0000000000000000       0x20 ../devices/libquantavirt_devices.a(pci_bar.c.o)
+ .eh_frame      0x0000000000000000      0x148 ../devices/libquantavirt_devices.a(pci_bar.c.o)
+ .note.GNU-stack
+                0x0000000000000000        0x0 ../hypervisor/libquantavirt_hypervisor.a(heap.c.o)
+ .note.gnu.property
+                0x0000000000000000       0x20 ../hypervisor/libquantavirt_hypervisor.a(heap.c.o)
+ .eh_frame      0x0000000000000000      0x298 ../hypervisor/libquantavirt_hypervisor.a(heap.c.o)
+ .note.GNU-stack
+                0x0000000000000000        0x0 ../hypervisor/libquantavirt_hypervisor.a(spinlock.c.o)
+ .note.gnu.property
+                0x0000000000000000       0x20 ../hypervisor/libquantavirt_hypervisor.a(spinlock.c.o)
+ .eh_frame      0x0000000000000000      0x108 ../hypervisor/libquantavirt_hypervisor.a(spinlock.c.o)
 
 Memory Configuration
 
@@ -211,7 +333,7 @@ Linker script and memory map
                 0x0000000000100010                multiboot2_header
                 0x0000000000100080                multiboot2_header_end
 
-.text           0x0000000000101000    0x1a1c8
+.text           0x0000000000101000    0x278a1
                 0x0000000000101000                __text_start = .
  *(.text.entry)
  *(.text.boot)
@@ -290,887 +412,1218 @@ Linker script and memory map
  .text          0x0000000000102060       0x1f header_6c527780.o
                 0x0000000000102060                verify_multiboot2
  *fill*         0x000000000010207f        0x1 
- .text          0x0000000000102080      0x257 entry_0a8ee27b.o
+ .text          0x0000000000102080      0x287 entry_0a8ee27b.o
                 0x0000000000102080                multiboot2_entry
                 0x0000000000102080                _start
- *fill*         0x00000000001022d7        0x9 
- .text          0x00000000001022e0      0x1c0 handlers_1d45ccf0.o
-                0x000000000010231c                isr_stub_0
-                0x0000000000102322                isr_stub_1
-                0x0000000000102328                isr_stub_2
-                0x000000000010232e                isr_stub_3
-                0x0000000000102334                isr_stub_4
-                0x000000000010233a                isr_stub_5
-                0x0000000000102340                isr_stub_6
-                0x0000000000102346                isr_stub_7
-                0x000000000010234c                isr_stub_8
-                0x0000000000102350                isr_stub_9
-                0x0000000000102356                isr_stub_10
-                0x000000000010235a                isr_stub_11
-                0x000000000010235e                isr_stub_12
-                0x0000000000102365                isr_stub_13
-                0x000000000010236c                isr_stub_14
-                0x0000000000102373                isr_stub_15
-                0x000000000010237c                isr_stub_16
-                0x0000000000102385                isr_stub_17
-                0x000000000010238c                isr_stub_18
-                0x0000000000102395                isr_stub_19
-                0x000000000010239e                isr_stub_20
-                0x00000000001023a7                isr_stub_21
-                0x00000000001023ae                isr_stub_22
-                0x00000000001023b7                isr_stub_23
-                0x00000000001023c0                isr_stub_24
-                0x00000000001023c9                isr_stub_25
-                0x00000000001023d2                isr_stub_26
-                0x00000000001023db                isr_stub_27
-                0x00000000001023e4                isr_stub_28
-                0x00000000001023ed                isr_stub_29
-                0x00000000001023f4                isr_stub_30
-                0x00000000001023fb                isr_stub_31
-                0x0000000000102404                irq_stub_0
-                0x000000000010240d                irq_stub_1
-                0x0000000000102416                irq_stub_2
-                0x000000000010241f                irq_stub_3
-                0x0000000000102428                irq_stub_4
-                0x0000000000102431                irq_stub_5
-                0x000000000010243a                irq_stub_6
-                0x0000000000102443                irq_stub_7
-                0x000000000010244c                irq_stub_8
-                0x0000000000102455                irq_stub_9
-                0x000000000010245e                irq_stub_10
-                0x0000000000102467                irq_stub_11
-                0x0000000000102470                irq_stub_12
-                0x0000000000102479                irq_stub_13
-                0x0000000000102482                irq_stub_14
-                0x000000000010248b                irq_stub_15
-                0x0000000000102494                isr_stub_default
- .text          0x00000000001024a0       0xeb svm_asm_954546e7.o
-                0x00000000001024a0                svm_vmrun_asm
-                0x000000000010255a                svm_vmrun_raw
-                0x0000000000102566                svm_vmsave
-                0x000000000010256d                svm_vmload
-                0x0000000000102574                svm_stgi
-                0x0000000000102578                svm_clgi
-                0x000000000010257c                svm_invlpga
-                0x0000000000102585                svm_skinit
- *fill*         0x000000000010258b        0x5 
- .text          0x0000000000102590      0xa96 handlers_bf790a64.o
-                0x000000000010269c                isr_stub_32
-                0x00000000001026a5                isr_stub_33
-                0x00000000001026ae                isr_stub_34
-                0x00000000001026b7                isr_stub_35
-                0x00000000001026c0                isr_stub_36
-                0x00000000001026c9                isr_stub_37
-                0x00000000001026d2                isr_stub_38
-                0x00000000001026db                isr_stub_39
-                0x00000000001026e4                isr_stub_40
-                0x00000000001026ed                isr_stub_41
-                0x00000000001026f6                isr_stub_42
-                0x00000000001026ff                isr_stub_43
-                0x0000000000102708                isr_stub_44
-                0x0000000000102711                isr_stub_45
-                0x000000000010271a                isr_stub_46
-                0x0000000000102723                isr_stub_47
-                0x000000000010272c                isr_stub_48
-                0x0000000000102735                isr_stub_49
-                0x000000000010273e                isr_stub_50
-                0x0000000000102747                isr_stub_51
-                0x0000000000102750                isr_stub_52
-                0x0000000000102759                isr_stub_53
-                0x0000000000102762                isr_stub_54
-                0x000000000010276b                isr_stub_55
-                0x0000000000102774                isr_stub_56
-                0x000000000010277d                isr_stub_57
-                0x0000000000102786                isr_stub_58
-                0x000000000010278f                isr_stub_59
-                0x0000000000102798                isr_stub_60
-                0x00000000001027a1                isr_stub_61
-                0x00000000001027aa                isr_stub_62
-                0x00000000001027b3                isr_stub_63
-                0x00000000001027bc                isr_stub_64
-                0x00000000001027c5                isr_stub_65
-                0x00000000001027ce                isr_stub_66
-                0x00000000001027d7                isr_stub_67
-                0x00000000001027e0                isr_stub_68
-                0x00000000001027e9                isr_stub_69
-                0x00000000001027f2                isr_stub_70
-                0x00000000001027fb                isr_stub_71
-                0x0000000000102804                isr_stub_72
-                0x000000000010280d                isr_stub_73
-                0x0000000000102816                isr_stub_74
-                0x000000000010281f                isr_stub_75
-                0x0000000000102828                isr_stub_76
-                0x0000000000102831                isr_stub_77
-                0x000000000010283a                isr_stub_78
-                0x0000000000102843                isr_stub_79
-                0x000000000010284c                isr_stub_80
-                0x0000000000102855                isr_stub_81
-                0x000000000010285e                isr_stub_82
-                0x0000000000102867                isr_stub_83
-                0x0000000000102870                isr_stub_84
-                0x0000000000102879                isr_stub_85
-                0x0000000000102882                isr_stub_86
-                0x000000000010288b                isr_stub_87
-                0x0000000000102894                isr_stub_88
-                0x000000000010289d                isr_stub_89
-                0x00000000001028a6                isr_stub_90
-                0x00000000001028af                isr_stub_91
-                0x00000000001028b8                isr_stub_92
-                0x00000000001028c1                isr_stub_93
-                0x00000000001028ca                isr_stub_94
-                0x00000000001028d3                isr_stub_95
-                0x00000000001028dc                isr_stub_96
-                0x00000000001028e5                isr_stub_97
-                0x00000000001028ee                isr_stub_98
-                0x00000000001028f7                isr_stub_99
-                0x0000000000102900                isr_stub_100
-                0x0000000000102909                isr_stub_101
-                0x0000000000102912                isr_stub_102
-                0x000000000010291b                isr_stub_103
-                0x0000000000102924                isr_stub_104
-                0x000000000010292d                isr_stub_105
-                0x0000000000102936                isr_stub_106
-                0x000000000010293f                isr_stub_107
-                0x0000000000102948                isr_stub_108
-                0x0000000000102951                isr_stub_109
-                0x000000000010295a                isr_stub_110
-                0x0000000000102963                isr_stub_111
-                0x000000000010296c                isr_stub_112
-                0x0000000000102975                isr_stub_113
-                0x000000000010297e                isr_stub_114
-                0x0000000000102987                isr_stub_115
-                0x0000000000102990                isr_stub_116
-                0x0000000000102999                isr_stub_117
-                0x00000000001029a2                isr_stub_118
-                0x00000000001029ab                isr_stub_119
-                0x00000000001029b4                isr_stub_120
-                0x00000000001029bd                isr_stub_121
-                0x00000000001029c6                isr_stub_122
-                0x00000000001029cf                isr_stub_123
-                0x00000000001029d8                isr_stub_124
-                0x00000000001029e1                isr_stub_125
-                0x00000000001029ea                isr_stub_126
-                0x00000000001029f3                isr_stub_127
-                0x00000000001029fc                isr_stub_128
-                0x0000000000102a08                isr_stub_129
-                0x0000000000102a14                isr_stub_130
-                0x0000000000102a20                isr_stub_131
-                0x0000000000102a2c                isr_stub_132
-                0x0000000000102a38                isr_stub_133
-                0x0000000000102a44                isr_stub_134
-                0x0000000000102a50                isr_stub_135
-                0x0000000000102a5c                isr_stub_136
-                0x0000000000102a68                isr_stub_137
-                0x0000000000102a74                isr_stub_138
-                0x0000000000102a80                isr_stub_139
-                0x0000000000102a8c                isr_stub_140
-                0x0000000000102a98                isr_stub_141
-                0x0000000000102aa4                isr_stub_142
-                0x0000000000102ab0                isr_stub_143
-                0x0000000000102abc                isr_stub_144
-                0x0000000000102ac8                isr_stub_145
-                0x0000000000102ad4                isr_stub_146
-                0x0000000000102ae0                isr_stub_147
-                0x0000000000102aec                isr_stub_148
-                0x0000000000102af8                isr_stub_149
-                0x0000000000102b04                isr_stub_150
-                0x0000000000102b10                isr_stub_151
-                0x0000000000102b1c                isr_stub_152
-                0x0000000000102b28                isr_stub_153
-                0x0000000000102b34                isr_stub_154
-                0x0000000000102b40                isr_stub_155
-                0x0000000000102b4c                isr_stub_156
-                0x0000000000102b58                isr_stub_157
-                0x0000000000102b64                isr_stub_158
-                0x0000000000102b70                isr_stub_159
-                0x0000000000102b7c                isr_stub_160
-                0x0000000000102b88                isr_stub_161
-                0x0000000000102b94                isr_stub_162
-                0x0000000000102ba0                isr_stub_163
-                0x0000000000102bac                isr_stub_164
-                0x0000000000102bb8                isr_stub_165
-                0x0000000000102bc4                isr_stub_166
-                0x0000000000102bd0                isr_stub_167
-                0x0000000000102bdc                isr_stub_168
-                0x0000000000102be8                isr_stub_169
-                0x0000000000102bf4                isr_stub_170
-                0x0000000000102c00                isr_stub_171
-                0x0000000000102c0c                isr_stub_172
-                0x0000000000102c18                isr_stub_173
-                0x0000000000102c24                isr_stub_174
-                0x0000000000102c30                isr_stub_175
-                0x0000000000102c3c                isr_stub_176
-                0x0000000000102c48                isr_stub_177
-                0x0000000000102c54                isr_stub_178
-                0x0000000000102c60                isr_stub_179
-                0x0000000000102c6c                isr_stub_180
-                0x0000000000102c78                isr_stub_181
-                0x0000000000102c84                isr_stub_182
-                0x0000000000102c90                isr_stub_183
-                0x0000000000102c9c                isr_stub_184
-                0x0000000000102ca8                isr_stub_185
-                0x0000000000102cb4                isr_stub_186
-                0x0000000000102cc0                isr_stub_187
-                0x0000000000102ccc                isr_stub_188
-                0x0000000000102cd8                isr_stub_189
-                0x0000000000102ce4                isr_stub_190
-                0x0000000000102cf0                isr_stub_191
-                0x0000000000102cfc                isr_stub_192
-                0x0000000000102d08                isr_stub_193
-                0x0000000000102d14                isr_stub_194
-                0x0000000000102d20                isr_stub_195
-                0x0000000000102d2c                isr_stub_196
-                0x0000000000102d38                isr_stub_197
-                0x0000000000102d44                isr_stub_198
-                0x0000000000102d50                isr_stub_199
-                0x0000000000102d5c                isr_stub_200
-                0x0000000000102d68                isr_stub_201
-                0x0000000000102d74                isr_stub_202
-                0x0000000000102d80                isr_stub_203
-                0x0000000000102d8c                isr_stub_204
-                0x0000000000102d98                isr_stub_205
-                0x0000000000102da4                isr_stub_206
-                0x0000000000102db0                isr_stub_207
-                0x0000000000102dbc                isr_stub_208
-                0x0000000000102dc8                isr_stub_209
-                0x0000000000102dd4                isr_stub_210
-                0x0000000000102de0                isr_stub_211
-                0x0000000000102dec                isr_stub_212
-                0x0000000000102df8                isr_stub_213
-                0x0000000000102e04                isr_stub_214
-                0x0000000000102e10                isr_stub_215
-                0x0000000000102e1c                isr_stub_216
-                0x0000000000102e28                isr_stub_217
-                0x0000000000102e34                isr_stub_218
-                0x0000000000102e40                isr_stub_219
-                0x0000000000102e4c                isr_stub_220
-                0x0000000000102e58                isr_stub_221
-                0x0000000000102e64                isr_stub_222
-                0x0000000000102e70                isr_stub_223
-                0x0000000000102e7c                isr_stub_224
-                0x0000000000102e88                isr_stub_225
-                0x0000000000102e94                isr_stub_226
-                0x0000000000102ea0                isr_stub_227
-                0x0000000000102eac                isr_stub_228
-                0x0000000000102eb8                isr_stub_229
-                0x0000000000102ec4                isr_stub_230
-                0x0000000000102ed0                isr_stub_231
-                0x0000000000102edc                isr_stub_232
-                0x0000000000102ee8                isr_stub_233
-                0x0000000000102ef4                isr_stub_234
-                0x0000000000102f00                isr_stub_235
-                0x0000000000102f0c                isr_stub_236
-                0x0000000000102f18                isr_stub_237
-                0x0000000000102f24                isr_stub_238
-                0x0000000000102f30                isr_stub_239
-                0x0000000000102f3c                isr_stub_240
-                0x0000000000102f48                isr_stub_241
-                0x0000000000102f51                isr_stub_242
-                0x0000000000102f5a                isr_stub_243
-                0x0000000000102f63                isr_stub_244
-                0x0000000000102f6c                isr_stub_245
-                0x0000000000102f75                isr_stub_246
-                0x0000000000102f7e                isr_stub_247
-                0x0000000000102f87                isr_stub_248
-                0x0000000000102f90                isr_stub_249
-                0x0000000000102f99                isr_stub_250
-                0x0000000000102fa2                isr_stub_251
-                0x0000000000102fab                isr_stub_252
-                0x0000000000102fb4                isr_stub_253
-                0x0000000000102fbd                isr_stub_254
-                0x0000000000102fc6                isr_stub_255
- *fill*         0x0000000000103026        0xa 
- .text          0x0000000000103030     0x12a1 ../boot/libquantavirt_boot.a(heap.c.o)
-                0x00000000001032a0                heap_init
-                0x00000000001033b0                heap_init_auto
-                0x0000000000103500                heap_is_initialized
-                0x0000000000103510                kfree
-                0x0000000000103640                kmalloc_size
-                0x00000000001036a0                heap_grow
-                0x0000000000103800                kmalloc
-                0x0000000000103a80                kzalloc
-                0x0000000000103ac0                kmalloc_aligned
-                0x0000000000103b50                krealloc
-                0x0000000000103c00                kcalloc
-                0x0000000000103c50                heap_shrink
-                0x0000000000103c60                heap_compact
-                0x0000000000103dd0                heap_get_stats
-                0x0000000000103ea0                heap_free_space
-                0x0000000000103ec0                heap_used_space
-                0x0000000000103ee0                heap_dump_stats
-                0x00000000001040d0                heap_dump_blocks
-                0x0000000000104190                heap_verify
-                0x0000000000104220                heap_walk
- *fill*         0x00000000001042d1        0xf 
- .text          0x00000000001042e0     0x14cd ../boot/libquantavirt_boot.a(idt.c.o)
-                0x00000000001042e0                idt_set_gate
-                0x0000000000104330                idt_load
-                0x0000000000104360                early_idt_init
-                0x00000000001045a0                idt_init
-                0x0000000000105170                idt_register_handler
-                0x0000000000105190                idt_unregister_handler
-                0x00000000001051b0                pic_remap
-                0x0000000000105220                pic_init
-                0x00000000001052c0                pic_disable
-                0x00000000001052d0                pic_send_eoi
-                0x00000000001052f0                pic_mask_irq
-                0x0000000000105320                pic_unmask_irq
-                0x0000000000105340                pic_get_mask
-                0x0000000000105360                exception_name
-                0x0000000000105380                dump_interrupt_frame
-                0x0000000000105600                interrupt_handler
-                0x00000000001056a0                idt_dump
- *fill*         0x00000000001057ad        0x3 
- .text          0x00000000001057b0     0x22df ../boot/libquantavirt_boot.a(kernel_main.c.o)
-                0x0000000000105e00                kernel_main
- *fill*         0x0000000000107a8f        0x1 
- .text          0x0000000000107a90      0xbe9 ../boot/libquantavirt_boot.a(memory.c.o)
-                0x0000000000107a90                memset
-                0x0000000000107c10                memcpy
-                0x0000000000107f40                memmove
-                0x0000000000108100                memcmp
-                0x0000000000108140                memchr
-                0x0000000000108180                early_alloc_init
-                0x00000000001081a0                early_alloc
-                0x00000000001082b0                early_alloc_aligned
-                0x0000000000108410                early_alloc_pages
-                0x0000000000108470                early_alloc_remaining
-                0x0000000000108490                early_alloc_total
-                0x00000000001084b0                early_alloc_used
-                0x00000000001084d0                parse_memory_map
-                0x0000000000108590                get_total_memory
-                0x00000000001085a0                get_usable_memory
-                0x00000000001085b0                get_memory_region
-                0x0000000000108600                memory_type_string
-                0x0000000000108620                find_usable_region
- *fill*         0x0000000000108679        0x7 
- .text          0x0000000000108680      0x76c ../boot/libquantavirt_boot.a(multiboot2.c.o)
-                0x0000000000108680                multiboot2_find_tag
-                0x00000000001086d0                multiboot2_get_cmdline
-                0x0000000000108720                multiboot2_get_bootloader
-                0x0000000000108770                multiboot2_get_mmap
-                0x00000000001087c0                multiboot2_get_framebuffer
-                0x0000000000108810                multiboot2_get_acpi_rsdp
-                0x00000000001088a0                multiboot2_foreach_module
-                0x0000000000108910                multiboot2_foreach_mmap_entry
-                0x00000000001089a0                multiboot2_dump_info
- *fill*         0x0000000000108dec        0x4 
- .text          0x0000000000108df0     0x16e4 ../boot/libquantavirt_boot.a(page_alloc.c.o)
-                0x0000000000108df0                bitmap_set
-                0x0000000000108e20                bitmap_clear
-                0x0000000000108e50                bitmap_test
-                0x0000000000108e80                bitmap_find_free
-                0x0000000000109070                bitmap_find_free_contiguous
-                0x0000000000109170                page_alloc_init
-                0x00000000001097c0                page_alloc_init_regions
-                0x00000000001097e0                page_alloc_zone
-                0x0000000000109b50                page_alloc
-                0x0000000000109b60                page_alloc_contiguous
-                0x0000000000109c50                page_alloc_contiguous_zone
-                0x0000000000109d60                page_alloc_aligned
-                0x0000000000109ef0                page_free
-                0x0000000000109fb0                page_free_contiguous
-                0x000000000010a0e0                page_reserve_range
-                0x000000000010a1b0                page_is_allocated
-                0x000000000010a200                page_range_is_free
-                0x000000000010a260                page_alloc_get_stats
-                0x000000000010a2b0                page_alloc_free_count
-                0x000000000010a2d0                page_alloc_total_count
-                0x000000000010a2f0                page_alloc_dump_stats
-                0x000000000010a3f0                page_alloc_dump_zones
-                0x000000000010a450                page_alloc_verify
- *fill*         0x000000000010a4d4        0xc 
- .text          0x000000000010a4e0      0x67a ../boot/libquantavirt_boot.a(pit.c.o)
-                0x000000000010a530                pit_init
-                0x000000000010a6c0                pit_set_frequency
-                0x000000000010a750                pit_get_frequency
-                0x000000000010a760                pit_get_ticks
-                0x000000000010a770                pit_get_time_ms
-                0x000000000010a7a0                pit_get_time_us
-                0x000000000010a7d0                pit_wait_ms
-                0x000000000010a840                pit_wait_ticks
-                0x000000000010a870                pit_disable
-                0x000000000010a8a0                pit_read_count
-                0x000000000010a8c0                pit_irq_handler
-                0x000000000010a900                pit_register_callback
-                0x000000000010a910                pit_dump_status
-                0x000000000010aa00                pit_speaker_on
-                0x000000000010aa70                pit_speaker_off
-                0x000000000010aa80                pit_beep
- *fill*         0x000000000010ab5a        0x6 
- .text          0x000000000010ab60     0x2b55 ../boot/libquantavirt_boot.a(print.c.o)
-                0x000000000010ab60                serial_init
-                0x000000000010abc0                serial_putc
-                0x000000000010ac40                serial_puts
-                0x000000000010adb0                vga_scroll
-                0x000000000010ae30                vga_clear
-                0x000000000010aea0                vga_set_color
-                0x000000000010aec0                vga_putc
-                0x000000000010cb50                vga_puts
-                0x000000000010cd20                vga_put_at
-                0x000000000010cda0                print_char
-                0x000000000010ce20                print_string
-                0x000000000010cf20                print_hex
-                0x000000000010cf30                print_dec
-                0x000000000010d0c0                print_hex64
-                0x000000000010d0e0                print_hex32
-                0x000000000010d100                print_hex16
-                0x000000000010d120                print_hex8
-                0x000000000010d140                print_hex_prefix
-                0x000000000010d260                print_line
-                0x000000000010d3f0                print_newline
-                0x000000000010d480                early_printf
-                0x000000000010d520                kprintf
-                0x000000000010d5c0                early_panic
-                0x000000000010d600                panic
-                0x000000000010d610                print_banner
- *fill*         0x000000000010d6b5        0xb 
- .text          0x000000000010d6c0     0x1d54 ../boot/libquantavirt_boot.a(slab.c.o)
-                0x000000000010d780                slab_is_initialized
-                0x000000000010d790                slab_cache_create
-                0x000000000010d9b0                slab_init
-                0x000000000010e090                slab_cache_destroy
-                0x000000000010e2c0                slab_cache_shrink
-                0x000000000010e3e0                slab_reap_all
-                0x000000000010e520                slab_alloc
-                0x000000000010e910                slab_free
-                0x000000000010ec00                slab_zalloc
-                0x000000000010ec50                slab_cache_from_obj
-                0x000000000010ed00                slab_cache_for_size
-                0x000000000010ed80                slab_kmalloc
-                0x000000000010ee10                slab_kfree
-                0x000000000010f160                slab_cache_get_stats
-                0x000000000010f1a0                slab_cache_dump
-                0x000000000010f1c0                slab_dump_all
-                0x000000000010f240                slab_cache_verify
-                0x000000000010f3c0                slab_verify_all
- *fill*         0x000000000010f414        0xc 
- .text          0x000000000010f420     0x1241 ../boot/libquantavirt_boot.a(svm.c.o)
-                0x000000000010f420                svm_vmcb_init
-                0x000000000010f570                svm_init
-                0x000000000010f8f0                svm_shutdown
-                0x000000000010f9a0                svm_is_enabled
-                0x000000000010f9c0                svm_get_state
-                0x000000000010f9d0                svm_vcpu_create
-                0x000000000010fae0                svm_vcpu_destroy
-                0x000000000010fb50                svm_vcpu_enable_npt
-                0x000000000010fc60                svm_vcpu_create_with_npt
-                0x000000000010fce0                svm_dump_state
-                0x000000000010fdc0                svm_dump_vmcb
-                0x000000000010ff70                svm_dump_vcpu
-                0x00000000001100c0                svm_exit_code_name
-                0x0000000000110190                svm_run_test
-                0x0000000000110370                svm_inject_event
-                0x00000000001103b0                svm_inject_exception
-                0x00000000001103e0                svm_inject_exception_ec
-                0x0000000000110420                svm_inject_interrupt
-                0x0000000000110450                svm_vmrun
-                0x00000000001104d0                svm_vmcb_setup_long_mode
-                0x00000000001105a0                svm_vmcb_setup_protected_mode
- *fill*         0x0000000000110661        0xf 
- .text          0x0000000000110670      0x861 ../boot/libquantavirt_boot.a(tss.c.o)
-                0x0000000000110670                gdt_set_tss_descriptor
-                0x00000000001106f0                gdt_init
-                0x0000000000110790                gdt_load
-                0x00000000001107c0                reload_segments
-                0x00000000001107f0                gdt_dump
-                0x00000000001108d0                tss_init
-                0x0000000000110c40                tss_set_rsp0
-                0x0000000000110c50                tss_set_ist
-                0x0000000000110c80                tss_get_ist
-                0x0000000000110ca0                tss_load
-                0x0000000000110cb0                tss_get
-                0x0000000000110cc0                tss_dump
- *fill*         0x0000000000110ed1        0xf 
- .text          0x0000000000110ee0      0x813 ../boot/libquantavirt_boot.a(info_parser.c.o)
-                0x00000000001116a0                parse_multiboot2_info
- *fill*         0x00000000001116f3        0xd 
- .text          0x0000000000111700     0x19cc ../boot/libquantavirt_boot.a(acpi.c.o)
-                0x0000000000111b00                acpi_verify_checksum
-                0x0000000000111ca0                acpi_init
-                0x0000000000112890                acpi_get_info
-                0x00000000001128b0                acpi_find_table
-                0x0000000000112a40                acpi_get_cpu
-                0x0000000000112a70                acpi_get_ioapic
-                0x0000000000112aa0                acpi_get_pcie_config
-                0x0000000000112ad0                acpi_get_gsi_for_irq
-                0x0000000000112b40                acpi_dump_info
-                0x0000000000112de0                acpi_dump_tables
- *fill*         0x00000000001130cc        0x4 
- .text          0x00000000001130d0     0x13f0 ../boot/libquantavirt_boot.a(cpu.c.o)
-                0x00000000001130d0                cpuid
-                0x00000000001130f0                rdmsr
-                0x0000000000113110                wrmsr
-                0x0000000000113130                cpu_init
-                0x0000000000113990                cpu_get_info
-                0x00000000001139a0                cpu_has_virtualization
-                0x0000000000113a00                cpu_has_vmx
-                0x0000000000113a40                cpu_has_svm
-                0x0000000000113a80                cpu_has_ept
-                0x0000000000113aa0                cpu_has_npt
-                0x0000000000113ac0                cpu_dump_info
-                0x0000000000113eb0                cpu_dump_vmx_caps
-                0x0000000000114230                cpu_dump_svm_caps
- .text          0x00000000001144c0      0x861 ../boot/libquantavirt_boot.a(guest_test.c.o)
-                0x00000000001145a0                svm_test_hlt_guest
-                0x0000000000114680                svm_test_cpuid_guest
-                0x0000000000114860                svm_test_vmmcall_guest
-                0x0000000000114940                svm_test_io_guest
-                0x0000000000114a30                svm_test_loop_guest
-                0x0000000000114c10                svm_run_guest_tests
- *fill*         0x0000000000114d21        0xf 
- .text          0x0000000000114d30     0x1304 ../boot/libquantavirt_boot.a(npt.c.o)
-                0x0000000000114d30                npt_init
-                0x0000000000114db0                npt_is_supported
-                0x0000000000114dc0                npt_create_context
-                0x0000000000114e90                npt_destroy_context
-                0x0000000000114fc0                npt_map_page
-                0x00000000001151d0                npt_map_huge_2m
-                0x0000000000115370                npt_map_huge_1g
-                0x00000000001158a0                npt_map_range
-                0x00000000001158c0                npt_unmap_range
-                0x00000000001159c0                npt_translate
-                0x0000000000115ac0                npt_parse_fault
-                0x0000000000115b30                npt_handle_fault
-                0x0000000000115bf0                npt_setup_identity_map
-                0x0000000000115d00                npt_invalidate
-                0x0000000000115d20                npt_dump_mappings
-                0x0000000000115f70                npt_dump_stats
- *fill*         0x0000000000116034        0xc 
- .text          0x0000000000116040      0x725 ../boot/libquantavirt_boot.a(string.c.o)
-                0x0000000000116040                strlen
-                0x0000000000116070                strnlen
-                0x00000000001160a0                strcpy
-                0x00000000001160c0                strncpy
-                0x00000000001161c0                strlcpy
-                0x0000000000116240                strcat
-                0x0000000000116280                strncat
-                0x00000000001162d0                strcmp
-                0x0000000000116310                strncmp
-                0x0000000000116350                strcasecmp
-                0x00000000001163d0                strchr
-                0x0000000000116410                strrchr
-                0x0000000000116450                strstr
-                0x00000000001165c0                strtoul
-                0x00000000001166d0                itoa
- *fill*         0x0000000000116765        0xb 
- .text          0x0000000000116770      0xf38 ../boot/libquantavirt_boot.a(vmexit.c.o)
-                0x0000000000116770                vmexit_advance_rip
-                0x00000000001167c0                vmexit_guest_interruptible
-                0x00000000001167e0                handle_exit_hlt
-                0x0000000000116850                handle_exit_cpuid
-                0x00000000001169b0                handle_exit_ioio
-                0x0000000000116b90                handle_exit_msr
-                0x0000000000116db0                handle_exit_vmmcall
-                0x0000000000116ee0                handle_exit_vmrun
-                0x0000000000116f10                handle_exit_shutdown
-                0x0000000000116f40                handle_exit_exception
-                0x0000000000117020                handle_exit_npf
-                0x0000000000117110                handle_exit_cr_access
-                0x0000000000117190                svm_handle_exit
-                0x0000000000117570                vmexit_get_stats
-                0x0000000000117580                vmexit_reset_stats
-                0x00000000001175a0                vmexit_dump_stats
- *fill*         0x00000000001176a8        0x8 
- .text          0x00000000001176b0      0xab4 ../hypervisor/libquantavirt_hypervisor.a(smp.c.o)
-                0x00000000001176b0                smp_ap_entry
-                0x00000000001176f0                smp_send_ipi_fixed
-                0x00000000001177a0                smp_send_ipi_nmi
-                0x0000000000117840                smp_send_ipi_all
-                0x00000000001178b0                smp_send_ipi_self
-                0x0000000000117920                smp_cpu_online
-                0x0000000000117990                smp_cpu_offline
-                0x0000000000117a30                smp_init
-                0x0000000000118000                smp_get_nr_cpus
-                0x0000000000118010                smp_get_nr_online
-                0x0000000000118020                smp_get_bsp_id
-                0x0000000000118030                smp_get_cpu_info
-                0x0000000000118060                smp_apic_id_to_cpu_id
-                0x00000000001180b0                smp_dump
- *fill*         0x0000000000118164        0xc 
- .text          0x0000000000118170     0x104e ../hypervisor/libquantavirt_hypervisor.a(idt.c.o)
-                0x0000000000118620                idt_set_entry
-                0x0000000000118690                idt_get_entry
-                0x0000000000118760                idt_common_handler
-                0x0000000000119150                idt_dump_entry
-                0x0000000000119170                idt_get_exception_name
-                0x00000000001191a0                idt_has_error_code
- *fill*         0x00000000001191be        0x2 
- .text          0x00000000001191c0     0x2008 ../hypervisor/libquantavirt_hypervisor.a(printf.c.o)
-                0x000000000011ade0                qv_vsnprintf
-                0x000000000011ae40                qv_snprintf
-                0x000000000011af10                qv_sprintf
-                0x000000000011afe0                printf_set_output
-                0x000000000011aff0                qv_printk
-                0x000000000011b090                printf_set_log_level
-                0x000000000011b0a0                qv_log
+ *fill*         0x0000000000102307        0x9 
+ .text          0x0000000000102310      0x1c0 handlers_1d45ccf0.o
+                0x000000000010234c                isr_stub_0
+                0x0000000000102352                isr_stub_1
+                0x0000000000102358                isr_stub_2
+                0x000000000010235e                isr_stub_3
+                0x0000000000102364                isr_stub_4
+                0x000000000010236a                isr_stub_5
+                0x0000000000102370                isr_stub_6
+                0x0000000000102376                isr_stub_7
+                0x000000000010237c                isr_stub_8
+                0x0000000000102380                isr_stub_9
+                0x0000000000102386                isr_stub_10
+                0x000000000010238a                isr_stub_11
+                0x000000000010238e                isr_stub_12
+                0x0000000000102395                isr_stub_13
+                0x000000000010239c                isr_stub_14
+                0x00000000001023a3                isr_stub_15
+                0x00000000001023ac                isr_stub_16
+                0x00000000001023b5                isr_stub_17
+                0x00000000001023bc                isr_stub_18
+                0x00000000001023c5                isr_stub_19
+                0x00000000001023ce                isr_stub_20
+                0x00000000001023d7                isr_stub_21
+                0x00000000001023de                isr_stub_22
+                0x00000000001023e7                isr_stub_23
+                0x00000000001023f0                isr_stub_24
+                0x00000000001023f9                isr_stub_25
+                0x0000000000102402                isr_stub_26
+                0x000000000010240b                isr_stub_27
+                0x0000000000102414                isr_stub_28
+                0x000000000010241d                isr_stub_29
+                0x0000000000102424                isr_stub_30
+                0x000000000010242b                isr_stub_31
+                0x0000000000102434                irq_stub_0
+                0x000000000010243d                irq_stub_1
+                0x0000000000102446                irq_stub_2
+                0x000000000010244f                irq_stub_3
+                0x0000000000102458                irq_stub_4
+                0x0000000000102461                irq_stub_5
+                0x000000000010246a                irq_stub_6
+                0x0000000000102473                irq_stub_7
+                0x000000000010247c                irq_stub_8
+                0x0000000000102485                irq_stub_9
+                0x000000000010248e                irq_stub_10
+                0x0000000000102497                irq_stub_11
+                0x00000000001024a0                irq_stub_12
+                0x00000000001024a9                irq_stub_13
+                0x00000000001024b2                irq_stub_14
+                0x00000000001024bb                irq_stub_15
+                0x00000000001024c4                isr_stub_default
+ .text          0x00000000001024d0       0xeb svm_asm_954546e7.o
+                0x00000000001024d0                svm_vmrun_asm
+                0x000000000010258a                svm_vmrun_raw
+                0x0000000000102596                svm_vmsave
+                0x000000000010259d                svm_vmload
+                0x00000000001025a4                svm_stgi
+                0x00000000001025a8                svm_clgi
+                0x00000000001025ac                svm_invlpga
+                0x00000000001025b5                svm_skinit
+ *fill*         0x00000000001025bb        0x5 
+ .text          0x00000000001025c0      0xa96 handlers_bf790a64.o
+                0x00000000001026cc                isr_stub_32
+                0x00000000001026d5                isr_stub_33
+                0x00000000001026de                isr_stub_34
+                0x00000000001026e7                isr_stub_35
+                0x00000000001026f0                isr_stub_36
+                0x00000000001026f9                isr_stub_37
+                0x0000000000102702                isr_stub_38
+                0x000000000010270b                isr_stub_39
+                0x0000000000102714                isr_stub_40
+                0x000000000010271d                isr_stub_41
+                0x0000000000102726                isr_stub_42
+                0x000000000010272f                isr_stub_43
+                0x0000000000102738                isr_stub_44
+                0x0000000000102741                isr_stub_45
+                0x000000000010274a                isr_stub_46
+                0x0000000000102753                isr_stub_47
+                0x000000000010275c                isr_stub_48
+                0x0000000000102765                isr_stub_49
+                0x000000000010276e                isr_stub_50
+                0x0000000000102777                isr_stub_51
+                0x0000000000102780                isr_stub_52
+                0x0000000000102789                isr_stub_53
+                0x0000000000102792                isr_stub_54
+                0x000000000010279b                isr_stub_55
+                0x00000000001027a4                isr_stub_56
+                0x00000000001027ad                isr_stub_57
+                0x00000000001027b6                isr_stub_58
+                0x00000000001027bf                isr_stub_59
+                0x00000000001027c8                isr_stub_60
+                0x00000000001027d1                isr_stub_61
+                0x00000000001027da                isr_stub_62
+                0x00000000001027e3                isr_stub_63
+                0x00000000001027ec                isr_stub_64
+                0x00000000001027f5                isr_stub_65
+                0x00000000001027fe                isr_stub_66
+                0x0000000000102807                isr_stub_67
+                0x0000000000102810                isr_stub_68
+                0x0000000000102819                isr_stub_69
+                0x0000000000102822                isr_stub_70
+                0x000000000010282b                isr_stub_71
+                0x0000000000102834                isr_stub_72
+                0x000000000010283d                isr_stub_73
+                0x0000000000102846                isr_stub_74
+                0x000000000010284f                isr_stub_75
+                0x0000000000102858                isr_stub_76
+                0x0000000000102861                isr_stub_77
+                0x000000000010286a                isr_stub_78
+                0x0000000000102873                isr_stub_79
+                0x000000000010287c                isr_stub_80
+                0x0000000000102885                isr_stub_81
+                0x000000000010288e                isr_stub_82
+                0x0000000000102897                isr_stub_83
+                0x00000000001028a0                isr_stub_84
+                0x00000000001028a9                isr_stub_85
+                0x00000000001028b2                isr_stub_86
+                0x00000000001028bb                isr_stub_87
+                0x00000000001028c4                isr_stub_88
+                0x00000000001028cd                isr_stub_89
+                0x00000000001028d6                isr_stub_90
+                0x00000000001028df                isr_stub_91
+                0x00000000001028e8                isr_stub_92
+                0x00000000001028f1                isr_stub_93
+                0x00000000001028fa                isr_stub_94
+                0x0000000000102903                isr_stub_95
+                0x000000000010290c                isr_stub_96
+                0x0000000000102915                isr_stub_97
+                0x000000000010291e                isr_stub_98
+                0x0000000000102927                isr_stub_99
+                0x0000000000102930                isr_stub_100
+                0x0000000000102939                isr_stub_101
+                0x0000000000102942                isr_stub_102
+                0x000000000010294b                isr_stub_103
+                0x0000000000102954                isr_stub_104
+                0x000000000010295d                isr_stub_105
+                0x0000000000102966                isr_stub_106
+                0x000000000010296f                isr_stub_107
+                0x0000000000102978                isr_stub_108
+                0x0000000000102981                isr_stub_109
+                0x000000000010298a                isr_stub_110
+                0x0000000000102993                isr_stub_111
+                0x000000000010299c                isr_stub_112
+                0x00000000001029a5                isr_stub_113
+                0x00000000001029ae                isr_stub_114
+                0x00000000001029b7                isr_stub_115
+                0x00000000001029c0                isr_stub_116
+                0x00000000001029c9                isr_stub_117
+                0x00000000001029d2                isr_stub_118
+                0x00000000001029db                isr_stub_119
+                0x00000000001029e4                isr_stub_120
+                0x00000000001029ed                isr_stub_121
+                0x00000000001029f6                isr_stub_122
+                0x00000000001029ff                isr_stub_123
+                0x0000000000102a08                isr_stub_124
+                0x0000000000102a11                isr_stub_125
+                0x0000000000102a1a                isr_stub_126
+                0x0000000000102a23                isr_stub_127
+                0x0000000000102a2c                isr_stub_128
+                0x0000000000102a38                isr_stub_129
+                0x0000000000102a44                isr_stub_130
+                0x0000000000102a50                isr_stub_131
+                0x0000000000102a5c                isr_stub_132
+                0x0000000000102a68                isr_stub_133
+                0x0000000000102a74                isr_stub_134
+                0x0000000000102a80                isr_stub_135
+                0x0000000000102a8c                isr_stub_136
+                0x0000000000102a98                isr_stub_137
+                0x0000000000102aa4                isr_stub_138
+                0x0000000000102ab0                isr_stub_139
+                0x0000000000102abc                isr_stub_140
+                0x0000000000102ac8                isr_stub_141
+                0x0000000000102ad4                isr_stub_142
+                0x0000000000102ae0                isr_stub_143
+                0x0000000000102aec                isr_stub_144
+                0x0000000000102af8                isr_stub_145
+                0x0000000000102b04                isr_stub_146
+                0x0000000000102b10                isr_stub_147
+                0x0000000000102b1c                isr_stub_148
+                0x0000000000102b28                isr_stub_149
+                0x0000000000102b34                isr_stub_150
+                0x0000000000102b40                isr_stub_151
+                0x0000000000102b4c                isr_stub_152
+                0x0000000000102b58                isr_stub_153
+                0x0000000000102b64                isr_stub_154
+                0x0000000000102b70                isr_stub_155
+                0x0000000000102b7c                isr_stub_156
+                0x0000000000102b88                isr_stub_157
+                0x0000000000102b94                isr_stub_158
+                0x0000000000102ba0                isr_stub_159
+                0x0000000000102bac                isr_stub_160
+                0x0000000000102bb8                isr_stub_161
+                0x0000000000102bc4                isr_stub_162
+                0x0000000000102bd0                isr_stub_163
+                0x0000000000102bdc                isr_stub_164
+                0x0000000000102be8                isr_stub_165
+                0x0000000000102bf4                isr_stub_166
+                0x0000000000102c00                isr_stub_167
+                0x0000000000102c0c                isr_stub_168
+                0x0000000000102c18                isr_stub_169
+                0x0000000000102c24                isr_stub_170
+                0x0000000000102c30                isr_stub_171
+                0x0000000000102c3c                isr_stub_172
+                0x0000000000102c48                isr_stub_173
+                0x0000000000102c54                isr_stub_174
+                0x0000000000102c60                isr_stub_175
+                0x0000000000102c6c                isr_stub_176
+                0x0000000000102c78                isr_stub_177
+                0x0000000000102c84                isr_stub_178
+                0x0000000000102c90                isr_stub_179
+                0x0000000000102c9c                isr_stub_180
+                0x0000000000102ca8                isr_stub_181
+                0x0000000000102cb4                isr_stub_182
+                0x0000000000102cc0                isr_stub_183
+                0x0000000000102ccc                isr_stub_184
+                0x0000000000102cd8                isr_stub_185
+                0x0000000000102ce4                isr_stub_186
+                0x0000000000102cf0                isr_stub_187
+                0x0000000000102cfc                isr_stub_188
+                0x0000000000102d08                isr_stub_189
+                0x0000000000102d14                isr_stub_190
+                0x0000000000102d20                isr_stub_191
+                0x0000000000102d2c                isr_stub_192
+                0x0000000000102d38                isr_stub_193
+                0x0000000000102d44                isr_stub_194
+                0x0000000000102d50                isr_stub_195
+                0x0000000000102d5c                isr_stub_196
+                0x0000000000102d68                isr_stub_197
+                0x0000000000102d74                isr_stub_198
+                0x0000000000102d80                isr_stub_199
+                0x0000000000102d8c                isr_stub_200
+                0x0000000000102d98                isr_stub_201
+                0x0000000000102da4                isr_stub_202
+                0x0000000000102db0                isr_stub_203
+                0x0000000000102dbc                isr_stub_204
+                0x0000000000102dc8                isr_stub_205
+                0x0000000000102dd4                isr_stub_206
+                0x0000000000102de0                isr_stub_207
+                0x0000000000102dec                isr_stub_208
+                0x0000000000102df8                isr_stub_209
+                0x0000000000102e04                isr_stub_210
+                0x0000000000102e10                isr_stub_211
+                0x0000000000102e1c                isr_stub_212
+                0x0000000000102e28                isr_stub_213
+                0x0000000000102e34                isr_stub_214
+                0x0000000000102e40                isr_stub_215
+                0x0000000000102e4c                isr_stub_216
+                0x0000000000102e58                isr_stub_217
+                0x0000000000102e64                isr_stub_218
+                0x0000000000102e70                isr_stub_219
+                0x0000000000102e7c                isr_stub_220
+                0x0000000000102e88                isr_stub_221
+                0x0000000000102e94                isr_stub_222
+                0x0000000000102ea0                isr_stub_223
+                0x0000000000102eac                isr_stub_224
+                0x0000000000102eb8                isr_stub_225
+                0x0000000000102ec4                isr_stub_226
+                0x0000000000102ed0                isr_stub_227
+                0x0000000000102edc                isr_stub_228
+                0x0000000000102ee8                isr_stub_229
+                0x0000000000102ef4                isr_stub_230
+                0x0000000000102f00                isr_stub_231
+                0x0000000000102f0c                isr_stub_232
+                0x0000000000102f18                isr_stub_233
+                0x0000000000102f24                isr_stub_234
+                0x0000000000102f30                isr_stub_235
+                0x0000000000102f3c                isr_stub_236
+                0x0000000000102f48                isr_stub_237
+                0x0000000000102f54                isr_stub_238
+                0x0000000000102f60                isr_stub_239
+                0x0000000000102f6c                isr_stub_240
+                0x0000000000102f78                isr_stub_241
+                0x0000000000102f81                isr_stub_242
+                0x0000000000102f8a                isr_stub_243
+                0x0000000000102f93                isr_stub_244
+                0x0000000000102f9c                isr_stub_245
+                0x0000000000102fa5                isr_stub_246
+                0x0000000000102fae                isr_stub_247
+                0x0000000000102fb7                isr_stub_248
+                0x0000000000102fc0                isr_stub_249
+                0x0000000000102fc9                isr_stub_250
+                0x0000000000102fd2                isr_stub_251
+                0x0000000000102fdb                isr_stub_252
+                0x0000000000102fe4                isr_stub_253
+                0x0000000000102fed                isr_stub_254
+                0x0000000000102ff6                isr_stub_255
+ *fill*         0x0000000000103056        0xa 
+ .text          0x0000000000103060     0x12a1 ../boot/libquantavirt_boot.a(heap.c.o)
+                0x00000000001032d0                heap_init
+                0x00000000001033e0                heap_init_auto
+                0x0000000000103530                heap_is_initialized
+                0x0000000000103540                kfree
+                0x0000000000103670                kmalloc_size
+                0x00000000001036d0                heap_grow
+                0x0000000000103830                kmalloc
+                0x0000000000103ab0                kzalloc
+                0x0000000000103af0                kmalloc_aligned
+                0x0000000000103b80                krealloc
+                0x0000000000103c30                kcalloc
+                0x0000000000103c80                heap_shrink
+                0x0000000000103c90                heap_compact
+                0x0000000000103e00                heap_get_stats
+                0x0000000000103ed0                heap_free_space
+                0x0000000000103ef0                heap_used_space
+                0x0000000000103f10                heap_dump_stats
+                0x0000000000104100                heap_dump_blocks
+                0x00000000001041c0                heap_verify
+                0x0000000000104250                heap_walk
+ *fill*         0x0000000000104301        0xf 
+ .text          0x0000000000104310     0x14ed ../boot/libquantavirt_boot.a(idt.c.o)
+                0x0000000000104310                idt_set_gate
+                0x0000000000104360                idt_load
+                0x0000000000104390                early_idt_init
+                0x00000000001045d0                idt_init
+                0x00000000001051a0                idt_register_handler
+                0x00000000001051c0                idt_unregister_handler
+                0x00000000001051e0                pic_remap
+                0x0000000000105250                pic_init
+                0x00000000001052f0                pic_disable
+                0x0000000000105300                pic_send_eoi
+                0x0000000000105320                pic_mask_irq
+                0x0000000000105350                pic_unmask_irq
+                0x0000000000105370                pic_get_mask
+                0x0000000000105390                idt_set_use_apic
+                0x00000000001053a0                exception_name
+                0x00000000001053c0                dump_interrupt_frame
+                0x0000000000105640                interrupt_handler
+                0x00000000001056f0                idt_dump
+ *fill*         0x00000000001057fd        0x3 
+ .text          0x0000000000105800     0x25d2 ../boot/libquantavirt_boot.a(kernel_main.c.o)
+                0x0000000000105e50                kernel_main
+ *fill*         0x0000000000107dd2        0xe 
+ .text          0x0000000000107de0      0x284 ../boot/libquantavirt_boot.a(lapic.c.o)
+                0x0000000000107de0                lapic_read
+                0x0000000000107e00                lapic_write
+                0x0000000000107e20                lapic_init
+                0x0000000000107f20                lapic_eoi
+                0x0000000000107f40                lapic_get_id
+                0x0000000000107f70                lapic_is_initialized
+                0x0000000000107f80                lapic_send_ipi
+                0x0000000000107fc0                lapic_send_init
+                0x0000000000108020                lapic_send_sipi
+ *fill*         0x0000000000108064        0xc 
+ .text          0x0000000000108070      0xbe9 ../boot/libquantavirt_boot.a(memory.c.o)
+                0x0000000000108070                memset
+                0x00000000001081f0                memcpy
+                0x0000000000108520                memmove
+                0x00000000001086e0                memcmp
+                0x0000000000108720                memchr
+                0x0000000000108760                early_alloc_init
+                0x0000000000108780                early_alloc
+                0x0000000000108890                early_alloc_aligned
+                0x00000000001089f0                early_alloc_pages
+                0x0000000000108a50                early_alloc_remaining
+                0x0000000000108a70                early_alloc_total
+                0x0000000000108a90                early_alloc_used
+                0x0000000000108ab0                parse_memory_map
+                0x0000000000108b70                get_total_memory
+                0x0000000000108b80                get_usable_memory
+                0x0000000000108b90                get_memory_region
+                0x0000000000108be0                memory_type_string
+                0x0000000000108c00                find_usable_region
+ *fill*         0x0000000000108c59        0x7 
+ .text          0x0000000000108c60      0x76c ../boot/libquantavirt_boot.a(multiboot2.c.o)
+                0x0000000000108c60                multiboot2_find_tag
+                0x0000000000108cb0                multiboot2_get_cmdline
+                0x0000000000108d00                multiboot2_get_bootloader
+                0x0000000000108d50                multiboot2_get_mmap
+                0x0000000000108da0                multiboot2_get_framebuffer
+                0x0000000000108df0                multiboot2_get_acpi_rsdp
+                0x0000000000108e80                multiboot2_foreach_module
+                0x0000000000108ef0                multiboot2_foreach_mmap_entry
+                0x0000000000108f80                multiboot2_dump_info
+ *fill*         0x00000000001093cc        0x4 
+ .text          0x00000000001093d0     0x16e4 ../boot/libquantavirt_boot.a(page_alloc.c.o)
+                0x00000000001093d0                bitmap_set
+                0x0000000000109400                bitmap_clear
+                0x0000000000109430                bitmap_test
+                0x0000000000109460                bitmap_find_free
+                0x0000000000109650                bitmap_find_free_contiguous
+                0x0000000000109750                page_alloc_init
+                0x0000000000109da0                page_alloc_init_regions
+                0x0000000000109dc0                page_alloc_zone
+                0x000000000010a130                page_alloc
+                0x000000000010a140                page_alloc_contiguous
+                0x000000000010a230                page_alloc_contiguous_zone
+                0x000000000010a340                page_alloc_aligned
+                0x000000000010a4d0                page_free
+                0x000000000010a590                page_free_contiguous
+                0x000000000010a6c0                page_reserve_range
+                0x000000000010a790                page_is_allocated
+                0x000000000010a7e0                page_range_is_free
+                0x000000000010a840                page_alloc_get_stats
+                0x000000000010a890                page_alloc_free_count
+                0x000000000010a8b0                page_alloc_total_count
+                0x000000000010a8d0                page_alloc_dump_stats
+                0x000000000010a9d0                page_alloc_dump_zones
+                0x000000000010aa30                page_alloc_verify
+ *fill*         0x000000000010aab4        0xc 
+ .text          0x000000000010aac0      0x67a ../boot/libquantavirt_boot.a(pit.c.o)
+                0x000000000010ab10                pit_init
+                0x000000000010aca0                pit_set_frequency
+                0x000000000010ad30                pit_get_frequency
+                0x000000000010ad40                pit_get_ticks
+                0x000000000010ad50                pit_get_time_ms
+                0x000000000010ad80                pit_get_time_us
+                0x000000000010adb0                pit_wait_ms
+                0x000000000010ae20                pit_wait_ticks
+                0x000000000010ae50                pit_disable
+                0x000000000010ae80                pit_read_count
+                0x000000000010aea0                pit_irq_handler
+                0x000000000010aee0                pit_register_callback
+                0x000000000010aef0                pit_dump_status
+                0x000000000010afe0                pit_speaker_on
+                0x000000000010b050                pit_speaker_off
+                0x000000000010b060                pit_beep
+ *fill*         0x000000000010b13a        0x6 
+ .text          0x000000000010b140     0x2b55 ../boot/libquantavirt_boot.a(print.c.o)
+                0x000000000010b140                serial_init
+                0x000000000010b1a0                serial_putc
+                0x000000000010b220                serial_puts
+                0x000000000010b390                vga_scroll
+                0x000000000010b410                vga_clear
+                0x000000000010b480                vga_set_color
+                0x000000000010b4a0                vga_putc
+                0x000000000010d130                vga_puts
+                0x000000000010d300                vga_put_at
+                0x000000000010d380                print_char
+                0x000000000010d400                print_string
+                0x000000000010d500                print_hex
+                0x000000000010d510                print_dec
+                0x000000000010d6a0                print_hex64
+                0x000000000010d6c0                print_hex32
+                0x000000000010d6e0                print_hex16
+                0x000000000010d700                print_hex8
+                0x000000000010d720                print_hex_prefix
+                0x000000000010d840                print_line
+                0x000000000010d9d0                print_newline
+                0x000000000010da60                early_printf
+                0x000000000010db00                kprintf
+                0x000000000010dba0                early_panic
+                0x000000000010dbe0                panic
+                0x000000000010dbf0                print_banner
+ *fill*         0x000000000010dc95        0xb 
+ .text          0x000000000010dca0     0x1d54 ../boot/libquantavirt_boot.a(slab.c.o)
+                0x000000000010dd60                slab_is_initialized
+                0x000000000010dd70                slab_cache_create
+                0x000000000010df90                slab_init
+                0x000000000010e670                slab_cache_destroy
+                0x000000000010e8a0                slab_cache_shrink
+                0x000000000010e9c0                slab_reap_all
+                0x000000000010eb00                slab_alloc
+                0x000000000010eef0                slab_free
+                0x000000000010f1e0                slab_zalloc
+                0x000000000010f230                slab_cache_from_obj
+                0x000000000010f2e0                slab_cache_for_size
+                0x000000000010f360                slab_kmalloc
+                0x000000000010f3f0                slab_kfree
+                0x000000000010f740                slab_cache_get_stats
+                0x000000000010f780                slab_cache_dump
+                0x000000000010f7a0                slab_dump_all
+                0x000000000010f820                slab_cache_verify
+                0x000000000010f9a0                slab_verify_all
+ *fill*         0x000000000010f9f4        0xc 
+ .text          0x000000000010fa00     0x1241 ../boot/libquantavirt_boot.a(svm.c.o)
+                0x000000000010fa00                svm_vmcb_init
+                0x000000000010fb50                svm_init
+                0x000000000010fed0                svm_shutdown
+                0x000000000010ff80                svm_is_enabled
+                0x000000000010ffa0                svm_get_state
+                0x000000000010ffb0                svm_vcpu_create
+                0x00000000001100c0                svm_vcpu_destroy
+                0x0000000000110130                svm_vcpu_enable_npt
+                0x0000000000110240                svm_vcpu_create_with_npt
+                0x00000000001102c0                svm_dump_state
+                0x00000000001103a0                svm_dump_vmcb
+                0x0000000000110550                svm_dump_vcpu
+                0x00000000001106a0                svm_exit_code_name
+                0x0000000000110770                svm_run_test
+                0x0000000000110950                svm_inject_event
+                0x0000000000110990                svm_inject_exception
+                0x00000000001109c0                svm_inject_exception_ec
+                0x0000000000110a00                svm_inject_interrupt
+                0x0000000000110a30                svm_vmrun
+                0x0000000000110ab0                svm_vmcb_setup_long_mode
+                0x0000000000110b80                svm_vmcb_setup_protected_mode
+ *fill*         0x0000000000110c41        0xf 
+ .text          0x0000000000110c50      0x861 ../boot/libquantavirt_boot.a(tss.c.o)
+                0x0000000000110c50                gdt_set_tss_descriptor
+                0x0000000000110cd0                gdt_init
+                0x0000000000110d70                gdt_load
+                0x0000000000110da0                reload_segments
+                0x0000000000110dd0                gdt_dump
+                0x0000000000110eb0                tss_init
+                0x0000000000111220                tss_set_rsp0
+                0x0000000000111230                tss_set_ist
+                0x0000000000111260                tss_get_ist
+                0x0000000000111280                tss_load
+                0x0000000000111290                tss_get
+                0x00000000001112a0                tss_dump
+ *fill*         0x00000000001114b1        0xf 
+ .text          0x00000000001114c0     0x1c12 ../boot/libquantavirt_boot.a(vmx_guest_test.c.o)
+                0x0000000000112500                heap_alloc
+                0x0000000000112510                heap_free
+                0x0000000000112560                get_tss
+                0x0000000000112570                get_gdt_base
+                0x0000000000112590                get_idt_base
+                0x00000000001125b0                init_vmx_subsystem
+                0x0000000000112760                vmx_run_guest_tests
+ *fill*         0x00000000001130d2        0xe 
+ .text          0x00000000001130e0      0x813 ../boot/libquantavirt_boot.a(info_parser.c.o)
+                0x00000000001138a0                parse_multiboot2_info
+ *fill*         0x00000000001138f3        0xd 
+ .text          0x0000000000113900     0x19cc ../boot/libquantavirt_boot.a(acpi.c.o)
+                0x0000000000113d00                acpi_verify_checksum
+                0x0000000000113ea0                acpi_init
+                0x0000000000114a90                acpi_get_info
+                0x0000000000114ab0                acpi_find_table
+                0x0000000000114c40                acpi_get_cpu
+                0x0000000000114c70                acpi_get_ioapic
+                0x0000000000114ca0                acpi_get_pcie_config
+                0x0000000000114cd0                acpi_get_gsi_for_irq
+                0x0000000000114d40                acpi_dump_info
+                0x0000000000114fe0                acpi_dump_tables
+ *fill*         0x00000000001152cc        0x4 
+ .text          0x00000000001152d0     0x13f0 ../boot/libquantavirt_boot.a(cpu.c.o)
+                0x00000000001152d0                cpuid
+                0x00000000001152f0                rdmsr
+                0x0000000000115310                wrmsr
+                0x0000000000115330                cpu_init
+                0x0000000000115b90                cpu_get_info
+                0x0000000000115ba0                cpu_has_virtualization
+                0x0000000000115c00                cpu_has_vmx
+                0x0000000000115c40                cpu_has_svm
+                0x0000000000115c80                cpu_has_ept
+                0x0000000000115ca0                cpu_has_npt
+                0x0000000000115cc0                cpu_dump_info
+                0x00000000001160b0                cpu_dump_vmx_caps
+                0x0000000000116430                cpu_dump_svm_caps
+ .text          0x00000000001166c0      0x931 ../boot/libquantavirt_boot.a(device_init.c.o)
+                0x00000000001168f0                device_get_pending_irq
+                0x0000000000116910                device_init
+                0x0000000000116f20                device_get_pci_test_guest
+                0x0000000000116f40                device_get_mmio_test_guest
+                0x0000000000116f60                device_get_irq_test_guest
+                0x0000000000116f80                device_get_virtio_init_test_guest
+                0x0000000000116fa0                device_shutdown
+ *fill*         0x0000000000116ff1        0xf 
+ .text          0x0000000000117000      0xdb1 ../boot/libquantavirt_boot.a(guest_test.c.o)
+                0x00000000001171c0                svm_test_hlt_guest
+                0x00000000001172a0                svm_test_cpuid_guest
+                0x0000000000117480                svm_test_vmmcall_guest
+                0x0000000000117560                svm_test_io_guest
+                0x0000000000117650                svm_test_loop_guest
+                0x0000000000117740                svm_test_pci_discovery
+                0x0000000000117830                svm_test_mmio_decode
+                0x0000000000117990                svm_test_irq_injection
+                0x0000000000117b80                svm_test_virtio_init
+                0x0000000000117c70                svm_run_guest_tests
+ *fill*         0x0000000000117db1        0xf 
+ .text          0x0000000000117dc0      0x513 ../boot/libquantavirt_boot.a(insn_decode.c.o)
+                0x0000000000117e80                insn_decode_mmio
+ *fill*         0x00000000001182d3        0xd 
+ .text          0x00000000001182e0      0x86b ../boot/libquantavirt_boot.a(ioapic.c.o)
+                0x00000000001182e0                boot_ioapic_init
+                0x00000000001183d0                boot_ioapic_set_irq
+                0x0000000000118680                boot_ioapic_mask
+                0x00000000001188e0                boot_ioapic_unmask
+                0x0000000000118b40                boot_ioapic_get_count
+ *fill*         0x0000000000118b4b        0x5 
+ .text          0x0000000000118b50     0x1304 ../boot/libquantavirt_boot.a(npt.c.o)
+                0x0000000000118b50                npt_init
+                0x0000000000118bd0                npt_is_supported
+                0x0000000000118be0                npt_create_context
+                0x0000000000118cb0                npt_destroy_context
+                0x0000000000118de0                npt_map_page
+                0x0000000000118ff0                npt_map_huge_2m
+                0x0000000000119190                npt_map_huge_1g
+                0x00000000001196c0                npt_map_range
+                0x00000000001196e0                npt_unmap_range
+                0x00000000001197e0                npt_translate
+                0x00000000001198e0                npt_parse_fault
+                0x0000000000119950                npt_handle_fault
+                0x0000000000119a10                npt_setup_identity_map
+                0x0000000000119b20                npt_invalidate
+                0x0000000000119b40                npt_dump_mappings
+                0x0000000000119d90                npt_dump_stats
+ *fill*         0x0000000000119e54        0xc 
+ .text          0x0000000000119e60      0x725 ../boot/libquantavirt_boot.a(string.c.o)
+                0x0000000000119e60                strlen
+                0x0000000000119e90                strnlen
+                0x0000000000119ec0                strcpy
+                0x0000000000119ee0                strncpy
+                0x0000000000119fe0                strlcpy
+                0x000000000011a060                strcat
+                0x000000000011a0a0                strncat
+                0x000000000011a0f0                strcmp
+                0x000000000011a130                strncmp
+                0x000000000011a170                strcasecmp
+                0x000000000011a1f0                strchr
+                0x000000000011a230                strrchr
+                0x000000000011a270                strstr
+                0x000000000011a3e0                strtoul
+                0x000000000011a4f0                itoa
+ *fill*         0x000000000011a585        0xb 
+ .text          0x000000000011a590     0x11b8 ../boot/libquantavirt_boot.a(vmexit.c.o)
+                0x000000000011a640                vmexit_advance_rip
+                0x000000000011a690                vmexit_guest_interruptible
+                0x000000000011a6b0                handle_exit_hlt
+                0x000000000011a730                handle_exit_cpuid
+                0x000000000011a890                handle_exit_ioio
+                0x000000000011aa60                handle_exit_msr
+                0x000000000011ac80                handle_exit_vmmcall
+                0x000000000011adb0                handle_exit_vmrun
+                0x000000000011ade0                handle_exit_shutdown
+                0x000000000011ae10                handle_exit_exception
+                0x000000000011aef0                handle_exit_npf
+                0x000000000011b1a0                handle_exit_cr_access
+                0x000000000011b220                svm_handle_exit
+                0x000000000011b610                vmexit_get_stats
+                0x000000000011b620                vmexit_reset_stats
+                0x000000000011b640                vmexit_dump_stats
+ *fill*         0x000000000011b748        0x8 
+ .text          0x000000000011b750      0xb74 ../hypervisor/libquantavirt_hypervisor.a(smp.c.o)
+                0x000000000011b750                smp_ap_entry
+                0x000000000011b790                smp_send_ipi_fixed
+                0x000000000011b840                smp_send_ipi_nmi
+                0x000000000011b8e0                smp_send_ipi_all
+                0x000000000011b950                smp_send_ipi_self
+                0x000000000011b9c0                smp_cpu_online
+                0x000000000011ba30                smp_cpu_offline
+                0x000000000011bad0                smp_init
+                0x000000000011c160                smp_get_nr_cpus
+                0x000000000011c170                smp_get_nr_online
+                0x000000000011c180                smp_get_bsp_id
+                0x000000000011c190                smp_get_cpu_info
+                0x000000000011c1c0                smp_apic_id_to_cpu_id
+                0x000000000011c210                smp_dump
+ *fill*         0x000000000011c2c4        0xc 
+ .text          0x000000000011c2d0     0x104e ../hypervisor/libquantavirt_hypervisor.a(idt.c.o)
+                0x000000000011c780                idt_set_entry
+                0x000000000011c7f0                idt_get_entry
+                0x000000000011c8c0                idt_common_handler
+                0x000000000011d2b0                idt_dump_entry
+                0x000000000011d2d0                idt_get_exception_name
+                0x000000000011d300                idt_has_error_code
+ *fill*         0x000000000011d31e        0x2 
+ .text          0x000000000011d320     0x1071 ../hypervisor/libquantavirt_hypervisor.a(vmcs.c.o)
+                0x000000000011d320                vmx_vcpu_create
+                0x000000000011d4c0                vmx_vcpu_destroy
+                0x000000000011d520                vmx_vmcs_init
+                0x000000000011db50                vmx_vmcs_setup_long_mode
+                0x000000000011dda0                vmx_vmcs_setup_protected_mode
+                0x000000000011dfb0                vmx_dump_vmcs
+                0x000000000011e220                vmx_dump_vcpu
+ *fill*         0x000000000011e391        0xf 
+ .text          0x000000000011e3a0      0xae7 ../hypervisor/libquantavirt_hypervisor.a(vmx_init.c.o)
+                0x000000000011e3a0                vmx_init
+                0x000000000011eb20                vmx_shutdown
+                0x000000000011ec00                vmx_is_enabled
+                0x000000000011ec10                vmx_get_state
+                0x000000000011ec20                vmx_get_caps
+                0x000000000011ec30                vmx_dump_state
+                0x000000000011ee60                vmx_exit_reason_name
+ *fill*         0x000000000011ee87        0x9 
+ .text          0x000000000011ee90     0x2008 ../hypervisor/libquantavirt_hypervisor.a(printf.c.o)
+                0x0000000000120ab0                qv_vsnprintf
+                0x0000000000120b10                qv_snprintf
+                0x0000000000120be0                qv_sprintf
+                0x0000000000120cb0                printf_set_output
+                0x0000000000120cc0                qv_printk
+                0x0000000000120d60                printf_set_log_level
+                0x0000000000120d70                qv_log
+ *fill*         0x0000000000120e98        0x8 
+ .text          0x0000000000120ea0     0x193d ../devices/libquantavirt_devices.a(pci_core.c.o)
+                0x0000000000121130                pci_config_read_internal
+                0x00000000001211b0                pci_config_write_internal
+                0x00000000001212d0                pci_host_create
+                0x0000000000121370                pci_host_reset
+                0x00000000001213c0                pci_bus_create
+                0x0000000000121420                pci_bus_reset
+                0x0000000000121430                pci_bus_find_device
+                0x0000000000121450                pci_device_alloc
+                0x0000000000121560                pci_device_init_config
+                0x0000000000121620                pci_device_register
+                0x0000000000121740                pci_device_unregister
+                0x00000000001217c0                pci_device_reset
+                0x00000000001218a0                pci_device_destroy
+                0x00000000001219c0                pci_bus_destroy
+                0x0000000000121d90                pci_host_destroy
+                0x0000000000121e30                pci_config_address_read
+                0x0000000000121e60                pci_config_address_write
+                0x0000000000121e80                pci_config_data_read
+                0x0000000000121f40                pci_config_data_write
+                0x0000000000121fb0                pci_pio_read
+                0x00000000001220b0                pci_pio_write
+                0x0000000000122160                pci_irq_assert
+                0x00000000001221a0                pci_irq_deassert
+                0x00000000001221c0                pci_msi_deliver
+                0x0000000000122210                pci_msix_deliver
+                0x0000000000122280                pci_class_name
+                0x00000000001222a0                pci_device_dump
+                0x00000000001222c0                pci_bus_dump
+ *fill*         0x00000000001227dd        0x3 
+ .text          0x00000000001227e0     0x131c ../devices/libquantavirt_devices.a(mmio.c.o)
+                0x0000000000122be0                mmio_dispatch_create
+                0x0000000000122c20                mmio_dispatch_destroy
+                0x0000000000122c70                mmio_init
+                0x0000000000122ce0                mmio_shutdown
+                0x0000000000122d40                mmio_register_region
+                0x0000000000122f10                mmio_register_rom
+                0x0000000000122f60                mmio_unregister_region
+                0x00000000001231a0                mmio_unregister_region_by_addr
+                0x0000000000123200                mmio_read
+                0x00000000001233d0                mmio_write
+                0x0000000000123630                mmio_read8
+                0x0000000000123650                mmio_read16
+                0x0000000000123670                mmio_read32
+                0x0000000000123690                mmio_read64
+                0x00000000001236a0                mmio_write8
+                0x00000000001236c0                mmio_write16
+                0x00000000001236e0                mmio_write32
+                0x00000000001236f0                mmio_write64
+                0x0000000000123700                mmio_read_block
+                0x00000000001237e0                mmio_write_block
+                0x00000000001238d0                mmio_set_default_handler
+                0x0000000000123900                mmio_dump
+                0x0000000000123a60                mmio_get_region_name
+ *fill*         0x0000000000123afc        0x4 
+ .text          0x0000000000123b00     0x13e0 ../devices/libquantavirt_devices.a(pio.c.o)
+                0x0000000000123b00                pio_dispatch_create
+                0x0000000000123b70                pio_dispatch_destroy
+                0x0000000000123bc0                pio_init
+                0x0000000000123c50                pio_shutdown
+                0x0000000000123cb0                pio_register_region
+                0x0000000000123ec0                pio_unregister_region
+                0x0000000000124010                pio_unregister_region_by_addr
+                0x0000000000124070                pio_read
+                0x0000000000124100                pio_write
+                0x0000000000124190                pio_read8
+                0x0000000000124240                pio_read16
+                0x00000000001242f0                pio_read32
+                0x0000000000124380                pio_write8
+                0x0000000000124410                pio_write16
+                0x00000000001244a0                pio_write32
+                0x0000000000124530                pio_read_string
+                0x0000000000124a60                pio_write_string
+                0x0000000000124d30                pio_set_default_handler
+                0x0000000000124d60                pio_dump
+                0x0000000000124ea0                pio_get_region_name
+ .text          0x0000000000124ee0      0xf9d ../devices/libquantavirt_devices.a(virtio_core.c.o)
+                0x0000000000124ee0                virtqueue_init
+                0x0000000000124f20                virtqueue_reset
+                0x0000000000124f60                virtqueue_is_ready
+                0x0000000000124f90                virtqueue_set_addr
+                0x0000000000124fb0                virtqueue_has_avail
+                0x0000000000125030                virtqueue_pop
+                0x00000000001252d0                virtqueue_push
+                0x00000000001253c0                virtqueue_should_notify
+                0x0000000000125480                virtqueue_notify
+                0x0000000000125590                virtio_device_create
+                0x0000000000125670                virtio_device_destroy
+                0x00000000001256c0                virtio_device_reset
+                0x00000000001257a0                virtio_device_set_ops
+                0x00000000001257c0                virtio_device_set_irq_callback
+                0x00000000001257e0                virtio_device_set_memory_callbacks
+                0x0000000000125800                virtio_device_get_status
+                0x0000000000125810                virtio_device_set_status
+                0x0000000000125af0                virtio_device_get_features
+                0x0000000000125b30                virtio_device_set_features
+                0x0000000000125bd0                virtio_device_add_features
+                0x0000000000125be0                virtio_device_queue_notify
+                0x0000000000125c30                virtio_device_read_isr
+                0x0000000000125c70                virtio_device_read_config
+                0x0000000000125cd0                virtio_device_write_config
+                0x0000000000125d40                virtio_device_get_config_generation
+                0x0000000000125d50                virtio_sg_create
+                0x0000000000125db0                virtio_sg_destroy
+                0x0000000000125de0                virtio_sg_reset
+                0x0000000000125e00                virtio_sg_readable_bytes
+                0x0000000000125e40                virtio_sg_writable_bytes
+ *fill*         0x0000000000125e7d        0x3 
+ .text          0x0000000000125e80      0xcb1 ../devices/libquantavirt_devices.a(virtio_pci.c.o)
+                0x0000000000125f80                virtio_pci_common_read
+                0x00000000001261a0                virtio_pci_common_write
+                0x00000000001265f0                virtio_pci_isr_read
+                0x0000000000126620                virtio_pci_notify_write
+                0x0000000000126650                virtio_pci_device_read
+                0x0000000000126690                virtio_pci_device_write
+                0x00000000001266c0                virtio_pci_msix_read
+                0x0000000000126730                virtio_pci_msix_write
+                0x00000000001267b0                virtio_pci_create
+                0x0000000000126910                virtio_pci_destroy
+                0x0000000000126960                virtio_pci_set_irq_callback
+                0x0000000000126980                virtio_pci_set_msi_callback
+                0x00000000001269a0                virtio_pci_enable_msix
+                0x0000000000126a00                virtio_pci_get_vendor_id
+                0x0000000000126a10                virtio_pci_get_device_id
+                0x0000000000126a20                virtio_pci_set_bar_addr
+                0x0000000000126a40                virtio_pci_get_bar_size
+                0x0000000000126a60                virtio_pci_raise_config_irq
+ *fill*         0x0000000000126b31        0xf 
+ .text          0x0000000000126b40      0xd06 ../devices/libquantavirt_devices.a(pci_bar.c.o)
+                0x0000000000126b40                pci_bar_setup_mem
+                0x0000000000126c30                pci_bar_setup_io
+                0x0000000000126cc0                pci_bar_setup_rom
+                0x0000000000126d10                pci_bar_update
+                0x0000000000126ef0                pci_bar_get_base
+                0x0000000000126f30                pci_bar_get_size
+                0x0000000000126f60                pci_bar_is_enabled
+                0x0000000000126f90                pci_bar_is_io
+                0x0000000000126fc0                pci_bar_is_64bit
+                0x0000000000127000                pci_bar_contains
+                0x0000000000127060                pci_bar_offset
+                0x00000000001270c0                pci_bar_size_mask
+                0x0000000000127120                pci_rom_bar_update
+                0x0000000000127150                pci_bar_dump
+ *fill*         0x0000000000127846        0xa 
+ .text          0x0000000000127850      0xe95 ../hypervisor/libquantavirt_hypervisor.a(heap.c.o)
+                0x0000000000127b80                heap_shutdown
+                0x0000000000127f60                heap_realloc
+                0x00000000001281c0                _kzalloc
+                0x0000000000128520                heap_get_state
+                0x0000000000128530                heap_dump
+                0x00000000001285f0                heap_check
+ *fill*         0x00000000001286e5        0xb 
+ .text          0x00000000001286f0      0x1ab ../hypervisor/libquantavirt_hypervisor.a(spinlock.c.o)
+                0x00000000001286f0                spinlock_init
+                0x0000000000128710                spinlock_lock
+                0x0000000000128740                spinlock_unlock
+                0x0000000000128750                spinlock_trylock
+                0x0000000000128770                spinlock_is_locked
+                0x0000000000128780                spinlock_lock_irqsave
+                0x00000000001287b0                spinlock_unlock_irqrestore
+                0x00000000001287c0                spinlock_lock_irq
+                0x00000000001287f0                spinlock_unlock_irq
+                0x0000000000128800                recursive_spinlock_init
+                0x0000000000128830                recursive_spinlock_lock
+                0x0000000000128880                recursive_spinlock_unlock
  *(.text.*)
+ .text.unlikely
+                0x000000000012889b        0x3 ../boot/libquantavirt_boot.a(vmx_guest_test.c.o)
+ .text.unlikely
+                0x000000000012889e        0x3 ../boot/libquantavirt_boot.a(vmexit.c.o)
  *(.gnu.linkonce.t.*)
-                0x000000000011b1c8                __text_end = .
+                0x00000000001288a1                __text_end = .
 
-.iplt           0x000000000011b1c8        0x0
- .iplt          0x000000000011b1c8        0x0 CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o
+.iplt           0x00000000001288a1        0x0
+ .iplt          0x00000000001288a1        0x0 CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o
 
-.trampoline     0x000000000011c000       0xd6
-                0x000000000011c000                __trampoline_start = .
+.trampoline     0x0000000000129000       0xe6
+                0x0000000000129000                __trampoline_start = .
  *(.trampoline)
- .trampoline    0x000000000011c000       0xd6 trampoline_f322a9c9.o
-                0x000000000011c000                ap_trampoline_start
-                0x000000000011c0a0                ap_page_table
-                0x000000000011c0a4                ap_stack_ptr
-                0x000000000011c0d6                ap_trampoline_end
-                0x000000000011c0d6                __trampoline_end = .
+ .trampoline    0x0000000000129000       0xe6 trampoline_f322a9c9.o
+                0x0000000000129000                ap_trampoline_start
+                0x00000000001290a8                ap_page_table
+                0x00000000001290ac                ap_stack_ptr
+                0x00000000001290e6                ap_trampoline_end
+                0x00000000001290e6                __trampoline_end = .
 
-.rodata         0x000000000011d000     0xac34
-                0x000000000011d000                __rodata_start = .
+.rodata         0x000000000012a000     0xedf4
+                0x000000000012a000                __rodata_start = .
  *(.rodata)
- .rodata        0x000000000011d000      0x108 CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o
- .rodata        0x000000000011d108       0xcf entry_0a8ee27b.o
- *fill*         0x000000000011d1d7        0x9 
- .rodata        0x000000000011d1e0      0x280 ../boot/libquantavirt_boot.a(idt.c.o)
- .rodata        0x000000000011d460       0x28 ../boot/libquantavirt_boot.a(memory.c.o)
- *fill*         0x000000000011d488       0x18 
- .rodata        0x000000000011d4a0       0x28 ../boot/libquantavirt_boot.a(multiboot2.c.o)
- .rodata        0x000000000011d4c8      0x210 ../boot/libquantavirt_boot.a(print.c.o)
- *fill*         0x000000000011d6d8        0x8 
- .rodata        0x000000000011d6e0       0x40 ../boot/libquantavirt_boot.a(slab.c.o)
- .rodata        0x000000000011d720      0x410 ../boot/libquantavirt_boot.a(svm.c.o)
- *fill*         0x000000000011db30       0x10 
- .rodata        0x000000000011db40       0x28 ../boot/libquantavirt_boot.a(info_parser.c.o)
- .rodata        0x000000000011db68       0x50 ../boot/libquantavirt_boot.a(acpi.c.o)
- *fill*         0x000000000011dbb8        0x8 
- .rodata        0x000000000011dbc0       0x54 ../boot/libquantavirt_boot.a(guest_test.c.o)
- *fill*         0x000000000011dc14        0xc 
- .rodata        0x000000000011dc20      0x4f0 ../boot/libquantavirt_boot.a(vmexit.c.o)
- *fill*         0x000000000011e110       0x10 
- .rodata        0x000000000011e120       0x30 ../hypervisor/libquantavirt_hypervisor.a(smp.c.o)
- *fill*         0x000000000011e150       0x10 
- .rodata        0x000000000011e160      0x2a0 ../hypervisor/libquantavirt_hypervisor.a(idt.c.o)
- .rodata        0x000000000011e400      0x7a0 ../hypervisor/libquantavirt_hypervisor.a(printf.c.o)
+ .rodata        0x000000000012a000      0x108 CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o
+ .rodata        0x000000000012a108       0xcf entry_0a8ee27b.o
+ *fill*         0x000000000012a1d7        0x9 
+ .rodata        0x000000000012a1e0      0x280 ../boot/libquantavirt_boot.a(idt.c.o)
+ .rodata        0x000000000012a460       0x28 ../boot/libquantavirt_boot.a(memory.c.o)
+ *fill*         0x000000000012a488       0x18 
+ .rodata        0x000000000012a4a0       0x28 ../boot/libquantavirt_boot.a(multiboot2.c.o)
+ .rodata        0x000000000012a4c8      0x210 ../boot/libquantavirt_boot.a(print.c.o)
+ *fill*         0x000000000012a6d8        0x8 
+ .rodata        0x000000000012a6e0       0x40 ../boot/libquantavirt_boot.a(slab.c.o)
+ .rodata        0x000000000012a720      0x410 ../boot/libquantavirt_boot.a(svm.c.o)
+ *fill*         0x000000000012ab30       0x10 
+ .rodata        0x000000000012ab40      0x444 ../boot/libquantavirt_boot.a(vmx_guest_test.c.o)
+ *fill*         0x000000000012af84       0x1c 
+ .rodata        0x000000000012afa0       0x28 ../boot/libquantavirt_boot.a(info_parser.c.o)
+ .rodata        0x000000000012afc8       0x50 ../boot/libquantavirt_boot.a(acpi.c.o)
+ *fill*         0x000000000012b018        0x8 
+ .rodata        0x000000000012b020      0x158 ../boot/libquantavirt_boot.a(device_init.c.o)
+ *fill*         0x000000000012b178        0x8 
+ .rodata        0x000000000012b180       0x54 ../boot/libquantavirt_boot.a(guest_test.c.o)
+ *fill*         0x000000000012b1d4        0x4 
+ .rodata        0x000000000012b1d8      0x200 ../boot/libquantavirt_boot.a(insn_decode.c.o)
+ *fill*         0x000000000012b3d8        0x8 
+ .rodata        0x000000000012b3e0      0x570 ../boot/libquantavirt_boot.a(vmexit.c.o)
+ *fill*         0x000000000012b950       0x10 
+ .rodata        0x000000000012b960       0x30 ../hypervisor/libquantavirt_hypervisor.a(smp.c.o)
+ *fill*         0x000000000012b990       0x10 
+ .rodata        0x000000000012b9a0      0x2a0 ../hypervisor/libquantavirt_hypervisor.a(idt.c.o)
+ .rodata        0x000000000012bc40      0x208 ../hypervisor/libquantavirt_hypervisor.a(vmx_init.c.o)
+ *fill*         0x000000000012be48       0x18 
+ .rodata        0x000000000012be60      0x7a0 ../hypervisor/libquantavirt_hypervisor.a(printf.c.o)
+ .rodata        0x000000000012c600      0x800 ../devices/libquantavirt_devices.a(pci_core.c.o)
+ .rodata        0x000000000012ce00      0x350 ../devices/libquantavirt_devices.a(virtio_pci.c.o)
+ *fill*         0x000000000012d150       0x10 
+ .rodata        0x000000000012d160       0xb0 ../hypervisor/libquantavirt_hypervisor.a(heap.c.o)
  *(.rodata.*)
  .rodata.str1.1
-                0x000000000011eba0     0x35a2 CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o
+                0x000000000012d210     0x43ab CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o
                                          0x98 (size before relaxing)
- *fill*         0x0000000000122142        0x6 
+ *fill*         0x00000000001315bb        0x5 
  .rodata.str1.8
-                0x0000000000122148     0x5987 CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o
+                0x00000000001315c0     0x7602 CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o
                                          0x21 (size before relaxing)
  .rodata.str1.8
-                0x0000000000127acf      0x1f4 ../boot/libquantavirt_boot.a(heap.c.o)
+                0x0000000000138bc2      0x1f4 ../boot/libquantavirt_boot.a(heap.c.o)
  .rodata.str1.1
-                0x0000000000127acf      0x1b9 ../boot/libquantavirt_boot.a(heap.c.o)
- *fill*         0x0000000000127acf        0x1 
- .rodata.cst8   0x0000000000127ad0       0x10 ../boot/libquantavirt_boot.a(heap.c.o)
+                0x0000000000138bc2      0x1b9 ../boot/libquantavirt_boot.a(heap.c.o)
+ *fill*         0x0000000000138bc2        0x6 
+ .rodata.cst8   0x0000000000138bc8       0x18 ../boot/libquantavirt_boot.a(heap.c.o)
                                           0x8 (size before relaxing)
  .rodata.str1.8
-                0x0000000000127ae0      0x29f ../boot/libquantavirt_boot.a(idt.c.o)
+                0x0000000000138be0      0x29f ../boot/libquantavirt_boot.a(idt.c.o)
  .rodata.str1.1
-                0x0000000000127ae0      0x4b6 ../boot/libquantavirt_boot.a(idt.c.o)
- .rodata.cst2   0x0000000000127ae0        0x2 ../boot/libquantavirt_boot.a(idt.c.o)
+                0x0000000000138be0      0x4b6 ../boot/libquantavirt_boot.a(idt.c.o)
+ .rodata.cst2   0x0000000000138be0        0x2 ../boot/libquantavirt_boot.a(idt.c.o)
  .rodata.str1.1
-                0x0000000000127ae2     0x1126 ../boot/libquantavirt_boot.a(kernel_main.c.o)
+                0x0000000000138be2     0x119f ../boot/libquantavirt_boot.a(kernel_main.c.o)
  .rodata.str1.8
-                0x0000000000127ae2     0x2048 ../boot/libquantavirt_boot.a(kernel_main.c.o)
- *fill*         0x0000000000127ae2        0xe 
- .rodata.cst16  0x0000000000127af0      0x140 ../boot/libquantavirt_boot.a(kernel_main.c.o)
+                0x0000000000138be2     0x2230 ../boot/libquantavirt_boot.a(kernel_main.c.o)
+ *fill*         0x0000000000138be2        0xe 
+ .rodata.cst16  0x0000000000138bf0      0x200 ../boot/libquantavirt_boot.a(kernel_main.c.o)
                                          0x50 (size before relaxing)
- .rodata.str1.1
-                0x0000000000127c30       0x3d ../boot/libquantavirt_boot.a(memory.c.o)
- .rodata.str1.1
-                0x0000000000127c30       0xd0 ../boot/libquantavirt_boot.a(multiboot2.c.o)
  .rodata.str1.8
-                0x0000000000127c30      0x1fe ../boot/libquantavirt_boot.a(multiboot2.c.o)
+                0x0000000000138df0       0x90 ../boot/libquantavirt_boot.a(lapic.c.o)
+ .rodata.str1.1
+                0x0000000000138df0       0x3d ../boot/libquantavirt_boot.a(memory.c.o)
+ .rodata.str1.1
+                0x0000000000138df0       0xd0 ../boot/libquantavirt_boot.a(multiboot2.c.o)
  .rodata.str1.8
-                0x0000000000127c30      0x39e ../boot/libquantavirt_boot.a(page_alloc.c.o)
- .rodata.str1.1
-                0x0000000000127c30       0xc2 ../boot/libquantavirt_boot.a(page_alloc.c.o)
- .rodata.cst16  0x0000000000127c30       0x30 ../boot/libquantavirt_boot.a(page_alloc.c.o)
+                0x0000000000138df0      0x1fe ../boot/libquantavirt_boot.a(multiboot2.c.o)
  .rodata.str1.8
-                0x0000000000127c30      0x1b7 ../boot/libquantavirt_boot.a(pit.c.o)
+                0x0000000000138df0      0x39e ../boot/libquantavirt_boot.a(page_alloc.c.o)
  .rodata.str1.1
-                0x0000000000127c30       0xf2 ../boot/libquantavirt_boot.a(pit.c.o)
- .rodata.str1.1
-                0x0000000000127c30       0x43 ../boot/libquantavirt_boot.a(print.c.o)
+                0x0000000000138df0       0xc2 ../boot/libquantavirt_boot.a(page_alloc.c.o)
+ .rodata.cst16  0x0000000000138df0       0x30 ../boot/libquantavirt_boot.a(page_alloc.c.o)
  .rodata.str1.8
-                0x0000000000127c30      0x1a2 ../boot/libquantavirt_boot.a(print.c.o)
+                0x0000000000138df0      0x1b7 ../boot/libquantavirt_boot.a(pit.c.o)
  .rodata.str1.1
-                0x0000000000127c30       0xa7 ../boot/libquantavirt_boot.a(slab.c.o)
+                0x0000000000138df0       0xf2 ../boot/libquantavirt_boot.a(pit.c.o)
+ .rodata.str1.1
+                0x0000000000138df0       0x43 ../boot/libquantavirt_boot.a(print.c.o)
  .rodata.str1.8
-                0x0000000000127c30      0x525 ../boot/libquantavirt_boot.a(slab.c.o)
- .rodata.cst4   0x0000000000127c30        0x4 ../boot/libquantavirt_boot.a(slab.c.o)
- .rodata.cst8   0x0000000000127c34        0x8 ../boot/libquantavirt_boot.a(slab.c.o)
+                0x0000000000138df0      0x1a2 ../boot/libquantavirt_boot.a(print.c.o)
  .rodata.str1.1
-                0x0000000000127c34      0x692 ../boot/libquantavirt_boot.a(svm.c.o)
+                0x0000000000138df0       0xa7 ../boot/libquantavirt_boot.a(slab.c.o)
  .rodata.str1.8
-                0x0000000000127c34      0x515 ../boot/libquantavirt_boot.a(svm.c.o)
- .rodata.cst16  0x0000000000127c34       0x30 ../boot/libquantavirt_boot.a(svm.c.o)
+                0x0000000000138df0      0x525 ../boot/libquantavirt_boot.a(slab.c.o)
+ .rodata.cst4   0x0000000000138df0        0x4 ../boot/libquantavirt_boot.a(slab.c.o)
+ .rodata.cst8   0x0000000000138df4        0x8 ../boot/libquantavirt_boot.a(slab.c.o)
+ .rodata.str1.1
+                0x0000000000138df4      0x692 ../boot/libquantavirt_boot.a(svm.c.o)
  .rodata.str1.8
-                0x0000000000127c34      0x482 ../boot/libquantavirt_boot.a(tss.c.o)
- .rodata.str1.1
-                0x0000000000127c34      0x1f8 ../boot/libquantavirt_boot.a(tss.c.o)
- .rodata.cst16  0x0000000000127c34       0x40 ../boot/libquantavirt_boot.a(tss.c.o)
- .rodata.str1.1
-                0x0000000000127c34      0x18a ../boot/libquantavirt_boot.a(info_parser.c.o)
+                0x0000000000138df4      0x515 ../boot/libquantavirt_boot.a(svm.c.o)
+ .rodata.cst16  0x0000000000138df4       0x30 ../boot/libquantavirt_boot.a(svm.c.o)
  .rodata.str1.8
-                0x0000000000127c34      0x1b2 ../boot/libquantavirt_boot.a(info_parser.c.o)
+                0x0000000000138df4      0x482 ../boot/libquantavirt_boot.a(tss.c.o)
  .rodata.str1.1
-                0x0000000000127c34      0x3c2 ../boot/libquantavirt_boot.a(acpi.c.o)
+                0x0000000000138df4      0x1f8 ../boot/libquantavirt_boot.a(tss.c.o)
+ .rodata.cst16  0x0000000000138df4       0x40 ../boot/libquantavirt_boot.a(tss.c.o)
+ .rodata.str1.1
+                0x0000000000138df4      0x23d ../boot/libquantavirt_boot.a(vmx_guest_test.c.o)
  .rodata.str1.8
-                0x0000000000127c34      0x7a7 ../boot/libquantavirt_boot.a(acpi.c.o)
+                0x0000000000138df4      0x73b ../boot/libquantavirt_boot.a(vmx_guest_test.c.o)
+ .rodata.cst16  0x0000000000138df4       0x20 ../boot/libquantavirt_boot.a(vmx_guest_test.c.o)
  .rodata.str1.1
-                0x0000000000127c34      0x475 ../boot/libquantavirt_boot.a(cpu.c.o)
+                0x0000000000138df4      0x18a ../boot/libquantavirt_boot.a(info_parser.c.o)
  .rodata.str1.8
-                0x0000000000127c34       0xf9 ../boot/libquantavirt_boot.a(cpu.c.o)
+                0x0000000000138df4      0x1b2 ../boot/libquantavirt_boot.a(info_parser.c.o)
  .rodata.str1.1
-                0x0000000000127c34       0xce ../boot/libquantavirt_boot.a(guest_test.c.o)
+                0x0000000000138df4      0x3c2 ../boot/libquantavirt_boot.a(acpi.c.o)
  .rodata.str1.8
-                0x0000000000127c34      0x4ef ../boot/libquantavirt_boot.a(guest_test.c.o)
+                0x0000000000138df4      0x7a7 ../boot/libquantavirt_boot.a(acpi.c.o)
  .rodata.str1.1
-                0x0000000000127c34      0x166 ../boot/libquantavirt_boot.a(npt.c.o)
+                0x0000000000138df4      0x475 ../boot/libquantavirt_boot.a(cpu.c.o)
  .rodata.str1.8
-                0x0000000000127c34      0x461 ../boot/libquantavirt_boot.a(npt.c.o)
- .rodata.cst16  0x0000000000127c34       0x10 ../boot/libquantavirt_boot.a(npt.c.o)
+                0x0000000000138df4       0xf9 ../boot/libquantavirt_boot.a(cpu.c.o)
  .rodata.str1.1
-                0x0000000000127c34      0x2f3 ../boot/libquantavirt_boot.a(vmexit.c.o)
+                0x0000000000138df4       0xa7 ../boot/libquantavirt_boot.a(device_init.c.o)
  .rodata.str1.8
-                0x0000000000127c34      0x373 ../boot/libquantavirt_boot.a(vmexit.c.o)
- .rodata.cst16  0x0000000000127c34       0x30 ../boot/libquantavirt_boot.a(vmexit.c.o)
+                0x0000000000138df4      0x505 ../boot/libquantavirt_boot.a(device_init.c.o)
+ .rodata.cst16  0x0000000000138df4       0x50 ../boot/libquantavirt_boot.a(device_init.c.o)
+ .rodata.str1.1
+                0x0000000000138df4       0xfa ../boot/libquantavirt_boot.a(guest_test.c.o)
  .rodata.str1.8
-                0x0000000000127c34      0x26c ../hypervisor/libquantavirt_hypervisor.a(smp.c.o)
- .rodata.str1.1
-                0x0000000000127c34      0x10b ../hypervisor/libquantavirt_hypervisor.a(smp.c.o)
- .rodata.str1.1
-                0x0000000000127c34      0x3b5 ../hypervisor/libquantavirt_hypervisor.a(idt.c.o)
+                0x0000000000138df4      0x647 ../boot/libquantavirt_boot.a(guest_test.c.o)
  .rodata.str1.8
-                0x0000000000127c34      0x357 ../hypervisor/libquantavirt_hypervisor.a(idt.c.o)
+                0x0000000000138df4       0xc8 ../boot/libquantavirt_boot.a(ioapic.c.o)
  .rodata.str1.1
-                0x0000000000127c34       0x2b ../hypervisor/libquantavirt_hypervisor.a(printf.c.o)
- .rodata.cst16  0x0000000000127c34       0x20 ../hypervisor/libquantavirt_hypervisor.a(printf.c.o)
+                0x0000000000138df4       0x14 ../boot/libquantavirt_boot.a(ioapic.c.o)
+ .rodata.str1.1
+                0x0000000000138df4      0x166 ../boot/libquantavirt_boot.a(npt.c.o)
+ .rodata.str1.8
+                0x0000000000138df4      0x461 ../boot/libquantavirt_boot.a(npt.c.o)
+ .rodata.cst16  0x0000000000138df4       0x10 ../boot/libquantavirt_boot.a(npt.c.o)
+ .rodata.str1.1
+                0x0000000000138df4      0x2df ../boot/libquantavirt_boot.a(vmexit.c.o)
+ .rodata.str1.8
+                0x0000000000138df4      0x413 ../boot/libquantavirt_boot.a(vmexit.c.o)
+ .rodata.cst16  0x0000000000138df4       0x30 ../boot/libquantavirt_boot.a(vmexit.c.o)
+ .rodata.str1.8
+                0x0000000000138df4      0x2fc ../hypervisor/libquantavirt_hypervisor.a(smp.c.o)
+ .rodata.str1.1
+                0x0000000000138df4      0x10b ../hypervisor/libquantavirt_hypervisor.a(smp.c.o)
+ .rodata.str1.1
+                0x0000000000138df4      0x3b5 ../hypervisor/libquantavirt_hypervisor.a(idt.c.o)
+ .rodata.str1.8
+                0x0000000000138df4      0x357 ../hypervisor/libquantavirt_hypervisor.a(idt.c.o)
+ .rodata.str1.8
+                0x0000000000138df4      0x367 ../hypervisor/libquantavirt_hypervisor.a(vmcs.c.o)
+ .rodata.str1.1
+                0x0000000000138df4      0x29d ../hypervisor/libquantavirt_hypervisor.a(vmcs.c.o)
+ .rodata.str1.1
+                0x0000000000138df4      0x5c7 ../hypervisor/libquantavirt_hypervisor.a(vmx_init.c.o)
+ .rodata.str1.8
+                0x0000000000138df4      0x489 ../hypervisor/libquantavirt_hypervisor.a(vmx_init.c.o)
+ .rodata.str1.1
+                0x0000000000138df4       0x2b ../hypervisor/libquantavirt_hypervisor.a(printf.c.o)
+ .rodata.cst16  0x0000000000138df4       0x20 ../hypervisor/libquantavirt_hypervisor.a(printf.c.o)
+ .rodata.str1.1
+                0x0000000000138df4      0x1c8 ../devices/libquantavirt_devices.a(pci_core.c.o)
+ .rodata.str1.8
+                0x0000000000138df4      0x132 ../devices/libquantavirt_devices.a(pci_core.c.o)
+ .rodata.cst16  0x0000000000138df4       0x40 ../devices/libquantavirt_devices.a(pci_core.c.o)
+ .rodata.str1.1
+                0x0000000000138df4       0xb1 ../devices/libquantavirt_devices.a(mmio.c.o)
+ .rodata.str1.8
+                0x0000000000138df4       0xae ../devices/libquantavirt_devices.a(mmio.c.o)
+ .rodata.str1.1
+                0x0000000000138df4       0xab ../devices/libquantavirt_devices.a(pio.c.o)
+ .rodata.str1.8
+                0x0000000000138df4       0xa8 ../devices/libquantavirt_devices.a(pio.c.o)
+ .rodata.str1.8
+                0x0000000000138df4       0x6c ../devices/libquantavirt_devices.a(virtio_core.c.o)
+ .rodata.str1.8
+                0x0000000000138df4       0x76 ../devices/libquantavirt_devices.a(virtio_pci.c.o)
+ .rodata.cst16  0x0000000000138df4       0x10 ../devices/libquantavirt_devices.a(virtio_pci.c.o)
+ .rodata.str1.1
+                0x0000000000138df4       0x70 ../devices/libquantavirt_devices.a(pci_bar.c.o)
+ .rodata.str1.8
+                0x0000000000138df4       0x1f ../devices/libquantavirt_devices.a(pci_bar.c.o)
+ .rodata.str1.8
+                0x0000000000138df4      0x20a ../hypervisor/libquantavirt_hypervisor.a(heap.c.o)
+ .rodata.str1.1
+                0x0000000000138df4       0x76 ../hypervisor/libquantavirt_hypervisor.a(heap.c.o)
+ .rodata.cst8   0x0000000000138df4        0x8 ../hypervisor/libquantavirt_hypervisor.a(heap.c.o)
  *(.gnu.linkonce.r.*)
  *(.rodata.str1.1)
  *(.rodata.str1.4)
  *(.rodata.str1.8)
-                0x0000000000127c34                __rodata_end = .
+                0x0000000000138df4                __rodata_end = .
 
-.rela.dyn       0x0000000000127c38        0x0
- .rela.got      0x0000000000127c38        0x0 CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o
- .rela.iplt     0x0000000000127c38        0x0 CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o
- .rela.text     0x0000000000127c38        0x0 CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o
- .rela.rodata   0x0000000000127c38        0x0 CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o
+.rela.dyn       0x0000000000138df8        0x0
+ .rela.got      0x0000000000138df8        0x0 CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o
+ .rela.iplt     0x0000000000138df8        0x0 CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o
+ .rela.text     0x0000000000138df8        0x0 CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o
+ .rela.rodata   0x0000000000138df8        0x0 CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o
 
-.data           0x0000000000128000      0x8f8
-                0x0000000000128000                __data_start = .
+.data           0x0000000000139000      0x9d4
+                0x0000000000139000                __data_start = .
  *(.data)
- .data          0x0000000000128000       0x20 CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o
-                0x0000000000128000                stderr
-                0x0000000000128008                stdout
-                0x0000000000128018                __stack_chk_guard
- .data          0x0000000000128020       0x32 entry_0a8ee27b.o
-                0x0000000000128028                multiboot2_magic
-                0x000000000012802c                multiboot2_info
- *fill*         0x0000000000128052        0x2 
- .data          0x0000000000128054      0x800 handlers_bf790a64.o
-                0x0000000000128054                isr_stub_table
- *fill*         0x0000000000128854        0xc 
- .data          0x0000000000128860       0x90 ../boot/libquantavirt_boot.a(heap.c.o)
- .data          0x00000000001288f0        0x0 ../boot/libquantavirt_boot.a(idt.c.o)
- .data          0x00000000001288f0        0x0 ../boot/libquantavirt_boot.a(kernel_main.c.o)
- .data          0x00000000001288f0        0x0 ../boot/libquantavirt_boot.a(memory.c.o)
- .data          0x00000000001288f0        0x0 ../boot/libquantavirt_boot.a(multiboot2.c.o)
- .data          0x00000000001288f0        0x0 ../boot/libquantavirt_boot.a(page_alloc.c.o)
- .data          0x00000000001288f0        0x0 ../boot/libquantavirt_boot.a(pit.c.o)
- .data          0x00000000001288f0        0x1 ../boot/libquantavirt_boot.a(print.c.o)
- .data          0x00000000001288f1        0x0 ../boot/libquantavirt_boot.a(slab.c.o)
- .data          0x00000000001288f1        0x0 ../boot/libquantavirt_boot.a(svm.c.o)
- .data          0x00000000001288f1        0x0 ../boot/libquantavirt_boot.a(tss.c.o)
- .data          0x00000000001288f1        0x0 ../boot/libquantavirt_boot.a(info_parser.c.o)
- .data          0x00000000001288f1        0x0 ../boot/libquantavirt_boot.a(acpi.c.o)
- .data          0x00000000001288f1        0x0 ../boot/libquantavirt_boot.a(cpu.c.o)
- .data          0x00000000001288f1        0x0 ../boot/libquantavirt_boot.a(guest_test.c.o)
- .data          0x00000000001288f1        0x0 ../boot/libquantavirt_boot.a(npt.c.o)
- .data          0x00000000001288f1        0x0 ../boot/libquantavirt_boot.a(string.c.o)
- .data          0x00000000001288f1        0x0 ../boot/libquantavirt_boot.a(vmexit.c.o)
- .data          0x00000000001288f1        0x0 ../hypervisor/libquantavirt_hypervisor.a(smp.c.o)
- .data          0x00000000001288f1        0x0 ../hypervisor/libquantavirt_hypervisor.a(idt.c.o)
- *fill*         0x00000000001288f1        0x3 
- .data          0x00000000001288f4        0x4 ../hypervisor/libquantavirt_hypervisor.a(printf.c.o)
+ .data          0x0000000000139000       0x20 CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o
+                0x0000000000139000                stderr
+                0x0000000000139008                stdout
+                0x0000000000139018                __stack_chk_guard
+ .data          0x0000000000139020       0x32 entry_0a8ee27b.o
+                0x0000000000139028                multiboot2_magic
+                0x000000000013902c                multiboot2_info
+ *fill*         0x0000000000139052        0x2 
+ .data          0x0000000000139054      0x800 handlers_bf790a64.o
+                0x0000000000139054                isr_stub_table
+ *fill*         0x0000000000139854        0xc 
+ .data          0x0000000000139860       0x90 ../boot/libquantavirt_boot.a(heap.c.o)
+ .data          0x00000000001398f0        0x0 ../boot/libquantavirt_boot.a(idt.c.o)
+ .data          0x00000000001398f0        0x0 ../boot/libquantavirt_boot.a(kernel_main.c.o)
+ .data          0x00000000001398f0        0x0 ../boot/libquantavirt_boot.a(lapic.c.o)
+ .data          0x00000000001398f0        0x0 ../boot/libquantavirt_boot.a(memory.c.o)
+ .data          0x00000000001398f0        0x0 ../boot/libquantavirt_boot.a(multiboot2.c.o)
+ .data          0x00000000001398f0        0x0 ../boot/libquantavirt_boot.a(page_alloc.c.o)
+ .data          0x00000000001398f0        0x0 ../boot/libquantavirt_boot.a(pit.c.o)
+ .data          0x00000000001398f0        0x1 ../boot/libquantavirt_boot.a(print.c.o)
+ .data          0x00000000001398f1        0x0 ../boot/libquantavirt_boot.a(slab.c.o)
+ .data          0x00000000001398f1        0x0 ../boot/libquantavirt_boot.a(svm.c.o)
+ .data          0x00000000001398f1        0x0 ../boot/libquantavirt_boot.a(tss.c.o)
+ .data          0x00000000001398f1        0x0 ../boot/libquantavirt_boot.a(vmx_guest_test.c.o)
+ .data          0x00000000001398f1        0x0 ../boot/libquantavirt_boot.a(info_parser.c.o)
+ .data          0x00000000001398f1        0x0 ../boot/libquantavirt_boot.a(acpi.c.o)
+ .data          0x00000000001398f1        0x0 ../boot/libquantavirt_boot.a(cpu.c.o)
+ *fill*         0x00000000001398f1        0x3 
+ .data          0x00000000001398f4        0x4 ../boot/libquantavirt_boot.a(device_init.c.o)
+ .data          0x00000000001398f8        0x0 ../boot/libquantavirt_boot.a(guest_test.c.o)
+ .data          0x00000000001398f8        0x0 ../boot/libquantavirt_boot.a(insn_decode.c.o)
+ .data          0x00000000001398f8        0x0 ../boot/libquantavirt_boot.a(ioapic.c.o)
+ .data          0x00000000001398f8        0x0 ../boot/libquantavirt_boot.a(npt.c.o)
+ .data          0x00000000001398f8        0x0 ../boot/libquantavirt_boot.a(string.c.o)
+ .data          0x00000000001398f8        0x0 ../boot/libquantavirt_boot.a(vmexit.c.o)
+ .data          0x00000000001398f8        0x0 ../hypervisor/libquantavirt_hypervisor.a(smp.c.o)
+ .data          0x00000000001398f8        0x0 ../hypervisor/libquantavirt_hypervisor.a(idt.c.o)
+ .data          0x00000000001398f8        0x4 ../hypervisor/libquantavirt_hypervisor.a(vmcs.c.o)
+ *fill*         0x00000000001398fc        0x4 
+ .data          0x0000000000139900       0xd0 ../hypervisor/libquantavirt_hypervisor.a(vmx_init.c.o)
+ .data          0x00000000001399d0        0x4 ../hypervisor/libquantavirt_hypervisor.a(printf.c.o)
+ .data          0x00000000001399d4        0x0 ../devices/libquantavirt_devices.a(pci_core.c.o)
+ .data          0x00000000001399d4        0x0 ../devices/libquantavirt_devices.a(mmio.c.o)
+ .data          0x00000000001399d4        0x0 ../devices/libquantavirt_devices.a(pio.c.o)
+ .data          0x00000000001399d4        0x0 ../devices/libquantavirt_devices.a(virtio_core.c.o)
+ .data          0x00000000001399d4        0x0 ../devices/libquantavirt_devices.a(virtio_pci.c.o)
+ .data          0x00000000001399d4        0x0 ../devices/libquantavirt_devices.a(pci_bar.c.o)
+ .data          0x00000000001399d4        0x0 ../hypervisor/libquantavirt_hypervisor.a(heap.c.o)
+ .data          0x00000000001399d4        0x0 ../hypervisor/libquantavirt_hypervisor.a(spinlock.c.o)
  *(.data.*)
  *(.gnu.linkonce.d.*)
-                0x00000000001288f8                __data_end = .
+                0x00000000001399d4                __data_end = .
 
-.got            0x00000000001288f8        0x0
- .got           0x00000000001288f8        0x0 CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o
+.got            0x00000000001399d8        0x0
+ .got           0x00000000001399d8        0x0 CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o
 
-.got.plt        0x00000000001288f8        0x0
- .got.plt       0x00000000001288f8        0x0 CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o
+.got.plt        0x00000000001399d8        0x0
+ .got.plt       0x00000000001399d8        0x0 CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o
 
-.igot.plt       0x00000000001288f8        0x0
- .igot.plt      0x00000000001288f8        0x0 CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o
+.igot.plt       0x00000000001399d8        0x0
+ .igot.plt      0x00000000001399d8        0x0 CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o
 
-.bss            0x0000000000129000     0xd718
-                0x0000000000129000                __bss_start = .
+.bss            0x000000000013a000     0xf3f8
+                0x000000000013a000                __bss_start = .
  *(.bss)
- .bss           0x0000000000129000        0x4 CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o
-                0x0000000000129000                errno
- *fill*         0x0000000000129004      0xffc 
- .bss           0x000000000012a000     0x6000 entry_0a8ee27b.o
- .bss           0x0000000000130000        0x0 ../boot/libquantavirt_boot.a(heap.c.o)
- .bss           0x0000000000130000     0x1810 ../boot/libquantavirt_boot.a(idt.c.o)
- .bss           0x0000000000131810       0x10 ../boot/libquantavirt_boot.a(kernel_main.c.o)
- .bss           0x0000000000131820      0x638 ../boot/libquantavirt_boot.a(memory.c.o)
- .bss           0x0000000000131e58        0x0 ../boot/libquantavirt_boot.a(multiboot2.c.o)
- *fill*         0x0000000000131e58        0x8 
- .bss           0x0000000000131e60       0xe0 ../boot/libquantavirt_boot.a(page_alloc.c.o)
- .bss           0x0000000000131f40       0x20 ../boot/libquantavirt_boot.a(pit.c.o)
- .bss           0x0000000000131f60        0x7 ../boot/libquantavirt_boot.a(print.c.o)
- *fill*         0x0000000000131f67       0x19 
- .bss           0x0000000000131f80       0x50 ../boot/libquantavirt_boot.a(slab.c.o)
- *fill*         0x0000000000131fd0       0x10 
- .bss           0x0000000000131fe0      0xc88 ../boot/libquantavirt_boot.a(svm.c.o)
- *fill*         0x0000000000132c68       0x18 
- .bss           0x0000000000132c80      0x118 ../boot/libquantavirt_boot.a(tss.c.o)
- .bss           0x0000000000132d98        0x0 ../boot/libquantavirt_boot.a(info_parser.c.o)
- *fill*         0x0000000000132d98        0x8 
- .bss           0x0000000000132da0      0xf68 ../boot/libquantavirt_boot.a(acpi.c.o)
- *fill*         0x0000000000133d08       0x18 
- .bss           0x0000000000133d20      0x138 ../boot/libquantavirt_boot.a(cpu.c.o)
- .bss           0x0000000000133e58        0x0 ../boot/libquantavirt_boot.a(guest_test.c.o)
- .bss           0x0000000000133e58        0x2 ../boot/libquantavirt_boot.a(npt.c.o)
- .bss           0x0000000000133e5a        0x0 ../boot/libquantavirt_boot.a(string.c.o)
- *fill*         0x0000000000133e5a        0x6 
- .bss           0x0000000000133e60       0x60 ../boot/libquantavirt_boot.a(vmexit.c.o)
- .bss           0x0000000000133ec0     0x1040 ../hypervisor/libquantavirt_hypervisor.a(smp.c.o)
- .bss           0x0000000000134f00     0x1810 ../hypervisor/libquantavirt_hypervisor.a(idt.c.o)
- .bss           0x0000000000136710        0x8 ../hypervisor/libquantavirt_hypervisor.a(printf.c.o)
+ .bss           0x000000000013a000        0x4 CMakeFiles/quantavirt-mb.elf.dir/stubs.c.o
+                0x000000000013a000                errno
+ *fill*         0x000000000013a004      0xffc 
+ .bss           0x000000000013b000     0x7000 entry_0a8ee27b.o
+ .bss           0x0000000000142000        0x0 ../boot/libquantavirt_boot.a(heap.c.o)
+ .bss           0x0000000000142000     0x1830 ../boot/libquantavirt_boot.a(idt.c.o)
+ .bss           0x0000000000143830       0x10 ../boot/libquantavirt_boot.a(kernel_main.c.o)
+ .bss           0x0000000000143840       0x10 ../boot/libquantavirt_boot.a(lapic.c.o)
+ *fill*         0x0000000000143850       0x10 
+ .bss           0x0000000000143860      0x638 ../boot/libquantavirt_boot.a(memory.c.o)
+ .bss           0x0000000000143e98        0x0 ../boot/libquantavirt_boot.a(multiboot2.c.o)
+ *fill*         0x0000000000143e98        0x8 
+ .bss           0x0000000000143ea0       0xe0 ../boot/libquantavirt_boot.a(page_alloc.c.o)
+ .bss           0x0000000000143f80       0x20 ../boot/libquantavirt_boot.a(pit.c.o)
+ .bss           0x0000000000143fa0        0x7 ../boot/libquantavirt_boot.a(print.c.o)
+ *fill*         0x0000000000143fa7       0x19 
+ .bss           0x0000000000143fc0       0x50 ../boot/libquantavirt_boot.a(slab.c.o)
+ *fill*         0x0000000000144010       0x10 
+ .bss           0x0000000000144020      0xc88 ../boot/libquantavirt_boot.a(svm.c.o)
+ *fill*         0x0000000000144ca8       0x18 
+ .bss           0x0000000000144cc0      0x118 ../boot/libquantavirt_boot.a(tss.c.o)
+ *fill*         0x0000000000144dd8        0x8 
+ .bss           0x0000000000144de0       0x58 ../boot/libquantavirt_boot.a(vmx_guest_test.c.o)
+ .bss           0x0000000000144e38        0x0 ../boot/libquantavirt_boot.a(info_parser.c.o)
+ *fill*         0x0000000000144e38        0x8 
+ .bss           0x0000000000144e40      0xf68 ../boot/libquantavirt_boot.a(acpi.c.o)
+ *fill*         0x0000000000145da8       0x18 
+ .bss           0x0000000000145dc0      0x138 ../boot/libquantavirt_boot.a(cpu.c.o)
+ .bss           0x0000000000145ef8       0x20 ../boot/libquantavirt_boot.a(device_init.c.o)
+ .bss           0x0000000000145f18        0x0 ../boot/libquantavirt_boot.a(guest_test.c.o)
+ .bss           0x0000000000145f18        0x0 ../boot/libquantavirt_boot.a(insn_decode.c.o)
+ *fill*         0x0000000000145f18        0x8 
+ .bss           0x0000000000145f20      0x120 ../boot/libquantavirt_boot.a(ioapic.c.o)
+ .bss           0x0000000000146040        0x2 ../boot/libquantavirt_boot.a(npt.c.o)
+ .bss           0x0000000000146042        0x0 ../boot/libquantavirt_boot.a(string.c.o)
+ *fill*         0x0000000000146042       0x1e 
+ .bss           0x0000000000146060       0x60 ../boot/libquantavirt_boot.a(vmexit.c.o)
+ .bss           0x00000000001460c0     0x1040 ../hypervisor/libquantavirt_hypervisor.a(smp.c.o)
+ .bss           0x0000000000147100     0x1810 ../hypervisor/libquantavirt_hypervisor.a(idt.c.o)
+ .bss           0x0000000000148910        0x4 ../hypervisor/libquantavirt_hypervisor.a(vmcs.c.o)
+ .bss           0x0000000000148914        0x0 ../hypervisor/libquantavirt_hypervisor.a(vmx_init.c.o)
+ *fill*         0x0000000000148914        0x4 
+ .bss           0x0000000000148918        0x8 ../hypervisor/libquantavirt_hypervisor.a(printf.c.o)
+ .bss           0x0000000000148920        0x0 ../devices/libquantavirt_devices.a(pci_core.c.o)
+ .bss           0x0000000000148920        0x8 ../devices/libquantavirt_devices.a(mmio.c.o)
+ .bss           0x0000000000148928        0x8 ../devices/libquantavirt_devices.a(pio.c.o)
+ .bss           0x0000000000148930        0x0 ../devices/libquantavirt_devices.a(virtio_core.c.o)
+ .bss           0x0000000000148930        0x0 ../devices/libquantavirt_devices.a(virtio_pci.c.o)
+ .bss           0x0000000000148930        0x0 ../devices/libquantavirt_devices.a(pci_bar.c.o)
+ *fill*         0x0000000000148930       0x10 
+ .bss           0x0000000000148940      0xab8 ../hypervisor/libquantavirt_hypervisor.a(heap.c.o)
+ .bss           0x00000000001493f8        0x0 ../hypervisor/libquantavirt_hypervisor.a(spinlock.c.o)
  *(.bss.*)
  *(.gnu.linkonce.b.*)
  *(COMMON)
-                0x0000000000136718                __bss_end = .
+                0x00000000001493f8                __bss_end = .
 
-.boot_stack     0x0000000000137000     0x4000
-                0x0000000000137000                __stack_bottom = .
-                0x000000000013b000                . = (. + 0x4000)
- *fill*         0x0000000000137000     0x4000 
-                0x000000000013b000                __stack_top = .
+.boot_stack     0x000000000014a000     0x4000
+                0x000000000014a000                __stack_bottom = .
+                0x000000000014e000                . = (. + 0x4000)
+ *fill*         0x000000000014a000     0x4000 
+                0x000000000014e000                __stack_top = .
 
-.page_tables    0x000000000013b000     0x4000
-                0x000000000013b000                __page_tables_start = .
-                0x000000000013b000                __pml4 = .
-                0x000000000013c000                . = (. + 0x1000)
- *fill*         0x000000000013b000     0x1000 
-                0x000000000013c000                __pdpt = .
-                0x000000000013d000                . = (. + 0x1000)
- *fill*         0x000000000013c000     0x1000 
-                0x000000000013d000                __pd = .
-                0x000000000013e000                . = (. + 0x1000)
- *fill*         0x000000000013d000     0x1000 
-                0x000000000013e000                __pt = .
-                0x000000000013f000                . = (. + 0x1000)
- *fill*         0x000000000013e000     0x1000 
-                0x000000000013f000                __page_tables_end = .
-                0x000000000013f000                . = ALIGN (0x1000)
-                0x000000000013f000                __kernel_end = .
-                0x000000000003f000                __kernel_size = (__kernel_end - LOAD_ADDR)
+.page_tables    0x000000000014e000     0x4000
+                0x000000000014e000                __page_tables_start = .
+                0x000000000014e000                __pml4 = .
+                0x000000000014f000                . = (. + 0x1000)
+ *fill*         0x000000000014e000     0x1000 
+                0x000000000014f000                __pdpt = .
+                0x0000000000150000                . = (. + 0x1000)
+ *fill*         0x000000000014f000     0x1000 
+                0x0000000000150000                __pd = .
+                0x0000000000151000                . = (. + 0x1000)
+ *fill*         0x0000000000150000     0x1000 
+                0x0000000000151000                __pt = .
+                0x0000000000152000                . = (. + 0x1000)
+ *fill*         0x0000000000151000     0x1000 
+                0x0000000000152000                __page_tables_end = .
+                0x0000000000152000                . = ALIGN (0x1000)
+                0x0000000000152000                __kernel_end = .
+                0x0000000000052000                __kernel_size = (__kernel_end - LOAD_ADDR)
 
 .comment        0x0000000000000000       0x2d
  *(.comment)
@@ -1179,6 +1632,7 @@ Linker script and memory map
  .comment       0x000000000000002d       0x2e ../boot/libquantavirt_boot.a(heap.c.o)
  .comment       0x000000000000002d       0x2e ../boot/libquantavirt_boot.a(idt.c.o)
  .comment       0x000000000000002d       0x2e ../boot/libquantavirt_boot.a(kernel_main.c.o)
+ .comment       0x000000000000002d       0x2e ../boot/libquantavirt_boot.a(lapic.c.o)
  .comment       0x000000000000002d       0x2e ../boot/libquantavirt_boot.a(memory.c.o)
  .comment       0x000000000000002d       0x2e ../boot/libquantavirt_boot.a(multiboot2.c.o)
  .comment       0x000000000000002d       0x2e ../boot/libquantavirt_boot.a(page_alloc.c.o)
@@ -1187,28 +1641,42 @@ Linker script and memory map
  .comment       0x000000000000002d       0x2e ../boot/libquantavirt_boot.a(slab.c.o)
  .comment       0x000000000000002d       0x2e ../boot/libquantavirt_boot.a(svm.c.o)
  .comment       0x000000000000002d       0x2e ../boot/libquantavirt_boot.a(tss.c.o)
+ .comment       0x000000000000002d       0x2e ../boot/libquantavirt_boot.a(vmx_guest_test.c.o)
  .comment       0x000000000000002d       0x2e ../boot/libquantavirt_boot.a(info_parser.c.o)
  .comment       0x000000000000002d       0x2e ../boot/libquantavirt_boot.a(acpi.c.o)
  .comment       0x000000000000002d       0x2e ../boot/libquantavirt_boot.a(cpu.c.o)
+ .comment       0x000000000000002d       0x2e ../boot/libquantavirt_boot.a(device_init.c.o)
  .comment       0x000000000000002d       0x2e ../boot/libquantavirt_boot.a(guest_test.c.o)
+ .comment       0x000000000000002d       0x2e ../boot/libquantavirt_boot.a(insn_decode.c.o)
+ .comment       0x000000000000002d       0x2e ../boot/libquantavirt_boot.a(ioapic.c.o)
  .comment       0x000000000000002d       0x2e ../boot/libquantavirt_boot.a(npt.c.o)
  .comment       0x000000000000002d       0x2e ../boot/libquantavirt_boot.a(string.c.o)
  .comment       0x000000000000002d       0x2e ../boot/libquantavirt_boot.a(vmexit.c.o)
  .comment       0x000000000000002d       0x2e ../hypervisor/libquantavirt_hypervisor.a(smp.c.o)
  .comment       0x000000000000002d       0x2e ../hypervisor/libquantavirt_hypervisor.a(idt.c.o)
+ .comment       0x000000000000002d       0x2e ../hypervisor/libquantavirt_hypervisor.a(vmcs.c.o)
+ .comment       0x000000000000002d       0x2e ../hypervisor/libquantavirt_hypervisor.a(vmx_init.c.o)
  .comment       0x000000000000002d       0x2e ../hypervisor/libquantavirt_hypervisor.a(printf.c.o)
+ .comment       0x000000000000002d       0x2e ../devices/libquantavirt_devices.a(pci_core.c.o)
+ .comment       0x000000000000002d       0x2e ../devices/libquantavirt_devices.a(mmio.c.o)
+ .comment       0x000000000000002d       0x2e ../devices/libquantavirt_devices.a(pio.c.o)
+ .comment       0x000000000000002d       0x2e ../devices/libquantavirt_devices.a(virtio_core.c.o)
+ .comment       0x000000000000002d       0x2e ../devices/libquantavirt_devices.a(virtio_pci.c.o)
+ .comment       0x000000000000002d       0x2e ../devices/libquantavirt_devices.a(pci_bar.c.o)
+ .comment       0x000000000000002d       0x2e ../hypervisor/libquantavirt_hypervisor.a(heap.c.o)
+ .comment       0x000000000000002d       0x2e ../hypervisor/libquantavirt_hypervisor.a(spinlock.c.o)
 
 .debug
  *(.debug)
 
-.debug_line     0x0000000000000000      0x87e
+.debug_line     0x0000000000000000      0x88c
  *(.debug_line)
  .debug_line    0x0000000000000000       0xb8 header_6c527780.o
- .debug_line    0x00000000000000b8      0x11c entry_0a8ee27b.o
- .debug_line    0x00000000000001d4      0x153 handlers_1d45ccf0.o
- .debug_line    0x0000000000000327       0xe1 svm_asm_954546e7.o
- .debug_line    0x0000000000000408      0x3b4 handlers_bf790a64.o
- .debug_line    0x00000000000007bc       0xc2 trampoline_f322a9c9.o
+ .debug_line    0x00000000000000b8      0x128 entry_0a8ee27b.o
+ .debug_line    0x00000000000001e0      0x153 handlers_1d45ccf0.o
+ .debug_line    0x0000000000000333       0xe1 svm_asm_954546e7.o
+ .debug_line    0x0000000000000414      0x3b4 handlers_bf790a64.o
+ .debug_line    0x00000000000007c8       0xc4 trampoline_f322a9c9.o
 
 .debug_info     0x0000000000000000      0x3c8
  *(.debug_info)
