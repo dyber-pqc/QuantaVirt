@@ -1,0 +1,853 @@
+/* ===========================================================================
+ * QuantaVirt Hypervisor - AMD SVM Implementation
+ * File: boot/common/svm.c
+ * Copyright (c) 2024 Dyber, Inc.
+ * SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
+ * ===========================================================================
+ */
+
+#include <boot/types.h>
+#include <boot/cpu.h>
+#include <boot/svm.h>
+#include <boot/npt.h>
+#include <boot/vmexit.h>
+#include <boot/print.h>
+#include <boot/page_alloc.h>
+#include <boot/memory.h>
+
+/* Assembly routine for VMRUN - defined in svm_asm.asm */
+extern uint64_t svm_vmrun_asm(svm_vcpu_t *vcpu);
+
+/* ===========================================================================
+ * Global State
+ * ===========================================================================
+ */
+
+static svm_state_t g_svm_state = {0};
+
+/* ===========================================================================
+ * Internal Helper Functions
+ * ===========================================================================
+ */
+
+/**
+ * Check if SVM is supported and available
+ */
+static int svm_check_support(void)
+{
+    cpuid_regs_t regs;
+    uint64_t vm_cr;
+
+    /* Check CPUID for SVM support (CPUID.80000001h:ECX.SVM[bit 2]) */
+    cpuid(0x80000001, 0, &regs);
+    if (!(regs.ecx & BIT(2))) {
+        kprintf("SVM: Not supported by CPU\n");
+        return -ENOTSUP;
+    }
+
+    /* Check VM_CR MSR for SVM lock */
+    vm_cr = rdmsr(MSR_AMD_VM_CR);
+    if (vm_cr & VM_CR_SVMDIS) {
+        /* Check if lock is set (cannot enable SVM) */
+        if (vm_cr & VM_CR_LOCK) {
+            kprintf("SVM: Disabled and locked by BIOS\n");
+            return -EBUSY;
+        }
+        kprintf("SVM: Disabled but not locked\n");
+    }
+
+    kprintf("SVM: Supported and available\n");
+    return 0;
+}
+
+/**
+ * Detect SVM hardware features
+ */
+static void svm_detect_features(void)
+{
+    cpuid_regs_t regs;
+
+    /* Get SVM features from CPUID.8000000Ah */
+    cpuid(0x8000000A, 0, &regs);
+
+    g_svm_state.svm_revision = regs.eax & 0xFF;
+    g_svm_state.nasid = regs.ebx;
+    g_svm_state.features = regs.edx;
+
+    /* Decode feature flags */
+    g_svm_state.has_npt = !!(regs.edx & BIT(0));           /* Nested Page Tables */
+    g_svm_state.has_nrip = !!(regs.edx & BIT(3));          /* Next RIP save */
+    g_svm_state.has_vmcb_clean = !!(regs.edx & BIT(5));    /* VMCB clean bits */
+    g_svm_state.has_flush_asid = !!(regs.edx & BIT(6));    /* Flush by ASID */
+    g_svm_state.has_decode_assists = !!(regs.edx & BIT(7));/* Decode assists */
+    g_svm_state.has_pause_filter = !!(regs.edx & BIT(10)); /* Pause filtering */
+    g_svm_state.has_avic = !!(regs.edx & BIT(13));         /* AVIC support */
+    g_svm_state.has_vgif = !!(regs.edx & BIT(16));         /* Virtual GIF */
+    g_svm_state.has_vnmi = !!(regs.edx & BIT(25));         /* Virtual NMI */
+
+    kprintf("SVM: Revision %u, %u ASIDs available\n",
+            g_svm_state.svm_revision, g_svm_state.nasid);
+    kprintf("SVM: Features: NPT=%d NRIP=%d VMCB_CLEAN=%d AVIC=%d VGIF=%d\n",
+            g_svm_state.has_npt, g_svm_state.has_nrip,
+            g_svm_state.has_vmcb_clean, g_svm_state.has_avic,
+            g_svm_state.has_vgif);
+}
+
+/**
+ * Allocate SVM data structures
+ */
+static int svm_alloc_structures(void)
+{
+    uint64_t addr;
+
+    /* Allocate host save area (4KB, page-aligned) */
+    addr = page_alloc();
+    if (!addr) {
+        kprintf("SVM: Failed to allocate host save area\n");
+        return -ENOMEM;
+    }
+    g_svm_state.host_save = (svm_host_save_t *)addr;
+    g_svm_state.host_save_pa = addr;
+    memset(g_svm_state.host_save, 0, SVM_HOST_SAVE_SIZE);
+
+    /* Allocate IOPM (12KB = 3 pages) */
+    addr = page_alloc_contiguous(3);
+    if (!addr) {
+        page_free(g_svm_state.host_save_pa);
+        kprintf("SVM: Failed to allocate IOPM\n");
+        return -ENOMEM;
+    }
+    g_svm_state.iopm = (void *)addr;
+    g_svm_state.iopm_pa = addr;
+    /* Initialize IOPM: all 1s means intercept all I/O */
+    memset(g_svm_state.iopm, 0xFF, SVM_IOPM_SIZE);
+
+    /* Allocate MSRPM (8KB = 2 pages) */
+    addr = page_alloc_contiguous(2);
+    if (!addr) {
+        page_free(g_svm_state.host_save_pa);
+        page_free_contiguous((uint64_t)g_svm_state.iopm, 3);
+        kprintf("SVM: Failed to allocate MSRPM\n");
+        return -ENOMEM;
+    }
+    g_svm_state.msrpm = (void *)addr;
+    g_svm_state.msrpm_pa = addr;
+    /* Initialize MSRPM: all 1s means intercept all MSRs */
+    memset(g_svm_state.msrpm, 0xFF, SVM_MSRPM_SIZE);
+
+    kprintf("SVM: Host save area at 0x%llx\n", (unsigned long long)g_svm_state.host_save_pa);
+    kprintf("SVM: IOPM at 0x%llx, MSRPM at 0x%llx\n",
+            (unsigned long long)g_svm_state.iopm_pa,
+            (unsigned long long)g_svm_state.msrpm_pa);
+
+    return 0;
+}
+
+/**
+ * Enable SVM in hardware
+ */
+static int svm_enable_hardware(void)
+{
+    uint64_t efer;
+
+    /* Enable SVME in EFER */
+    efer = rdmsr(MSR_EFER);
+    efer |= EFER_SVME;
+    wrmsr(MSR_EFER, efer);
+
+    /* Verify SVME is set */
+    efer = rdmsr(MSR_EFER);
+    if (!(efer & EFER_SVME)) {
+        kprintf("SVM: Failed to enable EFER.SVME\n");
+        return -EIO;
+    }
+
+    /* Set host save area physical address */
+    wrmsr(MSR_AMD_VM_HSAVE_PA, g_svm_state.host_save_pa);
+
+    kprintf("SVM: Hardware enabled (EFER.SVME=1)\n");
+    return 0;
+}
+
+/**
+ * Allocate an ASID for a new vCPU
+ */
+static uint32_t svm_alloc_asid(void)
+{
+    uint32_t asid;
+
+    /* Simple round-robin ASID allocation */
+    asid = g_svm_state.next_asid;
+    g_svm_state.next_asid++;
+
+    /* Wrap around (ASID 0 is reserved for host) */
+    if (g_svm_state.next_asid >= g_svm_state.nasid) {
+        g_svm_state.next_asid = 1;
+    }
+
+    return asid;
+}
+
+/* ===========================================================================
+ * VMCB Initialization
+ * ===========================================================================
+ */
+
+/**
+ * Initialize VMCB with default values for real-mode guest
+ */
+void svm_vmcb_init(svm_vcpu_t *vcpu)
+{
+    vmcb_t *vmcb;
+    
+    if (!vcpu || !vcpu->vmcb) {
+        return;
+    }
+    
+    vmcb = vcpu->vmcb;
+
+    /* Clear entire VMCB */
+    memset(vmcb, 0, sizeof(vmcb_t));
+
+    /* Set up control area intercepts */
+    vmcb->control.intercept_cr = 0;  /* No CR intercepts */
+    vmcb->control.intercept_dr = 0;  /* No DR intercepts */
+    vmcb->control.intercept_exceptions = 0;
+
+    /* Intercept key instructions */
+    vmcb->control.intercept_misc1 = SVM_INTERCEPT_HLT |
+                                    SVM_INTERCEPT_CPUID |
+                                    SVM_INTERCEPT_IOIO |       /* Enable I/O interception */
+                                    SVM_INTERCEPT_SHUTDOWN;
+
+    vmcb->control.intercept_misc2 = SVM_INTERCEPT_VMRUN |
+                                    SVM_INTERCEPT_VMMCALL;
+
+    /* Set permission map addresses */
+    vmcb->control.iopm_base_pa = g_svm_state.iopm_pa;
+    vmcb->control.msrpm_base_pa = g_svm_state.msrpm_pa;
+
+    /* Set guest ASID */
+    vmcb->control.guest_asid = vcpu->asid;
+
+    /* Set up state save area for real mode */
+    /* CS segment */
+    vmcb->state.cs.selector = 0;
+    vmcb->state.cs.base = 0;
+    vmcb->state.cs.limit = 0xFFFF;
+    vmcb->state.cs.attrib = 0x9B;  /* Present, DPL=0, Code, Readable */
+
+    /* DS segment */
+    vmcb->state.ds.selector = 0;
+    vmcb->state.ds.base = 0;
+    vmcb->state.ds.limit = 0xFFFF;
+    vmcb->state.ds.attrib = 0x93;  /* Present, DPL=0, Data, Writable */
+
+    /* Other data segments same as DS */
+    vmcb->state.es = vmcb->state.ds;
+    vmcb->state.ss = vmcb->state.ds;
+    vmcb->state.fs = vmcb->state.ds;
+    vmcb->state.gs = vmcb->state.ds;
+
+    /* GDT and IDT */
+    vmcb->state.gdtr.base = 0;
+    vmcb->state.gdtr.limit = 0xFFFF;
+    vmcb->state.idtr.base = 0;
+    vmcb->state.idtr.limit = 0xFFFF;
+
+    /* Control registers for real mode */
+    vmcb->state.cr0 = 0x60000010;  /* CD=1, NW=1, ET=1 */
+    vmcb->state.cr3 = 0;
+    vmcb->state.cr4 = 0;
+
+    /* RFLAGS - interrupts disabled */
+    vmcb->state.rflags = 0x202;
+
+    /* EFER - SVME must be set for guest */
+    vmcb->state.efer = EFER_SVME;
+
+    /* Initial instruction pointer */
+    vmcb->state.rip = 0x7C00;  /* Boot sector entry */
+    vmcb->state.rsp = 0x7C00;
+
+    /* Debug registers */
+    vmcb->state.dr6 = 0xFFFF0FF0;
+    vmcb->state.dr7 = 0x400;
+
+    /* CPL */
+    vmcb->state.cpl = 0;
+}
+
+/* ===========================================================================
+ * Public API Implementation
+ * ===========================================================================
+ */
+
+int svm_init(void)
+{
+    int ret;
+
+    if (g_svm_state.initialized) {
+        kprintf("SVM: Already initialized\n");
+        return 0;
+    }
+
+    kprintf("SVM: Initializing AMD SVM support...\n");
+
+    /* Check CPU support */
+    ret = svm_check_support();
+    if (ret < 0) {
+        return ret;
+    }
+
+    /* Detect features */
+    svm_detect_features();
+
+    /* Allocate data structures */
+    ret = svm_alloc_structures();
+    if (ret < 0) {
+        return ret;
+    }
+
+    /* Enable hardware */
+    ret = svm_enable_hardware();
+    if (ret < 0) {
+        /* Clean up on failure */
+        page_free(g_svm_state.host_save_pa);
+        page_free_contiguous(g_svm_state.iopm_pa, 3);
+        page_free_contiguous(g_svm_state.msrpm_pa, 2);
+        return ret;
+    }
+
+    g_svm_state.initialized = true;
+    g_svm_state.enabled = true;
+    g_svm_state.next_asid = 1;  /* ASID 0 is reserved */
+
+    kprintf("SVM: Initialization complete\n");
+    return 0;
+}
+
+void svm_shutdown(void)
+{
+    uint64_t efer;
+
+    if (!g_svm_state.initialized) {
+        return;
+    }
+
+    /* Disable SVME in EFER */
+    efer = rdmsr(MSR_EFER);
+    efer &= ~EFER_SVME;
+    wrmsr(MSR_EFER, efer);
+
+    /* Free allocated memory */
+    if (g_svm_state.host_save_pa) {
+        page_free(g_svm_state.host_save_pa);
+    }
+    if (g_svm_state.iopm_pa) {
+        page_free_contiguous(g_svm_state.iopm_pa, 3);
+    }
+    if (g_svm_state.msrpm_pa) {
+        page_free_contiguous(g_svm_state.msrpm_pa, 2);
+    }
+
+    memset(&g_svm_state, 0, sizeof(g_svm_state));
+    kprintf("SVM: Shutdown complete\n");
+}
+
+bool svm_is_enabled(void)
+{
+    return g_svm_state.initialized && g_svm_state.enabled;
+}
+
+const svm_state_t *svm_get_state(void)
+{
+    return &g_svm_state;
+}
+
+svm_vcpu_t *svm_vcpu_create(void)
+{
+    svm_vcpu_t *vcpu;
+    uint64_t vmcb_addr;
+
+    if (!g_svm_state.initialized) {
+        kprintf("SVM: Cannot create vCPU - SVM not initialized\n");
+        return NULL;
+    }
+
+    /* Allocate vCPU structure using kmalloc */
+    /* For now, use a static allocation approach */
+    static svm_vcpu_t vcpu_storage[16];
+    static uint32_t vcpu_count = 0;
+    
+    if (vcpu_count >= 16) {
+        kprintf("SVM: Maximum vCPU count reached\n");
+        return NULL;
+    }
+    
+    vcpu = &vcpu_storage[vcpu_count++];
+    memset(vcpu, 0, sizeof(svm_vcpu_t));
+
+    /* Allocate VMCB (4KB, page-aligned) */
+    vmcb_addr = page_alloc();
+    if (!vmcb_addr) {
+        kprintf("SVM: Failed to allocate VMCB\n");
+        vcpu_count--;
+        return NULL;
+    }
+    vcpu->vmcb = (vmcb_t *)vmcb_addr;
+    vcpu->vmcb_pa = vmcb_addr;
+
+    /* Assign ASID */
+    vcpu->asid = svm_alloc_asid();
+
+    /* Initialize VMCB */
+    svm_vmcb_init(vcpu);
+
+    vcpu->vcpu_id = vcpu_count - 1;
+
+    kprintf("SVM: vCPU %u created with ASID %u, VMCB at 0x%llx\n",
+            vcpu->vcpu_id, vcpu->asid, (unsigned long long)vcpu->vmcb_pa);
+
+    return vcpu;
+}
+
+void svm_vcpu_destroy(svm_vcpu_t *vcpu)
+{
+    if (!vcpu) {
+        return;
+    }
+
+    /* Free NPT context if present */
+    if (vcpu->npt) {
+        npt_destroy_context(vcpu->npt);
+        vcpu->npt = NULL;
+    }
+
+    if (vcpu->vmcb_pa) {
+        page_free(vcpu->vmcb_pa);
+        vcpu->vmcb = NULL;
+        vcpu->vmcb_pa = 0;
+    }
+
+    kprintf("SVM: vCPU %u destroyed\n", vcpu->vcpu_id);
+}
+
+int svm_vcpu_enable_npt(svm_vcpu_t *vcpu, uint32_t guest_mem_kb)
+{
+    npt_context_t *npt_ctx;
+    uint64_t guest_mem_bytes;
+    int ret;
+    
+    if (!vcpu || !vcpu->vmcb) {
+        return -EINVAL;
+    }
+    
+    /* Check if hardware NPT is available */
+    if (!g_svm_state.has_npt) {
+        kprintf("SVM: NPT not available in hardware\n");
+        return -ENOTSUP;
+    }
+    
+    /* Initialize NPT subsystem if not done */
+    ret = npt_init();
+    if (ret < 0) {
+        return ret;
+    }
+    
+    guest_mem_bytes = (uint64_t)guest_mem_kb * 1024;
+    
+    /* Create NPT context */
+    npt_ctx = npt_create_context(guest_mem_bytes);
+    if (!npt_ctx) {
+        kprintf("SVM: Failed to create NPT context\n");
+        return -ENOMEM;
+    }
+    
+    /* Set up identity mapping for guest memory */
+    ret = npt_setup_identity_map(npt_ctx);
+    if (ret < 0) {
+        kprintf("SVM: Failed to setup NPT identity mapping\n");
+        npt_destroy_context(npt_ctx);
+        return ret;
+    }
+    
+    /* Attach to vCPU */
+    vcpu->npt = npt_ctx;
+    vcpu->use_npt = true;
+    
+    /* Enable NPT in VMCB */
+    vcpu->vmcb->control.np_enable = 1;
+    vcpu->vmcb->control.n_cr3 = npt_get_cr3(npt_ctx);
+    
+    /* Mark VMCB clean bits as dirty for NP fields */
+    vcpu->vmcb->control.vmcb_clean &= ~VMCB_CLEAN_NP;
+    
+    kprintf("SVM: NPT enabled for vCPU %u, nCR3=0x%llx\n",
+            vcpu->vcpu_id,
+            (unsigned long long)vcpu->vmcb->control.n_cr3);
+    
+    return 0;
+}
+
+svm_vcpu_t *svm_vcpu_create_with_npt(uint32_t guest_mem_kb)
+{
+    svm_vcpu_t *vcpu;
+    int ret;
+    
+    /* First create the basic vCPU */
+    vcpu = svm_vcpu_create();
+    if (!vcpu) {
+        return NULL;
+    }
+    
+    /* Enable NPT if hardware supports it */
+    if (g_svm_state.has_npt) {
+        ret = svm_vcpu_enable_npt(vcpu, guest_mem_kb);
+        if (ret < 0) {
+            kprintf("SVM: Warning - NPT setup failed, continuing without NPT\n");
+            /* Continue without NPT - will use shadow paging or identity map */
+        }
+    } else {
+        kprintf("SVM: Hardware NPT not available\n");
+    }
+    
+    return vcpu;
+}
+
+void svm_dump_state(void)
+{
+    kprintf("=== SVM Global State ===\n");
+    kprintf("Initialized: %d\n", g_svm_state.initialized);
+    kprintf("Enabled:     %d\n", g_svm_state.enabled);
+    kprintf("Host Save:   0x%llx\n", (unsigned long long)g_svm_state.host_save_pa);
+    kprintf("IOPM:        0x%llx\n", (unsigned long long)g_svm_state.iopm_pa);
+    kprintf("MSRPM:       0x%llx\n", (unsigned long long)g_svm_state.msrpm_pa);
+    kprintf("Revision:    %u\n", g_svm_state.svm_revision);
+    kprintf("ASIDs:       %u (next: %u)\n", g_svm_state.nasid, g_svm_state.next_asid);
+    kprintf("Features:    NPT=%d NRIP=%d AVIC=%d VGIF=%d\n",
+            g_svm_state.has_npt, g_svm_state.has_nrip,
+            g_svm_state.has_avic, g_svm_state.has_vgif);
+    kprintf("========================\n");
+}
+
+void svm_dump_vmcb(svm_vcpu_t *vcpu)
+{
+    vmcb_t *vmcb;
+
+    if (!vcpu || !vcpu->vmcb) {
+        kprintf("SVM: Invalid vCPU for VMCB dump\n");
+        return;
+    }
+
+    vmcb = vcpu->vmcb;
+
+    kprintf("=== VMCB Dump (vCPU %u) ===\n", vcpu->vcpu_id);
+    kprintf("Control Area:\n");
+    kprintf("  Intercept CR:    0x%08x\n", vmcb->control.intercept_cr);
+    kprintf("  Intercept DR:    0x%08x\n", vmcb->control.intercept_dr);
+    kprintf("  Intercept Misc1: 0x%08x\n", vmcb->control.intercept_misc1);
+    kprintf("  Intercept Misc2: 0x%08x\n", vmcb->control.intercept_misc2);
+    kprintf("  Guest ASID:      %u\n", vmcb->control.guest_asid);
+    kprintf("  Exit Code:       0x%llx\n", (unsigned long long)vmcb->control.exit_code);
+    kprintf("  Exit Info 1:     0x%llx\n", (unsigned long long)vmcb->control.exit_info_1);
+    kprintf("  Exit Info 2:     0x%llx\n", (unsigned long long)vmcb->control.exit_info_2);
+    kprintf("State Save Area:\n");
+    kprintf("  CS:   sel=0x%04x base=0x%llx limit=0x%08x\n",
+            vmcb->state.cs.selector, (unsigned long long)vmcb->state.cs.base,
+            vmcb->state.cs.limit);
+    kprintf("  RIP:  0x%llx\n", (unsigned long long)vmcb->state.rip);
+    kprintf("  RSP:  0x%llx\n", (unsigned long long)vmcb->state.rsp);
+    kprintf("  RAX:  0x%llx\n", (unsigned long long)vmcb->state.rax);
+    kprintf("  CR0:  0x%llx\n", (unsigned long long)vmcb->state.cr0);
+    kprintf("  CR3:  0x%llx\n", (unsigned long long)vmcb->state.cr3);
+    kprintf("  CR4:  0x%llx\n", (unsigned long long)vmcb->state.cr4);
+    kprintf("  EFER: 0x%llx\n", (unsigned long long)vmcb->state.efer);
+    kprintf("  RFLAGS: 0x%llx\n", (unsigned long long)vmcb->state.rflags);
+    kprintf("==========================\n");
+}
+
+void svm_dump_vcpu(svm_vcpu_t *vcpu)
+{
+    if (!vcpu) {
+        kprintf("SVM: Invalid vCPU for dump\n");
+        return;
+    }
+
+    kprintf("=== vCPU %u State ===\n", vcpu->vcpu_id);
+    kprintf("VMCB PA:    0x%llx\n", (unsigned long long)vcpu->vmcb_pa);
+    kprintf("ASID:       %u\n", vcpu->asid);
+    kprintf("Launched:   %d\n", vcpu->launched);
+    kprintf("Running:    %d\n", vcpu->running);
+    kprintf("Exit Count: %llu\n", (unsigned long long)vcpu->exit_count);
+    kprintf("Last Exit:  0x%llx\n", (unsigned long long)vcpu->last_exit_code);
+    kprintf("GPRs:\n");
+    kprintf("  RBX: 0x%llx  RCX: 0x%llx\n",
+            (unsigned long long)vcpu->rbx, (unsigned long long)vcpu->rcx);
+    kprintf("  RDX: 0x%llx  RSI: 0x%llx\n",
+            (unsigned long long)vcpu->rdx, (unsigned long long)vcpu->rsi);
+    kprintf("  RDI: 0x%llx  RBP: 0x%llx\n",
+            (unsigned long long)vcpu->rdi, (unsigned long long)vcpu->rbp);
+    kprintf("  R8:  0x%llx  R9:  0x%llx\n",
+            (unsigned long long)vcpu->r8, (unsigned long long)vcpu->r9);
+    kprintf("  R10: 0x%llx  R11: 0x%llx\n",
+            (unsigned long long)vcpu->r10, (unsigned long long)vcpu->r11);
+    kprintf("  R12: 0x%llx  R13: 0x%llx\n",
+            (unsigned long long)vcpu->r12, (unsigned long long)vcpu->r13);
+    kprintf("  R14: 0x%llx  R15: 0x%llx\n",
+            (unsigned long long)vcpu->r14, (unsigned long long)vcpu->r15);
+    kprintf("=====================\n");
+}
+
+const char *svm_exit_code_name(uint64_t exit_code)
+{
+    switch (exit_code) {
+    case SVM_EXIT_CR0_READ:     return "CR0_READ";
+    case SVM_EXIT_CR3_READ:     return "CR3_READ";
+    case SVM_EXIT_CR4_READ:     return "CR4_READ";
+    case SVM_EXIT_CR0_WRITE:    return "CR0_WRITE";
+    case SVM_EXIT_CR3_WRITE:    return "CR3_WRITE";
+    case SVM_EXIT_CR4_WRITE:    return "CR4_WRITE";
+    case SVM_EXIT_EXCP_DE:      return "EXCEPTION_DE";
+    case SVM_EXIT_EXCP_DB:      return "EXCEPTION_DB";
+    case SVM_EXIT_EXCP_BP:      return "EXCEPTION_BP";
+    case SVM_EXIT_EXCP_UD:      return "EXCEPTION_UD";
+    case SVM_EXIT_EXCP_GP:      return "EXCEPTION_GP";
+    case SVM_EXIT_EXCP_PF:      return "EXCEPTION_PF";
+    case SVM_EXIT_INTR:         return "INTR";
+    case SVM_EXIT_NMI:          return "NMI";
+    case SVM_EXIT_SMI:          return "SMI";
+    case SVM_EXIT_INIT:         return "INIT";
+    case SVM_EXIT_VINTR:        return "VINTR";
+    case SVM_EXIT_CPUID:        return "CPUID";
+    case SVM_EXIT_HLT:          return "HLT";
+    case SVM_EXIT_INVLPG:       return "INVLPG";
+    case SVM_EXIT_IOIO:         return "IOIO";
+    case SVM_EXIT_MSR:          return "MSR";
+    case SVM_EXIT_SHUTDOWN:     return "SHUTDOWN";
+    case SVM_EXIT_VMRUN:        return "VMRUN";
+    case SVM_EXIT_VMMCALL:      return "VMMCALL";
+    case SVM_EXIT_NPF:          return "NPF";
+    default:                    return "UNKNOWN";
+    }
+}
+
+int svm_run_test(void)
+{
+    svm_vcpu_t *vcpu;
+
+    kprintf("SVM: Running self-test...\n");
+
+    if (!g_svm_state.initialized) {
+        kprintf("SVM: Test failed - not initialized\n");
+        return -ENOTSUP;
+    }
+
+    /* Create a test vCPU */
+    vcpu = svm_vcpu_create();
+    if (!vcpu) {
+        kprintf("SVM: Test failed - could not create vCPU\n");
+        return -ENOMEM;
+    }
+
+    kprintf("SVM: Test vCPU created successfully\n");
+    kprintf("     VMCB at:     0x%llx\n", (unsigned long long)vcpu->vmcb_pa);
+    kprintf("     ASID:        %u\n", vcpu->asid);
+    kprintf("     Guest RIP:   0x%llx\n", (unsigned long long)vcpu->vmcb->state.rip);
+    kprintf("     Guest RSP:   0x%llx\n", (unsigned long long)vcpu->vmcb->state.rsp);
+    kprintf("     Guest CR0:   0x%llx\n", (unsigned long long)vcpu->vmcb->state.cr0);
+    kprintf("     Guest EFER:  0x%llx\n", (unsigned long long)vcpu->vmcb->state.efer);
+
+    /* Verify IOPM and MSRPM are set */
+    if (vcpu->vmcb->control.iopm_base_pa != g_svm_state.iopm_pa) {
+        kprintf("SVM: Test failed - IOPM not set correctly\n");
+        svm_vcpu_destroy(vcpu);
+        return -EIO;
+    }
+
+    if (vcpu->vmcb->control.msrpm_base_pa != g_svm_state.msrpm_pa) {
+        kprintf("SVM: Test failed - MSRPM not set correctly\n");
+        svm_vcpu_destroy(vcpu);
+        return -EIO;
+    }
+
+    /* Clean up */
+    svm_vcpu_destroy(vcpu);
+
+    kprintf("SVM: Self-test passed\n");
+    return 0;
+}
+
+/* ===========================================================================
+ * Event Injection
+ * ===========================================================================
+ */
+
+void svm_inject_event(svm_vcpu_t *vcpu, uint8_t vector, uint32_t type,
+                      uint32_t error_code, bool has_error)
+{
+    uint64_t event;
+
+    if (!vcpu || !vcpu->vmcb) {
+        return;
+    }
+
+    event = SVM_EVTINJ_VALID | type | vector;
+    if (has_error) {
+        event |= SVM_EVTINJ_EV;
+        event |= ((uint64_t)error_code << SVM_EVTINJ_ERRORCODE_SHIFT);
+    }
+
+    vcpu->vmcb->control.event_inj = event;
+    vcpu->pending_event = true;
+}
+
+void svm_inject_exception(svm_vcpu_t *vcpu, uint8_t vector)
+{
+    svm_inject_event(vcpu, vector, SVM_EVTINJ_TYPE_EXCP, 0, false);
+}
+
+void svm_inject_exception_ec(svm_vcpu_t *vcpu, uint8_t vector, uint32_t error_code)
+{
+    svm_inject_event(vcpu, vector, SVM_EVTINJ_TYPE_EXCP, error_code, true);
+}
+
+void svm_inject_interrupt(svm_vcpu_t *vcpu, uint8_t vector)
+{
+    svm_inject_event(vcpu, vector, SVM_EVTINJ_TYPE_INTR, 0, false);
+}
+
+/* ===========================================================================
+ * VM Entry - Real Implementation using Assembly
+ * ===========================================================================
+ */
+
+uint64_t svm_vmrun(svm_vcpu_t *vcpu)
+{
+    uint64_t exit_code;
+
+    if (!vcpu || !vcpu->vmcb) {
+        return SVM_EXIT_INVALID;
+    }
+
+    /* Save host CR3 for potential use during exit handling */
+    __asm__ volatile("mov %%cr3, %0" : "=r"(vcpu->host_cr3));
+
+    /* Mark as running */
+    vcpu->running = true;
+    vcpu->launched = true;
+
+    /* Update VMCB statistics */
+    g_svm_state.vmrun_count++;
+
+    /* 
+     * Call the assembly VMRUN wrapper.
+     * This function:
+     *   1. Saves host callee-saved registers
+     *   2. Clears GIF (CLGI)
+     *   3. Loads guest GPRs from vcpu structure
+     *   4. Executes VMRUN instruction
+     *   5. Saves guest GPRs to vcpu structure after exit
+     *   6. Sets GIF (STGI)
+     *   7. Returns exit code from VMCB
+     */
+    exit_code = svm_vmrun_asm(vcpu);
+
+    /* Update state after VM exit */
+    vcpu->running = false;
+    vcpu->exit_count++;
+    vcpu->last_exit_code = exit_code;
+    g_svm_state.vmexit_count++;
+
+    return exit_code;
+}
+
+/* ===========================================================================
+ * Long Mode and Protected Mode Setup
+ * ===========================================================================
+ */
+
+void svm_vmcb_setup_long_mode(svm_vcpu_t *vcpu, uint64_t entry_rip,
+                               uint64_t entry_rsp, uint64_t cr3)
+{
+    vmcb_t *vmcb;
+
+    if (!vcpu || !vcpu->vmcb) {
+        return;
+    }
+
+    vmcb = vcpu->vmcb;
+
+    /* Enable long mode in EFER */
+    vmcb->state.efer = EFER_SVME | BIT(8) | BIT(10);  /* SVME + LME + LMA */
+
+    /* Set up CR0 for protected mode with paging */
+    vmcb->state.cr0 = BIT(0) | BIT(31);  /* PE + PG */
+    vmcb->state.cr3 = cr3;
+    vmcb->state.cr4 = BIT(5);  /* PAE */
+
+    /* Set up 64-bit code segment */
+    vmcb->state.cs.selector = 0x08;
+    vmcb->state.cs.base = 0;
+    vmcb->state.cs.limit = 0xFFFFFFFF;
+    vmcb->state.cs.attrib = SVM_SEG_ATTR_CODE64;
+
+    /* Set up 64-bit data segments */
+    vmcb->state.ds.selector = 0x10;
+    vmcb->state.ds.base = 0;
+    vmcb->state.ds.limit = 0xFFFFFFFF;
+    vmcb->state.ds.attrib = SVM_SEG_ATTR_DATA;
+    vmcb->state.es = vmcb->state.ds;
+    vmcb->state.ss = vmcb->state.ds;
+    vmcb->state.fs = vmcb->state.ds;
+    vmcb->state.gs = vmcb->state.ds;
+
+    /* Set entry point */
+    vmcb->state.rip = entry_rip;
+    vmcb->state.rsp = entry_rsp;
+    vmcb->state.rflags = 0x202;
+
+    kprintf("SVM: Configured for 64-bit long mode, RIP=0x%llx\n",
+            (unsigned long long)entry_rip);
+}
+
+void svm_vmcb_setup_protected_mode(svm_vcpu_t *vcpu, uint32_t entry_eip,
+                                    uint32_t entry_esp)
+{
+    vmcb_t *vmcb;
+
+    if (!vcpu || !vcpu->vmcb) {
+        return;
+    }
+
+    vmcb = vcpu->vmcb;
+
+    /* Enable protected mode */
+    vmcb->state.cr0 = BIT(0);  /* PE */
+    vmcb->state.cr3 = 0;
+    vmcb->state.cr4 = 0;
+    vmcb->state.efer = EFER_SVME;
+
+    /* Set up 32-bit code segment */
+    vmcb->state.cs.selector = 0x08;
+    vmcb->state.cs.base = 0;
+    vmcb->state.cs.limit = 0xFFFFFFFF;
+    vmcb->state.cs.attrib = SVM_SEG_ATTR_CODE32;
+
+    /* Set up 32-bit data segments */
+    vmcb->state.ds.selector = 0x10;
+    vmcb->state.ds.base = 0;
+    vmcb->state.ds.limit = 0xFFFFFFFF;
+    vmcb->state.ds.attrib = SVM_SEG_ATTR_DATA32;
+    vmcb->state.es = vmcb->state.ds;
+    vmcb->state.ss = vmcb->state.ds;
+    vmcb->state.fs = vmcb->state.ds;
+    vmcb->state.gs = vmcb->state.ds;
+
+    /* Set entry point */
+    vmcb->state.rip = entry_eip;
+    vmcb->state.rsp = entry_esp;
+    vmcb->state.rflags = 0x202;
+
+    kprintf("SVM: Configured for 32-bit protected mode, EIP=0x%x\n", entry_eip);
+}

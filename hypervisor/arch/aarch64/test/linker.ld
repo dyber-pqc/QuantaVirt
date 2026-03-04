@@ -1,0 +1,17 @@
+OUTPUT_FORMAT("elf64-littleaarch64")
+OUTPUT_ARCH(aarch64)
+ENTRY(_start)
+
+SECTIONS {
+    . = 0x40000000;
+    .text : { *(.text.boot) *(.text*) }
+    . = ALIGN(4096);
+    .rodata : { *(.rodata*) }
+    . = ALIGN(4096);
+    .data : { *(.data*) }
+    . = ALIGN(4096);
+    __bss_start = .;
+    .bss : { *(.bss*) *(COMMON) }
+    __bss_end = .;
+    /DISCARD/ : { *(.comment) *(.note*) *(.eh_frame*) }
+}

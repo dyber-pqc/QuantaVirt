@@ -1,0 +1,155 @@
+/* ===========================================================================
+ * QuantaVirt Hypervisor - CPUID Feature Definitions
+ * Copyright (c) 2024 Dyber, Inc.
+ * SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
+ * ===========================================================================
+ */
+
+#ifndef QUANTAVIRT_CPUID_DEFS_H
+#define QUANTAVIRT_CPUID_DEFS_H
+
+/* CPUID EAX=01h, ECX feature flags */
+#define CPUID_01_ECX_SSE3           (1U << 0)
+#define CPUID_01_ECX_PCLMULQDQ      (1U << 1)
+#define CPUID_01_ECX_DTES64         (1U << 2)
+#define CPUID_01_ECX_MONITOR        (1U << 3)
+#define CPUID_01_ECX_DSCPL          (1U << 4)
+#define CPUID_01_ECX_VMX            (1U << 5)
+#define CPUID_01_ECX_SMX            (1U << 6)
+#define CPUID_01_ECX_EIST           (1U << 7)
+#define CPUID_01_ECX_TM2            (1U << 8)
+#define CPUID_01_ECX_SSSE3          (1U << 9)
+#define CPUID_01_ECX_FMA            (1U << 12)
+#define CPUID_01_ECX_CMPXCHG16B     (1U << 13)
+#define CPUID_01_ECX_PCID           (1U << 17)
+#define CPUID_01_ECX_SSE41          (1U << 19)
+#define CPUID_01_ECX_SSE42          (1U << 20)
+#define CPUID_01_ECX_SSE4_1         CPUID_01_ECX_SSE41
+#define CPUID_01_ECX_SSE4_2         CPUID_01_ECX_SSE42
+#define CPUID_01_ECX_X2APIC         (1U << 21)
+#define CPUID_01_ECX_MOVBE          (1U << 22)
+#define CPUID_01_ECX_POPCNT         (1U << 23)
+#define CPUID_01_ECX_TSC_DEADLINE   (1U << 24)
+#define CPUID_01_ECX_AES            (1U << 25)
+#define CPUID_01_ECX_XSAVE          (1U << 26)
+#define CPUID_01_ECX_OSXSAVE        (1U << 27)
+#define CPUID_01_ECX_AVX            (1U << 28)
+#define CPUID_01_ECX_F16C           (1U << 29)
+#define CPUID_01_ECX_RDRAND         (1U << 30)
+#define CPUID_01_ECX_HYPERVISOR     (1U << 31)
+
+/* CPUID EAX=01h, EDX feature flags */
+#define CPUID_01_EDX_FPU            (1U << 0)
+#define CPUID_01_EDX_VME            (1U << 1)
+#define CPUID_01_EDX_DE             (1U << 2)
+#define CPUID_01_EDX_PSE            (1U << 3)
+#define CPUID_01_EDX_TSC            (1U << 4)
+#define CPUID_01_EDX_MSR            (1U << 5)
+#define CPUID_01_EDX_PAE            (1U << 6)
+#define CPUID_01_EDX_MCE            (1U << 7)
+#define CPUID_01_EDX_CX8            (1U << 8)
+#define CPUID_01_EDX_APIC           (1U << 9)
+#define CPUID_01_EDX_SEP            (1U << 11)
+#define CPUID_01_EDX_MTRR           (1U << 12)
+#define CPUID_01_EDX_PGE            (1U << 13)
+#define CPUID_01_EDX_MCA            (1U << 14)
+#define CPUID_01_EDX_CMOV           (1U << 15)
+#define CPUID_01_EDX_PAT            (1U << 16)
+#define CPUID_01_EDX_PSE36          (1U << 17)
+#define CPUID_01_EDX_PSN            (1U << 18)
+#define CPUID_01_EDX_CLFSH          (1U << 19)
+#define CPUID_01_EDX_DS             (1U << 21)
+#define CPUID_01_EDX_ACPI           (1U << 22)
+#define CPUID_01_EDX_MMX            (1U << 23)
+#define CPUID_01_EDX_FXSR           (1U << 24)
+#define CPUID_01_EDX_SSE            (1U << 25)
+#define CPUID_01_EDX_SSE2           (1U << 26)
+#define CPUID_01_EDX_SS             (1U << 27)
+#define CPUID_01_EDX_HTT            (1U << 28)
+#define CPUID_01_EDX_TM             (1U << 29)
+#define CPUID_01_EDX_PBE            (1U << 31)
+
+/* CPUID EAX=07h, ECX=0, EBX feature flags */
+#define CPUID_07_EBX_FSGSBASE       (1U << 0)
+#define CPUID_07_EBX_TSC_ADJUST     (1U << 1)
+#define CPUID_07_EBX_SGX            (1U << 2)
+#define CPUID_07_EBX_BMI1           (1U << 3)
+#define CPUID_07_EBX_HLE            (1U << 4)
+#define CPUID_07_EBX_AVX2           (1U << 5)
+#define CPUID_07_EBX_SMEP           (1U << 7)
+#define CPUID_07_EBX_BMI2           (1U << 8)
+#define CPUID_07_EBX_ERMS           (1U << 9)
+#define CPUID_07_EBX_INVPCID        (1U << 10)
+#define CPUID_07_EBX_RTM            (1U << 11)
+#define CPUID_07_EBX_MPX            (1U << 14)
+#define CPUID_07_EBX_AVX512F        (1U << 16)
+#define CPUID_07_EBX_AVX512DQ       (1U << 17)
+#define CPUID_07_EBX_RDSEED         (1U << 18)
+#define CPUID_07_EBX_ADX            (1U << 19)
+#define CPUID_07_EBX_SMAP           (1U << 20)
+#define CPUID_07_EBX_AVX512IFMA     (1U << 21)
+#define CPUID_07_EBX_CLFLUSHOPT     (1U << 23)
+#define CPUID_07_EBX_CLWB           (1U << 24)
+#define CPUID_07_EBX_AVX512PF       (1U << 26)
+#define CPUID_07_EBX_AVX512ER       (1U << 27)
+#define CPUID_07_EBX_AVX512CD       (1U << 28)
+#define CPUID_07_EBX_SHA            (1U << 29)
+#define CPUID_07_EBX_AVX512BW       (1U << 30)
+#define CPUID_07_EBX_AVX512VL       (1U << 31)
+
+/* CPUID EAX=07h, ECX=0, ECX feature flags */
+#define CPUID_07_ECX_AVX512VBMI     (1U << 1)
+#define CPUID_07_ECX_UMIP           (1U << 2)
+#define CPUID_07_ECX_PKU            (1U << 3)
+#define CPUID_07_ECX_OSPKE          (1U << 4)
+#define CPUID_07_ECX_AVX512VNNI     (1U << 11)
+#define CPUID_07_ECX_GFNI           (1U << 8)
+#define CPUID_07_ECX_VAES           (1U << 9)
+#define CPUID_07_ECX_VPCLMULQDQ     (1U << 10)
+#define CPUID_07_ECX_RDPID          (1U << 22)
+
+/* CPUID EAX=07h, ECX=0, EDX feature flags */
+#define CPUID_07_EDX_AVX512VP2INTERSECT (1U << 8)
+#define CPUID_07_EDX_SPEC_CTRL      (1U << 26)
+#define CPUID_07_EDX_STIBP          (1U << 27)
+#define CPUID_07_EDX_ARCH_CAPABILITIES (1U << 29)
+#define CPUID_07_EDX_SSBD           (1U << 31)
+
+/* CPUID EAX=80000001h, ECX feature flags (AMD) */
+#define CPUID_8001_ECX_LAHF         (1U << 0)
+#define CPUID_8001_ECX_SVM          (1U << 2)
+#define CPUID_8001_ECX_SSE4A        (1U << 6)
+#define CPUID_8001_ECX_MISALIGNSSE  (1U << 7)
+#define CPUID_8001_ECX_3DNOWPREFETCH (1U << 8)
+#define CPUID_8001_ECX_XOP          (1U << 11)
+#define CPUID_8001_ECX_SKINIT       (1U << 12)
+#define CPUID_8001_ECX_FMA4         (1U << 16)
+#define CPUID_8001_ECX_TBM          (1U << 21)
+#define CPUID_8001_ECX_TOPOEXT      (1U << 22)
+
+/* CPUID EAX=80000001h, EDX feature flags (AMD) */
+#define CPUID_8001_EDX_SYSCALL      (1U << 11)
+#define CPUID_8001_EDX_NX           (1U << 20)
+#define CPUID_8001_EDX_MMXEXT       (1U << 22)
+#define CPUID_8001_EDX_FFXSR        (1U << 25)
+#define CPUID_8001_EDX_PAGE1GB      (1U << 26)
+#define CPUID_8001_EDX_RDTSCP       (1U << 27)
+#define CPUID_8001_EDX_LM           (1U << 29)
+#define CPUID_8001_EDX_3DNOWEXT     (1U << 30)
+#define CPUID_8001_EDX_3DNOW        (1U << 31)
+
+/* AMD SVM related CPUID (EAX=8000000Ah) */
+#define CPUID_SVM_REVISION          0x01
+#define CPUID_SVM_NPT               (1U << 0)
+#define CPUID_SVM_LBR_VIRT          (1U << 1)
+#define CPUID_SVM_LOCK              (1U << 2)
+#define CPUID_SVM_NRIP              (1U << 3)
+#define CPUID_SVM_TSC_RATE          (1U << 4)
+#define CPUID_SVM_VMCB_CLEAN        (1U << 5)
+#define CPUID_SVM_FLUSH_BY_ASID     (1U << 6)
+#define CPUID_SVM_DECODE_ASSIST     (1U << 7)
+#define CPUID_SVM_AVIC              (1U << 13)
+#define CPUID_SVM_V_VMSAVE_VMLOAD   (1U << 15)
+#define CPUID_SVM_VGIF              (1U << 16)
+
+#endif /* QUANTAVIRT_CPUID_DEFS_H */

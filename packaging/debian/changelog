@@ -1,0 +1,13 @@
+quantavirt (0.1.0-1) unstable; urgency=medium
+
+  * Initial release of QuantaVirt bare-metal hypervisor.
+  * Core hypervisor with hardware-assisted virtualization (VT-x/AMD-V).
+  * Post-quantum cryptographic integration (ML-KEM, ML-DSA, SLH-DSA).
+  * Encrypted VM memory isolation with PQC key encapsulation.
+  * Quantum-resistant remote attestation framework.
+  * CLI management tools for VM lifecycle and PQC key operations.
+  * systemd service integration for hypervisor daemon.
+  * REST API for remote hypervisor management.
+  * Development headers and libraries for extension authors.
+
+ -- Dyber, Inc. <engineering@dyber.org>  Mon, 03 Mar 2025 00:00:00 +0000

@@ -1,0 +1,71 @@
+#!/bin/bash
+set -e
+
+QUANTAVIRT_USER="quantavirt"
+QUANTAVIRT_GROUP="quantavirt"
+
+case "$1" in
+    configure)
+        # Create quantavirt system group if it does not exist
+        if ! getent group "${QUANTAVIRT_GROUP}" > /dev/null 2>&1; then
+            addgroup --system "${QUANTAVIRT_GROUP}"
+            echo "Created system group: ${QUANTAVIRT_GROUP}"
+        fi
+
+        # Create quantavirt system user if it does not exist
+        if ! getent passwd "${QUANTAVIRT_USER}" > /dev/null 2>&1; then
+            adduser --system \
+                --home /var/lib/quantavirt \
+                --no-create-home \
+                --ingroup "${QUANTAVIRT_GROUP}" \
+                --disabled-password \
+                --disabled-login \
+                --shell /usr/sbin/nologin \
+                "${QUANTAVIRT_USER}"
+            echo "Created system user: ${QUANTAVIRT_USER}"
+        fi
+
+        # Create required directories
+        install -d -m 0750 -o "${QUANTAVIRT_USER}" -g "${QUANTAVIRT_GROUP}" /var/lib/quantavirt
+        install -d -m 0750 -o "${QUANTAVIRT_USER}" -g "${QUANTAVIRT_GROUP}" /var/lib/quantavirt/vms
+        install -d -m 0750 -o "${QUANTAVIRT_USER}" -g "${QUANTAVIRT_GROUP}" /var/lib/quantavirt/images
+        install -d -m 0750 -o "${QUANTAVIRT_USER}" -g "${QUANTAVIRT_GROUP}" /var/lib/quantavirt/keys
+        install -d -m 0750 -o "${QUANTAVIRT_USER}" -g "${QUANTAVIRT_GROUP}" /var/log/quantavirt
+        install -d -m 0755 -o root -g root /etc/quantavirt
+
+        # Ensure configuration file has correct permissions
+        if [ -f /etc/quantavirt/quantavirt.conf ]; then
+            chmod 0640 /etc/quantavirt/quantavirt.conf
+            chown root:"${QUANTAVIRT_GROUP}" /etc/quantavirt/quantavirt.conf
+        fi
+
+        # Reload systemd to pick up the new service unit
+        systemctl daemon-reload
+
+        echo ""
+        echo "========================================"
+        echo " QuantaVirt has been installed."
+        echo ""
+        echo " To enable and start the hypervisor:"
+        echo "   systemctl enable quantavirtd"
+        echo "   systemctl start quantavirtd"
+        echo ""
+        echo " Configuration: /etc/quantavirt/"
+        echo " VM storage:    /var/lib/quantavirt/"
+        echo " Logs:          /var/log/quantavirt/"
+        echo "========================================"
+        echo ""
+        ;;
+
+    abort-upgrade|abort-remove|abort-deconfigure)
+        ;;
+
+    *)
+        echo "postinst called with unknown argument: $1" >&2
+        exit 1
+        ;;
+esac
+
+#DEBHELPER#
+
+exit 0

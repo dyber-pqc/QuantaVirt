@@ -1,0 +1,183 @@
+# QuantaVirt Kernel Configuration
+#
+# This Kconfig defines build-time configuration options for the
+# QuantaVirt hypervisor. Use 'make menuconfig' or set options
+# directly via cmake -D flags.
+
+mainmenu "QuantaVirt Hypervisor Configuration"
+
+menu "Architecture"
+
+choice
+    prompt "Target Architecture"
+    default ARCH_X86_64
+
+config ARCH_X86_64
+    bool "x86_64 (Intel/AMD)"
+    help
+      Build for x86_64 with Intel VMX and AMD SVM support.
+
+config ARCH_AARCH64
+    bool "ARM64 (AArch64)"
+    help
+      Build for ARM64 with VHE and GICv3/v4 support.
+
+endchoice
+
+config SMP
+    bool "Symmetric Multiprocessing (SMP)"
+    default y
+    help
+      Enable support for multiple CPU cores.
+
+config MAX_CPUS
+    int "Maximum number of CPUs"
+    default 256
+    depends on SMP
+
+endmenu
+
+menu "Virtualization"
+
+config VMX
+    bool "Intel VMX support"
+    default y
+    depends on ARCH_X86_64
+
+config SVM
+    bool "AMD SVM support"
+    default y
+    depends on ARCH_X86_64
+
+config IOMMU
+    bool "IOMMU support (VT-d / AMD-Vi)"
+    default y
+    help
+      Enable IOMMU for DMA remapping and device passthrough.
+
+config MAX_VMS
+    int "Maximum number of VMs"
+    default 1024
+
+config MAX_VCPUS_PER_VM
+    int "Maximum vCPUs per VM"
+    default 64
+
+endmenu
+
+menu "Post-Quantum Cryptography"
+
+config PQC
+    bool "Enable PQC subsystem"
+    default y
+
+config QUAC100
+    bool "QUAC100 PCIe accelerator support"
+    default y
+    depends on PQC
+    help
+      Enable support for the QUAC100 hardware PQC accelerator.
+      Falls back to software implementation if not present.
+
+config ML_KEM
+    bool "ML-KEM key encapsulation (FIPS 203)"
+    default y
+    depends on PQC
+
+config ML_DSA
+    bool "ML-DSA digital signatures (FIPS 204)"
+    default y
+    depends on PQC
+
+config SLH_DSA
+    bool "SLH-DSA hash-based signatures"
+    default y
+    depends on PQC
+
+config QRNG
+    bool "Quantum random number generation"
+    default y
+    depends on QUAC100
+
+endmenu
+
+menu "Security"
+
+config CONFIDENTIAL_COMPUTING
+    bool "Confidential computing support"
+    default y
+
+config SEV_SNP
+    bool "AMD SEV-SNP"
+    default y
+    depends on CONFIDENTIAL_COMPUTING && ARCH_X86_64
+
+config TDX
+    bool "Intel TDX"
+    default y
+    depends on CONFIDENTIAL_COMPUTING && ARCH_X86_64
+
+config CCA
+    bool "ARM CCA"
+    default y
+    depends on CONFIDENTIAL_COMPUTING && ARCH_AARCH64
+
+config SECURE_BOOT
+    bool "Secure boot with PQC verification"
+    default y
+
+config RBAC
+    bool "Role-based access control"
+    default y
+
+config AUDIT
+    bool "Security audit logging"
+    default y
+
+endmenu
+
+menu "Migration"
+
+config LIVE_MIGRATION
+    bool "Live VM migration"
+    default y
+
+config MIGRATION_PQC
+    bool "PQC-encrypted migration tunnels"
+    default y
+    depends on LIVE_MIGRATION && PQC
+
+config MIGRATION_RDMA
+    bool "RDMA transport for migration"
+    default n
+    depends on LIVE_MIGRATION
+
+config MIGRATION_COMPRESSION
+    bool "Page compression during migration"
+    default y
+    depends on LIVE_MIGRATION
+
+endmenu
+
+menu "Debugging"
+
+config DEBUG
+    bool "Enable debug features"
+    default n
+
+config DEBUG_VM
+    bool "VM debugging support"
+    default n
+    depends on DEBUG
+
+config ASAN
+    bool "AddressSanitizer"
+    default n
+    depends on DEBUG
+
+config VERBOSE_LOGGING
+    bool "Verbose kernel logging"
+    default n
+    depends on DEBUG
+
+endmenu

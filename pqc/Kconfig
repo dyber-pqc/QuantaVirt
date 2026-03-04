@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: Apache-2.0 OR GPL-2.0-only
+# Copyright (c) 2024 Dyber, Inc.
+# QuantaVirt - PQC Cryptography Kconfig
+
+menuconfig PQC_CRYPTO
+	bool "Post-Quantum Cryptography"
+	default y
+	help
+	  Enable post-quantum cryptographic algorithms and hardware
+	  acceleration support.
+
+if PQC_CRYPTO
+
+config PQC_ML_KEM
+	bool "ML-KEM (FIPS 203) key encapsulation"
+	default y
+	help
+	  Enable ML-KEM (formerly CRYSTALS-Kyber) for key exchange.
+
+config PQC_ML_KEM_LEVEL
+	int "ML-KEM security level (512, 768, 1024)"
+	default 768
+	depends on PQC_ML_KEM
+	range 512 1024
+
+config PQC_ML_DSA
+	bool "ML-DSA (FIPS 204) digital signatures"
+	default y
+	help
+	  Enable ML-DSA (formerly CRYSTALS-Dilithium) for signatures.
+
+config PQC_ML_DSA_LEVEL
+	int "ML-DSA security level (44, 65, 87)"
+	default 65
+	depends on PQC_ML_DSA
+	range 44 87
+
+config PQC_SLH_DSA
+	bool "SLH-DSA (FIPS 205) stateless hash-based signatures"
+	default n
+	help
+	  Enable SLH-DSA (formerly SPHINCS+) for hash-based signatures.
+
+config PQC_HYBRID
+	bool "Hybrid classical+PQC schemes"
+	default y
+	help
+	  Enable hybrid key exchange (X25519+ML-KEM) and hybrid
+	  signatures (Ed25519+ML-DSA).
+
+config QUAC100
+	bool "QUAC100 PCIe PQC accelerator support"
+	default y
+	help
+	  Enable hardware acceleration via the QUAC100 PCIe card
+	  with ML-KEM, ML-DSA engines and QRNG.
+
+config QUAC100_QRNG
+	bool "QUAC100 Quantum Random Number Generator"
+	depends on QUAC100
+	default y
+	help
+	  Use the QUAC100 hardware QRNG for cryptographic randomness.
+
+endif # PQC_CRYPTO

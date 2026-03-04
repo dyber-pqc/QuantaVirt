@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    QuantaVirt CLI Tools for Windows - WiX Installer
+    Note: The Windows package includes only the CLI management tools,
+    not the hypervisor itself. The hypervisor runs exclusively on Linux
+    bare-metal hosts.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+
+    <Product Id="*"
+             Name="QuantaVirt CLI Tools"
+             Language="1033"
+             Version="0.1.0.0"
+             Manufacturer="Dyber, Inc."
+             UpgradeCode="E7A3B1C4-9F52-4D68-A1E0-3C7F82D5B6A9">
+
+        <Package InstallerVersion="500"
+                 Compressed="yes"
+                 InstallScope="perMachine"
+                 Description="QuantaVirt CLI management tools for Windows"
+                 Comments="Provides remote management of QuantaVirt hypervisor instances" />
+
+        <MajorUpgrade DowngradeErrorMessage="A newer version of QuantaVirt CLI Tools is already installed." />
+        <MediaTemplate EmbedCab="yes" />
+
+        <!-- Install directory structure -->
+        <Directory Id="TARGETDIR" Name="SourceDir">
+            <Directory Id="ProgramFiles64Folder">
+                <Directory Id="INSTALLFOLDER" Name="QuantaVirt">
+                    <Directory Id="BIN_DIR" Name="bin" />
+                    <Directory Id="CONFIG_DIR" Name="config" />
+                </Directory>
+            </Directory>
+        </Directory>
+
+        <!-- CLI binary component -->
+        <ComponentGroup Id="CLIComponents" Directory="BIN_DIR">
+            <Component Id="QuantaVirtCLI" Guid="A1B2C3D4-5E6F-7A8B-9C0D-E1F2A3B4C5D6" Win64="yes">
+                <File Id="QuantaVirtCLIExe"
+                      Source="$(var.BuildOutputDir)\quantavirt-cli.exe"
+                      KeyPath="yes" />
+            </Component>
+        </ComponentGroup>
+
+        <!-- Default configuration component -->
+        <ComponentGroup Id="ConfigComponents" Directory="CONFIG_DIR">
+            <Component Id="DefaultConfig" Guid="B2C3D4E5-6F7A-8B9C-0D1E-F2A3B4C5D6E7" Win64="yes">
+                <File Id="DefaultConfigFile"
+                      Source="$(var.BuildOutputDir)\quantavirt.conf.default"
+                      Name="quantavirt.conf"
+                      KeyPath="yes" />
+            </Component>
+        </ComponentGroup>
+
+        <!-- Add install directory to system PATH -->
+        <ComponentGroup Id="PathComponents" Directory="BIN_DIR">
+            <Component Id="PathEntry" Guid="C3D4E5F6-7A8B-9C0D-1E2F-A3B4C5D6E7F8" Win64="yes" KeyPath="yes">
+                <Environment Id="PATH"
+                             Name="PATH"
+                             Value="[BIN_DIR]"
+                             Permanent="no"
+                             Part="last"
+                             Action="set"
+                             System="yes" />
+            </Component>
+        </ComponentGroup>
+
+        <!-- Features -->
+        <Feature Id="CLIFeature"
+                 Title="QuantaVirt CLI Tools"
+                 Description="Command-line tools for managing QuantaVirt hypervisor instances remotely."
+                 Level="1"
+                 AllowAdvertise="no">
+            <ComponentGroupRef Id="CLIComponents" />
+            <ComponentGroupRef Id="ConfigComponents" />
+            <ComponentGroupRef Id="PathComponents" />
+        </Feature>
+
+    </Product>
+</Wix>

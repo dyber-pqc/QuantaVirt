@@ -1,0 +1,448 @@
+/* ===========================================================================
+ * QuantaVirt Hypervisor - Test Guest Code
+ * File: boot/common/guest_test.c
+ * Copyright (c) 2024 Dyber, Inc.
+ * SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
+ * ===========================================================================
+ * Simple test guests for verifying SVM implementation.
+ * 
+ * These are minimal real-mode guests that exercise specific VM exit paths.
+ * Guest code is embedded as byte arrays and loaded into guest memory.
+ * ===========================================================================
+ */
+
+#include <boot/types.h>
+#include <boot/svm.h>
+#include <boot/vmexit.h>
+#include <boot/print.h>
+#include <boot/memory.h>
+#include <boot/page_alloc.h>
+
+/* ===========================================================================
+ * Guest Code Definitions
+ * ===========================================================================
+ * 
+ * These are real-mode (16-bit) code snippets assembled as byte arrays.
+ * The guests start at 0x7C00 (standard BIOS boot address).
+ */
+
+/**
+ * Test 1: Simple HLT guest
+ * 
+ * Assembly:
+ *   cli          ; Clear interrupts
+ *   hlt          ; Halt - causes VM exit
+ * 
+ * This is the simplest possible guest. It just halts immediately.
+ */
+static const uint8_t guest_code_hlt[] = {
+    0xFA,           /* CLI - clear interrupt flag */
+    0xF4,           /* HLT - halt processor */
+};
+
+/**
+ * Test 2: CPUID guest
+ * 
+ * Assembly:
+ *   mov eax, 0       ; CPUID leaf 0
+ *   cpuid            ; Execute CPUID - causes VM exit
+ *   mov eax, 1       ; CPUID leaf 1
+ *   cpuid            ; Execute CPUID again
+ *   cli
+ *   hlt
+ */
+static const uint8_t guest_code_cpuid[] = {
+    0x66, 0xB8, 0x00, 0x00, 0x00, 0x00,  /* MOV EAX, 0 */
+    0x0F, 0xA2,                          /* CPUID */
+    0x66, 0xB8, 0x01, 0x00, 0x00, 0x00,  /* MOV EAX, 1 */
+    0x0F, 0xA2,                          /* CPUID */
+    0xFA,                                /* CLI */
+    0xF4,                                /* HLT */
+};
+
+/**
+ * Test 3: VMMCALL (hypercall) guest
+ * 
+ * Assembly:
+ *   mov eax, 1       ; Hypercall number: HYPERCALL_EXIT
+ *   vmmcall          ; Execute hypercall - causes VM exit
+ *   cli
+ *   hlt
+ */
+static const uint8_t guest_code_vmmcall[] = {
+    0x66, 0xB8, 0x01, 0x00, 0x00, 0x00,  /* MOV EAX, 1 (HYPERCALL_EXIT) */
+    0x0F, 0x01, 0xD9,                    /* VMMCALL */
+    0xFA,                                /* CLI */
+    0xF4,                                /* HLT */
+};
+
+/**
+ * Test 4: I/O guest (writes to debug port)
+ * 
+ * Assembly:
+ *   mov al, 'Q'      ; Character to output
+ *   out 0xE9, al     ; Write to debug port - causes VM exit
+ *   mov al, 'V'
+ *   out 0xE9, al
+ *   cli
+ *   hlt
+ */
+static const uint8_t guest_code_io[] = {
+    0xB0, 0x51,                          /* MOV AL, 'Q' */
+    0xE6, 0xE9,                          /* OUT 0xE9, AL */
+    0xB0, 0x56,                          /* MOV AL, 'V' */
+    0xE6, 0xE9,                          /* OUT 0xE9, AL */
+    0xFA,                                /* CLI */
+    0xF4,                                /* HLT */
+};
+
+/**
+ * Test 5: Loop guest (tests multiple VM entries/exits)
+ * 
+ * Note: CPUID destroys EAX, EBX, ECX, EDX. We must save/restore ECX
+ * around the CPUID call to preserve our loop counter.
+ * 
+ * Assembly:
+ *   mov ecx, 5           ; Loop counter
+ * loop_start:
+ *   push ecx             ; Save counter (CPUID destroys it)
+ *   mov eax, 0x40000000  ; Hypervisor info leaf
+ *   cpuid                ; CPUID - causes VM exit, destroys ECX
+ *   pop ecx              ; Restore counter
+ *   dec ecx              ; Decrement counter
+ *   jnz loop_start       ; Loop if not zero
+ *   cli
+ *   hlt
+ */
+static const uint8_t guest_code_loop[] = {
+    0x66, 0xB9, 0x05, 0x00, 0x00, 0x00,  /* MOV ECX, 5 */
+    /* loop_start: (offset 0x06) */
+    0x66, 0x51,                          /* PUSH ECX (save counter) */
+    0x66, 0xB8, 0x00, 0x00, 0x00, 0x40,  /* MOV EAX, 0x40000000 */
+    0x0F, 0xA2,                          /* CPUID */
+    0x66, 0x59,                          /* POP ECX (restore counter) */
+    0x66, 0x49,                          /* DEC ECX */
+    0x75, 0xF0,                          /* JNZ loop_start (-16 bytes to 0x06) */
+    0xFA,                                /* CLI */
+    0xF4,                                /* HLT */
+};
+
+/* ===========================================================================
+ * Test Infrastructure
+ * ===========================================================================
+ */
+
+/* Guest memory layout */
+#define GUEST_CODE_ADDR     0x7C00      /* Standard BIOS boot address */
+#define GUEST_STACK_ADDR    0x7C00      /* Stack grows down from code */
+#define GUEST_MEMORY_SIZE   (64 * 1024) /* 64 KB for real-mode guest */
+
+/**
+ * Load guest code into memory
+ */
+static void load_guest_code(svm_vcpu_t *vcpu, const uint8_t *code, size_t size)
+{
+    vmcb_t *vmcb = vcpu->vmcb;
+    
+    /* For testing without NPT, we'll use identity mapping.
+     * The guest code at 0x7C00 maps to physical 0x7C00.
+     * We need to ensure this memory is available and writable.
+     */
+    
+    /* Copy guest code to physical address */
+    uint8_t *dest = (uint8_t *)GUEST_CODE_ADDR;
+    memcpy(dest, code, size);
+    
+    /* Set guest RIP to start of code */
+    vmcb->state.rip = GUEST_CODE_ADDR;
+    vmcb->state.rsp = GUEST_STACK_ADDR;
+}
+
+/**
+ * Run a guest vCPU in a loop until it halts or errors
+ */
+static vmexit_result_t run_guest_loop(svm_vcpu_t *vcpu, int max_exits)
+{
+    vmexit_result_t result;
+    int exit_count = 0;
+    
+    kprintf("\n--- Starting Guest Execution ---\n");
+    kprintf("Initial RIP: 0x%llx, RSP: 0x%llx\n",
+            (unsigned long long)vcpu->vmcb->state.rip,
+            (unsigned long long)vcpu->vmcb->state.rsp);
+    
+    do {
+        /* Enter guest */
+        uint64_t exit_code = svm_vmrun(vcpu);
+        exit_count++;
+        
+        kprintf("[Exit %d] Code: 0x%llx (%s)\n",
+                exit_count,
+                (unsigned long long)exit_code,
+                svm_exit_code_name(exit_code));
+        
+        /* Handle the exit */
+        result = svm_handle_exit(vcpu);
+        
+        if (exit_count >= max_exits) {
+            kprintf("Maximum exit count reached (%d)\n", max_exits);
+            result = VMEXIT_ERROR;
+            break;
+        }
+        
+    } while (result == VMEXIT_CONTINUE);
+    
+    kprintf("--- Guest Stopped: %s (after %d exits) ---\n\n",
+            (result == VMEXIT_HALT) ? "HLT" :
+            (result == VMEXIT_SHUTDOWN) ? "SHUTDOWN" :
+            (result == VMEXIT_HYPERCALL_EXIT) ? "HYPERCALL_EXIT" :
+            (result == VMEXIT_ERROR) ? "ERROR" : "UNKNOWN",
+            exit_count);
+    
+    return result;
+}
+
+/* ===========================================================================
+ * Public Test Functions
+ * ===========================================================================
+ */
+
+/**
+ * Test 1: Run HLT guest
+ */
+int svm_test_hlt_guest(void)
+{
+    kprintf("\n========================================\n");
+    kprintf(" SVM Test 1: HLT Guest\n");
+    kprintf("========================================\n");
+    
+    /* Create vCPU */
+    svm_vcpu_t *vcpu = svm_vcpu_create();
+    if (!vcpu) {
+        kprintf("FAILED: Could not create vCPU\n");
+        return -1;
+    }
+    
+    /* Initialize VMCB for real mode */
+    svm_vmcb_init(vcpu);
+    
+    /* Load guest code */
+    load_guest_code(vcpu, guest_code_hlt, sizeof(guest_code_hlt));
+    
+    /* Run guest */
+    vmexit_result_t result = run_guest_loop(vcpu, 10);
+    
+    /* Verify result */
+    bool passed = (result == VMEXIT_HALT);
+    kprintf("Test 1 %s: Guest %s as expected\n",
+            passed ? "PASSED" : "FAILED",
+            passed ? "halted" : "did not halt");
+    
+    /* Cleanup */
+    svm_vcpu_destroy(vcpu);
+    
+    return passed ? 0 : -1;
+}
+
+/**
+ * Test 2: Run CPUID guest
+ */
+int svm_test_cpuid_guest(void)
+{
+    kprintf("\n========================================\n");
+    kprintf(" SVM Test 2: CPUID Guest\n");
+    kprintf("========================================\n");
+    
+    /* Create vCPU */
+    svm_vcpu_t *vcpu = svm_vcpu_create();
+    if (!vcpu) {
+        kprintf("FAILED: Could not create vCPU\n");
+        return -1;
+    }
+    
+    /* Initialize VMCB */
+    svm_vmcb_init(vcpu);
+    
+    /* Load guest code */
+    load_guest_code(vcpu, guest_code_cpuid, sizeof(guest_code_cpuid));
+    
+    /* Run guest */
+    vmexit_result_t result = run_guest_loop(vcpu, 20);
+    
+    /* Verify: Should have seen 2 CPUID exits then HLT */
+    const vmexit_stats_t *stats = vmexit_get_stats();
+    bool passed = (result == VMEXIT_HALT) && (stats->cpuid_exits >= 2);
+    
+    kprintf("Test 2 %s: %llu CPUID exits observed\n",
+            passed ? "PASSED" : "FAILED",
+            (unsigned long long)stats->cpuid_exits);
+    
+    /* Cleanup */
+    svm_vcpu_destroy(vcpu);
+    
+    return passed ? 0 : -1;
+}
+
+/**
+ * Test 3: Run VMMCALL guest
+ */
+int svm_test_vmmcall_guest(void)
+{
+    kprintf("\n========================================\n");
+    kprintf(" SVM Test 3: VMMCALL (Hypercall) Guest\n");
+    kprintf("========================================\n");
+    
+    /* Create vCPU */
+    svm_vcpu_t *vcpu = svm_vcpu_create();
+    if (!vcpu) {
+        kprintf("FAILED: Could not create vCPU\n");
+        return -1;
+    }
+    
+    /* Initialize VMCB */
+    svm_vmcb_init(vcpu);
+    
+    /* Load guest code */
+    load_guest_code(vcpu, guest_code_vmmcall, sizeof(guest_code_vmmcall));
+    
+    /* Run guest */
+    vmexit_result_t result = run_guest_loop(vcpu, 10);
+    
+    /* Verify: Should exit via HYPERCALL_EXIT */
+    bool passed = (result == VMEXIT_HYPERCALL_EXIT);
+    
+    kprintf("Test 3 %s: Guest %s via hypercall\n",
+            passed ? "PASSED" : "FAILED",
+            passed ? "exited" : "did not exit");
+    
+    /* Cleanup */
+    svm_vcpu_destroy(vcpu);
+    
+    return passed ? 0 : -1;
+}
+
+/**
+ * Test 4: Run I/O guest
+ */
+int svm_test_io_guest(void)
+{
+    kprintf("\n========================================\n");
+    kprintf(" SVM Test 4: I/O Port Guest\n");
+    kprintf("========================================\n");
+    
+    /* Create vCPU */
+    svm_vcpu_t *vcpu = svm_vcpu_create();
+    if (!vcpu) {
+        kprintf("FAILED: Could not create vCPU\n");
+        return -1;
+    }
+    
+    /* Initialize VMCB */
+    svm_vmcb_init(vcpu);
+    
+    /* Load guest code */
+    load_guest_code(vcpu, guest_code_io, sizeof(guest_code_io));
+    
+    /* Run guest */
+    vmexit_result_t result = run_guest_loop(vcpu, 10);
+    
+    /* Verify: Should see 2 I/O exits then HLT */
+    const vmexit_stats_t *stats = vmexit_get_stats();
+    bool passed = (result == VMEXIT_HALT) && (stats->ioio_exits >= 2);
+    
+    kprintf("Test 4 %s: %llu I/O exits observed\n",
+            passed ? "PASSED" : "FAILED",
+            (unsigned long long)stats->ioio_exits);
+    
+    /* Cleanup */
+    svm_vcpu_destroy(vcpu);
+    
+    return passed ? 0 : -1;
+}
+
+/**
+ * Test 5: Run loop guest (multiple entries/exits)
+ */
+int svm_test_loop_guest(void)
+{
+    kprintf("\n========================================\n");
+    kprintf(" SVM Test 5: Loop Guest (5 CPUID calls)\n");
+    kprintf("========================================\n");
+    
+    /* Reset stats to track this test specifically */
+    vmexit_reset_stats();
+    
+    /* Create vCPU */
+    svm_vcpu_t *vcpu = svm_vcpu_create();
+    if (!vcpu) {
+        kprintf("FAILED: Could not create vCPU\n");
+        return -1;
+    }
+    
+    /* Initialize VMCB */
+    svm_vmcb_init(vcpu);
+    
+    /* Load guest code */
+    load_guest_code(vcpu, guest_code_loop, sizeof(guest_code_loop));
+    
+    /* Run guest */
+    vmexit_result_t result = run_guest_loop(vcpu, 50);
+    
+    /* Verify: Should see 5 CPUID exits then HLT */
+    const vmexit_stats_t *stats = vmexit_get_stats();
+    bool passed = (result == VMEXIT_HALT) && (stats->cpuid_exits == 5);
+    
+    kprintf("Test 5 %s: %llu CPUID exits (expected 5)\n",
+            passed ? "PASSED" : "FAILED",
+            (unsigned long long)stats->cpuid_exits);
+    
+    /* Show stats for this test */
+    vmexit_dump_stats();
+    
+    /* Cleanup */
+    svm_vcpu_destroy(vcpu);
+    
+    return passed ? 0 : -1;
+}
+
+/**
+ * Run all SVM guest tests
+ */
+int svm_run_guest_tests(void)
+{
+    int failures = 0;
+    
+    kprintf("\n");
+    kprintf("╔══════════════════════════════════════════════════════════════╗\n");
+    kprintf("║           QuantaVirt SVM Guest Execution Tests               ║\n");
+    kprintf("╚══════════════════════════════════════════════════════════════╝\n");
+    
+    /* Check SVM is initialized */
+    if (!svm_is_enabled()) {
+        kprintf("ERROR: SVM is not enabled! Run svm_init() first.\n");
+        return -1;
+    }
+    
+    /* Reset statistics before running tests */
+    vmexit_reset_stats();
+    
+    /* Run individual tests */
+    if (svm_test_hlt_guest() != 0) failures++;
+    if (svm_test_cpuid_guest() != 0) failures++;
+    if (svm_test_vmmcall_guest() != 0) failures++;
+    if (svm_test_io_guest() != 0) failures++;
+    if (svm_test_loop_guest() != 0) failures++;
+    
+    /* Summary */
+    kprintf("\n");
+    kprintf("╔══════════════════════════════════════════════════════════════╗\n");
+    if (failures == 0) {
+        kprintf("║          All SVM Guest Tests PASSED!                         ║\n");
+    } else {
+        kprintf("║          %d SVM Guest Test(s) FAILED                          ║\n", failures);
+    }
+    kprintf("╚══════════════════════════════════════════════════════════════╝\n");
+    kprintf("\n");
+    
+    return failures;
+}

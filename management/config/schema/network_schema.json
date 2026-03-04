@@ -1,0 +1,173 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://quantavirt.io/schemas/network.json",
+  "title": "QuantaVirt Network Configuration",
+  "description": "Schema for QuantaVirt virtual network configuration",
+  "type": "object",
+  "required": ["name", "type"],
+  "properties": {
+    "name": {
+      "type": "string",
+      "description": "Unique name for the virtual network",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]*$"
+    },
+    "type": {
+      "type": "string",
+      "description": "Network topology type",
+      "enum": ["nat", "bridge", "isolated", "macvtap"]
+    },
+    "bridge_name": {
+      "type": "string",
+      "description": "Name of the Linux bridge device to create or attach to",
+      "pattern": "^[a-zA-Z][a-zA-Z0-9-]{0,14}$"
+    },
+    "subnet": {
+      "type": "string",
+      "description": "Network subnet in CIDR notation (e.g., 192.168.122.0/24)",
+      "pattern": "^([0-9]{1,3}\\.){3}[0-9]{1,3}/[0-9]{1,2}$"
+    },
+    "gateway": {
+      "type": "string",
+      "description": "Gateway IP address for the network",
+      "format": "ipv4"
+    },
+    "dhcp": {
+      "$ref": "#/definitions/dhcp"
+    },
+    "dns": {
+      "type": "array",
+      "description": "DNS server addresses for the network",
+      "items": {
+        "type": "string",
+        "format": "ipv4"
+      },
+      "maxItems": 3
+    },
+    "mtu": {
+      "type": "integer",
+      "description": "Maximum transmission unit size",
+      "minimum": 576,
+      "maximum": 9000,
+      "default": 1500
+    },
+    "vlan_id": {
+      "type": "integer",
+      "description": "VLAN tag ID for network isolation",
+      "minimum": 1,
+      "maximum": 4094
+    },
+    "port_forwarding": {
+      "type": "array",
+      "description": "Port forwarding rules (applicable for NAT networks)",
+      "items": {
+        "$ref": "#/definitions/port_forward_rule"
+      }
+    },
+    "ipv6": {
+      "type": "object",
+      "description": "IPv6 configuration for the network",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "subnet": {
+          "type": "string",
+          "description": "IPv6 subnet in CIDR notation"
+        },
+        "gateway": {
+          "type": "string",
+          "description": "IPv6 gateway address",
+          "format": "ipv6"
+        }
+      }
+    },
+    "description": {
+      "type": "string",
+      "description": "Optional description of the network",
+      "maxLength": 256
+    }
+  },
+  "definitions": {
+    "dhcp": {
+      "type": "object",
+      "description": "DHCP server configuration for the network",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Enable the built-in DHCP server",
+          "default": true
+        },
+        "range_start": {
+          "type": "string",
+          "description": "Start of the DHCP address pool",
+          "format": "ipv4"
+        },
+        "range_end": {
+          "type": "string",
+          "description": "End of the DHCP address pool",
+          "format": "ipv4"
+        },
+        "lease_time": {
+          "type": "integer",
+          "description": "DHCP lease duration in seconds",
+          "minimum": 60,
+          "default": 3600
+        },
+        "static_hosts": {
+          "type": "array",
+          "description": "Static DHCP host reservations",
+          "items": {
+            "type": "object",
+            "required": ["mac", "ip"],
+            "properties": {
+              "mac": {
+                "type": "string",
+                "pattern": "^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$"
+              },
+              "ip": {
+                "type": "string",
+                "format": "ipv4"
+              },
+              "hostname": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "port_forward_rule": {
+      "type": "object",
+      "description": "A port forwarding rule for NAT networks",
+      "required": ["protocol", "host_port", "guest_ip", "guest_port"],
+      "properties": {
+        "protocol": {
+          "type": "string",
+          "description": "Transport protocol",
+          "enum": ["tcp", "udp"]
+        },
+        "host_port": {
+          "type": "integer",
+          "description": "Port on the host to forward from",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "guest_ip": {
+          "type": "string",
+          "description": "IP address of the guest VM",
+          "format": "ipv4"
+        },
+        "guest_port": {
+          "type": "integer",
+          "description": "Port on the guest to forward to",
+          "minimum": 1,
+          "maximum": 65535
+        }
+      }
+    }
+  },
+  "additionalProperties": false
+}

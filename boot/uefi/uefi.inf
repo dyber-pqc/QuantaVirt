@@ -1,0 +1,197 @@
+## ===========================================================================
+## QuantaVirt Hypervisor - UEFI Application Build Descriptor
+## File: boot/uefi/uefi.inf
+## Copyright (c) 2024 Dyber, Inc.
+## SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
+## ===========================================================================
+## EDK2 INF file for building the QuantaVirt UEFI bootloader application.
+## This bootloader initializes the system, verifies PQC signatures, and
+## transfers control to the main hypervisor.
+## ===========================================================================
+
+[Defines]
+  INF_VERSION                    = 0x00010006
+  BASE_NAME                      = QuantaVirtLoader
+  FILE_GUID                      = 4E8C3A5B-2F1D-4A8E-9B7C-6D5E0F123456
+  MODULE_TYPE                    = UEFI_APPLICATION
+  VERSION_STRING                 = 1.0.0
+  ENTRY_POINT                    = QuantaVirtUefiMain
+
+#
+# The following information is for reference only and not required by the
+# build tools.
+#
+#  VALID_ARCHITECTURES           = X64 AARCH64
+#
+
+[Sources]
+  main.c
+  boot_services.c
+  runtime_services.c
+  graphics.c
+  memory_map.c
+  secure_boot.c
+  pqc_verify.c
+
+[Sources.X64]
+  # x86_64 specific sources (if any)
+
+[Sources.AARCH64]
+  # ARM64 specific sources (if any)
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  SecurityPkg/SecurityPkg.dec
+
+[LibraryClasses]
+  UefiApplicationEntryPoint
+  UefiLib
+  UefiBootServicesTableLib
+  UefiRuntimeServicesTableLib
+  BaseLib
+  BaseMemoryLib
+  MemoryAllocationLib
+  PrintLib
+  DebugLib
+  DevicePathLib
+  FileHandleLib
+  PcdLib
+
+[Guids]
+  ## CONSUMES ## GUID
+  gEfiGlobalVariableGuid
+  
+  ## CONSUMES ## GUID
+  gEfiFileInfoGuid
+  
+  ## CONSUMES ## GUID
+  gEfiFileSystemInfoGuid
+  
+  ## CONSUMES ## GUID
+  gEfiAcpiTableGuid
+  
+  ## CONSUMES ## GUID
+  gEfiAcpi20TableGuid
+  
+  ## CONSUMES ## GUID
+  gEfiSmbiosTableGuid
+  
+  ## CONSUMES ## GUID
+  gEfiSmbios3TableGuid
+  
+  ## CONSUMES ## GUID
+  gEfiImageSecurityDatabaseGuid
+
+[Protocols]
+  ## CONSUMES
+  gEfiLoadedImageProtocolGuid
+  
+  ## CONSUMES
+  gEfiSimpleFileSystemProtocolGuid
+  
+  ## CONSUMES
+  gEfiDevicePathProtocolGuid
+  
+  ## CONSUMES
+  gEfiGraphicsOutputProtocolGuid
+  
+  ## CONSUMES
+  gEfiBlockIoProtocolGuid
+  
+  ## CONSUMES
+  gEfiDiskIoProtocolGuid
+  
+  ## CONSUMES
+  gEfiPciIoProtocolGuid
+  
+  ## CONSUMES
+  gEfiAcpiSdtProtocolGuid
+  
+  ## CONSUMES
+  gEfiSimpleTextOutProtocolGuid
+  
+  ## CONSUMES
+  gEfiSimpleTextInProtocolGuid
+  
+  ## CONSUMES
+  gEfiUnicodeCollationProtocolGuid
+  
+  ## CONSUMES
+  gEfiUnicodeCollation2ProtocolGuid
+  
+  ## CONSUMES
+  gEfiSecurityPolicyProtocolGuid
+  
+  ## CONSUMES
+  gEfiSecurity2ArchProtocolGuid
+  
+  ## SOMETIMES_CONSUMES - Present when booted via Shim
+  # gShimLockProtocolGuid (defined in code)
+
+[Pcd]
+  ## CONSUMES
+  gEfiMdePkgTokenSpaceGuid.PcdUefiVariableDefaultPlatformLangCodes
+  
+  ## CONSUMES
+  gEfiMdePkgTokenSpaceGuid.PcdUefiVariableDefaultPlatformLang
+
+[FeaturePcd]
+  ## CONSUMES
+  gEfiMdeModulePkgTokenSpaceGuid.PcdConOutGopSupport
+
+[BuildOptions]
+  # Common build options for all compilers
+  *_*_*_CC_FLAGS = -DQUANTAVIRT_UEFI_LOADER
+  
+  # GCC specific options
+  GCC:*_*_*_CC_FLAGS = -fno-strict-aliasing -fno-common
+  GCC:*_*_*_CC_FLAGS = -Wno-unused-variable -Wno-unused-function
+  
+  # Debug build options
+  GCC:DEBUG_*_*_CC_FLAGS = -O0 -g3
+  GCC:RELEASE_*_*_CC_FLAGS = -O2
+  
+  # MSVC specific options (for Windows builds)
+  MSFT:*_*_*_CC_FLAGS = /wd4201 /wd4204 /wd4028
+  MSFT:DEBUG_*_*_CC_FLAGS = /Od /Zi
+  MSFT:RELEASE_*_*_CC_FLAGS = /O2
+  
+  # Clang specific options
+  CLANG38:*_*_*_CC_FLAGS = -fno-strict-aliasing
+  CLANGPDB:*_*_*_CC_FLAGS = -fno-strict-aliasing
+
+[Depex]
+  TRUE
+
+#
+# QuantaVirt UEFI Loader Additional Notes
+# =======================================
+#
+# Build Instructions:
+# -------------------
+# 1. Clone EDK2: git clone https://github.com/tianocore/edk2.git
+# 2. Initialize submodules: git submodule update --init
+# 3. Setup build environment: source edksetup.sh (Linux) or edksetup.bat (Windows)
+# 4. Copy QuantaVirt boot/uefi to edk2/QuantaVirtPkg/Application/Loader
+# 5. Build: build -a X64 -t GCC5 -p QuantaVirtPkg/QuantaVirtPkg.dsc
+#
+# Output Location:
+# ----------------
+# Build/QuantaVirtPkg/DEBUG_GCC5/X64/QuantaVirtLoader.efi
+#
+# Installation:
+# -------------
+# Copy to ESP (EFI System Partition):
+#   /EFI/quantavirt/quantavirt.efi
+#
+# For UEFI Secure Boot:
+# ---------------------
+# 1. Sign with Microsoft UEFI CA or custom PK
+# 2. Or use shim for Linux distributions
+# 3. Enroll QuantaVirt signing key in MOK
+#
+# Boot Entry Creation:
+# --------------------
+# efibootmgr -c -d /dev/sda -p 1 -L "QuantaVirt" -l '\EFI\quantavirt\quantavirt.efi'
+#

@@ -1,0 +1,116 @@
+// QuantaVirt Hypervisor - Jenkins CI Pipeline
+// For Jenkins-based CI as an alternative to GitHub Actions
+
+pipeline {
+    agent any
+
+    options {
+        timeout(time: 60, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '20'))
+        timestamps()
+    }
+
+    environment {
+        CMAKE_BUILD_TYPE = 'Release'
+        RUST_BACKTRACE = '1'
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Build') {
+            parallel {
+                stage('C Build') {
+                    steps {
+                        sh '''
+                            mkdir -p build
+                            cd build
+                            cmake -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} \
+                                  -DENABLE_TESTS=ON \
+                                  -DWITH_QUAC100=ON \
+                                  ..
+                            make -j$(nproc)
+                        '''
+                    }
+                }
+                stage('Rust Build') {
+                    steps {
+                        sh 'cargo build --workspace --release'
+                    }
+                }
+            }
+        }
+
+        stage('Test') {
+            parallel {
+                stage('Unit Tests') {
+                    steps {
+                        sh 'cd build && ctest -R unit --output-on-failure --timeout 120'
+                    }
+                }
+                stage('Integration Tests') {
+                    steps {
+                        sh 'cd build && ctest -R integration --output-on-failure --timeout 300'
+                    }
+                }
+                stage('Rust Tests') {
+                    steps {
+                        sh 'cargo test --workspace'
+                    }
+                }
+            }
+        }
+
+        stage('Compliance') {
+            steps {
+                sh 'cd build && ctest -R compliance --output-on-failure --timeout 600'
+            }
+        }
+
+        stage('Lint') {
+            parallel {
+                stage('C Formatting') {
+                    steps {
+                        sh '''
+                            find boot/ hypervisor/ pqc/ devices/ security/ migration/ management/ \
+                                -name '*.c' -o -name '*.h' | \
+                                xargs clang-format --dry-run --Werror
+                        '''
+                    }
+                }
+                stage('Rust Lint') {
+                    steps {
+                        sh 'cargo fmt --all -- --check'
+                        sh 'cargo clippy --workspace -- -D warnings'
+                    }
+                }
+            }
+        }
+
+        stage('Package') {
+            when {
+                branch 'main'
+            }
+            steps {
+                sh 'cd build && cpack -G DEB'
+                archiveArtifacts artifacts: 'build/*.deb', fingerprint: true
+            }
+        }
+    }
+
+    post {
+        always {
+            junit allowEmptyResults: true, testResults: 'build/test-results/**/*.xml'
+        }
+        failure {
+            echo 'Build failed!'
+        }
+        success {
+            echo 'Build succeeded!'
+        }
+    }
+}

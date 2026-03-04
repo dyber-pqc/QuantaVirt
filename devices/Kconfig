@@ -1,0 +1,552 @@
+# ===========================================================================
+# QuantaVirt Hypervisor - Device Emulation Configuration
+# File: devices/Kconfig
+# Copyright (c) 2024 Dyber, Inc.
+# SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
+# ===========================================================================
+
+menu "Device Emulation"
+
+config DEVICE_EMULATION
+	bool "Enable device emulation"
+	default y
+	help
+	  Enable virtual device emulation for guest VMs.
+	  This is required for running most guest operating systems.
+
+# ===========================================================================
+# Bus Support
+# ===========================================================================
+
+menu "Bus Support"
+
+config ISA_BUS
+	bool "ISA bus support"
+	default y
+	depends on DEVICE_EMULATION
+	help
+	  Enable ISA (Industry Standard Architecture) bus emulation.
+	  Required for legacy devices like serial ports, PIC, PIT, etc.
+
+config PCI_BUS
+	bool "PCI bus support"
+	default y
+	depends on DEVICE_EMULATION
+	help
+	  Enable PCI bus emulation.
+	  Required for most modern virtual devices.
+
+config PCIE_BUS
+	bool "PCIe bus support"
+	default y
+	depends on PCI_BUS
+	help
+	  Enable PCI Express bus emulation.
+	  Provides higher performance and additional features over PCI.
+
+config PCI_PASSTHROUGH
+	bool "PCI device passthrough"
+	default y
+	depends on PCI_BUS
+	depends on IOMMU
+	help
+	  Allow passing physical PCI devices directly to guests.
+	  Requires IOMMU (VT-d or AMD-Vi) support.
+
+config USB_BUS
+	bool "USB bus support"
+	default y
+	depends on DEVICE_EMULATION
+	help
+	  Enable USB bus emulation.
+
+config USB_XHCI
+	bool "xHCI (USB 3.0) controller"
+	default y
+	depends on USB_BUS
+	help
+	  Enable xHCI USB 3.0 host controller emulation.
+
+config USB_PASSTHROUGH
+	bool "USB device passthrough"
+	default y
+	depends on USB_BUS
+	help
+	  Allow passing physical USB devices to guests.
+
+endmenu
+
+# ===========================================================================
+# Legacy Devices
+# ===========================================================================
+
+menu "Legacy Devices"
+
+config SERIAL_8250
+	bool "8250/16550 UART serial port"
+	default y
+	depends on ISA_BUS
+	help
+	  Enable 8250/16550 UART serial port emulation.
+	  Provides COM1-COM4 serial ports for guest console.
+
+config SERIAL_VIRTIO
+	bool "VirtIO console"
+	default y
+	depends on VIRTIO
+	help
+	  Enable VirtIO console for high-performance serial I/O.
+
+config PIC_8259
+	bool "8259 PIC interrupt controller"
+	default y
+	depends on ISA_BUS
+	help
+	  Enable 8259 Programmable Interrupt Controller emulation.
+	  Required for legacy interrupt delivery.
+
+config PIT_8254
+	bool "8254 PIT timer"
+	default y
+	depends on ISA_BUS
+	help
+	  Enable 8254 Programmable Interval Timer emulation.
+	  Provides legacy timer for guest OS.
+
+config RTC_CMOS
+	bool "RTC/CMOS"
+	default y
+	depends on ISA_BUS
+	help
+	  Enable MC146818 RTC and CMOS RAM emulation.
+	  Provides real-time clock and BIOS settings storage.
+
+config PS2_CONTROLLER
+	bool "PS/2 keyboard/mouse controller"
+	default y
+	depends on ISA_BUS
+	help
+	  Enable i8042 PS/2 controller emulation.
+	  Provides keyboard and mouse support for legacy guests.
+
+config DMA_8237
+	bool "8237 DMA controller"
+	default n
+	depends on ISA_BUS
+	help
+	  Enable 8237 DMA controller emulation.
+	  Only needed for very old operating systems.
+
+config FDC
+	bool "Floppy disk controller"
+	default n
+	depends on ISA_BUS
+	help
+	  Enable floppy disk controller emulation.
+	  Only needed for very old operating systems.
+
+endmenu
+
+# ===========================================================================
+# Graphics Devices
+# ===========================================================================
+
+menu "Graphics Devices"
+
+config VGA
+	bool "VGA display"
+	default y
+	depends on DEVICE_EMULATION
+	help
+	  Enable standard VGA display emulation.
+	  Provides basic graphics output for guest boot.
+
+config VGA_BOCHS_VBE
+	bool "Bochs VBE extensions"
+	default y
+	depends on VGA
+	help
+	  Enable Bochs VBE extensions for higher resolutions.
+
+config VIRTIO_GPU
+	bool "VirtIO GPU"
+	default y
+	depends on VIRTIO
+	help
+	  Enable VirtIO GPU for accelerated graphics.
+
+config QXL
+	bool "QXL display (SPICE)"
+	default n
+	depends on DEVICE_EMULATION
+	help
+	  Enable QXL display device for SPICE protocol.
+
+config GPU_PASSTHROUGH
+	bool "GPU passthrough"
+	default y
+	depends on PCI_PASSTHROUGH
+	help
+	  Allow passing physical GPUs to guests.
+
+endmenu
+
+# ===========================================================================
+# Storage Devices
+# ===========================================================================
+
+menu "Storage Devices"
+
+config IDE
+	bool "IDE/ATA controller"
+	default y
+	depends on DEVICE_EMULATION
+	help
+	  Enable IDE/ATA controller emulation.
+	  Provides legacy disk support.
+
+config AHCI
+	bool "AHCI (SATA) controller"
+	default y
+	depends on PCI_BUS
+	help
+	  Enable AHCI SATA controller emulation.
+	  Provides modern SATA disk support.
+
+config NVME
+	bool "NVMe controller"
+	default y
+	depends on PCIE_BUS
+	help
+	  Enable NVMe controller emulation.
+	  Provides high-performance SSD support.
+
+config VIRTIO_BLK
+	bool "VirtIO block device"
+	default y
+	depends on VIRTIO
+	help
+	  Enable VirtIO block device for high-performance storage.
+
+config SCSI
+	bool "SCSI controller"
+	default n
+	depends on PCI_BUS
+	help
+	  Enable SCSI controller emulation.
+
+menu "Storage Backends"
+
+config STORAGE_RAW
+	bool "Raw disk backend"
+	default y
+	help
+	  Support raw disk images and block devices.
+
+config STORAGE_QCOW2
+	bool "QCOW2 disk backend"
+	default y
+	help
+	  Support QCOW2 disk images with snapshots and compression.
+
+config STORAGE_ENCRYPTED
+	bool "Encrypted disk backend"
+	default y
+	depends on PQC_CRYPTO
+	help
+	  Support encrypted disk images using PQC algorithms.
+
+config STORAGE_NETWORK
+	bool "Network storage backend"
+	default n
+	help
+	  Support network-attached storage (iSCSI, NBD).
+
+endmenu
+
+endmenu
+
+# ===========================================================================
+# Network Devices
+# ===========================================================================
+
+menu "Network Devices"
+
+config E1000
+	bool "Intel E1000 NIC"
+	default y
+	depends on PCI_BUS
+	help
+	  Enable Intel E1000 Gigabit Ethernet emulation.
+	  Good compatibility with most operating systems.
+
+config E1000E
+	bool "Intel E1000E NIC"
+	default y
+	depends on PCIE_BUS
+	help
+	  Enable Intel E1000E Gigabit Ethernet emulation.
+	  PCIe version with better performance.
+
+config RTL8139
+	bool "Realtek RTL8139 NIC"
+	default n
+	depends on PCI_BUS
+	help
+	  Enable Realtek RTL8139 Fast Ethernet emulation.
+	  Legacy NIC with wide OS support.
+
+config VIRTIO_NET
+	bool "VirtIO network"
+	default y
+	depends on VIRTIO
+	help
+	  Enable VirtIO network device for high-performance networking.
+
+menu "Network Backends"
+
+config NET_TAP
+	bool "TAP backend"
+	default y
+	help
+	  Support TAP network devices for bridged networking.
+
+config NET_BRIDGE
+	bool "Bridge backend"
+	default y
+	depends on NET_TAP
+	help
+	  Support network bridging.
+
+config NET_NAT
+	bool "NAT backend"
+	default y
+	help
+	  Support NAT networking for isolated VMs.
+
+config NET_VHOST
+	bool "vhost-net acceleration"
+	default y
+	depends on NET_TAP
+	help
+	  Enable vhost-net kernel acceleration for VirtIO networking.
+
+config NET_PQC_TUNNEL
+	bool "PQC-secured tunnel"
+	default y
+	depends on PQC_CRYPTO
+	help
+	  Enable post-quantum cryptography secured network tunnels.
+	  Uses ML-KEM for key exchange and ML-DSA for authentication.
+
+endmenu
+
+endmenu
+
+# ===========================================================================
+# Input Devices
+# ===========================================================================
+
+menu "Input Devices"
+
+config INPUT_KEYBOARD
+	bool "Keyboard emulation"
+	default y
+	depends on PS2_CONTROLLER || USB_BUS
+	help
+	  Enable keyboard input emulation.
+
+config INPUT_MOUSE
+	bool "Mouse emulation"
+	default y
+	depends on PS2_CONTROLLER || USB_BUS
+	help
+	  Enable mouse input emulation.
+
+config INPUT_TABLET
+	bool "Tablet (absolute pointer) emulation"
+	default y
+	depends on USB_BUS
+	help
+	  Enable tablet/absolute pointer input emulation.
+	  Provides better mouse integration.
+
+config VIRTIO_INPUT
+	bool "VirtIO input"
+	default y
+	depends on VIRTIO
+	help
+	  Enable VirtIO input device for keyboard/mouse.
+
+endmenu
+
+# ===========================================================================
+# VirtIO
+# ===========================================================================
+
+menu "VirtIO Devices"
+
+config VIRTIO
+	bool "VirtIO support"
+	default y
+	depends on DEVICE_EMULATION
+	help
+	  Enable VirtIO paravirtualized device framework.
+	  Required for high-performance virtual devices.
+
+config VIRTIO_PCI
+	bool "VirtIO PCI transport"
+	default y
+	depends on VIRTIO && PCI_BUS
+	help
+	  Enable VirtIO over PCI bus.
+
+config VIRTIO_MMIO
+	bool "VirtIO MMIO transport"
+	default y
+	depends on VIRTIO
+	help
+	  Enable VirtIO over memory-mapped I/O.
+	  Used for non-PCI platforms.
+
+config VIRTIO_BALLOON
+	bool "VirtIO balloon"
+	default y
+	depends on VIRTIO
+	help
+	  Enable VirtIO memory balloon for dynamic memory management.
+
+config VIRTIO_RNG
+	bool "VirtIO RNG"
+	default y
+	depends on VIRTIO
+	help
+	  Enable VirtIO random number generator.
+	  Provides high-quality entropy to guests.
+
+config VIRTIO_FS
+	bool "VirtIO filesystem"
+	default y
+	depends on VIRTIO
+	help
+	  Enable VirtIO filesystem for host-guest file sharing.
+
+config VIRTIO_CRYPTO
+	bool "VirtIO crypto"
+	default y
+	depends on VIRTIO && PQC_CRYPTO
+	help
+	  Enable VirtIO crypto device for hardware crypto acceleration.
+	  Exposes QUAC100 PQC accelerator to guests.
+
+endmenu
+
+# ===========================================================================
+# TPM
+# ===========================================================================
+
+menu "TPM Devices"
+
+config TPM
+	bool "TPM emulation"
+	default y
+	depends on DEVICE_EMULATION
+	help
+	  Enable Trusted Platform Module emulation.
+
+config TPM_TIS
+	bool "TPM TIS interface"
+	default y
+	depends on TPM
+	help
+	  Enable TPM TIS (PC Client) interface.
+
+config TPM_CRB
+	bool "TPM CRB interface"
+	default y
+	depends on TPM
+	help
+	  Enable TPM CRB (Command Response Buffer) interface.
+	  Modern interface for TPM 2.0.
+
+config TPM_PQC
+	bool "TPM PQC extensions"
+	default y
+	depends on TPM && PQC_CRYPTO
+	help
+	  Enable post-quantum cryptography extensions for TPM.
+	  Provides quantum-resistant attestation and sealing.
+
+endmenu
+
+# ===========================================================================
+# Firmware
+# ===========================================================================
+
+menu "Firmware Support"
+
+config FW_CFG
+	bool "QEMU fw_cfg device"
+	default y
+	depends on DEVICE_EMULATION
+	help
+	  Enable QEMU-compatible fw_cfg device.
+	  Used to pass configuration to guest firmware.
+
+config ACPI_BUILDER
+	bool "ACPI table builder"
+	default y
+	depends on DEVICE_EMULATION
+	help
+	  Enable dynamic ACPI table generation.
+	  Required for proper hardware enumeration by guests.
+
+config SMBIOS
+	bool "SMBIOS table builder"
+	default y
+	depends on DEVICE_EMULATION
+	help
+	  Enable SMBIOS table generation.
+	  Provides system information to guests.
+
+config FDT
+	bool "Flattened Device Tree support"
+	default n
+	depends on DEVICE_EMULATION
+	help
+	  Enable FDT generation for ARM/RISC-V guests.
+
+endmenu
+
+# ===========================================================================
+# QuantaVirt Specific
+# ===========================================================================
+
+menu "QuantaVirt Specific Devices"
+
+config QUAC100
+	bool "QUAC100 PQC accelerator"
+	default y
+	depends on PQC_CRYPTO && PCIE_BUS
+	help
+	  Enable QUAC100 post-quantum cryptography accelerator.
+	  Provides hardware-accelerated ML-KEM, ML-DSA, and SLH-DSA.
+
+config QUAC100_PASSTHROUGH
+	bool "QUAC100 passthrough"
+	default y
+	depends on QUAC100 && PCI_PASSTHROUGH
+	help
+	  Allow passing physical QUAC100 devices to guests.
+
+config QUAC100_VIRTUAL
+	bool "QUAC100 virtual device"
+	default y
+	depends on QUAC100
+	help
+	  Enable virtual QUAC100 device emulation.
+	  Allows guests to use PQC without physical hardware.
+
+endmenu
+
+endmenu

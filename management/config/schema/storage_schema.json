@@ -1,0 +1,185 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://quantavirt.io/schemas/storage.json",
+  "title": "QuantaVirt Storage Configuration",
+  "description": "Schema for QuantaVirt storage pool configuration",
+  "type": "object",
+  "required": ["name", "type"],
+  "properties": {
+    "name": {
+      "type": "string",
+      "description": "Unique name for the storage pool",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]*$"
+    },
+    "type": {
+      "type": "string",
+      "description": "Storage backend type",
+      "enum": ["local", "nfs", "iscsi", "ceph"]
+    },
+    "path": {
+      "type": "string",
+      "description": "Local filesystem path for the storage pool (required for local type)"
+    },
+    "pool_name": {
+      "type": "string",
+      "description": "Backend pool name (e.g., Ceph pool name)"
+    },
+    "capacity_gb": {
+      "type": "number",
+      "description": "Maximum capacity of the storage pool in gigabytes",
+      "minimum": 1,
+      "maximum": 1048576
+    },
+    "format": {
+      "type": "string",
+      "description": "Default disk image format for volumes in this pool",
+      "enum": ["raw", "qcow2", "vmdk"],
+      "default": "qcow2"
+    },
+    "thin_provisioned": {
+      "type": "boolean",
+      "description": "Enable thin provisioning for volumes in this pool",
+      "default": true
+    },
+    "encryption": {
+      "$ref": "#/definitions/encryption"
+    },
+    "nfs": {
+      "$ref": "#/definitions/nfs_options"
+    },
+    "iscsi": {
+      "$ref": "#/definitions/iscsi_options"
+    },
+    "ceph": {
+      "$ref": "#/definitions/ceph_options"
+    },
+    "description": {
+      "type": "string",
+      "description": "Optional description of the storage pool",
+      "maxLength": 256
+    }
+  },
+  "definitions": {
+    "encryption": {
+      "type": "object",
+      "description": "Encryption settings for data at rest",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Enable encryption for volumes in this pool",
+          "default": false
+        },
+        "algorithm": {
+          "type": "string",
+          "description": "Encryption algorithm to use",
+          "enum": ["aes-256-xts", "aes-256-gcm", "chacha20-poly1305"],
+          "default": "aes-256-xts"
+        },
+        "key_id": {
+          "type": "string",
+          "description": "Reference to the encryption key in the key management system"
+        },
+        "pqc_key_wrap": {
+          "type": "boolean",
+          "description": "Use post-quantum key wrapping (ML-KEM) for the encryption key",
+          "default": false
+        }
+      },
+      "if": {
+        "properties": { "enabled": { "const": true } }
+      },
+      "then": {
+        "required": ["algorithm", "key_id"]
+      }
+    },
+    "nfs_options": {
+      "type": "object",
+      "description": "NFS-specific connection options",
+      "properties": {
+        "server": {
+          "type": "string",
+          "description": "NFS server hostname or IP address"
+        },
+        "export_path": {
+          "type": "string",
+          "description": "NFS export path on the server"
+        },
+        "version": {
+          "type": "string",
+          "description": "NFS protocol version",
+          "enum": ["3", "4", "4.1", "4.2"],
+          "default": "4.2"
+        },
+        "mount_options": {
+          "type": "string",
+          "description": "Additional NFS mount options"
+        }
+      },
+      "required": ["server", "export_path"]
+    },
+    "iscsi_options": {
+      "type": "object",
+      "description": "iSCSI-specific connection options",
+      "properties": {
+        "target": {
+          "type": "string",
+          "description": "iSCSI target IQN"
+        },
+        "portal": {
+          "type": "string",
+          "description": "iSCSI portal address (host:port)"
+        },
+        "lun": {
+          "type": "integer",
+          "description": "Logical unit number",
+          "minimum": 0
+        },
+        "auth": {
+          "type": "object",
+          "description": "CHAP authentication credentials",
+          "properties": {
+            "username": {
+              "type": "string"
+            },
+            "password_secret_id": {
+              "type": "string",
+              "description": "Reference to the password in the secrets store"
+            }
+          }
+        }
+      },
+      "required": ["target", "portal"]
+    },
+    "ceph_options": {
+      "type": "object",
+      "description": "Ceph RBD-specific connection options",
+      "properties": {
+        "monitors": {
+          "type": "array",
+          "description": "List of Ceph monitor addresses",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        },
+        "user": {
+          "type": "string",
+          "description": "Ceph authentication user",
+          "default": "admin"
+        },
+        "keyring_path": {
+          "type": "string",
+          "description": "Path to the Ceph keyring file"
+        },
+        "rbd_pool": {
+          "type": "string",
+          "description": "Ceph RBD pool name"
+        }
+      },
+      "required": ["monitors"]
+    }
+  },
+  "additionalProperties": false
+}

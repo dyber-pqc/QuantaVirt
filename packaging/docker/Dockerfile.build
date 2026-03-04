@@ -1,0 +1,85 @@
+# ============================================================
+# QuantaVirt Build Environment
+# Multi-stage Dockerfile for building and packaging QuantaVirt
+# ============================================================
+
+# ---------- Stage 1: Build ----------
+FROM ubuntu:22.04 AS builder
+
+ARG DEBIAN_FRONTEND=noninteractive
+ARG RUST_VERSION=stable
+
+# Install system build dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential \
+        cmake \
+        gcc \
+        g++ \
+        nasm \
+        pkg-config \
+        libssl-dev \
+        curl \
+        ca-certificates \
+        git \
+        python3 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install Rust via rustup
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+    | sh -s -- -y --default-toolchain ${RUST_VERSION} --profile minimal
+ENV PATH="/root/.cargo/bin:${PATH}"
+
+# Copy source tree
+WORKDIR /src
+COPY . .
+
+# Build C/C++ components with cmake
+RUN cmake -B build \
+        -DCMAKE_INSTALL_PREFIX=/usr \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DBUILD_SHARED_LIBS=ON \
+        -DENABLE_PQC=ON \
+        -DENABLE_TESTS=OFF \
+    && cmake --build build -j"$(nproc)"
+
+# Build Rust components
+RUN cd rust && cargo build --release --locked
+
+# Collect artifacts into a staging directory
+RUN mkdir -p /staging/usr/sbin /staging/usr/bin /staging/etc/quantavirt \
+    && cp build/bin/quantavirtd           /staging/usr/sbin/ \
+    && cp rust/target/release/quantavirt-cli /staging/usr/bin/ \
+    && cp config/quantavirt.conf.default  /staging/etc/quantavirt/quantavirt.conf
+
+# ---------- Stage 2: Runtime ----------
+FROM ubuntu:22.04 AS runtime
+
+ARG DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        libssl3 \
+        ca-certificates \
+        systemd \
+    && rm -rf /var/lib/apt/lists/*
+
+# Create quantavirt system user
+RUN groupadd --system quantavirt \
+    && useradd --system --gid quantavirt --home /var/lib/quantavirt \
+       --shell /usr/sbin/nologin quantavirt
+
+# Create runtime directories
+RUN install -d -m 0750 -o quantavirt -g quantavirt /var/lib/quantavirt \
+    && install -d -m 0750 -o quantavirt -g quantavirt /var/lib/quantavirt/vms \
+    && install -d -m 0750 -o quantavirt -g quantavirt /var/lib/quantavirt/images \
+    && install -d -m 0750 -o quantavirt -g quantavirt /var/lib/quantavirt/keys \
+    && install -d -m 0750 -o quantavirt -g quantavirt /var/log/quantavirt
+
+# Copy built artifacts from builder stage
+COPY --from=builder /staging /
+
+# Hypervisor API and management ports
+EXPOSE 8443
+EXPOSE 8444
+
+ENTRYPOINT ["/usr/sbin/quantavirtd"]
+CMD ["--config", "/etc/quantavirt/quantavirt.conf"]

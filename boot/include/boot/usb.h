@@ -1,0 +1,553 @@
+/* ===========================================================================
+ * QuantaVirt Hypervisor - USB Subsystem Header
+ * File: boot/include/boot/usb.h
+ * Copyright (c) 2024 Dyber, Inc.
+ * SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
+ * ===========================================================================
+ */
+
+#ifndef QUANTAVIRT_USB_H
+#define QUANTAVIRT_USB_H
+
+#include <quantavirt/types.h>
+
+/* ===========================================================================
+ * USB Speeds
+ * ===========================================================================
+ */
+
+#define USB_SPEED_UNKNOWN       0
+#define USB_SPEED_LOW           1   /* 1.5 Mbps (USB 1.0) */
+#define USB_SPEED_FULL          2   /* 12 Mbps (USB 1.1) */
+#define USB_SPEED_HIGH          3   /* 480 Mbps (USB 2.0) */
+#define USB_SPEED_SUPER         4   /* 5 Gbps (USB 3.0) */
+#define USB_SPEED_SUPER_PLUS    5   /* 10+ Gbps (USB 3.1/3.2) */
+
+/* ===========================================================================
+ * USB Directions
+ * ===========================================================================
+ */
+
+#define USB_DIR_OUT             0x00
+#define USB_DIR_IN              0x80
+
+/* ===========================================================================
+ * USB Request Types
+ * ===========================================================================
+ */
+
+#define USB_TYPE_STANDARD       0x00
+#define USB_TYPE_CLASS          0x20
+#define USB_TYPE_VENDOR         0x40
+#define USB_TYPE_RESERVED       0x60
+
+/* ===========================================================================
+ * USB Request Recipients
+ * ===========================================================================
+ */
+
+#define USB_RECIP_DEVICE        0x00
+#define USB_RECIP_INTERFACE     0x01
+#define USB_RECIP_ENDPOINT      0x02
+#define USB_RECIP_OTHER         0x03
+
+/* ===========================================================================
+ * Standard USB Requests
+ * ===========================================================================
+ */
+
+#define USB_REQ_GET_STATUS          0x00
+#define USB_REQ_CLEAR_FEATURE       0x01
+#define USB_REQ_SET_FEATURE         0x03
+#define USB_REQ_SET_ADDRESS         0x05
+#define USB_REQ_GET_DESCRIPTOR      0x06
+#define USB_REQ_SET_DESCRIPTOR      0x07
+#define USB_REQ_GET_CONFIGURATION   0x08
+#define USB_REQ_SET_CONFIGURATION   0x09
+#define USB_REQ_GET_INTERFACE       0x0A
+#define USB_REQ_SET_INTERFACE       0x0B
+#define USB_REQ_SYNCH_FRAME         0x0C
+
+/* ===========================================================================
+ * USB Descriptor Types
+ * ===========================================================================
+ */
+
+#define USB_DT_DEVICE               0x01
+#define USB_DT_CONFIG               0x02
+#define USB_DT_STRING               0x03
+#define USB_DT_INTERFACE            0x04
+#define USB_DT_ENDPOINT             0x05
+#define USB_DT_DEVICE_QUALIFIER     0x06
+#define USB_DT_OTHER_SPEED_CONFIG   0x07
+#define USB_DT_INTERFACE_POWER      0x08
+#define USB_DT_OTG                  0x09
+#define USB_DT_DEBUG                0x0A
+#define USB_DT_INTERFACE_ASSOC      0x0B
+#define USB_DT_BOS                  0x0F
+#define USB_DT_DEVICE_CAPABILITY    0x10
+#define USB_DT_SS_EP_COMPANION      0x30
+
+/* ===========================================================================
+ * USB Endpoint Types
+ * ===========================================================================
+ */
+
+#define USB_ENDPOINT_XFER_CONTROL   0x00
+#define USB_ENDPOINT_XFER_ISOC      0x01
+#define USB_ENDPOINT_XFER_BULK      0x02
+#define USB_ENDPOINT_XFER_INT       0x03
+
+/* ===========================================================================
+ * USB Device Classes
+ * ===========================================================================
+ */
+
+#define USB_CLASS_PER_INTERFACE     0x00
+#define USB_CLASS_AUDIO             0x01
+#define USB_CLASS_COMM              0x02
+#define USB_CLASS_HID               0x03
+#define USB_CLASS_PHYSICAL          0x05
+#define USB_CLASS_IMAGE             0x06
+#define USB_CLASS_PRINTER           0x07
+#define USB_CLASS_MASS_STORAGE      0x08
+#define USB_CLASS_HUB               0x09
+#define USB_CLASS_CDC_DATA          0x0A
+#define USB_CLASS_SMART_CARD        0x0B
+#define USB_CLASS_CONTENT_SEC       0x0D
+#define USB_CLASS_VIDEO             0x0E
+#define USB_CLASS_HEALTHCARE        0x0F
+#define USB_CLASS_AV                0x10
+#define USB_CLASS_BILLBOARD         0x11
+#define USB_CLASS_CBRIDGE           0x12
+#define USB_CLASS_DIAGNOSTIC        0xDC
+#define USB_CLASS_WIRELESS          0xE0
+#define USB_CLASS_MISC              0xEF
+#define USB_CLASS_APP_SPEC          0xFE
+#define USB_CLASS_VENDOR_SPEC       0xFF
+
+/* ===========================================================================
+ * USB Transfer Return Codes
+ * ===========================================================================
+ */
+
+#define USB_RET_SUCCESS             0
+#define USB_RET_NODEV              -1
+#define USB_RET_NAK                -2
+#define USB_RET_STALL              -3
+#define USB_RET_BABBLE             -4
+#define USB_RET_IOERROR            -5
+#define USB_RET_ASYNC              -6
+#define USB_RET_ADD_TO_QUEUE       -7
+
+/* ===========================================================================
+ * USB Port Status Bits
+ * ===========================================================================
+ */
+
+#define USB_PORT_STAT_CONNECTION    (1 << 0)
+#define USB_PORT_STAT_ENABLE        (1 << 1)
+#define USB_PORT_STAT_SUSPEND       (1 << 2)
+#define USB_PORT_STAT_OVERCURRENT   (1 << 3)
+#define USB_PORT_STAT_RESET         (1 << 4)
+#define USB_PORT_STAT_POWER         (1 << 8)
+#define USB_PORT_STAT_LOW_SPEED     (1 << 9)
+#define USB_PORT_STAT_HIGH_SPEED    (1 << 10)
+#define USB_PORT_STAT_SUPER_SPEED   (1 << 11)
+
+/* Port Status Change bits */
+#define USB_PORT_STAT_C_CONNECTION  (1 << 0)
+#define USB_PORT_STAT_C_ENABLE      (1 << 1)
+#define USB_PORT_STAT_C_SUSPEND     (1 << 2)
+#define USB_PORT_STAT_C_OVERCURRENT (1 << 3)
+#define USB_PORT_STAT_C_RESET       (1 << 4)
+
+/* ===========================================================================
+ * USB Limits
+ * ===========================================================================
+ */
+
+#define USB_MAX_ENDPOINTS           32
+#define USB_MAX_INTERFACES          32
+#define USB_MAX_DEVICES             127
+#define USB_MAX_PORTS               15
+
+/* ===========================================================================
+ * USB Descriptors
+ * ===========================================================================
+ */
+
+/* Device Descriptor */
+typedef struct usb_device_descriptor {
+    uint8_t     bLength;
+    uint8_t     bDescriptorType;
+    uint16_t    bcdUSB;
+    uint8_t     bDeviceClass;
+    uint8_t     bDeviceSubClass;
+    uint8_t     bDeviceProtocol;
+    uint8_t     bMaxPacketSize0;
+    uint16_t    idVendor;
+    uint16_t    idProduct;
+    uint16_t    bcdDevice;
+    uint8_t     iManufacturer;
+    uint8_t     iProduct;
+    uint8_t     iSerialNumber;
+    uint8_t     bNumConfigurations;
+} __attribute__((packed)) usb_device_descriptor_t;
+
+/* Configuration Descriptor */
+typedef struct usb_config_descriptor {
+    uint8_t     bLength;
+    uint8_t     bDescriptorType;
+    uint16_t    wTotalLength;
+    uint8_t     bNumInterfaces;
+    uint8_t     bConfigurationValue;
+    uint8_t     iConfiguration;
+    uint8_t     bmAttributes;
+    uint8_t     bMaxPower;
+} __attribute__((packed)) usb_config_descriptor_t;
+
+/* Interface Descriptor */
+typedef struct usb_interface_descriptor {
+    uint8_t     bLength;
+    uint8_t     bDescriptorType;
+    uint8_t     bInterfaceNumber;
+    uint8_t     bAlternateSetting;
+    uint8_t     bNumEndpoints;
+    uint8_t     bInterfaceClass;
+    uint8_t     bInterfaceSubClass;
+    uint8_t     bInterfaceProtocol;
+    uint8_t     iInterface;
+} __attribute__((packed)) usb_interface_descriptor_t;
+
+/* Endpoint Descriptor */
+typedef struct usb_endpoint_descriptor {
+    uint8_t     bLength;
+    uint8_t     bDescriptorType;
+    uint8_t     bEndpointAddress;
+    uint8_t     bmAttributes;
+    uint16_t    wMaxPacketSize;
+    uint8_t     bInterval;
+} __attribute__((packed)) usb_endpoint_descriptor_t;
+
+/* String Descriptor */
+typedef struct usb_string_descriptor {
+    uint8_t     bLength;
+    uint8_t     bDescriptorType;
+    uint16_t    wData[1];  /* UTF-16LE encoded string */
+} __attribute__((packed)) usb_string_descriptor_t;
+
+/* Setup Packet */
+typedef struct usb_setup_packet {
+    uint8_t     bmRequestType;
+    uint8_t     bRequest;
+    uint16_t    wValue;
+    uint16_t    wIndex;
+    uint16_t    wLength;
+} __attribute__((packed)) usb_setup_packet_t;
+
+/* ===========================================================================
+ * Forward Declarations
+ * ===========================================================================
+ */
+
+struct usb_device;
+struct usb_bus;
+struct usb_port;
+struct usb_endpoint;
+struct usb_transfer;
+struct vm;
+struct pci_device;
+
+/* ===========================================================================
+ * USB Endpoint
+ * ===========================================================================
+ */
+
+typedef struct usb_endpoint {
+    struct usb_device   *dev;
+    uint8_t             addr;           /* Endpoint address (with direction) */
+    uint8_t             type;           /* Transfer type */
+    uint16_t            max_packet;     /* Maximum packet size */
+    uint8_t             interval;       /* Polling interval */
+    bool                halted;         /* Endpoint is halted (STALL) */
+    
+    /* Isochronous specific */
+    uint8_t             mult;           /* High-bandwidth multiplier */
+    uint8_t             max_burst;      /* SuperSpeed max burst */
+    
+    /* Callback for data */
+    void (*handle_data)(struct usb_endpoint *ep, uint8_t *data, int len);
+    
+    /* Pending transfer */
+    void                *pending;
+    
+} usb_endpoint_t;
+
+/* ===========================================================================
+ * USB Device State
+ * ===========================================================================
+ */
+
+typedef enum usb_device_state {
+    USB_STATE_NOTATTACHED = 0,
+    USB_STATE_ATTACHED,
+    USB_STATE_POWERED,
+    USB_STATE_DEFAULT,
+    USB_STATE_ADDRESS,
+    USB_STATE_CONFIGURED,
+    USB_STATE_SUSPENDED,
+} usb_device_state_t;
+
+/* ===========================================================================
+ * USB Device Operations
+ * ===========================================================================
+ */
+
+typedef struct usb_device_ops {
+    /* Lifecycle */
+    int (*init)(struct usb_device *dev);
+    void (*reset)(struct usb_device *dev);
+    void (*destroy)(struct usb_device *dev);
+    
+    /* Attach/detach from port */
+    void (*attach)(struct usb_device *dev);
+    void (*detach)(struct usb_device *dev);
+    
+    /* Control transfer handling */
+    int (*handle_control)(struct usb_device *dev, usb_setup_packet_t *setup,
+                          uint8_t *data, int *len);
+    
+    /* Data transfer handling */
+    int (*handle_data)(struct usb_device *dev, usb_endpoint_t *ep,
+                       uint8_t *data, int len, bool in);
+    
+    /* State save/restore */
+    int (*save_state)(struct usb_device *dev, void *buf, size_t size);
+    int (*load_state)(struct usb_device *dev, const void *buf, size_t size);
+    
+} usb_device_ops_t;
+
+/* ===========================================================================
+ * USB Device
+ * ===========================================================================
+ */
+
+typedef struct usb_device {
+    /* Identification */
+    const char          *name;
+    uint16_t            vendor_id;
+    uint16_t            product_id;
+    uint8_t             device_class;
+    uint8_t             device_subclass;
+    uint8_t             device_protocol;
+    
+    /* USB address and speed */
+    uint8_t             addr;           /* Device address (1-127) */
+    uint8_t             speed;          /* USB_SPEED_* */
+    
+    /* State */
+    usb_device_state_t  state;
+    uint8_t             configuration;  /* Current configuration */
+    
+    /* Descriptors */
+    usb_device_descriptor_t *device_desc;
+    usb_config_descriptor_t **config_descs;
+    int                 num_configs;
+    const char          **strings;
+    int                 num_strings;
+    
+    /* Endpoints */
+    usb_endpoint_t      ep0;            /* Control endpoint */
+    usb_endpoint_t      *endpoints[USB_MAX_ENDPOINTS];
+    int                 num_endpoints;
+    
+    /* Connection */
+    struct usb_bus      *bus;
+    struct usb_port     *port;
+    
+    /* Operations */
+    const usb_device_ops_t *ops;
+    
+    /* Device-specific data */
+    void                *priv;
+    
+    /* Setup transaction state */
+    usb_setup_packet_t  setup;
+    uint8_t             setup_buf[4096];
+    int                 setup_len;
+    int                 setup_index;
+    int                 setup_state;
+    
+    /* Remote wakeup */
+    bool                remote_wakeup;
+    
+    /* Statistics */
+    uint64_t            ctrl_transfers;
+    uint64_t            bulk_transfers;
+    uint64_t            int_transfers;
+    uint64_t            isoc_transfers;
+    
+    /* List linkage */
+    struct usb_device   *next;
+    
+} usb_device_t;
+
+/* ===========================================================================
+ * USB Port
+ * ===========================================================================
+ */
+
+typedef struct usb_port {
+    struct usb_bus      *bus;
+    int                 index;          /* Port number (1-based) */
+    
+    /* Attached device */
+    usb_device_t        *device;
+    
+    /* Port status */
+    uint16_t            status;
+    uint16_t            change;
+    
+    /* Speed capability */
+    uint8_t             speed_mask;     /* Supported speeds */
+    
+} usb_port_t;
+
+/* ===========================================================================
+ * USB Bus
+ * ===========================================================================
+ */
+
+typedef struct usb_bus {
+    /* Parent VM */
+    struct vm           *vm;
+    
+    /* Bus number */
+    int                 bus_num;
+    
+    /* Host controller type */
+    const char          *hc_type;       /* "xhci", "ehci", etc. */
+    void                *hc;            /* Host controller reference */
+    
+    /* Root hub ports */
+    usb_port_t          *ports;
+    int                 num_ports;
+    
+    /* Connected devices */
+    usb_device_t        *devices[USB_MAX_DEVICES + 1];
+    int                 device_count;
+    uint8_t             next_addr;      /* Next device address to assign */
+    
+    /* Host controller callbacks */
+    void (*port_status_changed)(void *hc, int port);
+    void (*device_attached)(void *hc, usb_device_t *dev);
+    void (*device_detached)(void *hc, usb_device_t *dev);
+    
+    /* Statistics */
+    uint64_t            resets;
+    
+} usb_bus_t;
+
+/* ===========================================================================
+ * USB Transfer
+ * ===========================================================================
+ */
+
+typedef struct usb_transfer {
+    usb_device_t        *dev;
+    usb_endpoint_t      *ep;
+    
+    /* Transfer type */
+    uint8_t             type;           /* Control, Bulk, Int, Isoc */
+    uint8_t             direction;      /* IN or OUT */
+    
+    /* Data buffer */
+    uint8_t             *buffer;
+    int                 length;
+    int                 actual_length;
+    
+    /* For control transfers */
+    usb_setup_packet_t  setup;
+    
+    /* Status */
+    int                 status;
+    bool                complete;
+    
+    /* Callback */
+    void (*callback)(struct usb_transfer *xfer);
+    void                *callback_arg;
+    
+} usb_transfer_t;
+
+/* ===========================================================================
+ * USB Core API
+ * ===========================================================================
+ */
+
+/* Speed helpers */
+const char *usb_speed_name(uint8_t speed);
+int usb_ep0_max_packet(uint8_t speed);
+
+/* Bus management */
+usb_bus_t *usb_bus_create(struct vm *vm, int num_ports);
+void usb_bus_destroy(usb_bus_t *bus);
+void usb_bus_reset(usb_bus_t *bus);
+void usb_bus_dump(usb_bus_t *bus);
+
+/* Port management */
+usb_port_t *usb_bus_get_port(usb_bus_t *bus, int port_num);
+void usb_port_set_power(usb_port_t *port, bool powered);
+void usb_port_reset(usb_port_t *port);
+
+/* Device management */
+usb_device_t *usb_device_alloc(const char *name, uint16_t vendor_id,
+                               uint16_t product_id, uint8_t speed,
+                               const usb_device_ops_t *ops);
+int usb_device_attach(usb_device_t *dev, usb_port_t *port);
+void usb_device_detach(usb_device_t *dev);
+void usb_device_reset(usb_device_t *dev);
+void usb_device_destroy(usb_device_t *dev);
+void usb_device_dump(usb_device_t *dev);
+
+/* Endpoint management */
+int usb_device_add_endpoint(usb_device_t *dev, uint8_t addr, uint8_t type,
+                            uint16_t max_packet, uint8_t interval);
+usb_endpoint_t *usb_device_find_endpoint(usb_device_t *dev, uint8_t addr);
+
+/* Control transfer handling */
+int usb_handle_control(usb_device_t *dev, usb_setup_packet_t *setup,
+                       uint8_t *data, int *len);
+
+/* ===========================================================================
+ * xHCI Controller API
+ * ===========================================================================
+ */
+
+struct pci_device *xhci_create(int num_ports);
+usb_bus_t *xhci_get_bus(struct pci_device *pci_dev);
+void xhci_reset(void *xhci_state);
+void xhci_dump(struct pci_device *pci_dev);
+
+/* ===========================================================================
+ * USB Passthrough API
+ * ===========================================================================
+ */
+
+/* Passthrough device state (opaque) */
+typedef struct usb_passthrough usb_passthrough_t;
+
+/* Create passthrough device by address string */
+usb_device_t *usb_pt_device_create(const char *addr);
+
+/* Hot-plug handlers */
+int usb_pt_host_attach(usb_passthrough_t *pt);
+void usb_pt_host_detach(usb_passthrough_t *pt);
+
+/* Poll for completed URBs */
+int usb_pt_poll(usb_passthrough_t *pt);
+
+/* Debug */
+void usb_pt_dump(usb_device_t *dev);
+
+#endif /* QUANTAVIRT_USB_H */

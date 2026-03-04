@@ -1,0 +1,67 @@
+# Maintainer: Dyber, Inc. <engineering@dyber.org>
+
+pkgname=quantavirt
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Type 1 bare-metal hypervisor with post-quantum cryptography"
+arch=('x86_64')
+url="https://github.com/dyber-pqc/quantavirt"
+license=('Apache-2.0 OR GPL-2.0-only')
+depends=('openssl' 'systemd')
+makedepends=('cmake' 'gcc' 'nasm' 'rust' 'cargo' 'pkg-config' 'python')
+backup=('etc/quantavirt/quantavirt.conf')
+source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/v${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+    cd "${pkgname}-${pkgver}"
+
+    # Build C/C++ components with cmake
+    cmake -B build \
+        -DCMAKE_INSTALL_PREFIX=/usr \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DBUILD_SHARED_LIBS=ON \
+        -DENABLE_PQC=ON \
+        -DENABLE_TESTS=OFF \
+        -DSYSTEMD_UNIT_DIR=/usr/lib/systemd/system
+    cmake --build build -j"$(nproc)"
+
+    # Build Rust components
+    cd rust
+    cargo build --release --locked
+}
+
+package() {
+    cd "${pkgname}-${pkgver}"
+
+    # Install cmake targets
+    DESTDIR="${pkgdir}" cmake --install build
+
+    # Hypervisor daemon
+    install -Dm755 build/bin/quantavirtd "${pkgdir}/usr/bin/quantavirtd"
+
+    # CLI tools
+    install -Dm755 rust/target/release/quantavirt-cli "${pkgdir}/usr/bin/quantavirt-cli"
+
+    # systemd service unit
+    install -Dm644 dist/systemd/quantavirtd.service \
+        "${pkgdir}/usr/lib/systemd/system/quantavirtd.service"
+
+    # Default configuration
+    install -Dm644 config/quantavirt.conf.default \
+        "${pkgdir}/etc/quantavirt/quantavirt.conf"
+
+    # Development headers
+    install -d "${pkgdir}/usr/include/quantavirt"
+    install -Dm644 include/quantavirt/*.h "${pkgdir}/usr/include/quantavirt/"
+
+    # Runtime directories
+    install -dm750 "${pkgdir}/var/lib/quantavirt"
+    install -dm750 "${pkgdir}/var/lib/quantavirt/vms"
+    install -dm750 "${pkgdir}/var/lib/quantavirt/images"
+    install -dm750 "${pkgdir}/var/lib/quantavirt/keys"
+    install -dm750 "${pkgdir}/var/log/quantavirt"
+
+    # License
+    install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}
