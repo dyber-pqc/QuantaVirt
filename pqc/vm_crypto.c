@@ -182,7 +182,7 @@ void vm_crypto_cleanup(struct vm *vm)
     memset(ctx->network_key, 0, sizeof(ctx->network_key));
     memset(ctx->migration_key, 0, sizeof(ctx->migration_key));
     
-    pr_info("VM%u: Crypto context cleaned up (rotations=%llu)\n",
+    pr_info("VM%u: Crypto context cleaned up (rotations=%lu)\n",
             vm->vmid, atomic64_read(&ctx->key_rotations));
     
     kfree(ctx);
@@ -224,7 +224,7 @@ int vm_crypto_rotate_keys(struct vm *vm)
     if (!dev)
         return -ENODEV;
     
-    pr_info("VM%u: Rotating encryption keys (epoch %llu -> %llu)\n",
+    pr_info("VM%u: Rotating encryption keys (epoch %lu -> %lu)\n",
             vm->vmid, ctx->key_epoch, ctx->key_epoch + 1);
     
     /* Generate new master secret */
@@ -263,7 +263,7 @@ int vm_crypto_rotate_keys(struct vm *vm)
     ctx->last_rotation = get_jiffies_64();
     atomic64_inc(&ctx->key_rotations);
     
-    pr_info("VM%u: Key rotation complete (epoch=%llu)\n",
+    pr_info("VM%u: Key rotation complete (epoch=%lu)\n",
             vm->vmid, ctx->key_epoch);
     
 out:

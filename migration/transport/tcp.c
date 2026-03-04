@@ -497,6 +497,7 @@ int tcp_transport_connect(tcp_transport_ctx_t *ctx,
     pr_info("tcp: connecting to %s:%u\n", host, port);
 
     delay_ms = ctx->config.connect_retry_delay_ms;
+    (void)delay_ms;
 
     for (attempt = 0; attempt < ctx->config.connect_retry_max; attempt++) {
         ctx->stats.connect_attempts++;

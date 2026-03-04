@@ -942,7 +942,7 @@ int smbios_builder_build(smbios_builder_t *sb)
     uint64_t dimm_size;
     int i;
     
-    pr_info("smbios: Building tables for %d CPUs, %llu MB RAM\n",
+    pr_info("smbios: Building tables for %d CPUs, %lu MB RAM\n",
             sb->num_cpus, sb->ram_size / (1024 * 1024));
     
     /* Build chassis first (needed by baseboard) */
@@ -989,7 +989,7 @@ int smbios_builder_build(smbios_builder_t *sb)
     /* Calculate checksum */
     entry->checksum = 0;
     checksum = 0;
-    for (i = 0; i < sizeof(*entry); i++) {
+    for (i = 0; (size_t)i < sizeof(*entry); i++) {
         checksum += ((uint8_t *)entry)[i];
     }
     entry->checksum = -checksum;

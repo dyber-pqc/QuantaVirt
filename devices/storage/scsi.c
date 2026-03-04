@@ -410,7 +410,7 @@ static void scsi_cmd_inquiry(scsi_device_t *dev, scsi_request_t *req) {
     uint8_t page = req->cdb[2];
     int alloc_len = (req->cdb[3] << 8) | req->cdb[4];
 
-    if (alloc_len > req->buf_len)
+    if ((size_t)alloc_len > req->buf_len)
         alloc_len = req->buf_len;
 
     if (!evpd) {
@@ -453,7 +453,7 @@ static void scsi_cmd_mode_sense(scsi_device_t *dev, scsi_request_t *req,
         header_len = 4;
     }
 
-    if (alloc_len > req->buf_len)
+    if ((size_t)alloc_len > req->buf_len)
         alloc_len = req->buf_len;
 
     memset(buf, 0, alloc_len);
@@ -544,7 +544,7 @@ static void scsi_cmd_read_capacity_16(scsi_device_t *dev, scsi_request_t *req) {
     int alloc_len = (req->cdb[10] << 24) | (req->cdb[11] << 16) |
                     (req->cdb[12] << 8) | req->cdb[13];
 
-    if (alloc_len > req->buf_len)
+    if ((size_t)alloc_len > req->buf_len)
         alloc_len = req->buf_len;
     if (alloc_len < 32) {
         scsi_set_sense(dev, SCSI_SENSE_ILLEGAL_REQUEST, 0x24, 0x00);
@@ -700,7 +700,7 @@ static void scsi_cmd_report_luns(scsi_device_t *dev, scsi_request_t *req) {
                     (req->cdb[8] << 8) | req->cdb[9];
     uint8_t *buf = req->buf;
 
-    if (alloc_len > req->buf_len)
+    if ((size_t)alloc_len > req->buf_len)
         alloc_len = req->buf_len;
     if (alloc_len < 16) {
         scsi_set_sense(dev, SCSI_SENSE_ILLEGAL_REQUEST, 0x24, 0x00);
@@ -737,10 +737,10 @@ scsi_device_t *scsi_device_create(uint8_t type) {
         (type == SCSI_TYPE_ROM) ? SCSI_CDROM_BLOCK_SIZE : SCSI_BLOCK_SIZE;
     dev->removable = (type == SCSI_TYPE_ROM);
 
-    strncpy(dev->vendor, "QVIRT   ", 8);
-    strncpy(dev->product, "Virtual Disk    ", 16);
-    strncpy(dev->version, "1.0 ", 4);
-    strncpy(dev->serial, "QV00000001          ", 20);
+    snprintf(dev->vendor, sizeof(dev->vendor), "QVIRT   ");
+    snprintf(dev->product, sizeof(dev->product), "Virtual Disk    ");
+    snprintf(dev->version, sizeof(dev->version), "1.0 ");
+    snprintf(dev->serial, sizeof(dev->serial), "QV00000001          ");
 
     dev->started = true;
 

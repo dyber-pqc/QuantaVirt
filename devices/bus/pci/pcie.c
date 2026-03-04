@@ -627,7 +627,7 @@ int pcie_add_dsn_capability(pci_device_t *dev, uint64_t serial)
     *(uint32_t *)&dev->config[offset + 4] = serial & 0xFFFFFFFF;
     *(uint32_t *)&dev->config[offset + 8] = serial >> 32;
     
-    pr_debug("pcie: Added DSN capability at 0x%03x (serial=%016llx)\n",
+    pr_debug("pcie: Added DSN capability at 0x%03x (serial=%016lx)\n",
              offset, serial);
     
     return 0;

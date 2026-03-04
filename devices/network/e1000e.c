@@ -256,6 +256,9 @@ typedef struct e1000e_state {
 
 } e1000e_state_t;
 
+/* Forward declaration for e1000e_reset (defined later in this file) */
+void e1000e_reset(e1000e_state_t *s);
+
 /* ===========================================================================
  * Interrupt Handling
  * ===========================================================================
@@ -741,7 +744,7 @@ void e1000e_destroy(e1000e_state_t *s) {
     if (!s)
         return;
 
-    pr_info("e1000e: Destroyed (tx=%llu rx=%llu)\n", s->tx_packets,
+    pr_info("e1000e: Destroyed (tx=%lu rx=%lu)\n", s->tx_packets,
             s->rx_packets);
 
     if (s->tx_buf)

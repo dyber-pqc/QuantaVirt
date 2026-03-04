@@ -686,7 +686,7 @@ void irq_dump_stats(void)
         if (desc->count == 0 && desc->action_count == 0)
             continue;
 
-        pr_info("irq: IRQ %3u: count=%llu unhandled=%llu handlers=%u %s%s",
+        pr_info("irq: IRQ %3u: count=%lu unhandled=%lu handlers=%u %s%s",
                 i, desc->count, desc->unhandled, desc->action_count,
                 desc->name[0] ? desc->name : "(unnamed)",
                 (desc->flags & IRQF_DISABLED) ? " [disabled]" : "");

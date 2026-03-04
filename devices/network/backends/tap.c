@@ -39,12 +39,24 @@
  */
 
 /* TAP ioctl definitions */
+#ifndef TUNSETIFF
 #define TUNSETIFF 0x400454CA
+#endif
+#ifndef TUNSETOFFLOAD
 #define TUNSETOFFLOAD 0x400454D0
+#endif
+#ifndef TUNSETVNETHDRSZ
 #define TUNSETVNETHDRSZ 0x400454D8
+#endif
+#ifndef TUNSETQUEUE
 #define TUNSETQUEUE 0x400454D9
+#endif
+#ifndef TUNGETFEATURES
 #define TUNGETFEATURES 0x800454CF
+#endif
+#ifndef TUNSETSNDBUF
 #define TUNSETSNDBUF 0x400454D4
+#endif
 
 /* TAP flags */
 #define IFF_TUN 0x0001

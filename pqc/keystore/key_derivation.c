@@ -15,6 +15,11 @@
 #include <stdlib.h>
 #include <stdio.h>
 
+/* Forward declarations for convenience wrappers not in sha3.h */
+extern void sha3_256_hash(const uint8_t *input, size_t len, uint8_t output[32]);
+extern void shake256_xof(const uint8_t *input, size_t input_len,
+                          uint8_t *output, size_t output_len);
+
 /*============================================================================
  * Constants
  *============================================================================*/

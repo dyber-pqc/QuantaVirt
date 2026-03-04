@@ -494,7 +494,7 @@ tpm_tis_state_t *tpm_tis_create(tpm_state_t *tpm) {
 void tpm_tis_destroy(tpm_tis_state_t *s) {
     if (!s)
         return;
-    pr_info("tpm_tis: Destroyed (commands=%llu read=%llu written=%llu)\n",
+    pr_info("tpm_tis: Destroyed (commands=%lu read=%lu written=%lu)\n",
             s->commands_sent, s->bytes_read, s->bytes_written);
     kfree(s);
 }

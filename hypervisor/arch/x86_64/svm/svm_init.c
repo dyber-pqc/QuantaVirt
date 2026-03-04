@@ -340,7 +340,7 @@ static int svm_alloc_structures(void)
     print_str("\n");
 
     /* Allocate I/O permission map (12KB = 3 pages) */
-    g_svm_state.iopm = page_alloc_contiguous(3);
+    g_svm_state.iopm = (void *)(uintptr_t)page_alloc_contiguous(3);
     if (!g_svm_state.iopm) {
         print_str("[SVM] Failed to allocate IOPM\n");
         page_free(g_svm_state.host_save);
@@ -354,7 +354,7 @@ static int svm_alloc_structures(void)
     print_str("\n");
 
     /* Allocate MSR permission map (8KB = 2 pages) */
-    g_svm_state.msrpm = page_alloc_contiguous(2);
+    g_svm_state.msrpm = (void *)(uintptr_t)page_alloc_contiguous(2);
     if (!g_svm_state.msrpm) {
         print_str("[SVM] Failed to allocate MSRPM\n");
         page_free_contiguous(g_svm_state.iopm, 3);

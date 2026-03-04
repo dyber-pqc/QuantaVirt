@@ -54,7 +54,9 @@ typedef struct runqueue {
 static runqueue_t g_runqueues[RUNQUEUE_MAX_CPUS];
 static uint32_t g_nr_cpus;
 
+#ifndef barrier
 #define barrier()   __asm__ volatile("" ::: "memory")
+#endif
 #define cpu_relax() __asm__ volatile("pause" ::: "memory")
 
 static inline void rq_lock(runqueue_t *rq)

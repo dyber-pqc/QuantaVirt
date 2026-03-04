@@ -288,7 +288,7 @@ void ksm_cleanup(void)
 
     ksm_unlock();
 
-    pr_info("ksm: shut down (shared=%llu, sharing=%llu, cow_breaks=%llu)",
+    pr_info("ksm: shut down (shared=%lu, sharing=%lu, cow_breaks=%lu)",
             g_ksm.stats.pages_shared, g_ksm.stats.pages_sharing,
             g_ksm.stats.cow_breaks);
 }
@@ -326,8 +326,8 @@ int ksm_register_region(uint32_t vm_id, phys_addr_t base, size_t size)
 
             ksm_unlock();
 
-            pr_info("ksm: registered region VM%u [0x%llx, %llu pages]",
-                    vm_id, base, size / PAGE_SIZE);
+            pr_info("ksm: registered region VM%u [0x%lx, %llu pages]",
+                    vm_id, base, (unsigned long long)(size / PAGE_SIZE));
             return 0;
         }
     }
@@ -362,7 +362,7 @@ int ksm_unregister_region(uint32_t vm_id, phys_addr_t base)
 
             ksm_unlock();
 
-            pr_info("ksm: unregistered region VM%u [0x%llx]", vm_id, base);
+            pr_info("ksm: unregistered region VM%u [0x%lx]", vm_id, base);
             return 0;
         }
     }

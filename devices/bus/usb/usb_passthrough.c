@@ -14,7 +14,7 @@
  *
  * Implementation Options:
  *   1. libusb-based: User-space USB access via libusb
- *   2. usbfs-based: Direct access to /dev/bus/usb/*
+ *   2. usbfs-based: Direct access to /dev/bus/usb/
  *   3. VFIO-based: For USB controllers (whole controller passthrough)
  *
  * Device Identification:
@@ -932,10 +932,10 @@ void usb_pt_dump(usb_device_t *dev)
     pr_info("  Configuration: %d\n", pt->configuration);
     pr_info("  Claimed interfaces: 0x%08x\n", pt->claimed_ifaces);
     pr_info("  Pending URBs: %d\n", pt->num_pending);
-    pr_info("  Transfers: ctrl=%llu bulk=%llu int=%llu isoc=%llu\n",
+    pr_info("  Transfers: ctrl=%lu bulk=%lu int=%lu isoc=%lu\n",
             pt->ctrl_transfers, pt->bulk_transfers,
             pt->int_transfers, pt->isoc_transfers);
-    pr_info("  Errors: %llu\n", pt->errors);
+    pr_info("  Errors: %lu\n", pt->errors);
 }
 
 #endif /* QUANTAVIRT_HOST_USB_BUILD */

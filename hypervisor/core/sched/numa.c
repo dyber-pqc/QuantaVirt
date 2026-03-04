@@ -113,7 +113,7 @@ int numa_add_node(uint32_t node_id, uint64_t mem_start, uint64_t mem_size)
     if (node_id >= g_numa.nr_nodes)
         g_numa.nr_nodes = node_id + 1;
 
-    pr_info("numa: node %u: mem [0x%llx - 0x%llx] (%llu MB)",
+    pr_info("numa: node %u: mem [0x%lx - 0x%lx] (%lu MB)",
             node_id, mem_start, mem_start + mem_size,
             mem_size / (1024 * 1024));
     return 0;

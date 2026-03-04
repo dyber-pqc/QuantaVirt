@@ -460,7 +460,7 @@ static int rest_handle_options(const http_request_t *req,
 static int rest_handle_not_found(const http_request_t *req,
                                  http_response_t *resp, void *ctx)
 {
-    char body[256];
+    char body[512];
     (void)ctx;
 
     snprintf(body, sizeof(body),

@@ -135,7 +135,9 @@ extern phys_addr_t virt_to_phys(void *vaddr);
  * =========================================================================== */
 
 #define cpu_relax() __asm__ volatile("pause" ::: "memory")
+#ifndef barrier
 #define barrier()   __asm__ volatile("" ::: "memory")
+#endif
 
 static inline void amdvi_lock(void)
 {
@@ -260,7 +262,7 @@ static void amdvi_process_events(void)
         uint16_t device_id = (uint16_t)(entry[0] & 0xFFFF);
         uint64_t address = entry[1];
 
-        pr_err("amd_iommu: event type=%u device=%04x addr=0x%llx",
+        pr_err("amd_iommu: event type=%u device=%04x addr=0x%lx",
                event_type, device_id, address);
 
         g_amdvi.fault_count++;
@@ -285,7 +287,7 @@ static void amdvi_process_events(void)
 static int amdvi_map_page(iommu_domain_t *domain, uint64_t iova,
                            uint64_t paddr, uint32_t perm)
 {
-    uint64_t *table = domain->page_table_root;
+    uint64_t *table = (uint64_t *)(uintptr_t)domain->page_table_root;
     uint64_t *pte;
     uint64_t entry;
     int level;
@@ -379,17 +381,18 @@ static void amdvi_shutdown(void)
 
 static int amdvi_domain_create(iommu_domain_t *domain)
 {
-    domain->page_table_root = kzalloc(AMDVI_PAGE_SIZE, GFP_KERNEL);
-    if (!domain->page_table_root)
+    void *pt = kzalloc(AMDVI_PAGE_SIZE, GFP_KERNEL);
+    if (!pt)
         return -12;
+    domain->page_table_root = (phys_addr_t)(uintptr_t)pt;
     return 0;
 }
 
 static void amdvi_domain_destroy(iommu_domain_t *domain)
 {
     if (domain->page_table_root) {
-        kfree(domain->page_table_root);
-        domain->page_table_root = NULL;
+        kfree((void *)(uintptr_t)domain->page_table_root);
+        domain->page_table_root = 0;
     }
 }
 
@@ -418,7 +421,7 @@ static int amdvi_unmap(iommu_domain_t *domain, uint64_t iova, size_t size)
 
     /* Simplified: clear leaf entries only */
     while (unmapped < size) {
-        table = domain->page_table_root;
+        table = (uint64_t *)(uintptr_t)domain->page_table_root;
         uint32_t index = ((iova + unmapped) >> AMDVI_PAGE_SHIFT) & 0x1FF;
         table[index] = 0;
         unmapped += AMDVI_PAGE_SIZE;
@@ -442,7 +445,7 @@ static int amdvi_attach(iommu_domain_t *domain, uint16_t bdf)
     /* DTE word 0: Valid, TV, mode (4-level), page table root */
     dte[0] = AMDVI_DTE_VALID | AMDVI_DTE_TV |
              ((uint64_t)AMDVI_PT_LEVELS << AMDVI_DTE_MODE_SHIFT) |
-             (virt_to_phys(domain->page_table_root) & AMDVI_PAGE_MASK);
+             (virt_to_phys((void *)(uintptr_t)domain->page_table_root) & AMDVI_PAGE_MASK);
 
     /* DTE word 1: Domain ID */
     dte[1] = ((uint64_t)(domain->domain_id & 0xFFFF)) << AMDVI_DTE_DOMAIN_SHIFT;
@@ -462,12 +465,12 @@ static int amdvi_attach(iommu_domain_t *domain, uint16_t bdf)
     return 0;
 }
 
-static int amdvi_detach(iommu_domain_t *domain, uint16_t bdf)
+static void amdvi_detach(iommu_domain_t *domain, uint16_t bdf)
 {
     uint64_t *dte;
 
     if (!g_amdvi.device_table)
-        return -19;
+        return;
 
     amdvi_lock();
 
@@ -484,7 +487,6 @@ static int amdvi_detach(iommu_domain_t *domain, uint16_t bdf)
     amdvi_completion_wait();
 
     pr_info("amd_iommu: detached device %04x from domain %u", bdf, domain->domain_id);
-    return 0;
 }
 
 static void amdvi_flush(iommu_domain_t *domain)

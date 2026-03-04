@@ -106,7 +106,7 @@ static int file_logger_get_file_size(const char *path, size_t *size)
 
 static int file_logger_remove_oldest(file_logger_ctx_t *ctx)
 {
-    char path[FILE_LOG_PATH_MAX];
+    char path[FILE_LOG_PATH_MAX + 32];
     int i;
 
     /* Remove the oldest rotated log file */
@@ -119,8 +119,8 @@ static int file_logger_remove_oldest(file_logger_ctx_t *ctx)
 
     /* Shift existing rotated files */
     for (i = ctx->max_files - 1; i >= 1; i--) {
-        char old_path[FILE_LOG_PATH_MAX];
-        char new_path[FILE_LOG_PATH_MAX];
+        char old_path[FILE_LOG_PATH_MAX + 32];
+        char new_path[FILE_LOG_PATH_MAX + 32];
 
         snprintf(old_path, sizeof(old_path), "%s.%d", ctx->base_path, i);
         snprintf(new_path, sizeof(new_path), "%s.%d", ctx->base_path, i + 1);
@@ -146,7 +146,7 @@ static int file_logger_compress_file(const char *path)
 
 static int file_logger_rotate(file_logger_ctx_t *ctx)
 {
-    char rotated_path[FILE_LOG_PATH_MAX];
+    char rotated_path[FILE_LOG_PATH_MAX + 16];
 
     if (!ctx->current_file) {
         return -EINVAL;

@@ -317,7 +317,7 @@ int balloon_create(uint32_t vm_id, uint64_t max_pages)
 
     g_balloon.active_count++;
 
-    pr_info("balloon: created for VM %u (max %llu pages)", vm_id, max_pages);
+    pr_info("balloon: created for VM %u (max %lu pages)", vm_id, max_pages);
     return 0;
 }
 
@@ -398,7 +398,7 @@ int balloon_inflate(uint32_t vm_id, uint64_t nr_pages)
 
     balloon_unlock(b);
 
-    pr_debug("balloon: VM %u inflated %llu pages (total: %llu)",
+    pr_debug("balloon: VM %u inflated %lu pages (total: %lu)",
              vm_id, reclaimed, b->stats.current_pages);
 
     return (int)reclaimed;
@@ -445,7 +445,7 @@ int balloon_deflate(uint32_t vm_id, uint64_t nr_pages)
 
     balloon_unlock(b);
 
-    pr_debug("balloon: VM %u deflated %llu pages (total: %llu)",
+    pr_debug("balloon: VM %u deflated %lu pages (total: %lu)",
              vm_id, returned, b->stats.current_pages);
 
     return (int)returned;
@@ -486,7 +486,7 @@ int balloon_target_set(uint32_t vm_id, uint64_t target_pages)
 
     balloon_unlock(b);
 
-    pr_info("balloon: VM %u target set to %llu pages", vm_id, target_pages);
+    pr_info("balloon: VM %u target set to %lu pages", vm_id, target_pages);
     return 0;
 }
 

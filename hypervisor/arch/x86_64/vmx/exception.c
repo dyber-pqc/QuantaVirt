@@ -121,7 +121,7 @@ void vmx_inject_pf(struct vcpu *vcpu, uint64_t fault_addr, uint32_t error_code)
     /* Queue page fault exception */
     vmx_queue_exception(vcpu, X86_TRAP_PF, true, error_code);
     
-    pr_debug("Injecting #PF: addr=0x%llx error=0x%x\n", 
+    pr_debug("Injecting #PF: addr=0x%lx error=0x%x\n", 
              fault_addr, error_code);
 }
 
@@ -205,7 +205,7 @@ int handle_exception(struct vcpu *vcpu)
 bool vmx_is_double_fault(uint32_t vec1, uint32_t vec2)
 {
     /* Table 6-5 in Intel SDM Vol 3A */
-    static const uint8_t double_fault_table[32] = {
+    static const uint16_t double_fault_table[32] = {
         [X86_TRAP_DE] = (1 << X86_TRAP_TS) | (1 << X86_TRAP_NP) |
                         (1 << X86_TRAP_SS) | (1 << X86_TRAP_GP),
         [X86_TRAP_TS] = (1 << X86_TRAP_TS) | (1 << X86_TRAP_NP) |

@@ -30,6 +30,15 @@
 #include <boot/idt.h>
 #include <boot/tss.h>
 
+/* Forward declarations for heap allocator (defined in hypervisor/core/mm/) */
+extern void *heap_alloc(size_t size);
+extern void heap_free(void *ptr);
+
+/* Forward declarations for CPU descriptor table helpers */
+extern void *get_tss(void);
+extern uint64_t get_gdt_base(void);
+extern uint64_t get_idt_base(void);
+
 /* ===========================================================================
  * External References
  * ===========================================================================
@@ -109,7 +118,7 @@ vmx_vcpu_t *vmx_vcpu_create(void)
     vcpu->exit_count = 0;
     vcpu->last_exit_reason = 0;
     
-    kprintf("[VMCS] Created vCPU %u: VMCS VA=0x%llx PA=0x%llx VPID=%u\n",
+    kprintf("[VMCS] Created vCPU %u: VMCS VA=0x%lx PA=0x%lx VPID=%u\n",
             vcpu->vcpu_id, (uint64_t)vmcs, vmcs_pa, vcpu->vpid);
     
     /* Clear VMCS and make it current */
@@ -505,7 +514,7 @@ int vmx_vmcs_setup_long_mode(vmx_vcpu_t *vcpu, uint64_t entry_rip,
     }
     
     kprintf("[VMCS] Configuring vCPU %u for 64-bit long mode\n", vcpu->vcpu_id);
-    kprintf("[VMCS]   RIP=0x%llx RSP=0x%llx CR3=0x%llx\n", 
+    kprintf("[VMCS]   RIP=0x%lx RSP=0x%lx CR3=0x%lx\n", 
             entry_rip, entry_rsp, cr3);
     
     /* Make this VMCS current */
@@ -685,56 +694,56 @@ void vmx_dump_vmcs(vmx_vcpu_t *vcpu)
     /* Control fields */
     kprintf("Control Fields:\n");
     vmx_vmread(VMCS_PIN_BASED_CTLS, &val);
-    kprintf("  Pin-based: 0x%08llx\n", val);
+    kprintf("  Pin-based: 0x%08lx\n", val);
     vmx_vmread(VMCS_PROC_BASED_CTLS, &val);
-    kprintf("  Proc-based: 0x%08llx\n", val);
+    kprintf("  Proc-based: 0x%08lx\n", val);
     vmx_vmread(VMCS_PROC_BASED_CTLS2, &val);
-    kprintf("  Proc-based2: 0x%08llx\n", val);
+    kprintf("  Proc-based2: 0x%08lx\n", val);
     vmx_vmread(VMCS_EXIT_CTLS, &val);
-    kprintf("  Exit: 0x%08llx\n", val);
+    kprintf("  Exit: 0x%08lx\n", val);
     vmx_vmread(VMCS_ENTRY_CTLS, &val);
-    kprintf("  Entry: 0x%08llx\n", val);
+    kprintf("  Entry: 0x%08lx\n", val);
     
     /* Guest state */
     kprintf("\nGuest State:\n");
     vmx_vmread(VMCS_GUEST_CR0, &val);
-    kprintf("  CR0: 0x%016llx\n", val);
+    kprintf("  CR0: 0x%016lx\n", val);
     vmx_vmread(VMCS_GUEST_CR3, &val);
-    kprintf("  CR3: 0x%016llx\n", val);
+    kprintf("  CR3: 0x%016lx\n", val);
     vmx_vmread(VMCS_GUEST_CR4, &val);
-    kprintf("  CR4: 0x%016llx\n", val);
+    kprintf("  CR4: 0x%016lx\n", val);
     vmx_vmread(VMCS_GUEST_EFER, &val);
-    kprintf("  EFER: 0x%016llx\n", val);
+    kprintf("  EFER: 0x%016lx\n", val);
     
     vmx_vmread(VMCS_GUEST_RIP, &val);
-    kprintf("  RIP: 0x%016llx\n", val);
+    kprintf("  RIP: 0x%016lx\n", val);
     vmx_vmread(VMCS_GUEST_RSP, &val);
-    kprintf("  RSP: 0x%016llx\n", val);
+    kprintf("  RSP: 0x%016lx\n", val);
     vmx_vmread(VMCS_GUEST_RFLAGS, &val);
-    kprintf("  RFLAGS: 0x%016llx\n", val);
+    kprintf("  RFLAGS: 0x%016lx\n", val);
     
     vmx_vmread(VMCS_GUEST_CS_SELECTOR, &val);
-    kprintf("  CS: 0x%04llx", val);
+    kprintf("  CS: 0x%04lx", val);
     vmx_vmread(VMCS_GUEST_CS_BASE, &val);
-    kprintf(" base=0x%016llx", val);
+    kprintf(" base=0x%016lx", val);
     vmx_vmread(VMCS_GUEST_CS_LIMIT, &val);
-    kprintf(" limit=0x%08llx", val);
+    kprintf(" limit=0x%08lx", val);
     vmx_vmread(VMCS_GUEST_CS_ACCESS_RIGHTS, &val);
-    kprintf(" ar=0x%08llx\n", val);
+    kprintf(" ar=0x%08lx\n", val);
     
     vmx_vmread(VMCS_GUEST_SS_SELECTOR, &val);
-    kprintf("  SS: 0x%04llx", val);
+    kprintf("  SS: 0x%04lx", val);
     vmx_vmread(VMCS_GUEST_SS_BASE, &val);
-    kprintf(" base=0x%016llx", val);
+    kprintf(" base=0x%016lx", val);
     vmx_vmread(VMCS_GUEST_SS_LIMIT, &val);
-    kprintf(" limit=0x%08llx", val);
+    kprintf(" limit=0x%08lx", val);
     vmx_vmread(VMCS_GUEST_SS_ACCESS_RIGHTS, &val);
-    kprintf(" ar=0x%08llx\n", val);
+    kprintf(" ar=0x%08lx\n", val);
     
     vmx_vmread(VMCS_GUEST_ACTIVITY_STATE, &val);
-    kprintf("  Activity: %llu\n", val);
+    kprintf("  Activity: %lu\n", val);
     vmx_vmread(VMCS_GUEST_INTERRUPTIBILITY, &val);
-    kprintf("  Interruptibility: 0x%08llx\n", val);
+    kprintf("  Interruptibility: 0x%08lx\n", val);
     
     kprintf("========================================\n");
 }
@@ -751,23 +760,23 @@ void vmx_dump_vcpu(vmx_vcpu_t *vcpu)
     }
     
     kprintf("\n[VMCS] vCPU %u State:\n", vcpu->vcpu_id);
-    kprintf("  VMCS: VA=0x%llx PA=0x%llx\n", 
+    kprintf("  VMCS: VA=0x%lx PA=0x%lx\n", 
             (uint64_t)vcpu->vmcs, vcpu->vmcs_pa);
     kprintf("  VPID: %u\n", vcpu->vpid);
     kprintf("  Launched: %s\n", vcpu->launched ? "Yes" : "No");
     kprintf("  Running: %s\n", vcpu->running ? "Yes" : "No");
-    kprintf("  Exit count: %llu\n", vcpu->exit_count);
+    kprintf("  Exit count: %lu\n", vcpu->exit_count);
     kprintf("  Last exit: %s (0x%x)\n", 
             vmx_exit_reason_name(vcpu->last_exit_reason),
             vcpu->last_exit_reason);
     
     kprintf("\n  Guest GPRs:\n");
-    kprintf("    RAX=0x%016llx RBX=0x%016llx\n", vcpu->rax, vcpu->rbx);
-    kprintf("    RCX=0x%016llx RDX=0x%016llx\n", vcpu->rcx, vcpu->rdx);
-    kprintf("    RSI=0x%016llx RDI=0x%016llx\n", vcpu->rsi, vcpu->rdi);
-    kprintf("    RBP=0x%016llx R8 =0x%016llx\n", vcpu->rbp, vcpu->r8);
-    kprintf("    R9 =0x%016llx R10=0x%016llx\n", vcpu->r9, vcpu->r10);
-    kprintf("    R11=0x%016llx R12=0x%016llx\n", vcpu->r11, vcpu->r12);
-    kprintf("    R13=0x%016llx R14=0x%016llx\n", vcpu->r13, vcpu->r14);
-    kprintf("    R15=0x%016llx\n", vcpu->r15);
+    kprintf("    RAX=0x%016lx RBX=0x%016lx\n", vcpu->rax, vcpu->rbx);
+    kprintf("    RCX=0x%016lx RDX=0x%016lx\n", vcpu->rcx, vcpu->rdx);
+    kprintf("    RSI=0x%016lx RDI=0x%016lx\n", vcpu->rsi, vcpu->rdi);
+    kprintf("    RBP=0x%016lx R8 =0x%016lx\n", vcpu->rbp, vcpu->r8);
+    kprintf("    R9 =0x%016lx R10=0x%016lx\n", vcpu->r9, vcpu->r10);
+    kprintf("    R11=0x%016lx R12=0x%016lx\n", vcpu->r11, vcpu->r12);
+    kprintf("    R13=0x%016lx R14=0x%016lx\n", vcpu->r13, vcpu->r14);
+    kprintf("    R15=0x%016lx\n", vcpu->r15);
 }

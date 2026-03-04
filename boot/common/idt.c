@@ -238,7 +238,7 @@ int idt_init(void)
     /* Load the IDT */
     idt_load();
     
-    kprintf("[IDT] IDT loaded at 0x%llx, limit %u bytes\n", 
+    kprintf("[IDT] IDT loaded at 0x%lx, limit %u bytes\n", 
             g_idtr.base, g_idtr.limit + 1);
     kprintf("[IDT] Exception handlers: vectors 0-31\n");
     kprintf("[IDT] IRQ handlers: vectors 32-47\n");
@@ -490,30 +490,30 @@ const char *exception_name(uint8_t vector)
 void dump_interrupt_frame(const interrupt_frame_t *frame)
 {
     kprintf("\n--- Interrupt Frame ---\n");
-    kprintf("Vector: %llu  Error Code: 0x%llx\n", 
+    kprintf("Vector: %lu  Error Code: 0x%lx\n", 
             frame->vector, frame->error_code);
     
     /* Instruction pointer and flags */
-    kprintf("RIP: 0x%016llx  CS: 0x%04llx\n", frame->rip, frame->cs);
-    kprintf("RFLAGS: 0x%016llx\n", frame->rflags);
-    kprintf("RSP: 0x%016llx  SS: 0x%04llx\n", frame->rsp, frame->ss);
+    kprintf("RIP: 0x%016lx  CS: 0x%04lx\n", frame->rip, frame->cs);
+    kprintf("RFLAGS: 0x%016lx\n", frame->rflags);
+    kprintf("RSP: 0x%016lx  SS: 0x%04lx\n", frame->rsp, frame->ss);
     
     /* General purpose registers */
     kprintf("\nGeneral Purpose Registers:\n");
-    kprintf("RAX: 0x%016llx  RBX: 0x%016llx\n", frame->rax, frame->rbx);
-    kprintf("RCX: 0x%016llx  RDX: 0x%016llx\n", frame->rcx, frame->rdx);
-    kprintf("RSI: 0x%016llx  RDI: 0x%016llx\n", frame->rsi, frame->rdi);
-    kprintf("RBP: 0x%016llx\n", frame->rbp);
-    kprintf("R8:  0x%016llx  R9:  0x%016llx\n", frame->r8, frame->r9);
-    kprintf("R10: 0x%016llx  R11: 0x%016llx\n", frame->r10, frame->r11);
-    kprintf("R12: 0x%016llx  R13: 0x%016llx\n", frame->r12, frame->r13);
-    kprintf("R14: 0x%016llx  R15: 0x%016llx\n", frame->r14, frame->r15);
+    kprintf("RAX: 0x%016lx  RBX: 0x%016lx\n", frame->rax, frame->rbx);
+    kprintf("RCX: 0x%016lx  RDX: 0x%016lx\n", frame->rcx, frame->rdx);
+    kprintf("RSI: 0x%016lx  RDI: 0x%016lx\n", frame->rsi, frame->rdi);
+    kprintf("RBP: 0x%016lx\n", frame->rbp);
+    kprintf("R8:  0x%016lx  R9:  0x%016lx\n", frame->r8, frame->r9);
+    kprintf("R10: 0x%016lx  R11: 0x%016lx\n", frame->r10, frame->r11);
+    kprintf("R12: 0x%016lx  R13: 0x%016lx\n", frame->r12, frame->r13);
+    kprintf("R14: 0x%016lx  R15: 0x%016lx\n", frame->r14, frame->r15);
     
     /* Page fault specific info */
     if (frame->vector == EXCEPTION_PF) {
         uint64_t cr2;
         __asm__ volatile("mov %%cr2, %0" : "=r"(cr2));
-        kprintf("\nPage Fault Address (CR2): 0x%016llx\n", cr2);
+        kprintf("\nPage Fault Address (CR2): 0x%016lx\n", cr2);
         kprintf("Error Code Breakdown:\n");
         kprintf("  Present:     %s\n", (frame->error_code & PF_PRESENT) ? "Yes" : "No");
         kprintf("  Write:       %s\n", (frame->error_code & PF_WRITE) ? "Yes" : "No");
@@ -545,7 +545,7 @@ void dump_interrupt_frame(const interrupt_frame_t *frame)
 void idt_dump(void)
 {
     kprintf("\n=== IDT Information ===\n");
-    kprintf("Base: 0x%016llx\n", g_idtr.base);
+    kprintf("Base: 0x%016lx\n", g_idtr.base);
     kprintf("Limit: %u bytes (%u entries)\n", 
             g_idtr.limit + 1, (g_idtr.limit + 1) / 16);
     
@@ -556,7 +556,7 @@ void idt_dump(void)
                         ((uint64_t)e->offset_mid << 16) |
                         ((uint64_t)e->offset_high << 32);
         
-        kprintf("  [%2d] %s: 0x%016llx (IST=%u)\n",
+        kprintf("  [%2d] %s: 0x%016lx (IST=%u)\n",
                 i, exception_names[i] ? exception_names[i] : "Unknown",
                 addr, e->ist);
     }
@@ -568,6 +568,6 @@ void idt_dump(void)
                         ((uint64_t)e->offset_mid << 16) |
                         ((uint64_t)e->offset_high << 32);
         
-        kprintf("  [%2d] IRQ%d: 0x%016llx\n", i, i - 32, addr);
+        kprintf("  [%2d] IRQ%d: 0x%016lx\n", i, i - 32, addr);
     }
 }

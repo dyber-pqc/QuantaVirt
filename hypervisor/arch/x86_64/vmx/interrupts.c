@@ -145,8 +145,9 @@ int handle_external_interrupt(struct vcpu *vcpu)
     /* Read interrupt information */
     intr_info = vmcs_read32(VMCS_RO_VMEXIT_INTR_INFO);
     vector = intr_info & 0xFF;
-    
+
     pr_debug("External interrupt: vector=%u\n", vector);
+    (void)vector;
     
     /* Acknowledge interrupt and handle it in host */
     /* This is typically handled by the host's interrupt handler */

@@ -1019,7 +1019,7 @@ int acpi_builder_add_numa_range(acpi_builder_t *builder, uint64_t base,
     builder->numa_ranges[builder->numa_range_count].node = node;
     builder->numa_range_count++;
     
-    if (node >= builder->num_numa_nodes) {
+    if (node >= (uint32_t)builder->num_numa_nodes) {
         builder->num_numa_nodes = node + 1;
     }
     
@@ -1035,7 +1035,7 @@ int acpi_builder_build(acpi_builder_t *builder)
     uint64_t mcfg_addr, hpet_addr, srat_addr;
     uint64_t rsdt_addr, xsdt_addr;
     
-    pr_info("acpi: Building ACPI tables for %d CPUs, %llu MB RAM\n",
+    pr_info("acpi: Building ACPI tables for %d CPUs, %lu MB RAM\n",
             builder->num_cpus, builder->ram_size / (1024 * 1024));
     
     /* Build tables in order */

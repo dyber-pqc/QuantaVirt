@@ -16,6 +16,8 @@
  * ===========================================================================
  */
 
+#define _GNU_SOURCE  /* Required for posix_openpt, grantpt, unlockpt, ptsname, cfmakeraw */
+
 #include <fcntl.h>
 #include <poll.h>
 #include <quantavirt/debug.h>
@@ -435,7 +437,7 @@ void pty_destroy(pty_state_t *pty) {
     if (!pty)
         return;
 
-    pr_info("pty: Destroyed %s (written=%llu read=%llu)\n", pty->slave_name,
+    pr_info("pty: Destroyed %s (written=%lu read=%lu)\n", pty->slave_name,
             pty->bytes_written, pty->bytes_read);
 
     /* Remove symlink */
@@ -547,7 +549,7 @@ void file_backend_destroy(file_backend_t *fb) {
     if (!fb)
         return;
 
-    pr_info("file_backend: Destroyed %s (written=%llu)\n", fb->path,
+    pr_info("file_backend: Destroyed %s (written=%lu)\n", fb->path,
             fb->bytes_written);
 
     if (fb->fd >= 0)
@@ -712,7 +714,7 @@ void socket_backend_destroy(socket_backend_t *sb) {
     if (!sb)
         return;
 
-    pr_info("socket_backend: Destroyed port %d (written=%llu read=%llu)\n",
+    pr_info("socket_backend: Destroyed port %d (written=%lu read=%lu)\n",
             sb->port, sb->bytes_written, sb->bytes_read);
 
     if (sb->client_fd >= 0)

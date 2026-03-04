@@ -330,6 +330,7 @@ int rcu_process_callbacks(void)
         return 0;
 
     current_epoch = g_rcu.global_epoch;
+    (void)current_epoch;
 
     rcu_guard_lock();
 

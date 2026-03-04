@@ -28,6 +28,11 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
+
+/* Forward declarations for spinlock and time functions */
+extern void spin_lock(spinlock_t *lock);
+extern void spin_unlock(spinlock_t *lock);
+extern uint64_t get_time_ns(void);
 #include <unistd.h>
 
 /* ===========================================================================

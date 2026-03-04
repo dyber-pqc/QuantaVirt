@@ -669,7 +669,7 @@ int cot_verify_component(const cot_boot_component_t *component,
         result->status = COT_CHAIN_SIG_INVALID;
         result->failed_cert_id = signing_cert->cert_id;
         snprintf(result->reason, COT_MAX_NAME_LEN,
-                 "component '%s' sig invalid", component->name);
+                 "component '%.36s' sig invalid", component->name);
         g_cot_ctx->chain_invalid++;
         return 0;
     }

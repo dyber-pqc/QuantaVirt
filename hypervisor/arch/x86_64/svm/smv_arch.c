@@ -473,7 +473,7 @@ static unified_exit_reason_t svm_to_unified_exit(uint64_t svm_exit) {
     }
 
     /* Handle CR accesses */
-    if (svm_exit >= SVM_EXIT_CR0_READ && svm_exit < SVM_EXIT_CR0_READ + 16) {
+    if (svm_exit < SVM_EXIT_CR0_READ + 16) {
         return EXIT_REASON_CR_ACCESS;
     }
     if (svm_exit >= SVM_EXIT_CR0_WRITE && svm_exit < SVM_EXIT_CR0_WRITE + 16) {

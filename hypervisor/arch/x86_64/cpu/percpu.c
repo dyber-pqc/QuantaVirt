@@ -756,13 +756,13 @@ void percpu_dump(void)
         pr_info("  CPU %u: apic=%u state=%u vcpu=%p vm=%p\n",
                 i, data->apic_id, data->state,
                 data->current_vcpu, data->current_vm);
-        pr_info("         rsp=%016llx cr3=%016llx gs=%016llx\n",
+        pr_info("         rsp=%016lx cr3=%016lx gs=%016lx\n",
                 data->host_rsp, data->host_cr3, data->host_gs_base);
-        pr_info("         irq_nest=%u nmi_nest=%u exits=%llu "
-                "entries=%llu\n",
+        pr_info("         irq_nest=%u nmi_nest=%u exits=%lu "
+                "entries=%lu\n",
                 data->irq_nesting, data->nmi_nesting,
                 data->total_exits, data->total_entries);
-        pr_info("         vmcs=%p(%016llx) vmcb=%p(%016llx)\n",
+        pr_info("         vmcs=%p(%016lx) vmcb=%p(%016lx)\n",
                 data->vmcs_ptr, data->vmcs_pa,
                 data->vmcb_ptr, data->vmcb_pa);
     }

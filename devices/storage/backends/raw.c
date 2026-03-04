@@ -24,12 +24,18 @@
 #include <quantavirt/mm.h>
 #include <quantavirt/types.h>
 
+#include <alloca.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <stdlib.h>
+#include <string.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/uio.h>
 #include <unistd.h>
+
+/* Forward declaration */
+extern char *kstrdup(const char *s, int flags);
 
 /* Linux block device ioctls */
 #ifdef __linux__
@@ -219,7 +225,7 @@ static int raw_open(blk_backend_t *backend) {
     backend->size = raw->size;
     backend->sector_size = raw->sector_size;
 
-    pr_info("raw: Opened %s (size=%llu sectors=%llu block=%d direct=%d)\n",
+    pr_info("raw: Opened %s (size=%lu sectors=%lu block=%d direct=%d)\n",
             backend->path, raw->size, raw->size / raw->sector_size,
             raw->is_block, raw->direct_io);
 
@@ -232,7 +238,7 @@ static void raw_close(blk_backend_t *backend) {
     if (!raw)
         return;
 
-    pr_info("raw: Closed %s (reads=%llu writes=%llu)\n", backend->path,
+    pr_info("raw: Closed %s (reads=%lu writes=%lu)\n", backend->path,
             backend->stats.read_ops, backend->stats.write_ops);
 
     if (raw->bounce_buf) {
@@ -683,7 +689,7 @@ int blk_raw_create(const char *path, uint64_t size, bool sparse) {
     }
 
     close(fd);
-    pr_info("raw: Created image %s (size=%llu sparse=%d)\n", path, size,
+    pr_info("raw: Created image %s (size=%lu sparse=%d)\n", path, size,
             sparse);
     return 0;
 }

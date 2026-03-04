@@ -38,6 +38,9 @@
 #include <quantavirt/pci.h>
 #include <quantavirt/usb.h>
 
+/* Forward declaration for USB bus lifecycle (defined in usb_core.c) */
+extern void usb_bus_destroy(usb_bus_t *bus);
+
 /* ===========================================================================
  * Constants
  * ===========================================================================
@@ -539,7 +542,7 @@ int device_model_register_mmio(device_model_t *dm, uint64_t base, uint64_t size,
         if (base < region->base + region->size &&
             base + size > region->base) {
             spin_unlock_irqrestore(&dm->lock, lock_flags);
-            pr_err("devmodel: MMIO region 0x%llx-0x%llx overlaps existing\n",
+            pr_err("devmodel: MMIO region 0x%lx-0x%lx overlaps existing\n",
                    base, base + size - 1);
             return -EEXIST;
         }
@@ -561,7 +564,7 @@ int device_model_register_mmio(device_model_t *dm, uint64_t base, uint64_t size,
     
     spin_unlock_irqrestore(&dm->lock, lock_flags);
     
-    pr_debug("devmodel: Registered MMIO 0x%llx-0x%llx\n", base, base + size - 1);
+    pr_debug("devmodel: Registered MMIO 0x%lx-0x%lx\n", base, base + size - 1);
     
     return 0;
 }
@@ -618,7 +621,7 @@ uint64_t device_model_mmio_read(device_model_t *dm, uint64_t addr, int size)
     }
     
     /* Unhandled address */
-    pr_debug("devmodel: Unhandled MMIO read addr=0x%llx size=%d\n", addr, size);
+    pr_debug("devmodel: Unhandled MMIO read addr=0x%lx size=%d\n", addr, size);
     return 0xFFFFFFFFFFFFFFFFULL;
 }
 
@@ -648,7 +651,7 @@ void device_model_mmio_write(device_model_t *dm, uint64_t addr, uint64_t val, in
     }
     
     /* Unhandled address */
-    pr_debug("devmodel: Unhandled MMIO write addr=0x%llx val=0x%llx size=%d\n",
+    pr_debug("devmodel: Unhandled MMIO write addr=0x%lx val=0x%lx size=%d\n",
              addr, val, size);
 }
 
@@ -718,7 +721,7 @@ void device_model_msi_notify(device_model_t *dm, uint64_t addr, uint32_t data)
     /* Extract destination and vector from addr/data */
     /* lapic_deliver_msi(dm->vm, addr, data); */
     
-    pr_debug("devmodel: MSI notify addr=0x%llx data=0x%x\n", addr, data);
+    pr_debug("devmodel: MSI notify addr=0x%lx data=0x%x\n", addr, data);
 }
 
 /* ===========================================================================
@@ -998,11 +1001,11 @@ void device_model_dump(device_model_t *dm)
     pr_info("  PIO regions: %d\n", dm->pio_count);
     pr_info("  MMIO regions: %d\n", dm->mmio_count);
     pr_info("  Statistics:\n");
-    pr_info("    PIO reads:  %llu\n", dm->pio_reads);
-    pr_info("    PIO writes: %llu\n", dm->pio_writes);
-    pr_info("    MMIO reads:  %llu\n", dm->mmio_reads);
-    pr_info("    MMIO writes: %llu\n", dm->mmio_writes);
-    pr_info("    Interrupts:  %llu\n", dm->interrupts);
+    pr_info("    PIO reads:  %lu\n", dm->pio_reads);
+    pr_info("    PIO writes: %lu\n", dm->pio_writes);
+    pr_info("    MMIO reads:  %lu\n", dm->mmio_reads);
+    pr_info("    MMIO writes: %lu\n", dm->mmio_writes);
+    pr_info("    Interrupts:  %lu\n", dm->interrupts);
     
     pr_info("  Registered Devices:\n");
     entry = dm->devices;
@@ -1020,7 +1023,7 @@ void device_model_dump(device_model_t *dm)
     
     pr_info("  MMIO Regions:\n");
     for (i = 0; i < dm->mmio_count; i++) {
-        pr_info("    0x%llx-0x%llx\n",
+        pr_info("    0x%lx-0x%lx\n",
                 dm->mmio_regions[i].base,
                 dm->mmio_regions[i].base + dm->mmio_regions[i].size - 1);
     }

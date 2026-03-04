@@ -711,7 +711,7 @@ void fw_cfg_destroy(fw_cfg_device_t *fw)
         kfree(fw->file_dir_data);
     }
     
-    pr_info("fw_cfg: Destroyed (reads=%llu writes=%llu dma=%llu)\n",
+    pr_info("fw_cfg: Destroyed (reads=%lu writes=%lu dma=%lu)\n",
             fw->read_count, fw->write_count, fw->dma_count);
     
     kfree(fw);
@@ -845,10 +845,10 @@ void fw_cfg_dump(fw_cfg_device_t *fw)
     pr_info("fw_cfg State:\n");
     pr_info("  Current: sel=0x%04x offset=%u\n",
             fw->cur_selector, fw->cur_offset);
-    pr_info("  DMA: enabled=%d addr=0x%llx\n",
+    pr_info("  DMA: enabled=%d addr=0x%lx\n",
             fw->dma_enabled, fw->dma_addr);
     pr_info("  Files: %d\n", fw->file_count);
-    pr_info("  Stats: reads=%llu writes=%llu dma=%llu\n",
+    pr_info("  Stats: reads=%lu writes=%lu dma=%lu\n",
             fw->read_count, fw->write_count, fw->dma_count);
     
     for (int i = 0; i < fw->file_count; i++) {

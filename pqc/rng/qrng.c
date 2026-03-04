@@ -387,7 +387,8 @@ int quac100_qrng_health_check(quac100_qrng_t *qrng)
     
     status = quac100_read32(qrng, QUAC100_QRNG_STATUS);
     health = quac100_read32(qrng, QUAC100_QRNG_HEALTH);
-    
+    (void)health;
+
     if (status & QUAC100_QRNG_STS_ERROR) {
         qrng->healthy = false;
         return QRNG_ERROR_HW_FAIL;

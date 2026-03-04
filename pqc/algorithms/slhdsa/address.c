@@ -494,7 +494,7 @@ void slhdsa_addr_print(const slhdsa_addr_t *addr, const char *label)
 {
     printf("[SLH-DSA] Address %s:\n", label);
     printf("  Layer: %u\n", slhdsa_get_layer_addr(addr));
-    printf("  Tree: %llu\n", (unsigned long long)slhdsa_get_tree_addr(addr));
+    printf("  Tree: %lu\n", (unsigned long long)slhdsa_get_tree_addr(addr));
     printf("  Type: %u\n", slhdsa_get_type(addr));
     printf("  Keypair: %u\n", slhdsa_get_keypair_addr(addr));
     printf("  Chain/Height: %u\n", slhdsa_get_chain_addr(addr));

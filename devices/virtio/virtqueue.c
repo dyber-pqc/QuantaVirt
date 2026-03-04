@@ -416,8 +416,8 @@ void virtqueue_destroy(virtqueue_state_t *vq) {
     if (!vq)
         return;
 
-    pr_debug("virtqueue[%u]: Destroyed (avail=%llu used=%llu notify=%llu "
-             "kick=%llu)\n",
+    pr_debug("virtqueue[%u]: Destroyed (avail=%lu used=%lu notify=%lu "
+             "kick=%lu)\n",
              vq->index, vq->avail_count, vq->used_count, vq->notify_count,
              vq->kick_count);
 

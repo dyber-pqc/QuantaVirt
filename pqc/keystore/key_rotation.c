@@ -359,7 +359,7 @@ static int rotate_key(rotation_manager_t *mgr, rotation_entry_t *entry)
     
     /* Generate new key with same label but updated ID */
     char new_id[KEY_ID_MAX_LEN];
-    snprintf(new_id, sizeof(new_id), "%s-gen%u",
+    snprintf(new_id, sizeof(new_id), "%.48s-gen%u",
              old_meta.id, entry->state.generation + 1);
     
     ret = keystore_generate(

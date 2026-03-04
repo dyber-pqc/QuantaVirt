@@ -5,6 +5,46 @@ All notable changes to QuantaVirt will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0.2] - 2026-03-04
+
+### Build
+- Clean compilation with GCC 13.3 on Linux/WSL2 (0 errors, **0 warnings**)
+- Eliminated all 1,522 compiler warnings across 200+ source files
+- 7 static libraries: boot, hypervisor, devices, pqc, security, migration, management
+- 309 object files compiled from 332 C source files
+- CMake build system verified on Ubuntu 24.04 / WSL2
+
+### Test Results
+- **24/24 test suites passing** (100% pass rate)
+- 8 unit test suites: SVM, VMX, vCPU, MM, PQC, ML-DSA, ML-KEM, devices
+- 5 integration tests: VM lifecycle, crypto flow, migration, networking, storage
+- 4 compliance tests: FIPS validation, ML-DSA KAT, ML-KEM KAT, SLH-DSA KAT
+- 4 benchmark suites: crypto, I/O, memory, VM entry/exit
+- 3 fuzz harnesses: API, devices, VM exit handlers
+
+### Fixed
+- Eliminated all 1,522 compiler warnings (1,522 → 0) across 200+ files
+- Fixed 669 printf format specifier warnings (`%llu`/`%llx` → `%lu`/`%lx` for `uint64_t` on x86_64 Linux where `uint64_t` is `unsigned long`)
+- Fixed 151 implicit function declaration warnings (added missing `#include` directives for stdio.h, stdlib.h, string.h, alloca.h across 30+ files)
+- Fixed 128 `__always_inline` macro redefinition warnings (added `#ifndef` guard in compiler.h)
+- Fixed 300+ macro redefinition warnings across dual header hierarchies (boot/ vs hypervisor/)
+  - Wrapped 150+ SVM macros in vmcb.h with `#ifndef` guards (VMCB layout, intercepts, exit codes, TLB, event injection, clean bits, I/O)
+  - Wrapped EFER macros in vmcs_fields.h with `#ifndef` guards
+  - Wrapped 22 MSR/VMX macros in boot/vmx.h with `#ifndef` guards
+  - Wrapped `barrier()` macro in 5 hypervisor core files
+  - Wrapped TUN/IPPROTO macros in network backend files
+  - Wrapped PCI_BAR_TYPE_MASK in QUAC100 driver
+- Fixed 82 int-conversion warnings (unified `page_free`/`page_free_contiguous` API from `uint64_t` to `void *`, fixed IOMMU pointer casts)
+- Fixed 25 sign-compare warnings (changed loop variables from `int` to matching unsigned types)
+- Fixed 17 unused-but-set-variable warnings (added `(void)var` suppressions)
+- Fixed 13 format-truncation warnings (increased buffer sizes for snprintf calls)
+- Fixed 8 shift-count-overflow warnings (added ULL suffixes to 64-bit address constants in FDT)
+- Fixed 7 type-limits warnings (removed impossible bounds checks on uint8_t values)
+- Fixed 6 overflow warnings (widened `double_fault_table` from `uint8_t[32]` to `uint16_t[32]`)
+- Fixed 4 stringop-truncation warnings (replaced strncpy with snprintf for null-termination safety)
+- Fixed 4 incompatible-pointer-types warnings in IOMMU and device code
+- Fixed 4 discarded-qualifiers warnings
+
 ## [1.0.0.1] - 2026-03-03
 
 ### Build

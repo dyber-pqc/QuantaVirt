@@ -25,6 +25,9 @@
 
 #include <string.h>
 
+/* Forward declaration for random bytes */
+extern int get_random_bytes(void *buf, size_t len);
+
 /* ===========================================================================
  * PCI Configuration
  * ===========================================================================
@@ -222,6 +225,9 @@ typedef struct rtl8139_state {
     uint64_t rx_bytes;
 
 } rtl8139_state_t;
+
+/* Forward declaration for rtl8139_reset (defined later in this file) */
+void rtl8139_reset(rtl8139_state_t *s);
 
 /* ===========================================================================
  * Interrupt Handling
@@ -681,7 +687,7 @@ rtl8139_state_t *rtl8139_create(void) {
 void rtl8139_destroy(rtl8139_state_t *s) {
     if (!s)
         return;
-    pr_info("rtl8139: Destroyed (tx=%llu rx=%llu)\n", s->tx_packets,
+    pr_info("rtl8139: Destroyed (tx=%lu rx=%lu)\n", s->tx_packets,
             s->rx_packets);
     if (s->tx_buf)
         kfree(s->tx_buf);

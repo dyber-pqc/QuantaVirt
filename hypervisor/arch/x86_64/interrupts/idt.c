@@ -255,7 +255,7 @@ void idt_load(void)
 
     __asm__ volatile("lidt %0" :: "m"(idt_pointer) : "memory");
 
-    pr_debug("IDT: loaded at 0x%016llx, limit=%u\n",
+    pr_debug("IDT: loaded at 0x%016lx, limit=%u\n",
              idt_pointer.base, idt_pointer.limit);
 }
 
@@ -281,7 +281,7 @@ int idt_register_handler(uint8_t vector, interrupt_handler_t handler)
     }
 
     WRITE_ONCE(idt_handlers[vector], handler);
-    pr_debug("IDT: registered handler for vector %u at 0x%016llx\n",
+    pr_debug("IDT: registered handler for vector %u at 0x%016lx\n",
              vector, (uint64_t)handler);
     return 0;
 }
@@ -312,31 +312,31 @@ static void idt_default_exception_handler(uint8_t vector, uint64_t error_code,
                                                   : "Unknown";
 
     pr_emerg("IDT: Unhandled exception %u (%s)\n", vector, name);
-    pr_emerg("  Error code : 0x%016llx\n", error_code);
+    pr_emerg("  Error code : 0x%016lx\n", error_code);
 
     if (ctx) {
-        pr_emerg("  RIP        : 0x%016llx\n", ctx->rip);
-        pr_emerg("  CS         : 0x%04llx\n", ctx->cs);
-        pr_emerg("  RFLAGS     : 0x%016llx\n", ctx->rflags);
-        pr_emerg("  RSP        : 0x%016llx\n", ctx->rsp);
-        pr_emerg("  SS         : 0x%04llx\n", ctx->ss);
-        pr_emerg("  RAX        : 0x%016llx\n", ctx->rax);
-        pr_emerg("  RBX        : 0x%016llx\n", ctx->rbx);
-        pr_emerg("  RCX        : 0x%016llx\n", ctx->rcx);
-        pr_emerg("  RDX        : 0x%016llx\n", ctx->rdx);
-        pr_emerg("  RSI        : 0x%016llx\n", ctx->rsi);
-        pr_emerg("  RDI        : 0x%016llx\n", ctx->rdi);
-        pr_emerg("  RBP        : 0x%016llx\n", ctx->rbp);
-        pr_emerg("  R8-R11     : 0x%016llx 0x%016llx 0x%016llx 0x%016llx\n",
+        pr_emerg("  RIP        : 0x%016lx\n", ctx->rip);
+        pr_emerg("  CS         : 0x%04lx\n", ctx->cs);
+        pr_emerg("  RFLAGS     : 0x%016lx\n", ctx->rflags);
+        pr_emerg("  RSP        : 0x%016lx\n", ctx->rsp);
+        pr_emerg("  SS         : 0x%04lx\n", ctx->ss);
+        pr_emerg("  RAX        : 0x%016lx\n", ctx->rax);
+        pr_emerg("  RBX        : 0x%016lx\n", ctx->rbx);
+        pr_emerg("  RCX        : 0x%016lx\n", ctx->rcx);
+        pr_emerg("  RDX        : 0x%016lx\n", ctx->rdx);
+        pr_emerg("  RSI        : 0x%016lx\n", ctx->rsi);
+        pr_emerg("  RDI        : 0x%016lx\n", ctx->rdi);
+        pr_emerg("  RBP        : 0x%016lx\n", ctx->rbp);
+        pr_emerg("  R8-R11     : 0x%016lx 0x%016lx 0x%016lx 0x%016lx\n",
                  ctx->r8, ctx->r9, ctx->r10, ctx->r11);
-        pr_emerg("  R12-R15    : 0x%016llx 0x%016llx 0x%016llx 0x%016llx\n",
+        pr_emerg("  R12-R15    : 0x%016lx 0x%016lx 0x%016lx 0x%016lx\n",
                  ctx->r12, ctx->r13, ctx->r14, ctx->r15);
     }
 
     /* Page fault: also print CR2 */
     if (vector == EXCEPTION_PF) {
         uint64_t cr2 = read_cr2();
-        pr_emerg("  CR2 (fault): 0x%016llx\n", cr2);
+        pr_emerg("  CR2 (fault): 0x%016lx\n", cr2);
         pr_emerg("  PF flags   : %s%s%s%s\n",
                  (error_code & 0x1) ? "P " : "NP ",
                  (error_code & 0x2) ? "W " : "R ",
@@ -392,7 +392,7 @@ static void idt_handle_de(uint8_t vector, uint64_t error_code, void *frame)
 {
     interrupt_frame_t *ctx = (interrupt_frame_t *)frame;
 
-    pr_err("IDT: #DE Divide Error at RIP=0x%016llx\n", ctx->rip);
+    pr_err("IDT: #DE Divide Error at RIP=0x%016lx\n", ctx->rip);
     idt_default_exception_handler(vector, error_code, frame);
 }
 
@@ -400,7 +400,7 @@ static void idt_handle_db(uint8_t vector, uint64_t error_code, void *frame)
 {
     interrupt_frame_t *ctx = (interrupt_frame_t *)frame;
 
-    pr_debug("IDT: #DB Debug at RIP=0x%016llx\n", ctx->rip);
+    pr_debug("IDT: #DB Debug at RIP=0x%016lx\n", ctx->rip);
     /* Debug exceptions may be handled by a debugger; fall through if not */
     (void)error_code;
     (void)vector;
@@ -410,7 +410,7 @@ static void idt_handle_bp(uint8_t vector, uint64_t error_code, void *frame)
 {
     interrupt_frame_t *ctx = (interrupt_frame_t *)frame;
 
-    pr_debug("IDT: #BP Breakpoint at RIP=0x%016llx\n", ctx->rip);
+    pr_debug("IDT: #BP Breakpoint at RIP=0x%016lx\n", ctx->rip);
     (void)error_code;
     (void)vector;
 }
@@ -419,7 +419,7 @@ static void idt_handle_ud(uint8_t vector, uint64_t error_code, void *frame)
 {
     interrupt_frame_t *ctx = (interrupt_frame_t *)frame;
 
-    pr_err("IDT: #UD Invalid Opcode at RIP=0x%016llx\n", ctx->rip);
+    pr_err("IDT: #UD Invalid Opcode at RIP=0x%016lx\n", ctx->rip);
     idt_default_exception_handler(vector, error_code, frame);
 }
 
@@ -427,7 +427,7 @@ static void idt_handle_nm(uint8_t vector, uint64_t error_code, void *frame)
 {
     interrupt_frame_t *ctx = (interrupt_frame_t *)frame;
 
-    pr_err("IDT: #NM Device Not Available at RIP=0x%016llx\n", ctx->rip);
+    pr_err("IDT: #NM Device Not Available at RIP=0x%016lx\n", ctx->rip);
     /*
      * Typically caused by use of FPU/SSE instructions when CR0.TS is set.
      * A full implementation would perform lazy FPU context switch here.
@@ -439,7 +439,7 @@ static void idt_handle_df(uint8_t vector, uint64_t error_code, void *frame)
 {
     interrupt_frame_t *ctx = (interrupt_frame_t *)frame;
 
-    pr_emerg("IDT: #DF Double Fault at RIP=0x%016llx err=0x%llx\n",
+    pr_emerg("IDT: #DF Double Fault at RIP=0x%016lx err=0x%lx\n",
              ctx->rip, error_code);
     pr_emerg("IDT: FATAL - halting\n");
     cpu_disable_interrupts();
@@ -451,7 +451,7 @@ static void idt_handle_gp(uint8_t vector, uint64_t error_code, void *frame)
 {
     interrupt_frame_t *ctx = (interrupt_frame_t *)frame;
 
-    pr_err("IDT: #GP General Protection at RIP=0x%016llx err=0x%llx\n",
+    pr_err("IDT: #GP General Protection at RIP=0x%016lx err=0x%lx\n",
            ctx->rip, error_code);
     idt_default_exception_handler(vector, error_code, frame);
 }
@@ -461,7 +461,7 @@ static void idt_handle_pf(uint8_t vector, uint64_t error_code, void *frame)
     interrupt_frame_t *ctx = (interrupt_frame_t *)frame;
     uint64_t cr2 = read_cr2();
 
-    pr_err("IDT: #PF Page Fault at RIP=0x%016llx CR2=0x%016llx err=0x%llx\n",
+    pr_err("IDT: #PF Page Fault at RIP=0x%016lx CR2=0x%016lx err=0x%lx\n",
            ctx->rip, cr2, error_code);
     idt_default_exception_handler(vector, error_code, frame);
 }
@@ -470,7 +470,7 @@ static void idt_handle_mf(uint8_t vector, uint64_t error_code, void *frame)
 {
     interrupt_frame_t *ctx = (interrupt_frame_t *)frame;
 
-    pr_err("IDT: #MF x87 FPU Error at RIP=0x%016llx\n", ctx->rip);
+    pr_err("IDT: #MF x87 FPU Error at RIP=0x%016lx\n", ctx->rip);
     idt_default_exception_handler(vector, error_code, frame);
 }
 
@@ -478,7 +478,7 @@ static void idt_handle_ac(uint8_t vector, uint64_t error_code, void *frame)
 {
     interrupt_frame_t *ctx = (interrupt_frame_t *)frame;
 
-    pr_err("IDT: #AC Alignment Check at RIP=0x%016llx err=0x%llx\n",
+    pr_err("IDT: #AC Alignment Check at RIP=0x%016lx err=0x%lx\n",
            ctx->rip, error_code);
     idt_default_exception_handler(vector, error_code, frame);
 }
@@ -487,7 +487,7 @@ static void idt_handle_mc(uint8_t vector, uint64_t error_code, void *frame)
 {
     interrupt_frame_t *ctx = (interrupt_frame_t *)frame;
 
-    pr_emerg("IDT: #MC Machine Check at RIP=0x%016llx\n", ctx->rip);
+    pr_emerg("IDT: #MC Machine Check at RIP=0x%016lx\n", ctx->rip);
     pr_emerg("IDT: FATAL - halting\n");
     cpu_disable_interrupts();
     for (;;)
@@ -498,7 +498,7 @@ static void idt_handle_xm(uint8_t vector, uint64_t error_code, void *frame)
 {
     interrupt_frame_t *ctx = (interrupt_frame_t *)frame;
 
-    pr_err("IDT: #XM SIMD Exception at RIP=0x%016llx\n", ctx->rip);
+    pr_err("IDT: #XM SIMD Exception at RIP=0x%016lx\n", ctx->rip);
     idt_default_exception_handler(vector, error_code, frame);
 }
 
@@ -641,8 +641,9 @@ void idt_dump_entry(uint8_t vector)
              ((uint64_t)e->offset_mid << 16) |
              ((uint64_t)e->offset_high << 32);
 
-    pr_debug("IDT[%3u]: offset=0x%016llx sel=0x%04x ist=%u type=0x%02x\n",
+    pr_debug("IDT[%3u]: offset=0x%016lx sel=0x%04x ist=%u type=0x%02x\n",
              vector, offset, e->selector, e->ist, e->type_attr);
+    (void)offset;
 }
 
 /**

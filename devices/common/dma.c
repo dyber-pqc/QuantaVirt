@@ -437,10 +437,10 @@ uint32_t dma_pio_read(void *opaque, uint16_t port, int size)
 {
     dma_controller_t *dma = (dma_controller_t *)opaque;
     
-    if (port >= DMA1_BASE && port < DMA1_BASE + 0x10) {
+    if (port < DMA1_BASE + 0x10) {
         return dma_ctrl_read(dma, 0, port);
     }
-    
+
     if (port >= DMA2_BASE && port < DMA2_BASE + 0x20) {
         /* DMA2 ports are at even addresses only */
         return dma_ctrl_read(dma, 1, (port - DMA2_BASE) / 2 + DMA2_BASE);
@@ -460,11 +460,11 @@ void dma_pio_write(void *opaque, uint16_t port, uint32_t val, int size)
 {
     dma_controller_t *dma = (dma_controller_t *)opaque;
     
-    if (port >= DMA1_BASE && port < DMA1_BASE + 0x10) {
+    if (port < DMA1_BASE + 0x10) {
         dma_ctrl_write(dma, 0, port, val);
         return;
     }
-    
+
     if (port >= DMA2_BASE && port < DMA2_BASE + 0x20) {
         dma_ctrl_write(dma, 1, (port - DMA2_BASE) / 2 + DMA2_BASE, val);
         return;
@@ -533,7 +533,7 @@ int dma_run_channel(dma_controller_t *dma, int channel)
     dma_channel_t *ch;
     uint32_t addr;
     uint8_t buf[4096];
-    int transfer_size;
+    size_t transfer_size;
     int mode_type;
     bool to_memory;
     int ret;
@@ -670,7 +670,7 @@ void dma_destroy(dma_controller_t *dma)
         return;
     }
     
-    pr_info("dma: Destroyed (transfers=%llu, bytes=%llu)\n",
+    pr_info("dma: Destroyed (transfers=%lu, bytes=%lu)\n",
             dma->transfers, dma->bytes_transferred);
     
     kfree(dma);
@@ -880,7 +880,7 @@ void dma_dump(dma_controller_t *dma)
             dma->command[0], dma->command[1]);
     pr_info("  Mask: DMA1=0x%02x DMA2=0x%02x\n",
             dma->mask[0], dma->mask[1]);
-    pr_info("  Transfers: %llu (%llu bytes)\n",
+    pr_info("  Transfers: %lu (%lu bytes)\n",
             dma->transfers, dma->bytes_transferred);
     
     pr_info("  Channels:\n");

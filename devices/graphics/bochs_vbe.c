@@ -634,15 +634,17 @@ void bochs_vbe_clear_dirty(bochs_vbe_state_t *vbe)
  * ===========================================================================
  */
 
-static uint32_t vbe_pci_config_read(pci_device_t *dev, int reg, int size)
+static uint32_t vbe_pci_config_read(pci_device_t *dev, uint32_t reg, int size)
 {
     /* Standard PCI config handled by PCI core */
+    (void)dev; (void)reg; (void)size;
     return 0;
 }
 
-static void vbe_pci_config_write(pci_device_t *dev, int reg, uint32_t val, int size)
+static void vbe_pci_config_write(pci_device_t *dev, uint32_t reg, uint32_t val, int size)
 {
     /* BAR updates handled by PCI core */
+    (void)dev; (void)reg; (void)val; (void)size;
 }
 
 static pci_device_ops_t vbe_pci_ops = {
@@ -703,7 +705,7 @@ void bochs_vbe_destroy(bochs_vbe_state_t *vbe)
     
     if (vbe->vram) kfree(vbe->vram);
     
-    pr_info("vbe: Destroyed (modes=%llu pio=%llu/%llu lfb=%llu/%llu)\n",
+    pr_info("vbe: Destroyed (modes=%lu pio=%lu/%lu lfb=%lu/%lu)\n",
             vbe->mode_changes, vbe->pio_reads, vbe->pio_writes,
             vbe->lfb_reads, vbe->lfb_writes);
     
@@ -792,5 +794,5 @@ void bochs_vbe_dump(bochs_vbe_state_t *vbe)
             vbe->virt_width, vbe->virt_height, vbe->x_offset, vbe->y_offset);
     pr_info("  Bank: %d, VRAM: %dMB\n",
             vbe->bank, vbe->vram_size / (1024 * 1024));
-    pr_info("  LFB Base: 0x%llx\n", vbe->lfb_base);
+    pr_info("  LFB Base: 0x%lx\n", vbe->lfb_base);
 }

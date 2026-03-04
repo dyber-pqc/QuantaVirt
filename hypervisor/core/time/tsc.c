@@ -293,7 +293,7 @@ int tsc_init(void)
     g_tsc.synchronized = true;
     g_tsc.calibrated = true;
 
-    pr_info("TSC: frequency=%llu MHz, invariant=%s",
+    pr_info("TSC: frequency=%lu MHz, invariant=%s",
             freq / 1000000, g_tsc.invariant ? "yes" : "no");
 
     return 0;

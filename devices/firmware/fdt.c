@@ -34,6 +34,8 @@
 #include <quantavirt/mm.h>
 #include <quantavirt/debug.h>
 
+#include <alloca.h>
+
 /* ===========================================================================
  * FDT Constants
  * ===========================================================================
@@ -81,16 +83,16 @@
 #define IRQ_TYPE_LEVEL_LOW      8
 
 /* Default addresses (virt machine layout) */
-#define VIRT_GIC_DIST_BASE      0x08000000
-#define VIRT_GIC_CPU_BASE       0x08010000
-#define VIRT_GIC_REDIST_BASE    0x080A0000
-#define VIRT_UART_BASE          0x09000000
-#define VIRT_RTC_BASE           0x09010000
-#define VIRT_VIRTIO_BASE        0x0A000000
-#define VIRT_PCIE_ECAM_BASE     0x10000000
-#define VIRT_PCIE_MMIO_BASE     0x10000000
-#define VIRT_PCIE_PIO_BASE      0x3EFF0000
-#define VIRT_DRAM_BASE          0x40000000
+#define VIRT_GIC_DIST_BASE      0x08000000ULL
+#define VIRT_GIC_CPU_BASE       0x08010000ULL
+#define VIRT_GIC_REDIST_BASE    0x080A0000ULL
+#define VIRT_UART_BASE          0x09000000ULL
+#define VIRT_RTC_BASE           0x09010000ULL
+#define VIRT_VIRTIO_BASE        0x0A000000ULL
+#define VIRT_PCIE_ECAM_BASE     0x10000000ULL
+#define VIRT_PCIE_MMIO_BASE     0x10000000ULL
+#define VIRT_PCIE_PIO_BASE      0x3EFF0000ULL
+#define VIRT_DRAM_BASE          0x40000000ULL
 
 /* ===========================================================================
  * FDT Header
@@ -377,7 +379,7 @@ static void fdt_build_memory(fdt_builder_t *fdt)
     char name[32];
     uint32_t reg[4];
     
-    snprintf(name, sizeof(name), "memory@%llx", fdt->ram_base);
+    snprintf(name, sizeof(name), "memory@%lx", fdt->ram_base);
     fdt_begin_node(fdt, name);
     
     fdt_property_string(fdt, FDT_PROP_DEVICE_TYPE, "memory");
@@ -610,7 +612,7 @@ static void fdt_build_virtio_devices(fdt_builder_t *fdt)
         uint64_t base = fdt->virtio_devs[i].base;
         uint32_t irq = fdt->virtio_devs[i].irq;
         
-        snprintf(name, sizeof(name), "virtio_mmio@%llx", base);
+        snprintf(name, sizeof(name), "virtio_mmio@%lx", base);
         fdt_begin_node(fdt, name);
         
         fdt_property_string(fdt, FDT_PROP_COMPATIBLE, "virtio,mmio");
@@ -801,7 +803,7 @@ int fdt_builder_build(fdt_builder_t *fdt, const char *cmdline)
 {
     fdt_header_t *hdr = (fdt_header_t *)fdt->buffer;
     
-    pr_info("fdt: Building device tree for %d CPUs, %llu MB RAM, GICv%d\n",
+    pr_info("fdt: Building device tree for %d CPUs, %lu MB RAM, GICv%d\n",
             fdt->num_cpus, fdt->ram_size / (1024 * 1024), fdt->gic_version);
     
     /* Build structure block */
@@ -842,7 +844,7 @@ int fdt_builder_build(fdt_builder_t *fdt, const char *cmdline)
     hdr->size_dt_strings = cpu_to_fdt32(fdt->strings_ptr - fdt->strings_start);
     hdr->totalsize = cpu_to_fdt32(fdt->struct_ptr - fdt->buffer);
     
-    pr_info("fdt: Built %u bytes\n", fdt->struct_ptr - fdt->buffer);
+    pr_info("fdt: Built %lu bytes\n", (unsigned long)(fdt->struct_ptr - fdt->buffer));
     
     return 0;
 }

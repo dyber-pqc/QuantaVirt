@@ -694,13 +694,13 @@ void tlb_shootdown_all(void)
 void tlb_dump_stats(void)
 {
     pr_info("TLB: statistics:\n");
-    pr_info("  flush_all    : %llu\n", tlb_flush_all_count);
-    pr_info("  flush_page   : %llu\n", tlb_flush_page_count);
-    pr_info("  flush_range  : %llu\n", tlb_flush_range_count);
-    pr_info("  flush_global : %llu\n", tlb_flush_global_count);
-    pr_info("  shootdowns   : %llu\n", tlb_shootdown_count);
-    pr_info("  invpcid      : %llu\n", tlb_invpcid_count);
-    pr_info("  invvpid      : %llu\n", tlb_invvpid_count);
+    pr_info("  flush_all    : %lu\n", tlb_flush_all_count);
+    pr_info("  flush_page   : %lu\n", tlb_flush_page_count);
+    pr_info("  flush_range  : %lu\n", tlb_flush_range_count);
+    pr_info("  flush_global : %lu\n", tlb_flush_global_count);
+    pr_info("  shootdowns   : %lu\n", tlb_shootdown_count);
+    pr_info("  invpcid      : %lu\n", tlb_invpcid_count);
+    pr_info("  invvpid      : %lu\n", tlb_invvpid_count);
     pr_info("  VPIDs alloc  : %u\n", vpid_state.allocated);
 }
 

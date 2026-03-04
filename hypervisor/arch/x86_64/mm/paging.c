@@ -234,7 +234,7 @@ static int paging_map_4k(paging_context_t *ctx, uint64_t vaddr,
     /* PDPT -> PD */
     entry = pdpt[pdpt_idx];
     if (entry & PT_LARGE_PAGE) {
-        pr_err("paging: cannot map 4K page over existing 1G mapping at 0x%llx\n",
+        pr_err("paging: cannot map 4K page over existing 1G mapping at 0x%lx\n",
                vaddr);
         return -EEXIST;
     }
@@ -252,7 +252,7 @@ static int paging_map_4k(paging_context_t *ctx, uint64_t vaddr,
     /* PD -> PT */
     entry = pd[pd_idx];
     if (entry & PT_LARGE_PAGE) {
-        pr_err("paging: cannot map 4K page over existing 2M mapping at 0x%llx\n",
+        pr_err("paging: cannot map 4K page over existing 2M mapping at 0x%lx\n",
                vaddr);
         return -EEXIST;
     }
@@ -269,7 +269,7 @@ static int paging_map_4k(paging_context_t *ctx, uint64_t vaddr,
 
     /* Write the PTE */
     if (pt[pt_idx] & PTE_PRESENT) {
-        pr_debug("paging: overwriting existing mapping at 0x%llx\n", vaddr);
+        pr_debug("paging: overwriting existing mapping at 0x%lx\n", vaddr);
     }
 
     pt[pt_idx] = (paddr & PT_ADDR_MASK) | flags | PTE_PRESENT;
@@ -427,7 +427,7 @@ int paging_map(paging_context_t *ctx, uint64_t vaddr, phys_addr_t paddr,
         /* Fall back to 4KB */
         ret = paging_map_4k(ctx, va, pa, flags);
         if (ret != 0) {
-            pr_err("paging: failed to map 0x%llx -> 0x%llx: %d\n",
+            pr_err("paging: failed to map 0x%lx -> 0x%lx: %d\n",
                    va, pa, ret);
             return ret;
         }
@@ -589,7 +589,7 @@ int paging_create(paging_context_t *ctx, paging_mode_t mode)
     ctx->levels = 4;
     ctx->nx_enabled = true;
 
-    pr_debug("paging: created context mode=%u root_pa=0x%016llx\n",
+    pr_debug("paging: created context mode=%u root_pa=0x%016lx\n",
              mode, ctx->root_pa);
 
     return 0;
@@ -752,7 +752,7 @@ int paging_init(uint64_t direct_map_offset)
 
     paging_initialized = true;
 
-    pr_info("paging: initialized, CR3=0x%016llx, direct_map_offset=0x%llx\n",
+    pr_info("paging: initialized, CR3=0x%016lx, direct_map_offset=0x%lx\n",
             host_ctx.root_pa, direct_map_offset);
 
     return 0;

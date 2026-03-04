@@ -514,7 +514,7 @@ void framebuffer_destroy(framebuffer_t *fb)
     if (fb->back_buffer) kfree(fb->back_buffer);
     if (fb->pixels) kfree(fb->pixels);
     
-    pr_info("fb: Destroyed (frames=%llu partial=%llu full=%llu)\n",
+    pr_info("fb: Destroyed (frames=%lu partial=%lu full=%lu)\n",
             fb->frame_count, fb->partial_updates, fb->full_updates);
     
     kfree(fb);

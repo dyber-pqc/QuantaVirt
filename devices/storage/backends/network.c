@@ -26,8 +26,13 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <poll.h>
+#include <stdlib.h>
+#include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
+
+/* Forward declaration */
+extern char *kstrdup(const char *s, int flags);
 
 /* ===========================================================================
  * NBD Protocol Constants
@@ -416,7 +421,7 @@ static int nbd_negotiate(network_backend_t *nb) {
         }
     }
 
-    pr_info("nbd: Connected to %s (size=%llu flags=0x%x)\n",
+    pr_info("nbd: Connected to %s (size=%lu flags=0x%x)\n",
             nb->export_name ? nb->export_name : "(default)", nb->size,
             nb->flags);
 

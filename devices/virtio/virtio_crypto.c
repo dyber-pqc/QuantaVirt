@@ -677,8 +677,8 @@ void virtio_crypto_destroy(virtio_crypto_t *c) {
     if (!c)
         return;
 
-    pr_info("virtio_crypto: Destroyed (cipher=%llu hash=%llu aead=%llu "
-            "sess=%llu/%llu)\n",
+    pr_info("virtio_crypto: Destroyed (cipher=%lu hash=%lu aead=%lu "
+            "sess=%lu/%lu)\n",
             c->cipher_ops, c->hash_ops, c->aead_ops, c->sessions_created,
             c->sessions_destroyed);
 

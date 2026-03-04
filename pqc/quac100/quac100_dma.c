@@ -13,6 +13,9 @@
 #include <quantavirt/log.h>
 #include "quac100_core.h"
 
+#include <stdio.h>
+#include <stdlib.h>
+
 /* struct quac100_dma_buf is defined in quac100_core.h */
 
 /* DMA buffer pool */

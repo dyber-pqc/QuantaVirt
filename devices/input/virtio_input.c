@@ -477,7 +477,7 @@ void virtio_input_read_config(virtio_input_t *vi, uint8_t select,
     }
 
     if (data && size > 0) {
-        int copy_size = (size < sizeof(vi->config)) ? size : sizeof(vi->config);
+        size_t copy_size = ((size_t)size < sizeof(vi->config)) ? (size_t)size : sizeof(vi->config);
         memcpy(data, &vi->config, copy_size);
     }
 }
@@ -519,7 +519,7 @@ void virtio_input_destroy(virtio_input_t *vi) {
     if (!vi)
         return;
 
-    pr_info("virtio-input: Destroyed %s (events=%llu status=%llu)\n", vi->name,
+    pr_info("virtio-input: Destroyed %s (events=%lu status=%lu)\n", vi->name,
             vi->events_sent, vi->status_received);
 
     kfree(vi);

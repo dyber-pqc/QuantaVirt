@@ -372,8 +372,8 @@ static void gpu_cmd_get_display_info(virtio_gpu_state_t *gpu,
         gpu_scanout_t *scanout = &gpu->scanouts[i];
         resp->pmodes[i].r.x = 0;
         resp->pmodes[i].r.y = 0;
-        resp->pmodes[i].r.width = scanout->enabled ? scanout->width : gpu->default_width;
-        resp->pmodes[i].r.height = scanout->enabled ? scanout->height : gpu->default_height;
+        resp->pmodes[i].r.width = scanout->enabled ? scanout->width : (uint32_t)gpu->default_width;
+        resp->pmodes[i].r.height = scanout->enabled ? scanout->height : (uint32_t)gpu->default_height;
         resp->pmodes[i].enabled = 1;
     }
 }
@@ -445,7 +445,7 @@ static void gpu_cmd_set_scanout(virtio_gpu_state_t *gpu,
     gpu_scanout_t *scanout;
     gpu_resource_t *res;
     
-    if (cmd->scanout_id >= gpu->num_scanouts) {
+    if (cmd->scanout_id >= (uint32_t)gpu->num_scanouts) {
         resp->type = VIRTIO_GPU_RESP_ERR_INVALID_SCANOUT_ID;
         return;
     }
@@ -587,8 +587,8 @@ static void gpu_cmd_update_cursor(virtio_gpu_state_t *gpu,
 {
     gpu_scanout_t *scanout;
     
-    if (cmd->pos.scanout_id >= gpu->num_scanouts) return;
-    
+    if (cmd->pos.scanout_id >= (uint32_t)gpu->num_scanouts) return;
+
     scanout = &gpu->scanouts[cmd->pos.scanout_id];
     scanout->cursor_x = cmd->pos.x;
     scanout->cursor_y = cmd->pos.y;
@@ -604,8 +604,8 @@ static void gpu_cmd_move_cursor(virtio_gpu_state_t *gpu,
 {
     gpu_scanout_t *scanout;
     
-    if (cmd->pos.scanout_id >= gpu->num_scanouts) return;
-    
+    if (cmd->pos.scanout_id >= (uint32_t)gpu->num_scanouts) return;
+
     scanout = &gpu->scanouts[cmd->pos.scanout_id];
     scanout->cursor_x = cmd->pos.x;
     scanout->cursor_y = cmd->pos.y;
@@ -746,7 +746,7 @@ void virtio_gpu_destroy(virtio_gpu_state_t *gpu)
         }
     }
     
-    pr_info("virtio-gpu: Destroyed (cmds=%llu flushes=%llu xfers=%llu)\n",
+    pr_info("virtio-gpu: Destroyed (cmds=%lu flushes=%lu xfers=%lu)\n",
             gpu->cmd_count, gpu->flush_count, gpu->transfer_count);
     
     kfree(gpu);

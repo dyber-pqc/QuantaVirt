@@ -19,6 +19,7 @@
 #include <quantavirt/mm.h>
 #include <quantavirt/irq.h>
 #include <asm/x86_64/cpu.h>
+#include <asm/x86_64/io.h>
 #include "idt.h"
 
 /* ===========================================================================
@@ -111,11 +112,7 @@ static void irq_dispatch_handler(uint8_t vector, uint64_t error_code,
     (void)error_code;
     (void)frame;
 
-    if (vector >= IRQ_MAX_VECTORS) {
-        irq_spurious_count++;
-        lapic_send_eoi();
-        return;
-    }
+    /* Note: vector is uint8_t (0-255), IRQ_MAX_VECTORS is 256, so all values are valid */
 
     desc = &irq_descs[vector];
     desc->count++;
@@ -454,7 +451,7 @@ void irq_dump_stats(void)
 {
     uint32_t i;
 
-    pr_info("IRQ: interrupt statistics (total=%llu, spurious=%llu)\n",
+    pr_info("IRQ: interrupt statistics (total=%lu, spurious=%lu)\n",
             irq_total_count, irq_spurious_count);
     pr_info("IRQ: %-6s %-12s %-8s %-32s\n",
             "Vector", "Count", "Shared", "Name");
@@ -465,7 +462,7 @@ void irq_dump_stats(void)
         if (desc->count == 0 && desc->action_list == NULL)
             continue;
 
-        pr_info("IRQ: %-6u %-12llu %-8s ",
+        pr_info("IRQ: %-6u %-12lu %-8s ",
                 i, desc->count,
                 (desc->flags & IRQ_FLAG_SHARED) ? "yes" : "no");
 

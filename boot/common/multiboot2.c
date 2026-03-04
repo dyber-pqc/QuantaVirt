@@ -273,7 +273,7 @@ void multiboot2_dump_info(multiboot2_info_t *info)
             
             uint64_t end = entry->addr + entry->len;
             
-            kprintf("      [%2u] 0x%016llx - 0x%016llx (%8llu MB) %s\n",
+            kprintf("      [%2u] 0x%016lx - 0x%016lx (%8lu MB) %s\n",
                     i,
                     entry->addr,
                     end - 1,
@@ -289,7 +289,7 @@ void multiboot2_dump_info(multiboot2_info_t *info)
             }
         }
         
-        kprintf("[MB2] Total available: %llu MB, highest address: 0x%llx\n",
+        kprintf("[MB2] Total available: %lu MB, highest address: 0x%lx\n",
                 total_available / (1024 * 1024), highest_addr);
     }
     
@@ -303,7 +303,7 @@ void multiboot2_dump_info(multiboot2_info_t *info)
     /* Framebuffer */
     multiboot2_tag_framebuffer_t *fb = multiboot2_get_framebuffer(info);
     if (fb) {
-        kprintf("[MB2] Framebuffer: %ux%u @ 0x%llx, %u bpp, type %u\n",
+        kprintf("[MB2] Framebuffer: %ux%u @ 0x%lx, %u bpp, type %u\n",
                 fb->framebuffer_width,
                 fb->framebuffer_height,
                 fb->framebuffer_addr,
@@ -315,7 +315,7 @@ void multiboot2_dump_info(multiboot2_info_t *info)
     multiboot2_tag_efi64_t *efi64 = (multiboot2_tag_efi64_t *)
         multiboot2_find_tag(info, MULTIBOOT2_TAG_TYPE_EFI64);
     if (efi64) {
-        kprintf("[MB2] EFI 64-bit System Table: 0x%llx\n", efi64->pointer);
+        kprintf("[MB2] EFI 64-bit System Table: 0x%lx\n", efi64->pointer);
     }
     
     multiboot2_tag_efi32_t *efi32 = (multiboot2_tag_efi32_t *)

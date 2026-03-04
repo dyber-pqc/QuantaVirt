@@ -138,7 +138,7 @@ int handle_msr_read(struct vcpu *vcpu)
     vcpu->regs.rax = value & 0xFFFFFFFF;
     vcpu->regs.rdx = (value >> 32) & 0xFFFFFFFF;
     
-    pr_debug("RDMSR: msr=0x%x value=0x%llx\n", msr, value);
+    pr_debug("RDMSR: msr=0x%x value=0x%lx\n", msr, value);
     
     vmx_skip_instruction(vcpu);
     return 0;
@@ -151,7 +151,7 @@ int handle_msr_write(struct vcpu *vcpu)
     uint64_t value = ((uint64_t)vcpu->regs.rdx << 32) | 
                      (vcpu->regs.rax & 0xFFFFFFFF);
     
-    pr_debug("WRMSR: msr=0x%x value=0x%llx\n", msr, value);
+    pr_debug("WRMSR: msr=0x%x value=0x%lx\n", msr, value);
     
     /* Handle specific MSRs */
     switch (msr) {
@@ -249,7 +249,7 @@ int handle_vmcall(struct vcpu *vcpu)
 {
     uint64_t hypercall_num = vcpu->regs.rax;
     
-    pr_debug("VMCALL: hypercall=%llu\n", hypercall_num);
+    pr_debug("VMCALL: hypercall=%lu\n", hypercall_num);
     
     /* Handle hypercalls */
     switch (hypercall_num) {
@@ -258,7 +258,7 @@ int handle_vmcall(struct vcpu *vcpu)
         break;
         
     default:
-        pr_warn("Unknown hypercall: %llu\n", hypercall_num);
+        pr_warn("Unknown hypercall: %lu\n", hypercall_num);
         vcpu->regs.rax = -ENOSYS;
         break;
     }
@@ -284,7 +284,7 @@ int handle_xsetbv(struct vcpu *vcpu)
     uint64_t value = ((uint64_t)vcpu->regs.rdx << 32) | 
                      (vcpu->regs.rax & 0xFFFFFFFF);
     
-    pr_debug("XSETBV: XCR%u = 0x%llx\n", xcr, value);
+    pr_debug("XSETBV: XCR%u = 0x%lx\n", xcr, value);
     
     if (xcr == 0) {
         /* XCR0 - validate bits */

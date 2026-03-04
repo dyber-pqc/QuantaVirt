@@ -200,7 +200,7 @@ int mldsa_sign_internal(uint8_t *sig, size_t *siglen,
                         int k, int l, int eta, int tau,
                         int32_t beta, int32_t gamma1, int32_t gamma2, int omega)
 {
-    uint8_t seedbuf[3 * MLDSA_SEEDBYTES + 2 * MLDSA_CRHBYTES];
+    uint8_t seedbuf[2 * MLDSA_SEEDBYTES + MLDSA_TRBYTES + 2 * MLDSA_CRHBYTES];
     uint8_t *rho = seedbuf;
     uint8_t *tr = seedbuf + MLDSA_SEEDBYTES;
     uint8_t *key = seedbuf + MLDSA_SEEDBYTES + MLDSA_TRBYTES;

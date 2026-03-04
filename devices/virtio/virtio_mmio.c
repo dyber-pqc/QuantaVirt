@@ -512,7 +512,7 @@ virtio_mmio_t *virtio_mmio_create(virtio_device_t *vdev, uint64_t base_addr) {
         vdev->irq_opaque = mmio;
     }
 
-    pr_info("virtio_mmio: Created MMIO transport at 0x%llx (v%u)\n", base_addr,
+    pr_info("virtio_mmio: Created MMIO transport at 0x%lx (v%u)\n", base_addr,
             mmio->version);
 
     return mmio;
@@ -522,7 +522,7 @@ void virtio_mmio_destroy(virtio_mmio_t *mmio) {
     if (!mmio)
         return;
 
-    pr_info("virtio_mmio: Destroyed (reads=%llu writes=%llu notif=%llu)\n",
+    pr_info("virtio_mmio: Destroyed (reads=%lu writes=%lu notif=%lu)\n",
             mmio->reads, mmio->writes, mmio->notifications);
 
     kfree(mmio);

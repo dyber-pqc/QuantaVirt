@@ -28,6 +28,9 @@
 #include <stddef.h>
 #include <string.h>
 
+/* Forward declaration for random bytes */
+extern int get_random_bytes(void *buf, size_t len);
+
 /* ===========================================================================
  * VirtIO Constants
  * ===========================================================================
@@ -810,7 +813,7 @@ void virtio_net_destroy(virtio_net_state_t *s) {
     if (!s)
         return;
 
-    pr_info("virtio-net: Destroyed (tx=%llu rx=%llu)\n", s->tx_packets,
+    pr_info("virtio-net: Destroyed (tx=%lu rx=%lu)\n", s->tx_packets,
             s->rx_packets);
 
     if (s->tx_buf)

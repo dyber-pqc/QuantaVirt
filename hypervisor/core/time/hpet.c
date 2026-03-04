@@ -160,7 +160,7 @@ int hpet_init(uint64_t base_phys, void *base_virt)
                      tcfg & ~(HPET_TIMER_INT_ENABLE | HPET_TIMER_PERIODIC));
     }
 
-    pr_info("hpet: %u timers, freq=%llu Hz, %s counter",
+    pr_info("hpet: %u timers, freq=%lu Hz, %s counter",
             g_hpet.num_timers, g_hpet.frequency,
             g_hpet.counter_64bit ? "64-bit" : "32-bit");
 

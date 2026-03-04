@@ -392,7 +392,7 @@ int vm_config_validate(const vm_config_t *config)
     /* Check memory */
     if (config->memory_mb < VM_CONFIG_MIN_MEMORY_MB ||
         config->memory_mb > VM_CONFIG_MAX_MEMORY_MB) {
-        pr_err("vm_config: memory %llu MB out of range [%u, %u]",
+        pr_err("vm_config: memory %lu MB out of range [%u, %u]",
                config->memory_mb, VM_CONFIG_MIN_MEMORY_MB,
                VM_CONFIG_MAX_MEMORY_MB);
         return -ERANGE;

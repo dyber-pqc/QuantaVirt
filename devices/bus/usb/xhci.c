@@ -36,6 +36,14 @@
 #include <quantavirt/pci.h>
 #include <quantavirt/usb.h>
 
+/* Forward declarations for USB core functions (defined in usb_core.c) */
+extern void usb_device_reset(usb_device_t *dev);
+extern int usb_handle_control(usb_device_t *dev, usb_setup_packet_t *setup,
+                              uint8_t *data, int *len);
+extern usb_endpoint_t *usb_device_find_endpoint(usb_device_t *dev, uint8_t addr);
+extern usb_bus_t *usb_bus_create(struct vm *vm, int num_ports);
+extern void usb_bus_destroy(usb_bus_t *bus);
+
 /* ===========================================================================
  * xHCI Constants
  * ===========================================================================
@@ -334,7 +342,7 @@ typedef struct xhci_interrupter {
     uint32_t        er_size;            /* Current segment size */
     uint32_t        er_index;           /* Position in segment */
     bool            er_ccs;             /* Producer cycle state */
-    int             er_seg;             /* Current segment index */
+    uint32_t        er_seg;             /* Current segment index */
     
     /* MSI-X vector */
     int             vector;
@@ -354,7 +362,7 @@ typedef struct xhci_state {
     usb_bus_t       *bus;
     
     /* Configuration */
-    int             num_slots;
+    uint32_t        num_slots;
     int             num_ports;
     int             num_intrs;
     
@@ -567,13 +575,13 @@ static void xhci_cmd_enable_slot(xhci_state_t *xhci, xhci_trb_t *trb,
     int slot;
     
     /* Find free slot */
-    for (slot = 1; slot <= xhci->num_slots; slot++) {
+    for (slot = 1; slot <= (int)xhci->num_slots; slot++) {
         if (!xhci->slots[slot].enabled) {
             break;
         }
     }
     
-    if (slot > xhci->num_slots) {
+    if (slot > (int)xhci->num_slots) {
         xhci_event_cmd_complete(xhci, trb_addr, 0, TRB_CC_NO_SLOTS);
         return;
     }
@@ -592,7 +600,7 @@ static void xhci_cmd_disable_slot(xhci_state_t *xhci, xhci_trb_t *trb,
 {
     int slot = TRB_SLOT(trb);
     
-    if (slot < 1 || slot > xhci->num_slots || !xhci->slots[slot].enabled) {
+    if (slot < 1 || slot > (int)xhci->num_slots || !xhci->slots[slot].enabled) {
         xhci_event_cmd_complete(xhci, trb_addr, slot, TRB_CC_SLOT_NOT_ENABLED);
         return;
     }
@@ -616,7 +624,7 @@ static void xhci_cmd_address_device(xhci_state_t *xhci, xhci_trb_t *trb,
     uint64_t input_ctx = trb->parameter;
     xhci_slot_t *xs;
     
-    if (slot < 1 || slot > xhci->num_slots || !xhci->slots[slot].enabled) {
+    if (slot < 1 || slot > (int)xhci->num_slots || !xhci->slots[slot].enabled) {
         xhci_event_cmd_complete(xhci, trb_addr, slot, TRB_CC_SLOT_NOT_ENABLED);
         return;
     }
@@ -664,7 +672,7 @@ static void xhci_cmd_config_ep(xhci_state_t *xhci, xhci_trb_t *trb,
     uint64_t input_ctx = trb->parameter;
     xhci_slot_t *xs;
     
-    if (slot < 1 || slot > xhci->num_slots || !xhci->slots[slot].enabled) {
+    if (slot < 1 || slot > (int)xhci->num_slots || !xhci->slots[slot].enabled) {
         xhci_event_cmd_complete(xhci, trb_addr, slot, TRB_CC_SLOT_NOT_ENABLED);
         return;
     }
@@ -706,7 +714,7 @@ static void xhci_cmd_reset_ep(xhci_state_t *xhci, xhci_trb_t *trb,
     int slot = TRB_SLOT(trb);
     int ep = TRB_EP(trb);
     
-    if (slot < 1 || slot > xhci->num_slots || !xhci->slots[slot].enabled) {
+    if (slot < 1 || slot > (int)xhci->num_slots || !xhci->slots[slot].enabled) {
         xhci_event_cmd_complete(xhci, trb_addr, slot, TRB_CC_SLOT_NOT_ENABLED);
         return;
     }
@@ -1151,7 +1159,7 @@ static void xhci_init_event_ring(xhci_state_t *xhci, int intr)
     ir->er_seg = 0;
     ir->er_ccs = true;
     
-    pr_debug("xhci: Initialized event ring %d: addr=0x%llx size=%d\n",
+    pr_debug("xhci: Initialized event ring %d: addr=0x%lx size=%d\n",
              intr, ir->er_addr, ir->er_size);
 }
 
@@ -1425,7 +1433,7 @@ void xhci_reset(xhci_state_t *xhci)
     }
     
     /* Reset slots */
-    for (i = 0; i <= xhci->num_slots; i++) {
+    for (i = 0; i <= (int)xhci->num_slots; i++) {
         memset(&xhci->slots[i], 0, sizeof(xhci_slot_t));
     }
     
@@ -1695,9 +1703,9 @@ void xhci_dump(pci_device_t *pci_dev)
             xhci->halted ? "yes" : "no");
     pr_info("  USBCMD: 0x%08x  USBSTS: 0x%08x\n",
             xhci->usbcmd, xhci->usbsts);
-    pr_info("  DCBAAP: 0x%016llx  CRCR: 0x%016llx\n",
+    pr_info("  DCBAAP: 0x%016lx  CRCR: 0x%016lx\n",
             xhci->dcbaap, xhci->crcr);
-    pr_info("  Commands: %llu  Transfers: %llu  Events: %llu\n",
+    pr_info("  Commands: %lu  Transfers: %lu  Events: %lu\n",
             xhci->commands, xhci->transfers, xhci->events);
     
     pr_info("  Ports:\n");
@@ -1706,7 +1714,7 @@ void xhci_dump(pci_device_t *pci_dev)
     }
     
     pr_info("  Slots:\n");
-    for (i = 1; i <= xhci->num_slots; i++) {
+    for (i = 1; i <= (int)xhci->num_slots; i++) {
         if (xhci->slots[i].enabled) {
             pr_info("    Slot %d: enabled=%d addressed=%d\n",
                     i, xhci->slots[i].enabled, xhci->slots[i].addressed);

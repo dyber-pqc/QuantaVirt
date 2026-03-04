@@ -163,7 +163,7 @@ int pci_bar_setup_mem(pci_device_t *dev, int bar, uint64_t size,
         *(uint32_t *)&dev->wmask[bar_offset + 4] = (mask >> 32) & 0xFFFFFFFF;
     }
     
-    pr_debug("pci: BAR%d: memory %s%s size=0x%llx\n",
+    pr_debug("pci: BAR%d: memory %s%s size=0x%lx\n",
              bar,
              is_64bit ? "64-bit " : "",
              prefetchable ? "prefetchable " : "",
@@ -317,13 +317,13 @@ void pci_bar_update(pci_device_t *dev, int bar)
         
         /* Log mapping changes */
         if (was_enabled && !dev->bars[bar].enabled) {
-            pr_debug("pci: %s BAR%d unmapped from 0x%llx\n",
+            pr_debug("pci: %s BAR%d unmapped from 0x%lx\n",
                      dev->name, bar, old_base);
         } else if (!was_enabled && dev->bars[bar].enabled) {
-            pr_debug("pci: %s BAR%d mapped at 0x%llx (size=0x%llx)\n",
+            pr_debug("pci: %s BAR%d mapped at 0x%lx (size=0x%lx)\n",
                      dev->name, bar, base, dev->bars[bar].size);
         } else if (was_enabled && old_base != base) {
-            pr_debug("pci: %s BAR%d remapped from 0x%llx to 0x%llx\n",
+            pr_debug("pci: %s BAR%d remapped from 0x%lx to 0x%lx\n",
                      dev->name, bar, old_base, base);
         }
         
@@ -523,7 +523,7 @@ void pci_rom_bar_update(pci_device_t *dev)
     enabled = (val & 0x01) && (dev->command & PCI_CMD_MEM_SPACE);
     
     if (enabled && base != 0) {
-        pr_debug("pci: %s ROM mapped at 0x%llx (size=0x%x)\n",
+        pr_debug("pci: %s ROM mapped at 0x%lx (size=0x%x)\n",
                  dev->name, base, dev->rom_size);
     }
     
@@ -574,7 +574,7 @@ void pci_bar_dump(pci_device_t *dev)
             }
         }
         
-        pr_info("base=0x%016llx size=0x%llx %s\n",
+        pr_info("base=0x%016lx size=0x%lx %s\n",
                 dev->bars[i].base, dev->bars[i].size,
                 dev->bars[i].enabled ? "[enabled]" : "[disabled]");
     }

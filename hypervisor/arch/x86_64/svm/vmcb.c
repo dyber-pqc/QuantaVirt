@@ -24,6 +24,10 @@
 #include <boot/cpu.h>
 #include "vmcb.h"
 
+/* Forward declarations for heap allocator (defined in hypervisor/core/mm/) */
+extern void *heap_alloc(size_t size);
+extern void heap_free(void *ptr);
+
 /* ===========================================================================
  * External References
  * ===========================================================================
@@ -135,7 +139,7 @@ void svm_vcpu_destroy(svm_vcpu_t *vcpu)
 
     /* Free VMCB */
     if (vcpu->vmcb) {
-        page_free((uint64_t)(uintptr_t)vcpu->vmcb);
+        page_free(vcpu->vmcb);
         vcpu->vmcb = NULL;
     }
 

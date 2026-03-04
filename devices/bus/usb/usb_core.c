@@ -454,6 +454,21 @@ typedef struct usb_transfer {
 } usb_transfer_t;
 #endif /* USB_SPEED_UNKNOWN */
 
+/* Forward declarations for functions defined later in this file */
+void usb_device_detach(usb_device_t *dev);
+void usb_device_destroy(usb_device_t *dev);
+void usb_device_reset(usb_device_t *dev);
+usb_bus_t *usb_bus_create(struct vm *vm, int num_ports);
+void usb_bus_destroy(usb_bus_t *bus);
+int usb_handle_control(usb_device_t *dev, usb_setup_packet_t *setup,
+                       uint8_t *data, int *len);
+usb_endpoint_t *usb_device_find_endpoint(usb_device_t *dev, uint8_t addr);
+
+/* min macro for generic use */
+#ifndef min
+#define min(a, b) ((a) < (b) ? (a) : (b))
+#endif
+
 /* ===========================================================================
  * Speed Helpers
  * ===========================================================================
@@ -1204,7 +1219,7 @@ void usb_device_dump(usb_device_t *dev)
     pr_info("  State: %d\n", dev->state);
     pr_info("  Configuration: %d\n", dev->configuration);
     
-    pr_info("  Transfers: ctrl=%llu bulk=%llu int=%llu isoc=%llu\n",
+    pr_info("  Transfers: ctrl=%lu bulk=%lu int=%lu isoc=%lu\n",
             dev->ctrl_transfers, dev->bulk_transfers,
             dev->int_transfers, dev->isoc_transfers);
     

@@ -14,6 +14,9 @@
 #include <pqc/mlkem.h>
 #include "quac100_core.h"
 
+#include <stdio.h>
+#include <string.h>
+
 /* DMA functions provided by quac100_core.h */
 
 /* Get variant-specific sizes */

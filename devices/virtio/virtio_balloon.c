@@ -441,7 +441,7 @@ void virtio_balloon_destroy(virtio_balloon_t *b) {
         return;
 
     pr_info(
-        "virtio_balloon: Destroyed (inflated=%llu deflated=%llu stats=%llu)\n",
+        "virtio_balloon: Destroyed (inflated=%lu deflated=%lu stats=%lu)\n",
         b->pages_inflated, b->pages_deflated, b->stats_requests);
 
     if (b->inflate_sg)

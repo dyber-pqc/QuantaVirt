@@ -324,7 +324,7 @@ int heap_init(void *base, size_t size)
 
     g_heap.initialized = true;
 
-    pr_info("heap: initialized %llu KB at %p",
+    pr_info("heap: initialized %lu KB at %p",
             size / 1024, base);
     return 0;
 }
@@ -348,7 +348,7 @@ void heap_shutdown(void)
     }
 
     g_heap.initialized = false;
-    pr_info("heap: shut down (peak usage: %llu KB)", g_heap.peak_size / 1024);
+    pr_info("heap: shut down (peak usage: %lu KB)", g_heap.peak_size / 1024);
 }
 
 /**
@@ -540,9 +540,9 @@ void heap_dump(void)
     uint32_t free_blocks = 0;
     size_t largest_free = 0;
 
-    pr_info("heap: total=%llu used=%llu peak=%llu",
+    pr_info("heap: total=%lu used=%lu peak=%lu",
             g_heap.total_size, g_heap.used_size, g_heap.peak_size);
-    pr_info("heap: allocs=%llu frees=%llu failures=%llu",
+    pr_info("heap: allocs=%lu frees=%lu failures=%lu",
             g_heap.alloc_count, g_heap.free_count, g_heap.alloc_failures);
 
     heap_lock();
@@ -553,7 +553,7 @@ void heap_dump(void)
     }
     heap_unlock();
 
-    pr_info("heap: free_blocks=%u largest_free=%llu",
+    pr_info("heap: free_blocks=%u largest_free=%lu",
             free_blocks, largest_free);
 }
 

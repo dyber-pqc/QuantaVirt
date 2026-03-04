@@ -123,7 +123,7 @@ int clocksource_register(const char *name, uint32_t rating,
 
     g_cs.count++;
 
-    pr_info("clocksource: registered '%s' (rating=%u, freq=%llu Hz)",
+    pr_info("clocksource: registered '%s' (rating=%u, freq=%lu Hz)",
             name, rating, frequency);
 
     /* Auto-select best clocksource */

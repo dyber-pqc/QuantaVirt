@@ -304,7 +304,7 @@ void isa_bus_destroy(isa_bus_t *bus) {
         dev = next;
     }
 
-    pr_info("isa: Destroyed ISA bus (pio_reads=%llu, pio_writes=%llu)\n",
+    pr_info("isa: Destroyed ISA bus (pio_reads=%lu, pio_writes=%lu)\n",
             bus->pio_reads, bus->pio_writes);
 
     kfree(bus);
@@ -909,7 +909,7 @@ void isa_bus_dump(isa_bus_t *bus) {
 
     pr_info("=== ISA Bus State ===\n");
     pr_info("Devices: %u\n", bus->device_count);
-    pr_info("PIO reads: %llu, writes: %llu\n", bus->pio_reads, bus->pio_writes);
+    pr_info("PIO reads: %lu, writes: %lu\n", bus->pio_reads, bus->pio_writes);
 
     /* List devices */
     pr_info("\nRegistered Devices:\n");
@@ -937,7 +937,7 @@ void isa_bus_dump(isa_bus_t *bus) {
             const char *name = (bus->irqs[i].owner == (isa_device_t *)1)
                                    ? "reserved"
                                    : bus->irqs[i].owner->name;
-            pr_info("  IRQ%d: %s%s (count=%llu)\n", i, name,
+            pr_info("  IRQ%d: %s%s (count=%lu)\n", i, name,
                     bus->irqs[i].active ? " [ACTIVE]" : "", bus->irqs[i].count);
         }
     }

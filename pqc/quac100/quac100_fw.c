@@ -15,6 +15,8 @@
 #include <quantavirt/log.h>
 #include "quac100_core.h"
 
+#include <stdio.h>
+
 /* Firmware image constants */
 #define QUAC100_FW_MAGIC            0x51414331  /* "QAC1" */
 #define QUAC100_FW_HEADER_SIZE      64

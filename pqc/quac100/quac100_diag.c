@@ -16,6 +16,9 @@
 #include <pqc/mlkem.h>
 #include "quac100_core.h"
 
+#include <stdio.h>
+#include <stdlib.h>
+
 /* Diagnostic test IDs */
 #define QUAC100_DIAG_REG_READBACK   0x01
 #define QUAC100_DIAG_DMA_LOOPBACK   0x02
@@ -415,10 +418,10 @@ void quac100_dump_stats(struct quac100_device *dev)
     }
 
     printf("QUAC100: === Device Statistics ===\n");
-    printf("  Commands submitted : %llu\n", dev->stats.commands);
-    printf("  Commands completed : %llu\n", dev->stats.completions);
-    printf("  Errors             : %llu\n", dev->stats.errors);
-    printf("  QRNG bytes         : %llu\n", dev->stats.qrng_bytes);
+    printf("  Commands submitted : %lu\n", dev->stats.commands);
+    printf("  Commands completed : %lu\n", dev->stats.completions);
+    printf("  Errors             : %lu\n", dev->stats.errors);
+    printf("  QRNG bytes         : %lu\n", dev->stats.qrng_bytes);
     printf("  FW loaded          : %s\n", dev->fw_loaded ? "yes" : "no");
     printf("  Device ready       : %s\n", dev->ready ? "yes" : "no");
     printf("  MSI enabled        : %s\n", dev->msi_enabled ? "yes" : "no");

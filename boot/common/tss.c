@@ -184,7 +184,7 @@ int gdt_init(void)
     gdt_ptr.limit = GDT_SIZE - 1;
     gdt_ptr.base = (uint64_t)gdt;
     
-    kprintf("[GDT] GDT at 0x%016llx, size %u bytes\n", 
+    kprintf("[GDT] GDT at 0x%016lx, size %u bytes\n", 
             gdt_ptr.base, gdt_ptr.limit + 1);
     
     return 0;
@@ -239,17 +239,17 @@ void gdt_dump(void)
     sgdt(&current_gdt);
     
     kprintf("\n--- GDT Dump ---\n");
-    kprintf("GDT Base:  0x%016llx\n", current_gdt.base);
+    kprintf("GDT Base:  0x%016lx\n", current_gdt.base);
     kprintf("GDT Limit: 0x%04x (%u bytes)\n", current_gdt.limit, current_gdt.limit + 1);
     
     kprintf("\nGDT Entries:\n");
-    kprintf("  [0x00] Null:        0x%016llx\n", gdt[0]);
-    kprintf("  [0x08] Kernel Code: 0x%016llx\n", gdt[1]);
-    kprintf("  [0x10] Kernel Data: 0x%016llx\n", gdt[2]);
-    kprintf("  [0x18] User Code:   0x%016llx\n", gdt[3]);
-    kprintf("  [0x20] User Data:   0x%016llx\n", gdt[4]);
-    kprintf("  [0x28] TSS Low:     0x%016llx\n", gdt[5]);
-    kprintf("  [0x30] TSS High:    0x%016llx\n", gdt[6]);
+    kprintf("  [0x00] Null:        0x%016lx\n", gdt[0]);
+    kprintf("  [0x08] Kernel Code: 0x%016lx\n", gdt[1]);
+    kprintf("  [0x10] Kernel Data: 0x%016lx\n", gdt[2]);
+    kprintf("  [0x18] User Code:   0x%016lx\n", gdt[3]);
+    kprintf("  [0x20] User Data:   0x%016lx\n", gdt[4]);
+    kprintf("  [0x28] TSS Low:     0x%016lx\n", gdt[5]);
+    kprintf("  [0x30] TSS High:    0x%016lx\n", gdt[6]);
 }
 
 /* ===========================================================================
@@ -283,7 +283,7 @@ static int allocate_ist_stacks(void)
             /* Free already allocated stacks */
             for (int j = 0; j < i; j++) {
                 if (ist_stacks[j]) {
-                    page_free_contiguous((uint64_t)ist_stacks[j], pages_per_stack);
+                    page_free_contiguous(ist_stacks[j], pages_per_stack);
                     ist_stacks[j] = NULL;
                 }
             }
@@ -295,7 +295,7 @@ static int allocate_ist_stacks(void)
         /* Zero the stack for security */
         memset(ist_stacks[i], 0, IST_STACK_SIZE);
         
-        kprintf("[TSS]   IST%d: 0x%016llx - 0x%016llx\n",
+        kprintf("[TSS]   IST%d: 0x%016lx - 0x%016lx\n",
                 i + 1, stack_base, stack_base + IST_STACK_SIZE);
     }
     
@@ -359,12 +359,12 @@ int tss_init(void)
     /* Set IOPB offset to TSS size (no I/O permission bitmap) */
     tss.iopb_offset = TSS_SIZE;
     
-    kprintf("[TSS] TSS at 0x%016llx, size %u bytes\n", 
+    kprintf("[TSS] TSS at 0x%016lx, size %u bytes\n", 
             (uint64_t)&tss, TSS_SIZE);
-    kprintf("[TSS] RSP0: 0x%016llx\n", tss.rsp0);
-    kprintf("[TSS] IST1 (DF):  0x%016llx\n", tss.ist1);
-    kprintf("[TSS] IST2 (MCE): 0x%016llx\n", tss.ist2);
-    kprintf("[TSS] IST3 (NMI): 0x%016llx\n", tss.ist3);
+    kprintf("[TSS] RSP0: 0x%016lx\n", tss.rsp0);
+    kprintf("[TSS] IST1 (DF):  0x%016lx\n", tss.ist1);
+    kprintf("[TSS] IST2 (MCE): 0x%016lx\n", tss.ist2);
+    kprintf("[TSS] IST3 (NMI): 0x%016lx\n", tss.ist3);
     
     /* Set up TSS descriptor in GDT */
     kprintf("[TSS] Adding TSS descriptor to GDT...\n");
@@ -451,7 +451,7 @@ tss_t *tss_get(void)
 void tss_dump(void)
 {
     kprintf("\n--- TSS Dump ---\n");
-    kprintf("TSS Address: 0x%016llx\n", (uint64_t)&tss);
+    kprintf("TSS Address: 0x%016lx\n", (uint64_t)&tss);
     kprintf("TSS Size:    %u bytes\n", TSS_SIZE);
     kprintf("Initialized: %s\n", tss_initialized ? "YES" : "NO");
     
@@ -460,36 +460,36 @@ void tss_dump(void)
     kprintf("Task Register: 0x%04x\n", current_tr);
     
     kprintf("\nStack Pointers:\n");
-    kprintf("  RSP0: 0x%016llx\n", tss.rsp0);
-    kprintf("  RSP1: 0x%016llx\n", tss.rsp1);
-    kprintf("  RSP2: 0x%016llx\n", tss.rsp2);
+    kprintf("  RSP0: 0x%016lx\n", tss.rsp0);
+    kprintf("  RSP1: 0x%016lx\n", tss.rsp1);
+    kprintf("  RSP2: 0x%016lx\n", tss.rsp2);
     
     kprintf("\nInterrupt Stack Table (IST):\n");
-    kprintf("  IST1 (Double Fault): 0x%016llx", tss.ist1);
+    kprintf("  IST1 (Double Fault): 0x%016lx", tss.ist1);
     if (ist_stacks[0]) {
-        kprintf(" [base: 0x%016llx]\n", (uint64_t)ist_stacks[0]);
+        kprintf(" [base: 0x%016lx]\n", (uint64_t)ist_stacks[0]);
     } else {
         kprintf(" [not allocated]\n");
     }
     
-    kprintf("  IST2 (Machine Check): 0x%016llx", tss.ist2);
+    kprintf("  IST2 (Machine Check): 0x%016lx", tss.ist2);
     if (ist_stacks[1]) {
-        kprintf(" [base: 0x%016llx]\n", (uint64_t)ist_stacks[1]);
+        kprintf(" [base: 0x%016lx]\n", (uint64_t)ist_stacks[1]);
     } else {
         kprintf(" [not allocated]\n");
     }
     
-    kprintf("  IST3 (NMI):           0x%016llx", tss.ist3);
+    kprintf("  IST3 (NMI):           0x%016lx", tss.ist3);
     if (ist_stacks[2]) {
-        kprintf(" [base: 0x%016llx]\n", (uint64_t)ist_stacks[2]);
+        kprintf(" [base: 0x%016lx]\n", (uint64_t)ist_stacks[2]);
     } else {
         kprintf(" [not allocated]\n");
     }
     
-    kprintf("  IST4 (Debug):         0x%016llx\n", tss.ist4);
-    kprintf("  IST5:                 0x%016llx\n", tss.ist5);
-    kprintf("  IST6:                 0x%016llx\n", tss.ist6);
-    kprintf("  IST7:                 0x%016llx\n", tss.ist7);
+    kprintf("  IST4 (Debug):         0x%016lx\n", tss.ist4);
+    kprintf("  IST5:                 0x%016lx\n", tss.ist5);
+    kprintf("  IST6:                 0x%016lx\n", tss.ist6);
+    kprintf("  IST7:                 0x%016lx\n", tss.ist7);
     
     kprintf("\nI/O Permission Bitmap:\n");
     kprintf("  IOPB Offset: 0x%04x (%s)\n", 

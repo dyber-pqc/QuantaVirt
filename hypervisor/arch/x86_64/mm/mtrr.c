@@ -283,7 +283,7 @@ int mtrr_init(void)
              * For a valid MTRR: size = ~mask + 1 (within phys addr bits).
              */
             uint64_t size = (~mtrr_state.var[i].mask & 0x000FFFFFFFFFFFFFF0ULL) + 1;
-            pr_info("MTRR: var[%u] base=0x%012llx size=0x%012llx type=%s\n",
+            pr_info("MTRR: var[%u] base=0x%012lx size=0x%012lx type=%s\n",
                     i, mtrr_state.var[i].base, size,
                     mtrr_type_name(mtrr_state.var[i].type));
         }
@@ -353,13 +353,13 @@ int mtrr_set_range(uint32_t index, phys_addr_t base, uint64_t size,
 
     /* Size must be power of 2 and at least 4KB */
     if (size < PAGE_SIZE || (size & (size - 1)) != 0) {
-        pr_err("MTRR: size 0x%llx is not a power of 2 >= 4KB\n", size);
+        pr_err("MTRR: size 0x%lx is not a power of 2 >= 4KB\n", size);
         return -EINVAL;
     }
 
     /* Base must be aligned to size */
     if (base & (size - 1)) {
-        pr_err("MTRR: base 0x%llx is not aligned to size 0x%llx\n",
+        pr_err("MTRR: base 0x%lx is not aligned to size 0x%lx\n",
                base, size);
         return -EINVAL;
     }
@@ -372,7 +372,7 @@ int mtrr_set_range(uint32_t index, phys_addr_t base, uint64_t size,
     var.type = type;
     var.valid = true;
 
-    pr_info("MTRR: setting var[%u]: base=0x%012llx mask=0x%012llx type=%s\n",
+    pr_info("MTRR: setting var[%u]: base=0x%012lx mask=0x%012lx type=%s\n",
             index, base, mask, mtrr_type_name(type));
 
     /* Critical section: disable interrupts and flush caches */
@@ -502,7 +502,7 @@ uint8_t mtrr_get_type(phys_addr_t addr)
                     result = MTRR_TYPE_WT;
                 } else if (var->type != result) {
                     /* Undefined overlap - default to UC */
-                    pr_warn("MTRR: undefined overlap at 0x%llx (type %u vs %u)\n",
+                    pr_warn("MTRR: undefined overlap at 0x%lx (type %u vs %u)\n",
                             addr, var->type, result);
                     result = MTRR_TYPE_UC;
                 }
@@ -652,7 +652,7 @@ void mtrr_dump(void)
         const mtrr_variable_t *var = &mtrr_state.var[i];
         if (var->valid) {
             uint64_t size = (~var->mask & 0x000FFFFFFFFFFFFFF0ULL) + 1;
-            pr_info("  var[%2u]: 0x%012llx - 0x%012llx  %s\n",
+            pr_info("  var[%2u]: 0x%012lx - 0x%012lx  %s\n",
                     i, var->base, var->base + size - 1,
                     mtrr_type_name(var->type));
         }

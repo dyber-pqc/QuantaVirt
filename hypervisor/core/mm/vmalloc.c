@@ -277,7 +277,7 @@ int vmalloc_init(virt_addr_t va_base, size_t va_size)
     g_vmalloc.lock = 0;
     g_vmalloc.initialized = true;
 
-    pr_info("vmalloc: initialized [0x%llx - 0x%llx] (%llu MB)",
+    pr_info("vmalloc: initialized [0x%lx - 0x%lx] (%lu MB)",
             va_base, va_base + va_size, va_size / (1024 * 1024));
     return 0;
 }
@@ -311,7 +311,7 @@ void *vmalloc(size_t size)
     va = find_free_va_range(aligned_size);
     if (!va) {
         vmalloc_unlock();
-        pr_err("vmalloc: no free virtual range for %llu bytes", size);
+        pr_err("vmalloc: no free virtual range for %lu bytes", size);
         return NULL;
     }
 
@@ -372,7 +372,7 @@ void *vmalloc(size_t size)
     g_vmalloc.used_bytes += aligned_size;
     vmalloc_unlock();
 
-    pr_debug("vmalloc: allocated %llu bytes at 0x%llx (%u pages)",
+    pr_debug("vmalloc: allocated %lu bytes at 0x%lx (%u pages)",
              size, va, nr_pages);
 
     return (void *)(uintptr_t)va;
@@ -481,7 +481,7 @@ void *vmap(phys_addr_t *pages, uint32_t nr_pages)
     g_vmalloc.used_bytes += size;
     vmalloc_unlock();
 
-    pr_debug("vmalloc: vmap %u pages at 0x%llx", nr_pages, va);
+    pr_debug("vmalloc: vmap %u pages at 0x%lx", nr_pages, va);
 
     return (void *)(uintptr_t)va;
 }

@@ -154,7 +154,7 @@ void pio_dispatch_destroy(pio_dispatch_t *pio)
         return;
     }
     
-    pr_info("pio: Destroyed (reads=%llu writes=%llu unhandled_r=%llu unhandled_w=%llu)\n",
+    pr_info("pio: Destroyed (reads=%lu writes=%lu unhandled_r=%lu unhandled_w=%lu)\n",
             pio->total_reads, pio->total_writes,
             pio->unhandled_reads, pio->unhandled_writes);
     
@@ -611,16 +611,16 @@ void pio_dump(pio_dispatch_t *pio)
     }
     
     pr_info("PIO Dispatch State:\n");
-    pr_info("  Total reads:     %llu\n", pio->total_reads);
-    pr_info("  Total writes:    %llu\n", pio->total_writes);
-    pr_info("  Unhandled reads: %llu\n", pio->unhandled_reads);
-    pr_info("  Unhandled writes:%llu\n", pio->unhandled_writes);
+    pr_info("  Total reads:     %lu\n", pio->total_reads);
+    pr_info("  Total writes:    %lu\n", pio->total_writes);
+    pr_info("  Unhandled reads: %lu\n", pio->unhandled_reads);
+    pr_info("  Unhandled writes:%lu\n", pio->unhandled_writes);
     pr_info("  Regions (%d):\n", pio->region_count);
     
     for (i = 0; i < pio->region_count; i++) {
         pio_region_t *r = &pio->regions[i];
         if (r->flags & PIO_REGION_ACTIVE) {
-            pr_info("    [%d] 0x%04x-0x%04x '%s' pri=%d r=%llu w=%llu\n",
+            pr_info("    [%d] 0x%04x-0x%04x '%s' pri=%d r=%lu w=%lu\n",
                     i, r->base, r->base + r->size - 1,
                     r->name ? r->name : "unnamed",
                     r->priority, r->read_count, r->write_count);

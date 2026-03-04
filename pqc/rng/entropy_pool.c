@@ -518,7 +518,7 @@ int entropy_collect_jitter(entropy_pool_t *pool, size_t iterations)
         
         /* Do some variable-time work */
         volatile uint64_t x = t1;
-        for (int j = 0; j < (t1 & 0x1F) + 1; j++) {
+        for (uint64_t j = 0; j < (t1 & 0x1F) + 1; j++) {
             x = x * 6364136223846793005ULL + 1442695040888963407ULL;
         }
         memory_barrier();

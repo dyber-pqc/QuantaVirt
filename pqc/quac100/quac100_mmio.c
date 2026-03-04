@@ -15,6 +15,8 @@
 #include <quantavirt/log.h>
 #include "quac100_core.h"
 
+#include <stdio.h>
+
 /* Register access validation */
 #define QUAC100_REG_MAX_OFFSET      0x0FFF  /* Maximum valid register offset */
 #define QUAC100_MMIO_TIMEOUT_US     1000000 /* Default poll timeout: 1 second */

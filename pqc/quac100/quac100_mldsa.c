@@ -14,6 +14,10 @@
 #include <pqc/mldsa.h>
 #include "quac100_core.h"
 
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
 /* quac100_submit_cmd is declared in quac100_core.h */
 
 /* Get variant-specific sizes */
