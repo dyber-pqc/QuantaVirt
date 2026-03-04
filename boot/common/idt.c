@@ -13,6 +13,7 @@
 #include <boot/string.h>
 #include <boot/cpu.h>
 #include <boot/memory.h>
+#include <boot/lapic.h>
 
 /* ===========================================================================
  * External Assembly Handlers
@@ -87,6 +88,9 @@ static idtr_t g_idtr;
 
 /* Registered interrupt handlers */
 static interrupt_handler_t g_handlers[IDT_ENTRIES];
+
+/* When true, use Local APIC EOI instead of PIC EOI */
+static bool g_use_apic;
 
 /* Kernel code segment selector (from GDT) */
 #define KERNEL_CS   0x08
@@ -529,16 +533,16 @@ void interrupt_handler(interrupt_frame_t *frame)
         g_handlers[vector](frame);
         return;
     }
-    
+
     /* No registered handler - use default behavior */
-    
+
     /* CPU Exceptions (0-31) */
     if (vector < 32) {
         /* This is an unhandled exception - panic */
-        kprintf("\n!!! EXCEPTION !!! Vector %u: %s\n", 
+        kprintf("\n!!! EXCEPTION !!! Vector %u: %s\n",
                 vector, exception_name(vector));
         dump_interrupt_frame(frame);
-        
+
         /* Halt the system */
         kprintf("\nSystem halted.\n");
         cpu_disable_interrupts();
@@ -546,36 +550,45 @@ void interrupt_handler(interrupt_frame_t *frame)
             cpu_halt();
         }
     }
-    
-    /* Hardware IRQs (32-47) */
-    if (vector >= IRQ_BASE && vector < IRQ_BASE + 16) {
-        uint8_t irq = vector - IRQ_BASE;
-        
-        /* Check for spurious IRQ7 or IRQ15 */
-        if (irq == 7) {
-            /* Check ISR bit for master PIC */
-            outb(PIC1_CMD, PIC_READ_ISR);
-            if (!(inb(PIC1_CMD) & 0x80)) {
-                /* Spurious IRQ7, ignore */
-                return;
+
+    /* Hardware IRQs (32-47+) */
+    if (vector >= IRQ_BASE) {
+        if (g_use_apic) {
+            /* APIC mode: send EOI to Local APIC */
+            lapic_eoi();
+        } else if (vector < IRQ_BASE + 16) {
+            uint8_t irq = vector - IRQ_BASE;
+
+            /* Check for spurious IRQ7 or IRQ15 (PIC only) */
+            if (irq == 7) {
+                outb(PIC1_CMD, PIC_READ_ISR);
+                if (!(inb(PIC1_CMD) & 0x80))
+                    return;
             }
-        }
-        if (irq == 15) {
-            /* Check ISR bit for slave PIC */
-            outb(PIC2_CMD, PIC_READ_ISR);
-            if (!(inb(PIC2_CMD) & 0x80)) {
-                /* Spurious IRQ15, only send EOI to master */
-                outb(PIC1_CMD, PIC_EOI);
-                return;
+            if (irq == 15) {
+                outb(PIC2_CMD, PIC_READ_ISR);
+                if (!(inb(PIC2_CMD) & 0x80)) {
+                    outb(PIC1_CMD, PIC_EOI);
+                    return;
+                }
             }
+
+            pic_send_eoi(irq);
         }
-        
-        /* Unhandled IRQ - just acknowledge and return */
-        pic_send_eoi(irq);
         return;
     }
-    
+
     /* Other vectors - ignore */
+}
+
+/* ===========================================================================
+ * APIC Mode Switch
+ * ===========================================================================
+ */
+
+void idt_set_use_apic(bool use_apic)
+{
+    g_use_apic = use_apic;
 }
 
 /* ===========================================================================

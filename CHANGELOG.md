@@ -5,6 +5,88 @@ All notable changes to QuantaVirt will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0.6] - 2026-03-04
+
+### Added — Virtual Device Emulation (Phases 1–5)
+
+#### Phase 1: PIO Dispatch Integration
+- Routed guest IN/OUT instructions through existing PIO dispatch framework (`devices/common/pio.c`)
+- Replaced hardcoded port switch in SVM (`vmexit.c`) and VMX (`vmx_guest_test.c`) exit handlers
+- Registered debug port 0xE9 and COM1 0x3F8 as PIO regions
+- New files: `boot/common/device_init.c`, `boot/include/boot/device_init.h`
+
+#### Phase 2: PCI Bus Emulation
+- Registered PCI host bridge with config space ports 0xCF8/0xCFC
+- Guest can enumerate PCI bus, reads 0xFFFFFFFF for empty slots
+- Added PCI discovery guest test (test 6) for both SVM and VMX
+
+#### Phase 3: VirtIO Console via PIO BARs
+- Registered virtio-console device at PCI bus 0, slot 1 (vendor 0x1AF4, device 0x1043)
+- PIO-based BAR access: BAR0 (common config) at 0xC000, BAR1 (ISR) at 0xC040, BAR2 (notify) at 0xC100, BAR3 (device config) at 0xD100
+- Guest discovers VirtIO device via PCI enumeration and reads VirtIO features
+
+#### Phase 4: MMIO Instruction Decode + EPT/NPT Dispatch
+- Minimal x86 instruction decoder for MMIO emulation (`boot/common/insn_decode.c`)
+- Supports MOV r/m, MOV moffs, MOV imm, MOVZX, MOVSX with REX/operand-size/address-size prefixes
+- EPT violation handler decodes faulting instruction, dispatches through `mmio_read()`/`mmio_write()`
+- NPT fault handler for SVM (MMIO test skipped when NPT unavailable on emulated CPU)
+- Fixed VMX segment limits for MMIO access: set G=1 (granularity) in access rights (0x8093) for big real mode
+- MMIO test reads magic value 0xCAFEBABE from registered region at 0x00A00000
+
+#### Phase 5: Interrupt Injection + End-to-End VirtIO
+- PIO-based interrupt injection: guest writes vector to port 0xE8, hypervisor injects on next VM entry
+- SVM injection via `vmcb->control.event_inj` with `SVM_EVTINJ_INTERRUPT()` macro
+- VMX injection via `VMCS_ENTRY_INTR_INFO` (0x4016) with `VMX_INTR_INFO_INTERRUPT()` macro
+- IRQ test guest: sets up IVT[0x30], STI, requests injection, ISR outputs 'I' via debug port
+- VirtIO init test guest: performs full status dance (Reset → ACKNOWLEDGE → DRIVER → FEATURES_OK → DRIVER_OK)
+
+### Test Results
+- **VMX (Intel Core Ultra 9 285 via KVM): 9/9 PASSED**
+  - Tests 1–6: Core virtualization
+  - Test 7: MMIO decode via EPT violations
+  - Test 8: Interrupt injection (vector 0x30)
+  - Test 9: VirtIO initialization status dance
+- **SVM (QEMU emulated): 8/9 PASSED, 1 SKIPPED**
+  - Tests 1–6: Core virtualization
+  - Test 7: MMIO decode — SKIPPED (NPT not available)
+  - Test 8: Interrupt injection
+  - Test 9: VirtIO initialization
+
+### New Files
+- `boot/common/device_init.c` — Device subsystem init, PCI/VirtIO wiring, guest test bytecodes
+- `boot/include/boot/device_init.h` — Device init API declarations
+- `boot/common/insn_decode.c` — x86 instruction decoder for MMIO emulation
+- `boot/include/boot/insn_decode.h` — Instruction decoder header
+
+### Modified Files
+- `boot/common/vmexit.c` — PIO dispatch, MMIO via NPT, pending IRQ injection, HLT handler
+- `boot/common/vmx_guest_test.c` — PIO dispatch, EPT violation MMIO, segment limits, tests 6–9
+- `boot/common/guest_test.c` — Segment limits for MMIO, SVM tests 6–9
+- `boot/common/kernel_main.c` — Added `device_init()` call after SMP init
+
+---
+
+## [1.0.0.5] - 2026-03-04
+
+### Added — Bare-Metal Kernel Boot (AMD SVM + Intel VMX)
+- CPU detection: vendor, family/model, feature flags (SVM/VMX/APIC/SSE/AVX)
+- TSS/GDT setup for long mode with proper 64-bit descriptors
+- IDT with 256 entries, exception handlers, debug port 0xE9 ISR dispatching
+- PIT timer at 100Hz with IRQ0 tick counting
+- ACPI table parsing (RSDP → RSDT → MADT) for APIC enumeration
+- Local APIC initialization with timer calibration
+- SMP boot via AP trampoline (real→protected→long mode), tested up to 4 CPUs
+- AMD SVM: VMCB setup, VMRUN/VMEXIT loop, nested page tables, 5 guest tests
+- Intel VMX: VMCS setup, VMLAUNCH/VMRESUME, EPT with identity mapping, 5 guest tests
+- Guest tests: debug I/O, port echo, CPUID interception, HLT, MSR read
+
+### Test Results
+- SVM: 5/5 guest tests PASSED (QEMU with `-cpu qemu64,+svm`)
+- VMX: 5/5 guest tests PASSED (KVM with `-cpu host -enable-kvm`)
+- SMP: 4 CPUs booted and confirmed via APIC IDs
+
+---
+
 ## [1.0.0.2] - 2026-03-04
 
 ### Build

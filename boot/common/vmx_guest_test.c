@@ -28,6 +28,16 @@
 #include <boot/idt.h>
 #include <boot/heap.h>
 #include <boot/mm.h>
+#include <boot/device_init.h>
+#include <boot/insn_decode.h>
+
+/* PIO dispatch (devices/common/pio.c) */
+extern uint32_t pio_read(void *pio, uint16_t port, int size);
+extern void pio_write(void *pio, uint16_t port, uint32_t val, int size);
+
+/* MMIO dispatch (devices/common/mmio.c) */
+extern uint64_t mmio_read(void *mmio, uint64_t addr, int size);
+extern void mmio_write(void *mmio, uint64_t addr, uint64_t val, int size);
 
 /* ===========================================================================
  * Provide missing extern functions required by vmcs.c
@@ -243,6 +253,99 @@ static const char *vmx_exit_name(uint32_t reason)
 }
 
 /**
+ * Get pointer to a VMX guest register by x86 encoding index.
+ * 0=RAX, 1=RCX, 2=RDX, 3=RBX, 4=RSP, 5=RBP, 6=RSI, 7=RDI, 8-15=R8-R15
+ */
+static uint64_t *vmx_get_reg(vmx_vcpu_t *vcpu, int reg_idx)
+{
+    switch (reg_idx) {
+    case 0:  return &vcpu->rax;
+    case 1:  return &vcpu->rcx;
+    case 2:  return &vcpu->rdx;
+    case 3:  return &vcpu->rbx;
+    case 4:  return &vcpu->_rsp_placeholder;
+    case 5:  return &vcpu->rbp;
+    case 6:  return &vcpu->rsi;
+    case 7:  return &vcpu->rdi;
+    case 8:  return &vcpu->r8;
+    case 9:  return &vcpu->r9;
+    case 10: return &vcpu->r10;
+    case 11: return &vcpu->r11;
+    case 12: return &vcpu->r12;
+    case 13: return &vcpu->r13;
+    case 14: return &vcpu->r14;
+    case 15: return &vcpu->r15;
+    default: return NULL;
+    }
+}
+
+/**
+ * Handle EPT violation as MMIO access.
+ * Decodes instruction at guest RIP, dispatches to MMIO framework.
+ */
+static int vmx_handle_ept_mmio(vmx_vcpu_t *vcpu, uint64_t gpa)
+{
+    uint64_t rip = vmread(VMCS_GUEST_RIP);
+    const uint8_t *insn = (const uint8_t *)(uintptr_t)rip;
+
+    /* Determine CPU mode from CS access rights */
+    int mode = INSN_MODE_16;
+    uint64_t cs_ar = vmread(VMCS_GUEST_CS_ACCESS_RIGHTS);
+    if (cs_ar & (1 << 13))        /* L bit — 64-bit */
+        mode = INSN_MODE_64;
+    else if (cs_ar & (1 << 14))   /* D/B bit — 32-bit */
+        mode = INSN_MODE_32;
+
+    insn_mmio_decode_t decode;
+    if (insn_decode_mmio(insn, 15, mode, &decode) != 0 || !decode.valid) {
+        kprintf("  [MMIO] Failed to decode instruction at RIP=0x%llx\n",
+                (unsigned long long)rip);
+        return VMX_TEST_ERROR;
+    }
+
+    kprintf("  [MMIO] %s size=%d reg=%d at GPA=0x%llx (insn_len=%d)\n",
+            decode.is_write ? "WRITE" : "READ",
+            decode.access_size, decode.reg_index,
+            (unsigned long long)gpa, decode.insn_len);
+
+    if (decode.is_write) {
+        uint64_t val = 0;
+        if (decode.reg_index >= 0) {
+            uint64_t *reg = vmx_get_reg(vcpu, decode.reg_index);
+            if (reg) {
+                uint64_t mask = (decode.access_size < 8)
+                    ? ((1ULL << (decode.access_size * 8)) - 1) : ~0ULL;
+                val = *reg & mask;
+            }
+        }
+        mmio_write(NULL, gpa, val, decode.access_size);
+    } else {
+        uint64_t val = mmio_read(NULL, gpa, decode.access_size);
+
+        if (decode.sign_extend && decode.access_size < 8) {
+            int shift = 64 - (decode.access_size * 8);
+            val = (uint64_t)((int64_t)(val << shift) >> shift);
+        }
+
+        uint64_t *reg = vmx_get_reg(vcpu, decode.reg_index);
+        if (reg) {
+            int write_size = decode.extend_size ? decode.extend_size : decode.access_size;
+            if (write_size >= 4) {
+                *reg = val & ((write_size >= 8) ? ~0ULL : 0xFFFFFFFFULL);
+            } else {
+                uint64_t mask = (1ULL << (write_size * 8)) - 1;
+                *reg = (*reg & ~mask) | (val & mask);
+            }
+        }
+    }
+
+    /* Advance RIP past the decoded instruction */
+    vmwrite(VMCS_GUEST_RIP, rip + decode.insn_len);
+
+    return VMX_TEST_CONTINUE;
+}
+
+/**
  * Advance guest RIP past current instruction (read from VMCS)
  */
 static void vmx_skip_instruction(void)
@@ -309,16 +412,26 @@ static int vmx_test_handle_exit(vmx_vcpu_t *vcpu)
 
         if (is_out) {
             kprintf("  [EXIT] OUT port=0x%x size=%u\n", port, size);
-            if (port == 0xE9) {
-                char ch = (char)(vcpu->rax & 0xFF);
-                kprintf("  [GUEST] '%c'\n", ch);
-            }
+            uint64_t mask = (size < 4) ? ((1ULL << (size * 8)) - 1) : 0xFFFFFFFF;
+            uint32_t value = (uint32_t)(vcpu->rax & mask);
+            pio_write(NULL, port, value, size);
         } else {
             kprintf("  [EXIT] IN port=0x%x size=%u\n", port, size);
-            vcpu->rax = 0xFF;
+            uint32_t value = pio_read(NULL, port, size);
+            uint64_t mask = (size < 4) ? ((1ULL << (size * 8)) - 1) : 0xFFFFFFFF;
+            vcpu->rax = (vcpu->rax & ~mask) | (value & mask);
         }
 
         vmx_skip_instruction();
+
+        /* Check if PIO handler requested an interrupt injection */
+        int pending_vec = device_get_pending_irq();
+        if (pending_vec >= 0) {
+            vmwrite(VMCS_ENTRY_INTR_INFO,
+                    VMX_INTR_INFO_INTERRUPT((uint8_t)pending_vec));
+            kprintf("  [IRQ] Injecting vector 0x%x\n", pending_vec);
+        }
+
         return VMX_TEST_CONTINUE;
     }
 
@@ -352,6 +465,15 @@ static int vmx_test_handle_exit(vmx_vcpu_t *vcpu)
         kprintf("  [EXIT] External interrupt at RIP=0x%llx\n",
                 (unsigned long long)vmread(VMCS_GUEST_RIP));
         return VMX_TEST_CONTINUE;
+    }
+
+    case VMX_EXIT_EPT_VIOLATION: {
+        /* EPT violation — try MMIO dispatch */
+        uint64_t gpa = vmread(VMCS_GUEST_PHYS_ADDR);
+        kprintf("  [EXIT] EPT violation at GPA=0x%llx RIP=0x%llx\n",
+                (unsigned long long)gpa,
+                (unsigned long long)vmread(VMCS_GUEST_RIP));
+        return vmx_handle_ept_mmio(vcpu, gpa);
     }
 
     default:
@@ -793,6 +915,162 @@ static int vmx_test_loop(void)
     return passed ? 0 : -1;
 }
 
+static int vmx_test_pci_discovery(void)
+{
+    kprintf("\n========================================\n");
+    kprintf(" VMX Test 6: PCI Discovery Guest\n");
+    kprintf("========================================\n");
+
+    const uint8_t *code;
+    size_t code_size;
+    device_get_pci_test_guest(&code, &code_size);
+
+    vmx_vcpu_t *vcpu = vmx_vcpu_create();
+    if (!vcpu) {
+        kprintf("FAILED: Could not create vCPU\n");
+        return -1;
+    }
+
+    if (vmx_vmcs_init(vcpu) != 0) {
+        kprintf("FAILED: VMCS init failed\n");
+        vmx_vcpu_destroy(vcpu);
+        return -1;
+    }
+
+    int result = vmx_run_guest(vcpu, code, code_size, 50);
+
+    bool passed = (result == VMX_TEST_HALT);
+    kprintf("Test 6 %s: PCI discovery guest %s\n",
+            passed ? "PASSED" : "FAILED",
+            passed ? "completed" : "failed");
+
+    vmx_vcpu_destroy(vcpu);
+    return passed ? 0 : -1;
+}
+
+static int vmx_test_mmio_decode(void)
+{
+    kprintf("\n========================================\n");
+    kprintf(" VMX Test 7: MMIO Decode Guest\n");
+    kprintf("========================================\n");
+
+    const uint8_t *code;
+    size_t code_size;
+    device_get_mmio_test_guest(&code, &code_size);
+
+    vmx_vcpu_t *vcpu = vmx_vcpu_create();
+    if (!vcpu) {
+        kprintf("FAILED: Could not create vCPU\n");
+        return -1;
+    }
+
+    if (vmx_vmcs_init(vcpu) != 0) {
+        kprintf("FAILED: VMCS init failed\n");
+        vmx_vcpu_destroy(vcpu);
+        return -1;
+    }
+
+    /* Override segment limits to 4GB ("big real mode") so the guest can
+     * address 0x00A00000 without a #GP.  EPT only maps first 8MB,
+     * so the access triggers an EPT violation → MMIO decode.
+     * Must set G=1 (bit 15) in access rights: VMX requires bits 31:20
+     * of limit to be 0 when G=0.  With G=1, bits 11:0 must be 0xFFF. */
+    vmwrite(VMCS_GUEST_DS_LIMIT, 0xFFFFFFFF);
+    vmwrite(VMCS_GUEST_DS_ACCESS_RIGHTS, 0x8093);  /* G=1, D=0, P=1, DPL=0, S=1, Type=3 */
+    vmwrite(VMCS_GUEST_ES_LIMIT, 0xFFFFFFFF);
+    vmwrite(VMCS_GUEST_ES_ACCESS_RIGHTS, 0x8093);
+    vmwrite(VMCS_GUEST_SS_LIMIT, 0xFFFFFFFF);
+    vmwrite(VMCS_GUEST_SS_ACCESS_RIGHTS, 0x8093);
+    vmwrite(VMCS_GUEST_FS_LIMIT, 0xFFFFFFFF);
+    vmwrite(VMCS_GUEST_FS_ACCESS_RIGHTS, 0x8093);
+    vmwrite(VMCS_GUEST_GS_LIMIT, 0xFFFFFFFF);
+    vmwrite(VMCS_GUEST_GS_ACCESS_RIGHTS, 0x8093);
+
+    int result = vmx_run_guest(vcpu, code, code_size, 50);
+
+    bool passed = (result == VMX_TEST_HALT);
+    kprintf("Test 7 %s: MMIO decode guest %s\n",
+            passed ? "PASSED" : "FAILED",
+            passed ? "completed" : "failed");
+
+    vmx_vcpu_destroy(vcpu);
+    return passed ? 0 : -1;
+}
+
+/* ===========================================================================
+ * Test 8: Interrupt Injection
+ * ===========================================================================
+ */
+static int vmx_test_irq_injection(void)
+{
+    kprintf("\n========================================\n");
+    kprintf(" VMX Test 8: Interrupt Injection\n");
+    kprintf("========================================\n");
+
+    const uint8_t *code;
+    size_t code_size;
+    device_get_irq_test_guest(&code, &code_size);
+
+    vmx_vcpu_t *vcpu = vmx_vcpu_create();
+    if (!vcpu) {
+        kprintf("FAILED: Could not create vCPU\n");
+        return -1;
+    }
+
+    if (vmx_vmcs_init(vcpu) != 0) {
+        kprintf("FAILED: VMCS init failed\n");
+        vmx_vcpu_destroy(vcpu);
+        return -1;
+    }
+
+    int result = vmx_run_guest(vcpu, code, code_size, 30);
+
+    bool passed = (result == VMX_TEST_HALT);
+    kprintf("Test 8 %s: Interrupt injection %s\n",
+            passed ? "PASSED" : "FAILED",
+            passed ? "completed" : "failed");
+
+    vmx_vcpu_destroy(vcpu);
+    return passed ? 0 : -1;
+}
+
+/* ===========================================================================
+ * Test 9: VirtIO Initialization Dance
+ * ===========================================================================
+ */
+static int vmx_test_virtio_init(void)
+{
+    kprintf("\n========================================\n");
+    kprintf(" VMX Test 9: VirtIO Init Dance\n");
+    kprintf("========================================\n");
+
+    const uint8_t *code;
+    size_t code_size;
+    device_get_virtio_init_test_guest(&code, &code_size);
+
+    vmx_vcpu_t *vcpu = vmx_vcpu_create();
+    if (!vcpu) {
+        kprintf("FAILED: Could not create vCPU\n");
+        return -1;
+    }
+
+    if (vmx_vmcs_init(vcpu) != 0) {
+        kprintf("FAILED: VMCS init failed\n");
+        vmx_vcpu_destroy(vcpu);
+        return -1;
+    }
+
+    int result = vmx_run_guest(vcpu, code, code_size, 50);
+
+    bool passed = (result == VMX_TEST_HALT);
+    kprintf("Test 9 %s: VirtIO init %s\n",
+            passed ? "PASSED" : "FAILED",
+            passed ? "completed" : "failed");
+
+    vmx_vcpu_destroy(vcpu);
+    return passed ? 0 : -1;
+}
+
 /* ===========================================================================
  * Public API
  * ===========================================================================
@@ -842,6 +1120,10 @@ int vmx_run_guest_tests(void)
     if (vmx_test_vmcall() != 0) failures++;
     if (vmx_test_io() != 0) failures++;
     if (vmx_test_loop() != 0) failures++;
+    if (vmx_test_pci_discovery() != 0) failures++;
+    if (vmx_test_mmio_decode() != 0) failures++;
+    if (vmx_test_irq_injection() != 0) failures++;
+    if (vmx_test_virtio_init() != 0) failures++;
 
     /* Summary */
     kprintf("\n");

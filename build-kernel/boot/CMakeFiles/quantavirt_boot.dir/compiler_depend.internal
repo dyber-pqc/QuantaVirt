@@ -23,9 +23,23 @@ boot/CMakeFiles/quantavirt_boot.dir/common/cpu.c.o
  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h
  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
 
+boot/CMakeFiles/quantavirt_boot.dir/common/device_init.c.o
+ /mnt/h/quantavirt-main/boot/common/device_init.c
+ /mnt/h/quantavirt-main/boot/include/boot/device_init.h
+ /mnt/h/quantavirt-main/boot/include/boot/memory.h
+ /mnt/h/quantavirt-main/boot/include/boot/print.h
+ /mnt/h/quantavirt-main/boot/include/boot/types.h
+ /mnt/h/quantavirt-main/hypervisor/include/quantavirt/pci.h
+ /mnt/h/quantavirt-main/hypervisor/include/quantavirt/types.h
+ /mnt/h/quantavirt-main/hypervisor/include/quantavirt/virtio.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
+
 boot/CMakeFiles/quantavirt_boot.dir/common/guest_test.c.o
  /mnt/h/quantavirt-main/boot/common/guest_test.c
  /mnt/h/quantavirt-main/boot/include/boot/cpu.h
+ /mnt/h/quantavirt-main/boot/include/boot/device_init.h
  /mnt/h/quantavirt-main/boot/include/boot/memory.h
  /mnt/h/quantavirt-main/boot/include/boot/multiboot2.h
  /mnt/h/quantavirt-main/boot/include/boot/page_alloc.h
@@ -53,9 +67,27 @@ boot/CMakeFiles/quantavirt_boot.dir/common/idt.c.o
  /mnt/h/quantavirt-main/boot/common/idt.c
  /mnt/h/quantavirt-main/boot/include/boot/cpu.h
  /mnt/h/quantavirt-main/boot/include/boot/idt.h
+ /mnt/h/quantavirt-main/boot/include/boot/lapic.h
  /mnt/h/quantavirt-main/boot/include/boot/memory.h
  /mnt/h/quantavirt-main/boot/include/boot/print.h
  /mnt/h/quantavirt-main/boot/include/boot/string.h
+ /mnt/h/quantavirt-main/boot/include/boot/types.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
+
+boot/CMakeFiles/quantavirt_boot.dir/common/insn_decode.c.o
+ /mnt/h/quantavirt-main/boot/common/insn_decode.c
+ /mnt/h/quantavirt-main/boot/include/boot/insn_decode.h
+ /mnt/h/quantavirt-main/boot/include/boot/types.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
+
+boot/CMakeFiles/quantavirt_boot.dir/common/ioapic.c.o
+ /mnt/h/quantavirt-main/boot/common/ioapic.c
+ /mnt/h/quantavirt-main/boot/include/boot/ioapic.h
+ /mnt/h/quantavirt-main/boot/include/boot/print.h
  /mnt/h/quantavirt-main/boot/include/boot/types.h
  /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h
  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h
@@ -65,9 +97,12 @@ boot/CMakeFiles/quantavirt_boot.dir/common/kernel_main.c.o
  /mnt/h/quantavirt-main/boot/common/kernel_main.c
  /mnt/h/quantavirt-main/boot/include/boot/acpi.h
  /mnt/h/quantavirt-main/boot/include/boot/cpu.h
+ /mnt/h/quantavirt-main/boot/include/boot/device_init.h
  /mnt/h/quantavirt-main/boot/include/boot/guest_test.h
  /mnt/h/quantavirt-main/boot/include/boot/heap.h
  /mnt/h/quantavirt-main/boot/include/boot/idt.h
+ /mnt/h/quantavirt-main/boot/include/boot/ioapic.h
+ /mnt/h/quantavirt-main/boot/include/boot/lapic.h
  /mnt/h/quantavirt-main/boot/include/boot/memory.h
  /mnt/h/quantavirt-main/boot/include/boot/multiboot2.h
  /mnt/h/quantavirt-main/boot/include/boot/page_alloc.h
@@ -78,6 +113,16 @@ boot/CMakeFiles/quantavirt_boot.dir/common/kernel_main.c.o
  /mnt/h/quantavirt-main/boot/include/boot/tss.h
  /mnt/h/quantavirt-main/boot/include/boot/types.h
  /mnt/h/quantavirt-main/hypervisor/include/quantavirt/types.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
+
+boot/CMakeFiles/quantavirt_boot.dir/common/lapic.c.o
+ /mnt/h/quantavirt-main/boot/common/lapic.c
+ /mnt/h/quantavirt-main/boot/include/boot/idt.h
+ /mnt/h/quantavirt-main/boot/include/boot/lapic.h
+ /mnt/h/quantavirt-main/boot/include/boot/print.h
+ /mnt/h/quantavirt-main/boot/include/boot/types.h
  /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h
  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h
  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
@@ -198,12 +243,34 @@ boot/CMakeFiles/quantavirt_boot.dir/common/tss.c.o
 boot/CMakeFiles/quantavirt_boot.dir/common/vmexit.c.o
  /mnt/h/quantavirt-main/boot/common/vmexit.c
  /mnt/h/quantavirt-main/boot/include/boot/cpu.h
+ /mnt/h/quantavirt-main/boot/include/boot/device_init.h
+ /mnt/h/quantavirt-main/boot/include/boot/insn_decode.h
  /mnt/h/quantavirt-main/boot/include/boot/memory.h
  /mnt/h/quantavirt-main/boot/include/boot/npt.h
  /mnt/h/quantavirt-main/boot/include/boot/print.h
  /mnt/h/quantavirt-main/boot/include/boot/svm.h
  /mnt/h/quantavirt-main/boot/include/boot/types.h
  /mnt/h/quantavirt-main/boot/include/boot/vmexit.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
+
+boot/CMakeFiles/quantavirt_boot.dir/common/vmx_guest_test.c.o
+ /mnt/h/quantavirt-main/boot/common/vmx_guest_test.c
+ /mnt/h/quantavirt-main/boot/include/boot/cpu.h
+ /mnt/h/quantavirt-main/boot/include/boot/device_init.h
+ /mnt/h/quantavirt-main/boot/include/boot/gdt.h
+ /mnt/h/quantavirt-main/boot/include/boot/heap.h
+ /mnt/h/quantavirt-main/boot/include/boot/idt.h
+ /mnt/h/quantavirt-main/boot/include/boot/insn_decode.h
+ /mnt/h/quantavirt-main/boot/include/boot/memory.h
+ /mnt/h/quantavirt-main/boot/include/boot/mm.h
+ /mnt/h/quantavirt-main/boot/include/boot/multiboot2.h
+ /mnt/h/quantavirt-main/boot/include/boot/page_alloc.h
+ /mnt/h/quantavirt-main/boot/include/boot/print.h
+ /mnt/h/quantavirt-main/boot/include/boot/tss.h
+ /mnt/h/quantavirt-main/boot/include/boot/types.h
+ /mnt/h/quantavirt-main/boot/include/boot/vmx.h
  /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h
  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h
  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h

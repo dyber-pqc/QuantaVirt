@@ -17,6 +17,7 @@
 #include <boot/print.h>
 #include <boot/memory.h>
 #include <boot/page_alloc.h>
+#include <boot/device_init.h>
 
 /* ===========================================================================
  * Guest Code Definitions
@@ -406,6 +407,184 @@ int svm_test_loop_guest(void)
 }
 
 /**
+ * Test 6: PCI discovery guest
+ * Guest enumerates PCI bus, finds VirtIO device, reads BAR0,
+ * reads VirtIO common config num_queues field.
+ * Expected debug output: 'P' (PCI found) then 'V' (VirtIO OK)
+ */
+int svm_test_pci_discovery(void)
+{
+    kprintf("\n========================================\n");
+    kprintf(" SVM Test 6: PCI Discovery Guest\n");
+    kprintf("========================================\n");
+
+    const uint8_t *code;
+    size_t code_size;
+    device_get_pci_test_guest(&code, &code_size);
+
+    /* Create vCPU */
+    svm_vcpu_t *vcpu = svm_vcpu_create();
+    if (!vcpu) {
+        kprintf("FAILED: Could not create vCPU\n");
+        return -1;
+    }
+
+    /* Initialize VMCB */
+    svm_vmcb_init(vcpu);
+
+    /* Load guest code */
+    load_guest_code(vcpu, code, code_size);
+
+    /* Run guest */
+    vmexit_result_t result = run_guest_loop(vcpu, 50);
+
+    /* Verify: should halt (after printing 'P' and 'V') */
+    bool passed = (result == VMEXIT_HALT);
+    kprintf("Test 6 %s: PCI discovery guest %s\n",
+            passed ? "PASSED" : "FAILED",
+            passed ? "completed" : "failed");
+
+    /* Cleanup */
+    svm_vcpu_destroy(vcpu);
+
+    return passed ? 0 : -1;
+}
+
+/**
+ * Test 7: MMIO decode guest (requires NPT)
+ * Guest reads from MMIO region at 0x00A00000, verifies magic value.
+ * This test creates an NPT-enabled vCPU so the MMIO access triggers
+ * an NPT fault → instruction decode → MMIO dispatch.
+ * Expected debug output: 'M' (MMIO read OK)
+ */
+int svm_test_mmio_decode(void)
+{
+    extern svm_vcpu_t *svm_vcpu_create_with_npt(uint32_t guest_mem_kb);
+
+    kprintf("\n========================================\n");
+    kprintf(" SVM Test 7: MMIO Decode Guest\n");
+    kprintf("========================================\n");
+
+    const uint8_t *code;
+    size_t code_size;
+    device_get_mmio_test_guest(&code, &code_size);
+
+    /* Create vCPU with NPT (8MB guest memory).
+     * MMIO test address 0x00A00000 (10MB) is outside mapped range,
+     * so accessing it causes an NPT fault → MMIO decode. */
+    svm_vcpu_t *vcpu = svm_vcpu_create_with_npt(8192);
+    if (!vcpu) {
+        kprintf("FAILED: Could not create NPT vCPU\n");
+        return -1;
+    }
+
+    if (!vcpu->use_npt) {
+        kprintf("SKIPPED: NPT not available on this CPU\n");
+        svm_vcpu_destroy(vcpu);
+        return 0;  /* Not a failure — just not testable */
+    }
+
+    /* Initialize VMCB for real mode */
+    svm_vmcb_init(vcpu);
+
+    /* Override segment limits to 4GB ("big real mode") so the guest can
+     * address 0x00A00000 without a #GP.  NPT maps first 8MB only,
+     * so the access triggers an NPT fault → MMIO decode. */
+    vcpu->vmcb->state.ds.limit = 0xFFFFFFFF;
+    vcpu->vmcb->state.es.limit = 0xFFFFFFFF;
+    vcpu->vmcb->state.ss.limit = 0xFFFFFFFF;
+    vcpu->vmcb->state.fs.limit = 0xFFFFFFFF;
+    vcpu->vmcb->state.gs.limit = 0xFFFFFFFF;
+
+    /* Load guest code */
+    load_guest_code(vcpu, code, code_size);
+
+    /* Run guest (allow more exits for NPT faults) */
+    vmexit_result_t result = run_guest_loop(vcpu, 50);
+
+    bool passed = (result == VMEXIT_HALT);
+    kprintf("Test 7 %s: MMIO decode guest %s\n",
+            passed ? "PASSED" : "FAILED",
+            passed ? "completed" : "failed");
+
+    svm_vcpu_destroy(vcpu);
+    return passed ? 0 : -1;
+}
+
+/**
+ * Test 8: Interrupt injection
+ * Guest sets up IVT[0x30], writes to port 0xE8 to request injection.
+ * Hypervisor injects INT 0x30 on next VM entry.
+ * ISR outputs 'I' via debug port, IRETs back to HLT.
+ * Expected debug output: 'I'
+ */
+int svm_test_irq_injection(void)
+{
+    kprintf("\n========================================\n");
+    kprintf(" SVM Test 8: Interrupt Injection\n");
+    kprintf("========================================\n");
+
+    const uint8_t *code;
+    size_t code_size;
+    device_get_irq_test_guest(&code, &code_size);
+
+    svm_vcpu_t *vcpu = svm_vcpu_create();
+    if (!vcpu) {
+        kprintf("FAILED: Could not create vCPU\n");
+        return -1;
+    }
+
+    svm_vmcb_init(vcpu);
+    load_guest_code(vcpu, code, code_size);
+
+    vmexit_result_t result = run_guest_loop(vcpu, 30);
+
+    bool passed = (result == VMEXIT_HALT);
+    kprintf("Test 8 %s: Interrupt injection %s\n",
+            passed ? "PASSED" : "FAILED",
+            passed ? "completed" : "failed");
+
+    svm_vcpu_destroy(vcpu);
+    return passed ? 0 : -1;
+}
+
+/**
+ * Test 9: VirtIO initialization dance
+ * Guest performs VirtIO status register sequence:
+ *   Reset → ACKNOWLEDGE → DRIVER → FEATURES_OK → DRIVER_OK
+ * Expected debug output: 'D' (DRIVER_OK reached)
+ */
+int svm_test_virtio_init(void)
+{
+    kprintf("\n========================================\n");
+    kprintf(" SVM Test 9: VirtIO Init Dance\n");
+    kprintf("========================================\n");
+
+    const uint8_t *code;
+    size_t code_size;
+    device_get_virtio_init_test_guest(&code, &code_size);
+
+    svm_vcpu_t *vcpu = svm_vcpu_create();
+    if (!vcpu) {
+        kprintf("FAILED: Could not create vCPU\n");
+        return -1;
+    }
+
+    svm_vmcb_init(vcpu);
+    load_guest_code(vcpu, code, code_size);
+
+    vmexit_result_t result = run_guest_loop(vcpu, 50);
+
+    bool passed = (result == VMEXIT_HALT);
+    kprintf("Test 9 %s: VirtIO init %s\n",
+            passed ? "PASSED" : "FAILED",
+            passed ? "completed" : "failed");
+
+    svm_vcpu_destroy(vcpu);
+    return passed ? 0 : -1;
+}
+
+/**
  * Run all SVM guest tests
  */
 int svm_run_guest_tests(void)
@@ -432,7 +611,11 @@ int svm_run_guest_tests(void)
     if (svm_test_vmmcall_guest() != 0) failures++;
     if (svm_test_io_guest() != 0) failures++;
     if (svm_test_loop_guest() != 0) failures++;
-    
+    if (svm_test_pci_discovery() != 0) failures++;
+    if (svm_test_mmio_decode() != 0) failures++;
+    if (svm_test_irq_injection() != 0) failures++;
+    if (svm_test_virtio_init() != 0) failures++;
+
     /* Summary */
     kprintf("\n");
     kprintf("╔══════════════════════════════════════════════════════════════╗\n");

@@ -22,6 +22,9 @@
 #include <boot/acpi.h>
 #include <boot/svm.h>
 #include <boot/guest_test.h>
+#include <boot/lapic.h>
+#include <boot/ioapic.h>
+#include <boot/device_init.h>
 #include <quantavirt/types.h>
 
 #ifndef QUANTAVIRT_VERSION
@@ -1348,6 +1351,81 @@ void kernel_main(uint32_t magic, void *mbi)
             test_acpi();
         }
         
+        /* Initialize APIC interrupt routing (replaces legacy 8259 PIC) */
+        {
+            const acpi_info_t *acpi = acpi_get_info();
+            if (acpi && acpi->ioapic_count > 0) {
+                kprintf("\n=== Initializing APIC ===\n");
+
+                /* Initialize Local APIC on BSP */
+                uint64_t lapic_addr = acpi->local_apic_addr;
+                if (lapic_addr == 0)
+                    lapic_addr = 0xFEE00000;
+                ret = lapic_init(lapic_addr);
+                if (ret == 0) {
+                    /* Initialize each I/O APIC from ACPI MADT */
+                    for (uint32_t i = 0; i < acpi->ioapic_count; i++) {
+                        boot_ioapic_init(
+                            (uint8_t)acpi->ioapics[i].id,
+                            acpi->ioapics[i].address,
+                            acpi->ioapics[i].gsi_base);
+                    }
+
+                    /* Route timer: IRQ0 may be overridden to a different GSI.
+                     * QEMU overrides ISA IRQ0 -> GSI 2 (standard override). */
+                    uint16_t timer_flags = 0;
+                    uint32_t timer_gsi = acpi_get_gsi_for_irq(0, &timer_flags);
+                    bool timer_level = (timer_flags & 0x0C) == 0x0C;
+                    bool timer_low   = (timer_flags & 0x03) == 0x03;
+                    boot_ioapic_set_irq(timer_gsi, IRQ0,
+                                        lapic_get_id(),
+                                        timer_level, timer_low);
+
+                    /* Route keyboard: ISA IRQ1 -> GSI 1 (usually no override) */
+                    uint16_t kbd_flags = 0;
+                    uint32_t kbd_gsi = acpi_get_gsi_for_irq(1, &kbd_flags);
+                    bool kbd_level = (kbd_flags & 0x0C) == 0x0C;
+                    bool kbd_low   = (kbd_flags & 0x03) == 0x03;
+                    boot_ioapic_set_irq(kbd_gsi, IRQ1,
+                                        lapic_get_id(),
+                                        kbd_level, kbd_low);
+
+                    /* Disable legacy 8259 PIC and switch IDT to APIC EOI */
+                    pic_disable();
+                    idt_set_use_apic(true);
+
+                    kprintf("[APIC] Switched to I/O APIC interrupt routing\n");
+                }
+            } else {
+                kprintf("[APIC] No I/O APIC found, keeping legacy PIC\n");
+            }
+        }
+
+        /* Initialize SMP (boot Application Processors) */
+        {
+            const acpi_info_t *smp_acpi = acpi_get_info();
+            if (lapic_is_initialized() && smp_acpi && smp_acpi->madt_addr) {
+                extern int smp_init(uint64_t madt_addr);
+                extern uint32_t smp_get_nr_cpus(void);
+                extern uint32_t smp_get_nr_online(void);
+
+                kprintf("\n=== Initializing SMP ===\n");
+                ret = smp_init(smp_acpi->madt_addr);
+                if (ret == 0) {
+                    kprintf("[SMP] %u CPUs online out of %u present\n",
+                            smp_get_nr_online(), smp_get_nr_cpus());
+                } else {
+                    kprintf("[SMP] Initialization failed (ret=%d), continuing single-core\n", ret);
+                }
+            }
+        }
+
+        /* Initialize device emulation subsystem (PIO/MMIO dispatch) */
+        ret = device_init();
+        if (ret != 0) {
+            kprintf("[DEVICE] Warning: device init failed (ret=%d)\n", ret);
+        }
+
         /* Initialize SVM if running on AMD CPU with SVM support */
         if (cpu_has_svm()) {
             ret = init_svm_subsystem();
@@ -1368,8 +1446,21 @@ void kernel_main(uint32_t magic, void *mbi)
                 kprintf("         Cannot run hypervisor on this system.\n");
             }
         } else if (cpu_has_vmx()) {
-            kprintf("\nINFO: Intel VMX detected but not yet implemented.\n");
-            kprintf("      SVM (AMD-V) implementation complete.\n");
+            extern int init_vmx_subsystem(void);
+            extern int vmx_run_guest_tests(void);
+
+            ret = init_vmx_subsystem();
+            if (ret == 0) {
+                kprintf("\n=== Running VMX Guest Execution Tests ===\n");
+                int guest_failures = vmx_run_guest_tests();
+                if (guest_failures == 0) {
+                    kprintf("All guest execution tests passed!\n");
+                } else {
+                    kprintf("WARNING: %d guest test(s) failed!\n", guest_failures);
+                }
+            } else {
+                kprintf("\nWARNING: VMX initialization failed!\n");
+            }
         } else {
             kprintf("\nWARNING: No hardware virtualization support detected!\n");
             kprintf("         Enable VT-x or AMD-V in BIOS.\n");
@@ -1427,13 +1518,36 @@ void kernel_main(uint32_t magic, void *mbi)
     
     kprintf("  Interrupt Handling:\n");
     kprintf("    - IDT:              OK (256 entries)\n");
-    kprintf("    - PIC:              OK (remapped to 32-47)\n");
+    if (lapic_is_initialized()) {
+        kprintf("    - Local APIC:       OK (ID %u)\n", lapic_get_id());
+        kprintf("    - I/O APIC:         OK (%u instance%s)\n",
+                boot_ioapic_get_count(),
+                boot_ioapic_get_count() != 1 ? "s" : "");
+        kprintf("    - Legacy PIC:       DISABLED\n");
+    } else {
+        kprintf("    - PIC:              OK (remapped to 32-47)\n");
+    }
     kprintf("    - IST support:      OK (DF/MCE/NMI)\n");
     kprintf("  Timer:\n");
     kprintf("    - PIT:              OK (%u Hz)\n", pit_get_frequency());
     kprintf("    - Total ticks:      %lu\n", pit_get_ticks());
     kprintf("    - Uptime:           %lu ms\n", pit_get_time_ms());
-    
+
+    /* SMP status */
+    {
+        extern uint32_t smp_get_nr_cpus(void);
+        extern uint32_t smp_get_nr_online(void);
+        uint32_t nr_cpus = smp_get_nr_cpus();
+        uint32_t nr_online = smp_get_nr_online();
+        kprintf("  SMP:\n");
+        if (nr_cpus > 0) {
+            kprintf("    - CPUs present:     %u\n", nr_cpus);
+            kprintf("    - CPUs online:      %u\n", nr_online);
+        } else {
+            kprintf("    - Status:           Single CPU\n");
+        }
+    }
+
     /* ACPI status */
     kprintf("  ACPI:\n");
     const acpi_info_t *acpi_info = acpi_get_info();
@@ -1467,13 +1581,25 @@ void kernel_main(uint32_t magic, void *mbi)
             kprintf("    - ASID count:       %u\n", svm_state->nasid);
         }
     } else if (cpu_has_vmx()) {
-        kprintf("    - Intel VMX:        DETECTED (not implemented)\n");
+        extern bool vmx_is_enabled(void);
+        if (vmx_is_enabled()) {
+            kprintf("    - Intel VMX:        ENABLED\n");
+        } else {
+            kprintf("    - Intel VMX:        DETECTED (init failed)\n");
+        }
     } else {
         kprintf("    - Status:           NOT AVAILABLE\n");
     }
     
     if (g_svm_initialized) {
         kprintf("\nHypervisor core: AMD SVM implementation complete!\n");
+    } else if (cpu_has_vmx()) {
+        extern bool vmx_is_enabled(void);
+        if (vmx_is_enabled()) {
+            kprintf("\nHypervisor core: Intel VMX implementation complete!\n");
+        } else {
+            kprintf("\nHypervisor core not yet available on this platform.\n");
+        }
     } else {
         kprintf("\nHypervisor core not yet available on this platform.\n");
     }

@@ -222,12 +222,12 @@ security/clean: security/CMakeFiles/quantavirt_security.dir/clean
 boot/CMakeFiles/quantavirt_boot.dir/all:
 	$(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/depend
 	$(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/build
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=3,4,5,6,7,8,9,10,11 "Built target quantavirt_boot"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=3,4,5,6,7,8,9,10,11,12 "Built target quantavirt_boot"
 .PHONY : boot/CMakeFiles/quantavirt_boot.dir/all
 
 # Build rule for subdir invocation for target.
 boot/CMakeFiles/quantavirt_boot.dir/rule: cmake_check_build_system
-	$(CMAKE_COMMAND) -E cmake_progress_start /mnt/h/quantavirt-main/build-kernel/CMakeFiles 9
+	$(CMAKE_COMMAND) -E cmake_progress_start /mnt/h/quantavirt-main/build-kernel/CMakeFiles 10
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 boot/CMakeFiles/quantavirt_boot.dir/all
 	$(CMAKE_COMMAND) -E cmake_progress_start /mnt/h/quantavirt-main/build-kernel/CMakeFiles 0
 .PHONY : boot/CMakeFiles/quantavirt_boot.dir/rule
@@ -248,12 +248,12 @@ boot/CMakeFiles/quantavirt_boot.dir/clean:
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/all:
 	$(MAKE) $(MAKESILENT) -f hypervisor/CMakeFiles/quantavirt_hypervisor.dir/build.make hypervisor/CMakeFiles/quantavirt_hypervisor.dir/depend
 	$(MAKE) $(MAKESILENT) -f hypervisor/CMakeFiles/quantavirt_hypervisor.dir/build.make hypervisor/CMakeFiles/quantavirt_hypervisor.dir/build
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67 "Built target quantavirt_hypervisor"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67 "Built target quantavirt_hypervisor"
 .PHONY : hypervisor/CMakeFiles/quantavirt_hypervisor.dir/all
 
 # Build rule for subdir invocation for target.
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/rule: cmake_check_build_system
-	$(CMAKE_COMMAND) -E cmake_progress_start /mnt/h/quantavirt-main/build-kernel/CMakeFiles 35
+	$(CMAKE_COMMAND) -E cmake_progress_start /mnt/h/quantavirt-main/build-kernel/CMakeFiles 34
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/all
 	$(CMAKE_COMMAND) -E cmake_progress_start /mnt/h/quantavirt-main/build-kernel/CMakeFiles 0
 .PHONY : hypervisor/CMakeFiles/quantavirt_hypervisor.dir/rule
@@ -300,7 +300,7 @@ pqc/CMakeFiles/quantavirt_pqc.dir/clean:
 devices/CMakeFiles/quantavirt_devices.dir/all:
 	$(MAKE) $(MAKESILENT) -f devices/CMakeFiles/quantavirt_devices.dir/build.make devices/CMakeFiles/quantavirt_devices.dir/depend
 	$(MAKE) $(MAKESILENT) -f devices/CMakeFiles/quantavirt_devices.dir/build.make devices/CMakeFiles/quantavirt_devices.dir/build
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32 "Built target quantavirt_devices"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33 "Built target quantavirt_devices"
 .PHONY : devices/CMakeFiles/quantavirt_devices.dir/all
 
 # Build rule for subdir invocation for target.

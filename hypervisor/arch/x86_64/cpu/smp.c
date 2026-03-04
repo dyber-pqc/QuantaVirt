@@ -433,42 +433,46 @@ static int smp_parse_madt(phys_addr_t madt_addr)
  *   9. Set up a stack and call the C entry point
  */
 
+/* Trampoline symbols from trampoline.asm */
+extern uint8_t ap_trampoline_start[];
+extern uint8_t ap_trampoline_end[];
+extern uint32_t ap_page_table;
+extern uint64_t ap_stack_ptr;
+
 /**
  * smp_setup_trampoline - Copy the AP trampoline code to low memory
  *
- * In a real implementation this would copy hand-crafted assembly to
- * AP_TRAMPOLINE_ADDR.  Here we set up the data structures that the
- * trampoline code references (page table pointer, stack pointer, etc.)
+ * Copies the trampoline binary from its link address to AP_TRAMPOLINE_ADDR
+ * (0x8000) and patches in the BSP's CR3 so APs share the same page tables.
  *
  * @return 0 on success, negative errno on failure
  */
 static int smp_setup_trampoline(void)
 {
-    void *trampoline;
+    uint8_t *dest = (uint8_t *)(uintptr_t)AP_TRAMPOLINE_ADDR;
+    size_t tramp_size = (size_t)(ap_trampoline_end - ap_trampoline_start);
 
-    /*
-     * The trampoline address must be page-aligned and below 1MB.
-     * In the actual hypervisor, this would be a pre-allocated page
-     * from the bootloader's identity-mapped region.
-     */
-    trampoline = (void *)(uintptr_t)AP_TRAMPOLINE_ADDR;
+    if (tramp_size > AP_TRAMPOLINE_MAX_SIZE) {
+        pr_err("smp: trampoline too large (%zu bytes, max %zu)\n",
+               tramp_size, (size_t)AP_TRAMPOLINE_MAX_SIZE);
+        return -ENOSPC;
+    }
 
-    /*
-     * In a complete implementation, we would:
-     *   1. Copy the trampoline assembly binary to this address
-     *   2. Patch in the host CR3, GDT pointer, and AP entry address
-     *   3. Set up a temporary stack for each AP
-     *
-     * For now, we verify the address is accessible and initialize
-     * the boot synchronization variables.
-     */
+    /* Copy trampoline binary to low memory */
+    memcpy(dest, ap_trampoline_start, tramp_size);
+
+    /* Patch ap_page_table with BSP's CR3 (PML4 physical address).
+     * The variable is at a known offset within the trampoline. */
+    size_t pt_offset = (size_t)((uint8_t *)&ap_page_table -
+                                 ap_trampoline_start);
+    *(uint32_t *)(dest + pt_offset) = (uint32_t)read_cr3();
 
     g_ap_boot_done   = false;
     g_ap_boot_cpu_id = 0;
 
-    pr_debug("smp: trampoline set up at 0x%x\n", AP_TRAMPOLINE_ADDR);
+    pr_info("smp: trampoline copied to 0x%x (%zu bytes, CR3=0x%x)\n",
+            AP_TRAMPOLINE_ADDR, tramp_size, (uint32_t)read_cr3());
 
-    (void)trampoline;
     return 0;
 }
 
@@ -510,6 +514,16 @@ static int smp_boot_ap(uint32_t cpu_id)
 
     /* SIPI vector: physical page number of trampoline (0x8000 -> 0x08) */
     sipi_vector = AP_TRAMPOLINE_ADDR >> 12;
+
+    /* Allocate a 16KB stack for this AP (4 contiguous pages) */
+    {
+        uint8_t *dest = (uint8_t *)(uintptr_t)AP_TRAMPOLINE_ADDR;
+        size_t sp_offset = (size_t)((uint8_t *)&ap_stack_ptr -
+                                     ap_trampoline_start);
+        /* Use a fixed stack region for each AP: 0x80000 + cpu_id * 0x4000 */
+        uint64_t ap_stack_top = 0x80000 + (uint64_t)cpu_id * 0x4000;
+        *(uint64_t *)(dest + sp_offset) = ap_stack_top;
+    }
 
     pr_info("smp: booting AP %u (APIC ID %u)...\n", cpu_id, apic_id);
 

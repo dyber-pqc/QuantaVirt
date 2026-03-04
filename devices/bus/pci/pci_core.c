@@ -237,10 +237,6 @@ pci_host_t *pci_host_create(struct vm *vm)
     pci_host_t *host;
     pci_bus_t *root;
     
-    if (!vm) {
-        return NULL;
-    }
-    
     host = kzalloc(sizeof(pci_host_t), GFP_KERNEL);
     if (!host) {
         return NULL;

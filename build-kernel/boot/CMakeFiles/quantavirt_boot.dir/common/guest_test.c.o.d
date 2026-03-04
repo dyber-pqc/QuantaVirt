@@ -10,4 +10,5 @@ boot/CMakeFiles/quantavirt_boot.dir/common/guest_test.c.o: \
  /mnt/h/quantavirt-main/boot/include/boot/print.h \
  /mnt/h/quantavirt-main/boot/include/boot/memory.h \
  /mnt/h/quantavirt-main/boot/include/boot/page_alloc.h \
- /mnt/h/quantavirt-main/boot/include/boot/multiboot2.h
+ /mnt/h/quantavirt-main/boot/include/boot/multiboot2.h \
+ /mnt/h/quantavirt-main/boot/include/boot/device_init.h
