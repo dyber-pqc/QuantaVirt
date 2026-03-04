@@ -17,6 +17,8 @@ target_include_directories(quantavirt_management PRIVATE
     ${CMAKE_SOURCE_DIR}/pqc/include
 )
 
-target_link_libraries(quantavirt_management PRIVATE
-    pthread
-)
+if(NOT BUILD_KERNEL)
+    target_link_libraries(quantavirt_management PRIVATE
+        pthread
+    )
+endif()

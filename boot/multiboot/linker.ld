@@ -24,18 +24,19 @@ SECTIONS
     __kernel_start = .;
     
     /* ===================================================================== */
-    /* Multiboot2 Header - MUST BE FIRST (within first 32KB) */
+    /* Multiboot Headers - MUST BE FIRST */
+    /* MB1 header first: QEMU -kernel scans for MB1 magic (first 8KB) */
+    /* MB2 header second: GRUB2 scans for MB2 magic (first 32KB) */
     /* ===================================================================== */
-    
+
+    .multiboot ALIGN(4) :
+    {
+        KEEP(*(.multiboot))
+    }
+
     .multiboot2 ALIGN(8) :
     {
         KEEP(*(.multiboot2))
-    }
-    
-    /* Also accept .multiboot section name */
-    .multiboot ALIGN(8) :
-    {
-        KEEP(*(.multiboot))
     }
     
     /* ===================================================================== */
@@ -61,9 +62,20 @@ SECTIONS
     }
     
     /* ===================================================================== */
+    /* Trampoline Code (AP startup, copied to <1MB at runtime) */
+    /* ===================================================================== */
+
+    .trampoline ALIGN(4K) :
+    {
+        __trampoline_start = .;
+        *(.trampoline)
+        __trampoline_end = .;
+    }
+
+    /* ===================================================================== */
     /* Read-Only Data */
     /* ===================================================================== */
-    
+
     .rodata ALIGN(4K) :
     {
         __rodata_start = .;
@@ -194,5 +206,5 @@ ASSERT(. - LOAD_ADDR < 32768 || __text_start - LOAD_ADDR < 32768,
        "Multiboot2 header must be within first 32KB")
 
 /* Ensure we don't exceed reasonable size for bootloader */
-ASSERT(__kernel_size < 1M, 
-       "Boot loader exceeds 1MB - check for bloat")
+ASSERT(__kernel_size < 64M,
+       "Kernel image exceeds 64MB - check for bloat")

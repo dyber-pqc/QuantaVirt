@@ -21,10 +21,17 @@
  */
 
 /*
- * If we are in a hosted environment (userspace code), prefer the system
- * stdint.h and stddef.h to avoid type conflicts with POSIX headers.
+ * Use system stdint.h/stddef.h when available:
+ *   - Hosted environment (userspace)
+ *   - Kernel build (GCC freestanding still provides stdint.h)
+ * Only fall back to custom types for true bare-metal bootloader builds
+ * where no system headers are available at all.
  */
 #if defined(__STDC_HOSTED__) && __STDC_HOSTED__ == 1
+#include <stdint.h>
+#include <stddef.h>
+#elif defined(__GNUC__) || defined(__clang__)
+/* GCC/Clang freestanding mode still provides stdint.h and stddef.h */
 #include <stdint.h>
 #include <stddef.h>
 #else

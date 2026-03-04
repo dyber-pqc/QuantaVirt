@@ -1,16 +1,16 @@
 #!/bin/bash
 # QuantaVirt Test ISO Creator
-# Creates a bootable ISO with GRUB for testing the multiboot kernel
+# Creates a bootable GRUB2 ISO for testing the multiboot2 kernel in QEMU
 
 set -e
 
 # Paths
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
-BUILD_DIR="$ROOT_DIR/build"
-BOOT_BIN="$BUILD_DIR/boot/bin"
+BUILD_DIR="${1:-$ROOT_DIR/build-kernel}"
+KERNEL="$BUILD_DIR/kernel/quantavirt-mb.elf"
 ISO_DIR="$BUILD_DIR/iso"
-ISO_OUTPUT="$BUILD_DIR/quantavirt-test.iso"
+ISO_OUTPUT="$BUILD_DIR/quantavirt.iso"
 
 # Colors
 RED='\033[0;31m'
@@ -22,48 +22,28 @@ echo -e "${GREEN}========================================${NC}"
 echo -e "${GREEN} QuantaVirt Test ISO Creator${NC}"
 echo -e "${GREEN}========================================${NC}"
 
-# Check for required files
-if [ ! -f "$BOOT_BIN/quantavirt-mb.elf" ]; then
-    echo -e "${RED}Error: quantavirt-mb.elf not found${NC}"
-    echo "Run 'make all' in the boot directory first"
+# Check for kernel
+if [ ! -f "$KERNEL" ]; then
+    echo -e "${RED}Error: quantavirt-mb.elf not found at $KERNEL${NC}"
+    echo "Build the kernel first: make kernel"
     exit 1
 fi
 
 # Check for grub-mkrescue
 if ! command -v grub-mkrescue &> /dev/null; then
-    echo -e "${YELLOW}Warning: grub-mkrescue not found${NC}"
-    echo "Install with: sudo apt install grub-pc-bin grub-common xorriso"
+    echo -e "${RED}Error: grub-mkrescue not found${NC}"
     echo ""
-    echo "Attempting alternative method with manual ISO creation..."
-    
-    # Create minimal ISO structure for QEMU -cdrom boot
-    mkdir -p "$ISO_DIR/boot/grub"
-    cp "$BOOT_BIN/quantavirt-mb.elf" "$ISO_DIR/boot/quantavirt.elf"
-    
-    # Create GRUB config
-    cat > "$ISO_DIR/boot/grub/grub.cfg" << 'GRUBCFG'
-set timeout=3
-set default=0
+    echo "Install required packages:"
+    echo "  sudo apt install grub-pc-bin grub-common xorriso mtools"
+    exit 1
+fi
 
-menuentry "QuantaVirt Hypervisor" {
-    multiboot2 /boot/quantavirt.elf
-    boot
-}
-
-menuentry "QuantaVirt (Serial Console)" {
-    multiboot2 /boot/quantavirt.elf console=serial
-    boot
-}
-GRUBCFG
-
-    echo -e "${YELLOW}ISO directory prepared at: $ISO_DIR${NC}"
+# Check for xorriso
+if ! command -v xorriso &> /dev/null; then
+    echo -e "${RED}Error: xorriso not found${NC}"
     echo ""
-    echo "To create ISO manually, run:"
-    echo "  grub-mkrescue -o $ISO_OUTPUT $ISO_DIR"
-    echo ""
-    echo "Or test directly with QEMU using multiboot:"
-    echo "  qemu-system-x86_64 -kernel $BOOT_BIN/quantavirt-mb.elf -m 128M -serial stdio"
-    exit 0
+    echo "Install with: sudo apt install xorriso"
+    exit 1
 fi
 
 echo -e "${GREEN}[1/4]${NC} Creating ISO directory structure..."
@@ -71,33 +51,16 @@ rm -rf "$ISO_DIR"
 mkdir -p "$ISO_DIR/boot/grub"
 
 echo -e "${GREEN}[2/4]${NC} Copying kernel..."
-cp "$BOOT_BIN/quantavirt-mb.elf" "$ISO_DIR/boot/quantavirt.elf"
+cp "$KERNEL" "$ISO_DIR/boot/quantavirt.elf"
 
 echo -e "${GREEN}[3/4]${NC} Creating GRUB configuration..."
 cat > "$ISO_DIR/boot/grub/grub.cfg" << 'GRUBCFG'
-# QuantaVirt GRUB Configuration
-set timeout=3
+# QuantaVirt GRUB2 Configuration
+set timeout=0
 set default=0
 
-# Color scheme
-set menu_color_normal=white/black
-set menu_color_highlight=black/light-gray
-
-menuentry "QuantaVirt Hypervisor v1.0.0" {
-    echo "Loading QuantaVirt..."
+menuentry "QuantaVirt Hypervisor" {
     multiboot2 /boot/quantavirt.elf
-    boot
-}
-
-menuentry "QuantaVirt (Serial Console Debug)" {
-    echo "Loading QuantaVirt with serial console..."
-    multiboot2 /boot/quantavirt.elf console=serial debug=1
-    boot
-}
-
-menuentry "QuantaVirt (VGA Only)" {
-    echo "Loading QuantaVirt with VGA output..."
-    multiboot2 /boot/quantavirt.elf console=vga
     boot
 }
 GRUBCFG
@@ -115,10 +78,7 @@ if [ -f "$ISO_OUTPUT" ]; then
     echo -e " Size:   ${YELLOW}$ISO_SIZE${NC}"
     echo ""
     echo "Test with QEMU:"
-    echo "  qemu-system-x86_64 -cdrom $ISO_OUTPUT -m 128M -serial stdio"
-    echo ""
-    echo "Or with VGA display:"
-    echo "  qemu-system-x86_64 -cdrom $ISO_OUTPUT -m 128M"
+    echo "  qemu-system-x86_64 -cdrom $ISO_OUTPUT -m 128M -serial stdio -display none"
 else
     echo -e "${RED}Error: Failed to create ISO${NC}"
     exit 1

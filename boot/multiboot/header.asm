@@ -173,6 +173,27 @@ verify_multiboot2:
     ret
 
 ; ============================================================================
+; Multiboot1 Header (for QEMU -kernel support)
+; ============================================================================
+; QEMU's -kernel flag only supports Multiboot1 (magic 0x1BADB002).
+; This header enables direct QEMU booting alongside the MB2 header
+; which is used by GRUB2.
+; ============================================================================
+
+MULTIBOOT1_MAGIC    equ 0x1BADB002
+MULTIBOOT1_FLAGS    equ 0x00000003  ; ALIGN (bit 0) + MEMINFO (bit 1)
+MULTIBOOT1_CHECKSUM equ -(MULTIBOOT1_MAGIC + MULTIBOOT1_FLAGS)
+
+section .multiboot alloc exec write align=4
+
+global multiboot1_header
+
+multiboot1_header:
+    dd MULTIBOOT1_MAGIC
+    dd MULTIBOOT1_FLAGS
+    dd MULTIBOOT1_CHECKSUM
+
+; ============================================================================
 ; Note Section - Prevent executable stack warning
 ; ============================================================================
 section .note.GNU-stack noalloc noexec nowrite progbits

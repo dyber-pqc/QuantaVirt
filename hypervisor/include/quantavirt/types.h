@@ -23,10 +23,15 @@
  */
 
 /*
- * If we are in a hosted environment (userspace code), prefer the system
- * stdint.h and stddef.h to avoid type conflicts with POSIX headers.
+ * Use system stdint.h/stddef.h when available:
+ *   - Hosted environment (userspace)
+ *   - Kernel build (GCC/Clang freestanding still provides stdint.h)
+ * Only fall back to custom types for true bare-metal without any headers.
  */
 #if defined(__STDC_HOSTED__) && __STDC_HOSTED__ == 1
+#include <stdint.h>
+#include <stddef.h>
+#elif defined(__GNUC__) || defined(__clang__)
 #include <stdint.h>
 #include <stddef.h>
 #else

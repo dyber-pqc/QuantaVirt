@@ -40,6 +40,7 @@ global multiboot2_info
 ; ============================================================================
 ; Constants
 ; ============================================================================
+MULTIBOOT1_BOOTLOADER_MAGIC equ 0x2BADB002
 MULTIBOOT2_BOOTLOADER_MAGIC equ 0x36D76289
 
 ; VGA text mode
@@ -80,10 +81,15 @@ multiboot2_entry:
     ; Setup a known good stack in high memory (above 1MB)
     mov     esp, stack32_top
     
-    ; Verify Multiboot2 magic
+    ; Check for Multiboot2 magic
     cmp     eax, MULTIBOOT2_BOOTLOADER_MAGIC
-    jne     .not_multiboot2
-    
+    je      .magic_ok
+    ; Check for Multiboot1 magic (QEMU -kernel uses MB1)
+    cmp     eax, MULTIBOOT1_BOOTLOADER_MAGIC
+    je      .magic_ok
+    jmp     .not_multiboot
+
+.magic_ok:
     ; Display boot message on VGA
     mov     edi, VGA_BUFFER
     mov     esi, msg_boot
@@ -157,9 +163,9 @@ multiboot2_entry:
     ; This clears the instruction pipeline and loads CS with 64-bit selector
     jmp     GDT_CODE64_SEL:long_mode_start
 
-.not_multiboot2:
+.not_multiboot:
     mov     edi, VGA_BUFFER
-    mov     esi, msg_no_mb2
+    mov     esi, msg_no_mb
     mov     ah, VGA_WHITE_RED
 .err1:
     lodsb
@@ -329,16 +335,21 @@ long_mode_start:
     jmp     .print64_2
 .print64_2_done:
 
-    ; Parse multiboot info
+    ; Only parse multiboot2 info if booted via MB2
+    mov     edi, [rel multiboot2_magic]
+    cmp     edi, MULTIBOOT2_BOOTLOADER_MAGIC
+    jne     .skip_mb2_parse
+
+    ; Parse multiboot2 info structure
     ; RDI = magic (1st argument)
     ; RSI = info pointer (2nd argument)
-    mov     edi, [rel multiboot2_magic]
     mov     rsi, 0
     mov     esi, [rel multiboot2_info]
     call    parse_multiboot2_info
-    
+
+.skip_mb2_parse:
     ; Call kernel main
-    ; RDI = multiboot magic (1st argument)
+    ; RDI = multiboot magic (1st argument, MB1 or MB2)
     ; RSI = multiboot info pointer (2nd argument)
     mov     edi, [rel multiboot2_magic]
     mov     rsi, 0
@@ -396,7 +407,7 @@ section .rodata
 
 msg_boot:       db "QuantaVirt: Multiboot2 entry", 0
 msg_longmode:   db "QuantaVirt: Entering 64-bit long mode...", 0
-msg_no_mb2:     db "ERROR: Not Multiboot2 boot!", 0
+msg_no_mb:      db "ERROR: Not Multiboot boot!", 0
 msg_no_lm:      db "ERROR: CPU lacks 64-bit support!", 0
 msg_success:    db "QuantaVirt Hypervisor v1.0.0 - 64-bit Mode Active", 0
 msg_ready:      db "System initialized. Ready.", 0

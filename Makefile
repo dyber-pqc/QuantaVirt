@@ -6,7 +6,7 @@ CMAKE_BUILD_TYPE ?= Release
 CMAKE_OPTS ?=
 NPROC := $(shell nproc 2>/dev/null || echo 4)
 
-.PHONY: all build debug clean test lint install help rust rust-test
+.PHONY: all build debug kernel iso clean test lint install help rust rust-test qemu
 
 all: build
 
@@ -22,11 +22,35 @@ debug: ## Build with debug symbols and sanitizers
 	cd $(BUILD_DIR) && cmake -DCMAKE_BUILD_TYPE=Debug -DENABLE_DEBUG=ON -DENABLE_ASAN=ON $(CMAKE_OPTS) ..
 	cd $(BUILD_DIR) && $(MAKE) -j$(NPROC)
 
+kernel: ## Build bootable kernel ELF (quantavirt-mb.elf)
+	@mkdir -p $(BUILD_DIR)-kernel
+	cd $(BUILD_DIR)-kernel && cmake -DCMAKE_BUILD_TYPE=$(CMAKE_BUILD_TYPE) -DBUILD_KERNEL=ON $(CMAKE_OPTS) ..
+	cd $(BUILD_DIR)-kernel && $(MAKE) -j$(NPROC) quantavirt-mb.elf
+	@echo ""
+	@echo "Kernel built: $(BUILD_DIR)-kernel/kernel/quantavirt-mb.elf"
+
+iso: kernel ## Create bootable GRUB2 ISO
+	@bash scripts/testing/create-test-iso.sh $(BUILD_DIR)-kernel
+
+qemu: iso ## Run kernel in QEMU via GRUB2 ISO (serial console)
+	@echo ""
+	@echo "Starting QEMU... (Ctrl+A then X to exit)"
+	@echo ""
+	qemu-system-x86_64 \
+		-machine q35 \
+		-cpu qemu64 \
+		-m 128M \
+		-cdrom $(BUILD_DIR)-kernel/quantavirt.iso \
+		-serial stdio \
+		-display none \
+		-no-reboot \
+		-no-shutdown
+
 rust: ## Build Rust workspace (CLI, GUI, tools)
 	cargo build --workspace --release
 
 clean: ## Remove build artifacts
-	rm -rf $(BUILD_DIR)
+	rm -rf $(BUILD_DIR) $(BUILD_DIR)-kernel
 	cargo clean
 
 ## Test targets
