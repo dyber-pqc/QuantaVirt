@@ -36,6 +36,8 @@ endfunction()
 set(KERNEL_ASM_SOURCES
     ${CMAKE_SOURCE_DIR}/boot/multiboot/header.asm
     ${CMAKE_SOURCE_DIR}/boot/multiboot/entry.asm
+    ${CMAKE_SOURCE_DIR}/boot/common/handlers.asm
+    ${CMAKE_SOURCE_DIR}/boot/common/svm_asm.asm
     ${CMAKE_SOURCE_DIR}/hypervisor/arch/x86_64/interrupts/handlers.asm
     ${CMAKE_SOURCE_DIR}/hypervisor/arch/x86_64/trampoline.asm
 )

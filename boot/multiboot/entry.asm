@@ -301,10 +301,21 @@ long_mode_start:
     mov     fs, ax
     mov     gs, ax
     mov     ss, ax
-    
+
     ; Setup 64-bit stack
     mov     rsp, __stack_top
-    
+
+    ; Enable SSE/SSE2 (required - GCC uses SSE for optimized memory ops)
+    ; Clear CR0.EM (bit 2), set CR0.MP (bit 1)
+    mov     rax, cr0
+    and     ax, 0xFFFB              ; Clear EM (bit 2) - don't trap FPU/SSE
+    or      ax, 0x0002              ; Set MP (bit 1) - monitor coprocessor
+    mov     cr0, rax
+    ; Set CR4.OSFXSR (bit 9) + CR4.OSXMMEXCPT (bit 10)
+    mov     rax, cr4
+    or      ax, (1 << 9) | (1 << 10)
+    mov     cr4, rax
+
     ; Clear the screen
     mov     rdi, VGA_BUFFER
     mov     rax, 0x0F200F200F200F20 ; White space characters

@@ -190,6 +190,116 @@ static void (*irq_stubs[16])(void) = {
 };
 
 /* ===========================================================================
+ * Early IDT Initialization (memset-free, no IST)
+ * ===========================================================================
+ */
+
+/**
+ * Minimal IDT init for early boot - avoids memset dependency and IST.
+ * Uses byte loops to zero memory (memset may not be linked yet).
+ * Sets IST=0 for all entries (safe without TSS).
+ * Called before memory subsystem is initialized.
+ */
+int early_idt_init(void)
+{
+    /* Zero IDT with a simple byte loop (no memset dependency) */
+    volatile uint8_t *p = (volatile uint8_t *)g_idt;
+    for (size_t i = 0; i < sizeof(g_idt); i++)
+        p[i] = 0;
+
+    volatile uint8_t *q = (volatile uint8_t *)g_handlers;
+    for (size_t i = 0; i < sizeof(g_handlers); i++)
+        q[i] = 0;
+
+    kprintf("[IDT] Early init (no IST, no memset)...\n");
+
+    /* Set up IDT gates using raw byte writes.
+     * This avoids calling idt_set_gate() in a loop which GCC may
+     * optimize into implicit memcpy/memset calls that fail in
+     * freestanding mode. Volatile prevents optimization. */
+    {
+        volatile uint8_t *raw = (volatile uint8_t *)g_idt;
+        int vec;
+
+        /* Exception handlers (vectors 0-31) */
+        for (vec = 0; vec < 32; vec++) {
+            uint64_t h = (uint64_t)(uintptr_t)isr_stubs[vec];
+            int off = vec * 16;
+            raw[off + 0]  = (uint8_t)(h);
+            raw[off + 1]  = (uint8_t)(h >> 8);
+            raw[off + 2]  = (uint8_t)(KERNEL_CS);
+            raw[off + 3]  = (uint8_t)(KERNEL_CS >> 8);
+            raw[off + 4]  = 0; /* IST = 0 */
+            raw[off + 5]  = IDT_TYPE_INTERRUPT_RING0;
+            raw[off + 6]  = (uint8_t)(h >> 16);
+            raw[off + 7]  = (uint8_t)(h >> 24);
+            raw[off + 8]  = (uint8_t)(h >> 32);
+            raw[off + 9]  = (uint8_t)(h >> 40);
+            raw[off + 10] = (uint8_t)(h >> 48);
+            raw[off + 11] = (uint8_t)(h >> 56);
+            raw[off + 12] = 0;
+            raw[off + 13] = 0;
+            raw[off + 14] = 0;
+            raw[off + 15] = 0;
+        }
+
+        /* IRQ handlers (vectors 32-47) */
+        for (vec = 0; vec < 16; vec++) {
+            uint64_t h = (uint64_t)(uintptr_t)irq_stubs[vec];
+            int off = (IRQ_BASE + vec) * 16;
+            raw[off + 0]  = (uint8_t)(h);
+            raw[off + 1]  = (uint8_t)(h >> 8);
+            raw[off + 2]  = (uint8_t)(KERNEL_CS);
+            raw[off + 3]  = (uint8_t)(KERNEL_CS >> 8);
+            raw[off + 4]  = 0;
+            raw[off + 5]  = IDT_TYPE_INTERRUPT_RING0;
+            raw[off + 6]  = (uint8_t)(h >> 16);
+            raw[off + 7]  = (uint8_t)(h >> 24);
+            raw[off + 8]  = (uint8_t)(h >> 32);
+            raw[off + 9]  = (uint8_t)(h >> 40);
+            raw[off + 10] = (uint8_t)(h >> 48);
+            raw[off + 11] = (uint8_t)(h >> 56);
+            raw[off + 12] = 0;
+            raw[off + 13] = 0;
+            raw[off + 14] = 0;
+            raw[off + 15] = 0;
+        }
+
+        /* Default handler (vectors 48-255) */
+        for (vec = 48; vec < IDT_ENTRIES; vec++) {
+            uint64_t h = (uint64_t)(uintptr_t)isr_stub_default;
+            int off = vec * 16;
+            raw[off + 0]  = (uint8_t)(h);
+            raw[off + 1]  = (uint8_t)(h >> 8);
+            raw[off + 2]  = (uint8_t)(KERNEL_CS);
+            raw[off + 3]  = (uint8_t)(KERNEL_CS >> 8);
+            raw[off + 4]  = 0;
+            raw[off + 5]  = IDT_TYPE_INTERRUPT_RING0;
+            raw[off + 6]  = (uint8_t)(h >> 16);
+            raw[off + 7]  = (uint8_t)(h >> 24);
+            raw[off + 8]  = (uint8_t)(h >> 32);
+            raw[off + 9]  = (uint8_t)(h >> 40);
+            raw[off + 10] = (uint8_t)(h >> 48);
+            raw[off + 11] = (uint8_t)(h >> 56);
+            raw[off + 12] = 0;
+            raw[off + 13] = 0;
+            raw[off + 14] = 0;
+            raw[off + 15] = 0;
+        }
+    }
+
+    kprintf("[IDT] All 256 gates configured\n");
+
+    /* Load the IDT */
+    idt_load();
+
+    kprintf("[IDT] Early IDT loaded at 0x%lx (%u entries, no IST)\n",
+            g_idtr.base, IDT_ENTRIES);
+
+    return 0;
+}
+
+/* ===========================================================================
  * IDT Initialization
  * ===========================================================================
  */

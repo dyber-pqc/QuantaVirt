@@ -243,9 +243,18 @@ typedef void (*interrupt_handler_t)(interrupt_frame_t *frame);
  */
 
 /**
+ * Early IDT initialization for pre-memory boot.
+ * Uses byte loops instead of memset, sets IST=0 for all entries.
+ * Safe to call before memory subsystem and TSS are initialized.
+ *
+ * @return          0 on success, negative error code on failure
+ */
+int early_idt_init(void);
+
+/**
  * Initialize the Interrupt Descriptor Table
  * Sets up all 256 IDT entries with default handlers.
- * 
+ *
  * @return          0 on success, negative error code on failure
  */
 int idt_init(void);

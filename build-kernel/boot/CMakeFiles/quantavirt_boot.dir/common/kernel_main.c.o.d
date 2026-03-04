@@ -1,0 +1,20 @@
+boot/CMakeFiles/quantavirt_boot.dir/common/kernel_main.c.o: \
+ /mnt/h/quantavirt-main/boot/common/kernel_main.c \
+ /mnt/h/quantavirt-main/boot/include/boot/types.h \
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h \
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h \
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h \
+ /mnt/h/quantavirt-main/boot/include/boot/print.h \
+ /mnt/h/quantavirt-main/boot/include/boot/multiboot2.h \
+ /mnt/h/quantavirt-main/boot/include/boot/memory.h \
+ /mnt/h/quantavirt-main/boot/include/boot/page_alloc.h \
+ /mnt/h/quantavirt-main/boot/include/boot/heap.h \
+ /mnt/h/quantavirt-main/boot/include/boot/slab.h \
+ /mnt/h/quantavirt-main/boot/include/boot/cpu.h \
+ /mnt/h/quantavirt-main/boot/include/boot/tss.h \
+ /mnt/h/quantavirt-main/boot/include/boot/idt.h \
+ /mnt/h/quantavirt-main/boot/include/boot/pit.h \
+ /mnt/h/quantavirt-main/boot/include/boot/acpi.h \
+ /mnt/h/quantavirt-main/boot/include/boot/svm.h \
+ /mnt/h/quantavirt-main/boot/include/boot/guest_test.h \
+ /mnt/h/quantavirt-main/hypervisor/include/quantavirt/types.h
