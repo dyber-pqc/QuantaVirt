@@ -445,7 +445,7 @@ int vmx_vmcs_init(vmx_vcpu_t *vcpu)
     
     /* Guest CR3, CR4 */
     vmx_vmwrite(VMCS_GUEST_CR3, 0);
-    vmx_vmwrite(VMCS_GUEST_CR4, caps->cr4_fixed0 & ~CR4_VMXE);
+    vmx_vmwrite(VMCS_GUEST_CR4, caps->cr4_fixed0);
     
     /* CR0/CR4 read shadows */
     vmx_vmwrite(VMCS_CR0_READ_SHADOW, 0);
@@ -619,7 +619,7 @@ int vmx_vmcs_setup_protected_mode(vmx_vcpu_t *vcpu, uint32_t entry_eip,
     vmx_vmwrite(VMCS_GUEST_CR3, 0);
     
     /* Guest CR4 */
-    vmx_vmwrite(VMCS_GUEST_CR4, caps->cr4_fixed0 & ~CR4_VMXE);
+    vmx_vmwrite(VMCS_GUEST_CR4, caps->cr4_fixed0);
     
     /* Guest EFER: No long mode */
     vmx_vmwrite(VMCS_GUEST_EFER, 0);
