@@ -1,0 +1,2 @@
+# Legacy location - the active CI workflows are in .github/workflows/
+# See .github/workflows/test.yml for the active config.

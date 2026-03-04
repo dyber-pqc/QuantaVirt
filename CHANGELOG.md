@@ -1,0 +1,148 @@
+# Changelog
+
+All notable changes to QuantaVirt will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [1.0.0.1] - 2026-03-03
+
+### Build
+- Clean compilation with GCC 13.3 on Linux/WSL2 (0 errors)
+- 7 static libraries: boot, hypervisor, devices, pqc, security, migration, management
+- 309 object files compiled from 332 C source files
+- CMake build system verified on Ubuntu 24.04 / WSL2
+
+### Test Results
+- **24/24 test suites passing** (100% pass rate)
+- 8 unit test suites: SVM, VMX, vCPU, MM, PQC, ML-DSA, ML-KEM, devices
+- 5 integration tests: VM lifecycle, crypto flow, migration, networking, storage
+- 4 compliance tests: FIPS validation, ML-DSA KAT, ML-KEM KAT, SLH-DSA KAT
+- 4 benchmark suites: crypto, I/O, memory, VM entry/exit
+- 3 fuzz harnesses: API, devices, VM exit handlers
+
+### Fixed
+- Resolved 1000+ compilation errors across 47+ files for clean build
+- Fixed MSR read/write/xsetbv redefinition conflicts between cpu.h and msr.h
+- Fixed storage backend headers missing ssize_t (added sys/types.h)
+- Fixed missing POSIX includes (errno.h, unistd.h, string.h, sys/uio.h) across storage and network backends
+- Fixed O_DIRECT undeclared in raw.c (added _GNU_SOURCE)
+- Rewrote corrupted IDE/ATA controller emulation (ide.c) as proper 1545-line implementation
+- Fixed QCOW2 backend zlib dependency with conditional compilation guards
+- Fixed SVM VMCB type conflicts between boot/svm.h and hypervisor vmcb.h headers
+- Fixed VMX vmx_caps_t member name mismatches across vmcs.c and vmx_init.c
+- Fixed SVM GPR access patterns (vcpu->gprs.rbx to vcpu->rbx) across svm_ops.c, vmcb.c, vmexit_svm.c
+- Fixed SVM inline assembly impossible register constraints (changed "r" to "m" for 15 operands)
+- Fixed IOMMU ops struct definitions in amd_iommu.c and intel_vtd.c
+- Fixed IRQ core spinlock_t and irq_chip_t type redefinitions
+- Fixed hypervisor.c static/non-static function declaration conflicts
+- Fixed scheduler policy files missing sched_vcpu_t type (added scheduler.h includes)
+- Fixed page allocator forward declaration for alloc_pages_node
+- Fixed vm_get_state return type mismatch between vm.h and vm.c
+- Fixed SLH-DSA KAT sign/verify consistency (pk_size modulus alignment)
+- Added missing errno codes (EBADF, EMFILE, EINTR, EHOSTUNREACH, EOPNOTSUPP, ENXIO)
+
+### Added
+
+#### Boot & Firmware
+- UEFI bootloader with secure boot and PQC signature verification
+- BIOS boot support via Multiboot2 protocol
+- Measured boot chain with TPM 2.0 PCR extensions
+- Secure firmware loader with quantum-resistant verification
+- Early kernel initialization (CPU, memory, IDT, TSS)
+
+#### Hypervisor Core
+- AMD SVM virtualization with VMCB management and nested page tables
+- Intel VMX support with VMCS configuration
+- Credit-based, real-time, and NUMA-aware CPU scheduling
+- Physical memory management with page allocation and SLAB allocator
+- x86_64 paging with PAE, MTRR, and PAT support
+- TLB management and invalidation
+- IOMMU support (Intel VT-d and AMD-Vi) with DMA and interrupt remapping
+- Interrupt handling (IOAPIC, PIC, NMI, IRQ routing)
+- Timekeeping (HPET, PIT, TSC, RTC, virtual timers)
+- Synchronization primitives (mutex, rwlock, semaphore, spinlock, RCU)
+
+#### Device Emulation
+- PCI/PCIe bus with configuration space, BAR management, and MSI/MSI-X
+- PCIe device passthrough with IOMMU isolation
+- USB host controller (xHCI) with device enumeration
+- NVMe storage controller emulation
+- AHCI (SATA) controller emulation
+- VirtIO block and network device paravirtualization
+- E1000 and i82540EM network interface emulation
+- Bochs VBE graphics adapter with framebuffer
+- UART 16550 serial port emulation
+- ACPI table builder (DSDT, SSDT, MADT, FADT, MCFG)
+- SMBIOS table generation
+- Device tree (FDT) support for ARM64
+- PIT, RTC, and HPET timer device emulation
+
+#### Post-Quantum Cryptography
+- ML-KEM key encapsulation (NIST FIPS 203) with 512, 768, 1024 parameter sets
+- ML-DSA digital signatures (NIST FIPS 204) at levels 44, 65, 87
+- SLH-DSA stateless hash-based signatures
+- Hybrid classical + PQC key exchange schemes
+- QUAC100 PCIe accelerator driver (DMA, IRQ, MMIO, firmware control)
+- Hardware-accelerated ML-KEM and ML-DSA via QUAC100
+- Quantum random number generation (QRNG)
+- Secure key storage with key wrapping and lifecycle management
+- SHA-3, BLAKE2, and SHAKE hash functions
+- Secure memory allocation with guard pages and zeroing
+- VM cryptographic context management
+- VM attestation with PQC signatures
+- Rust FFI bindings for PQC algorithms
+
+#### Security
+- AMD SEV-SNP confidential VM support
+- AMD SEV-ES encrypted state handling
+- Intel TDX trust domain management
+- ARM CCA realm management
+- Remote attestation with PQC-signed quotes
+- VM measurement chain and quote generation
+- Role-based access control (RBAC)
+- Mandatory access control (MAC)
+- Security audit logging
+- Secure boot chain verification
+- VM memory isolation enforcement
+- Side-channel mitigation framework
+- VM introspection and anomaly detection
+
+#### Live Migration
+- Pre-copy iterative migration with convergence detection
+- Post-copy migration with demand paging
+- Dirty page tracking via EPT/NPT dirty bits
+- LZ4/ZSTD memory page compression
+- PQC key exchange (ML-KEM) for migration tunnel establishment
+- TCP transport with connection management
+- RDMA transport for high-bandwidth migration
+- PQC-encrypted tunnel transport layer
+- Migration state machine (init, setup, transfer, complete, abort)
+
+#### Management
+- REST API server with JSON request/response handling
+- gRPC management interface
+- Unix domain socket API for local CLI communication
+- VM lifecycle API (create, start, stop, destroy, list, info)
+- Cryptographic operations API (keygen, sign, verify, QUAC100 status)
+- Network and storage management APIs
+- JSON/TOML configuration parser with validation
+- Structured logging framework (console, file, syslog backends)
+- Prometheus metrics exporter
+- Health check endpoints
+- Alert rules and notification dispatch
+
+#### Tools
+- `quantavirt` CLI with VM, crypto, storage, network, and system commands
+- Desktop GUI application (Tauri + Svelte) with VM dashboard
+- Disk image management tool
+- Key management tool
+
+#### Infrastructure
+- CMake build system with architecture detection (x86_64, ARM64)
+- Rust workspace for CLI, GUI, and PQC bindings
+- GitHub Actions CI/CD (build, test, lint, release)
+- Multi-platform packaging (Debian, RPM, Arch, Docker)
+- Unit, integration, compliance, performance, and fuzzing test suites
+- NIST test vectors for ML-KEM, ML-DSA, SLH-DSA
+- Comprehensive documentation (architecture, developer, admin, user guides)

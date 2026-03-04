@@ -1,0 +1,652 @@
+/* ===========================================================================
+ * QuantaVirt Hypervisor - VM Exit Handling Implementation
+ * File: boot/common/vmexit.c
+ * Copyright (c) 2024 Dyber, Inc.
+ * SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
+ * ===========================================================================
+ * Implements VM exit handling for AMD SVM.
+ * 
+ * Each exit code has a dedicated handler that processes the exit condition
+ * and either resumes the guest or signals a stop condition.
+ * ===========================================================================
+ */
+
+#include <boot/vmexit.h>
+#include <boot/svm.h>
+#include <boot/npt.h>
+#include <boot/print.h>
+#include <boot/cpu.h>
+#include <boot/types.h>
+#include <boot/memory.h>
+
+/* ===========================================================================
+ * Static Data
+ * ===========================================================================
+ */
+
+/* Exit statistics */
+static vmexit_stats_t exit_stats = {0};
+
+/* Global SVM state reference */
+extern const svm_state_t *svm_get_state(void);
+
+/* ===========================================================================
+ * Utility Functions
+ * ===========================================================================
+ */
+
+/**
+ * Advance guest RIP past the current instruction
+ */
+void vmexit_advance_rip(svm_vcpu_t *vcpu, uint32_t default_length)
+{
+    vmcb_t *vmcb = vcpu->vmcb;
+    const svm_state_t *state = svm_get_state();
+    
+    if (state->has_nrip && vmcb->control.nrip != 0) {
+        /* Use hardware-provided next RIP */
+        vmcb->state.rip = vmcb->control.nrip;
+    } else {
+        /* Fall back to provided length */
+        vmcb->state.rip += default_length;
+    }
+}
+
+/**
+ * Check if guest is interruptible
+ */
+bool vmexit_guest_interruptible(svm_vcpu_t *vcpu)
+{
+    vmcb_t *vmcb = vcpu->vmcb;
+    
+    /* Check RFLAGS.IF */
+    if (!(vmcb->state.rflags & RFLAGS_IF)) {
+        return false;
+    }
+    
+    /* Check interrupt shadow */
+    if (vmcb->control.interrupt_shadow) {
+        return false;
+    }
+    
+    return true;
+}
+
+/* ===========================================================================
+ * Individual Exit Handlers
+ * ===========================================================================
+ */
+
+/**
+ * Handle HLT instruction exit
+ */
+vmexit_result_t handle_exit_hlt(svm_vcpu_t *vcpu)
+{
+    exit_stats.hlt_exits++;
+    
+    /* Advance past HLT instruction (1 byte) */
+    vmexit_advance_rip(vcpu, 1);
+    
+    /* 
+     * In a real hypervisor, we'd check for pending interrupts and either:
+     * - Resume immediately if interrupt pending
+     * - Block the vCPU until an interrupt arrives
+     * 
+     * For now, we just halt (signal test completion)
+     */
+    kprintf("  [EXIT] HLT at RIP=0x%llx\n", 
+            (unsigned long long)(vcpu->vmcb->state.rip - 1));
+    
+    return VMEXIT_HALT;
+}
+
+/**
+ * Handle CPUID instruction exit
+ */
+vmexit_result_t handle_exit_cpuid(svm_vcpu_t *vcpu)
+{
+    vmcb_t *vmcb = vcpu->vmcb;
+    exit_stats.cpuid_exits++;
+    
+    /* Get leaf and subleaf from guest registers */
+    uint32_t leaf = (uint32_t)vmcb->state.rax;
+    uint32_t subleaf = (uint32_t)vcpu->rcx;
+    
+    /* Execute real CPUID and return results */
+    cpuid_regs_t regs;
+    cpuid(leaf, subleaf, &regs);
+    
+    /* Modify certain leaves for virtualization */
+    switch (leaf) {
+        case 0x00000001:
+            /* Feature flags - indicate we're running under a hypervisor */
+            regs.ecx |= (1 << 31);  /* Hypervisor present bit */
+            break;
+            
+        case 0x40000000:
+            /* Hypervisor identification leaf */
+            /* Return "QuantaVirt" signature */
+            regs.eax = 0x40000001;  /* Max hypervisor leaf */
+            regs.ebx = 0x746E6175;  /* "uant" */
+            regs.ecx = 0x72695661;  /* "aVir" */
+            regs.edx = 0x00000074;  /* "t\0\0\0" */
+            break;
+            
+        case 0x40000001:
+            /* Hypervisor version */
+            regs.eax = 0x00010000;  /* Version 1.0 */
+            regs.ebx = 0;           /* Features */
+            regs.ecx = 0;           /* Reserved */
+            regs.edx = 0;           /* Reserved */
+            break;
+            
+        case 0x80000001:
+            /* Extended features - hide SVM from guest for now */
+            regs.ecx &= ~(1 << 2);  /* Clear SVM bit */
+            break;
+    }
+    
+    /* Store results back to guest */
+    vmcb->state.rax = regs.eax;
+    vcpu->rbx = regs.ebx;
+    vcpu->rcx = regs.ecx;
+    vcpu->rdx = regs.edx;
+    
+    /* Advance past CPUID instruction (2 bytes: 0F A2) */
+    vmexit_advance_rip(vcpu, 2);
+    
+    kprintf("  [EXIT] CPUID leaf=0x%x subleaf=0x%x -> EAX=0x%x\n",
+            leaf, subleaf, regs.eax);
+    
+    return VMEXIT_CONTINUE;
+}
+
+/**
+ * Handle I/O instruction exit
+ */
+vmexit_result_t handle_exit_ioio(svm_vcpu_t *vcpu)
+{
+    vmcb_t *vmcb = vcpu->vmcb;
+    exit_stats.ioio_exits++;
+    
+    /* Parse EXITINFO1 for I/O details */
+    uint64_t exitinfo1 = vmcb->control.exit_info_1;
+    
+    bool is_in     = (exitinfo1 & SVM_IOIO_TYPE_IN) != 0;
+    bool is_string = (exitinfo1 & SVM_IOIO_STR) != 0;
+    bool is_rep    = (exitinfo1 & SVM_IOIO_REP) != 0;
+    
+    uint8_t size = 1;  /* Default to byte */
+    if (exitinfo1 & SVM_IOIO_SIZE_16) size = 2;
+    if (exitinfo1 & SVM_IOIO_SIZE_32) size = 4;
+    
+    uint16_t port = (uint16_t)((exitinfo1 >> 16) & 0xFFFF);
+    
+    kprintf("  [EXIT] %s port=0x%x size=%d%s%s\n",
+            is_in ? "IN" : "OUT",
+            port, size,
+            is_string ? " [STR]" : "",
+            is_rep ? " [REP]" : "");
+    
+    /* Simple I/O emulation for testing */
+    if (is_in) {
+        uint32_t value = 0xFFFFFFFF;  /* Default: all bits set (no device) */
+        
+        /* Emulate specific ports */
+        switch (port) {
+            case 0x64:  /* Keyboard controller status */
+                value = 0x00;  /* No keys pending */
+                break;
+            case 0x3DA: /* VGA status register */
+                value = 0x00;  /* Not in retrace */
+                break;
+            case 0xCF8: /* PCI config address */
+            case 0xCFC: /* PCI config data */
+                value = 0xFFFFFFFF;  /* No PCI device */
+                break;
+        }
+        
+        /* Store result based on size */
+        vmcb->state.rax = (vmcb->state.rax & ~((1ULL << (size * 8)) - 1)) | 
+                          (value & ((1ULL << (size * 8)) - 1));
+    } else {
+        /* OUT instruction - just log it */
+        uint32_t value = (uint32_t)(vmcb->state.rax & ((1ULL << (size * 8)) - 1));
+        
+        /* Handle debug port */
+        if (port == 0xE9) {
+            /* Debug port - print character */
+            kprintf("  [GUEST] '%c'\n", (char)value);
+        } else if (port == 0x3F8) {
+            /* COM1 output */
+            kprintf("  [COM1] '%c'\n", (char)value);
+        }
+    }
+    
+    /* Advance past I/O instruction */
+    /* String I/O has variable length, use NRIP or decode */
+    if (is_string) {
+        vmexit_advance_rip(vcpu, 1);  /* INS/OUTS are 1 byte */
+    } else {
+        /* IN AL, imm8 = 2 bytes; IN AL, DX = 1 byte */
+        /* For simplicity, check if immediate port was used */
+        vmexit_advance_rip(vcpu, (vmcb->control.exit_info_2 != 0) ? 2 : 1);
+    }
+    
+    return VMEXIT_CONTINUE;
+}
+
+/**
+ * Handle MSR access exit
+ */
+vmexit_result_t handle_exit_msr(svm_vcpu_t *vcpu)
+{
+    vmcb_t *vmcb = vcpu->vmcb;
+    exit_stats.msr_exits++;
+    
+    /* EXITINFO1 bit 0: 1=WRMSR, 0=RDMSR */
+    bool is_write = (vmcb->control.exit_info_1 & 1) != 0;
+    uint32_t msr = (uint32_t)vcpu->rcx;
+    
+    kprintf("  [EXIT] %s MSR 0x%x\n", is_write ? "WRMSR" : "RDMSR", msr);
+    
+    if (is_write) {
+        /* WRMSR: value in EDX:EAX */
+        uint64_t value = ((uint64_t)vcpu->rdx << 32) | (uint32_t)vmcb->state.rax;
+        
+        /* Handle specific MSRs */
+        switch (msr) {
+            case MSR_EFER:
+                /* Don't let guest enable SVM */
+                value &= ~EFER_SVME;
+                vmcb->state.efer = value;
+                break;
+                
+            case MSR_FS_BASE:
+                vmcb->state.fs.base = value;
+                break;
+                
+            case MSR_GS_BASE:
+                vmcb->state.gs.base = value;
+                break;
+                
+            case MSR_KERNEL_GS_BASE:
+                vmcb->state.kernel_gs_base = value;
+                break;
+                
+            default:
+                kprintf("  [WARN] Unhandled WRMSR 0x%x = 0x%llx\n", 
+                        msr, (unsigned long long)value);
+                break;
+        }
+    } else {
+        /* RDMSR: return value in EDX:EAX */
+        uint64_t value = 0;
+        
+        switch (msr) {
+            case MSR_EFER:
+                value = vmcb->state.efer;
+                break;
+                
+            case MSR_FS_BASE:
+                value = vmcb->state.fs.base;
+                break;
+                
+            case MSR_GS_BASE:
+                value = vmcb->state.gs.base;
+                break;
+                
+            case MSR_KERNEL_GS_BASE:
+                value = vmcb->state.kernel_gs_base;
+                break;
+                
+            case MSR_TSC:
+                value = rdtsc() + vmcb->control.tsc_offset;
+                break;
+                
+            default:
+                kprintf("  [WARN] Unhandled RDMSR 0x%x\n", msr);
+                value = 0;
+                break;
+        }
+        
+        vmcb->state.rax = (uint32_t)value;
+        vcpu->rdx = (uint32_t)(value >> 32);
+    }
+    
+    /* Advance past MSR instruction (2 bytes: 0F 30 or 0F 32) */
+    vmexit_advance_rip(vcpu, 2);
+    
+    return VMEXIT_CONTINUE;
+}
+
+/**
+ * Handle VMMCALL (hypercall) exit
+ */
+vmexit_result_t handle_exit_vmmcall(svm_vcpu_t *vcpu)
+{
+    vmcb_t *vmcb = vcpu->vmcb;
+    exit_stats.vmmcall_exits++;
+    
+    /* Get hypercall number from RAX */
+    uint64_t call_nr = vmcb->state.rax;
+    
+    kprintf("  [EXIT] VMMCALL hypercall=0x%llx\n", (unsigned long long)call_nr);
+    
+    /* Advance past VMMCALL instruction (3 bytes: 0F 01 D9) */
+    vmexit_advance_rip(vcpu, 3);
+    
+    /* Handle hypercalls */
+    switch (call_nr) {
+        case HYPERCALL_EXIT:
+            kprintf("  [HYPERCALL] Guest requested exit\n");
+            vmcb->state.rax = 0;  /* Success */
+            return VMEXIT_HYPERCALL_EXIT;
+            
+        case HYPERCALL_PRINT:
+            /* RBX = character to print */
+            kprintf("  [HYPERCALL] Print: '%c'\n", (char)vcpu->rbx);
+            vmcb->state.rax = 0;
+            break;
+            
+        case HYPERCALL_INFO:
+            /* Return hypervisor info */
+            vmcb->state.rax = 0x00010000;  /* Version 1.0 */
+            vcpu->rbx = 0x51564952;        /* "QVIR" */
+            vcpu->rcx = 0;                  /* Features */
+            vcpu->rdx = 0;                  /* Reserved */
+            break;
+            
+        default:
+            kprintf("  [HYPERCALL] Unknown hypercall 0x%llx\n", 
+                    (unsigned long long)call_nr);
+            vmcb->state.rax = (uint64_t)-1;  /* Error */
+            break;
+    }
+    
+    return VMEXIT_CONTINUE;
+}
+
+/**
+ * Handle VMRUN exit (guest tried nested virtualization)
+ */
+vmexit_result_t handle_exit_vmrun(svm_vcpu_t *vcpu)
+{
+    (void)vcpu;  /* Unused for now */
+    exit_stats.unhandled_exits++;
+    
+    kprintf("  [EXIT] VMRUN - Nested virtualization not supported\n");
+    
+    /* Inject #UD to guest */
+    svm_inject_exception(vcpu, 6);  /* #UD = vector 6 */
+    
+    return VMEXIT_CONTINUE;
+}
+
+/**
+ * Handle shutdown exit (triple fault)
+ */
+vmexit_result_t handle_exit_shutdown(svm_vcpu_t *vcpu)
+{
+    (void)vcpu;
+    exit_stats.shutdown_exits++;
+    
+    kprintf("  [EXIT] SHUTDOWN - Triple fault or explicit shutdown\n");
+    
+    /* Dump guest state for debugging */
+    svm_dump_vcpu(vcpu);
+    
+    return VMEXIT_SHUTDOWN;
+}
+
+/**
+ * Handle exception exit
+ */
+vmexit_result_t handle_exit_exception(svm_vcpu_t *vcpu, uint8_t vector)
+{
+    vmcb_t *vmcb = vcpu->vmcb;
+    exit_stats.exception_exits++;
+    
+    static const char *exception_names[] = {
+        "#DE", "#DB", "NMI", "#BP", "#OF", "#BR", "#UD", "#NM",
+        "#DF", "Coproc", "#TS", "#NP", "#SS", "#GP", "#PF", "Rsv",
+        "#MF", "#AC", "#MC", "#XF", "#VE", "#CP"
+    };
+    
+    const char *name = (vector < 22) ? exception_names[vector] : "Unknown";
+    
+    kprintf("  [EXIT] Exception %s (vector %d) at RIP=0x%llx\n",
+            name, vector, (unsigned long long)vmcb->state.rip);
+    
+    /* Get error code if applicable */
+    if (vmcb->control.exit_info_1 != 0) {
+        kprintf("         Error code: 0x%llx\n", 
+                (unsigned long long)vmcb->control.exit_info_1);
+    }
+    
+    /* For page faults, show CR2 */
+    if (vector == 14) {
+        kprintf("         Fault address (CR2): 0x%llx\n",
+                (unsigned long long)vmcb->state.cr2);
+    }
+    
+    /* Most exceptions we just reflect back to guest */
+    /* In a real hypervisor, we'd handle #PF for shadow paging, etc. */
+    
+    return VMEXIT_ERROR;  /* For now, stop on any exception */
+}
+
+/**
+ * Handle nested page fault
+ */
+vmexit_result_t handle_exit_npf(svm_vcpu_t *vcpu)
+{
+    vmcb_t *vmcb = vcpu->vmcb;
+    exit_stats.npf_exits++;
+    
+    uint64_t error = vmcb->control.exit_info_1;
+    uint64_t gpa = vmcb->control.exit_info_2;
+    
+    kprintf("  [EXIT] Nested Page Fault at GPA=0x%llx\n",
+            (unsigned long long)gpa);
+    kprintf("         Error: P=%d W=%d U=%d RSVD=%d ID=%d\n",
+            (int)(error & 1),
+            (int)((error >> 1) & 1),
+            (int)((error >> 2) & 1),
+            (int)((error >> 3) & 1),
+            (int)((error >> 4) & 1));
+    
+    /* If vCPU has NPT context, try to handle the fault */
+    if (vcpu->npt && vcpu->use_npt) {
+        npt_fault_info_t fault;
+        int ret;
+        
+        /* Parse fault information */
+        npt_parse_fault(error, gpa, &fault);
+        
+        /* Try to handle the fault (map page on demand) */
+        ret = npt_handle_fault(vcpu->npt, &fault);
+        if (ret == 0) {
+            /* Page mapped, resume guest */
+            kprintf("  [NPF] Page mapped, resuming guest\n");
+            return VMEXIT_CONTINUE;
+        }
+        
+        kprintf("  [NPF] Failed to handle fault: %d\n", ret);
+    } else {
+        kprintf("  [NPF] No NPT context for vCPU\n");
+    }
+    
+    return VMEXIT_ERROR;
+}
+
+/**
+ * Handle CR access exit
+ */
+vmexit_result_t handle_exit_cr_access(svm_vcpu_t *vcpu, uint64_t exit_code)
+{
+    exit_stats.cr_exits++;
+    
+    int cr_num = (int)(exit_code & 0xF);
+    bool is_write = (exit_code >= 0x10);
+    
+    kprintf("  [EXIT] CR%d %s at RIP=0x%llx\n",
+            cr_num,
+            is_write ? "write" : "read",
+            (unsigned long long)vcpu->vmcb->state.rip);
+    
+    /* CR access handling would go here */
+    /* For now, just advance RIP */
+    vmexit_advance_rip(vcpu, 3);  /* MOV CR,reg is 3 bytes */
+    
+    return VMEXIT_CONTINUE;
+}
+
+/* ===========================================================================
+ * Main Exit Handler
+ * ===========================================================================
+ */
+
+/**
+ * Main VM exit handler - dispatches to specific handlers
+ */
+vmexit_result_t svm_handle_exit(svm_vcpu_t *vcpu)
+{
+    vmcb_t *vmcb = vcpu->vmcb;
+    uint64_t exit_code = vmcb->control.exit_code;
+    
+    exit_stats.total_exits++;
+    vcpu->exit_count++;
+    vcpu->last_exit_code = exit_code;
+    
+    /* Dispatch based on exit code */
+    switch (exit_code) {
+        /* HLT instruction */
+        case SVM_EXIT_HLT:
+            return handle_exit_hlt(vcpu);
+            
+        /* CPUID instruction */
+        case SVM_EXIT_CPUID:
+            return handle_exit_cpuid(vcpu);
+            
+        /* I/O instructions */
+        case SVM_EXIT_IOIO:
+            return handle_exit_ioio(vcpu);
+            
+        /* MSR access */
+        case SVM_EXIT_MSR:
+            return handle_exit_msr(vcpu);
+            
+        /* Hypercall */
+        case SVM_EXIT_VMMCALL:
+            return handle_exit_vmmcall(vcpu);
+            
+        /* SVM instructions (nested virt attempts) */
+        case SVM_EXIT_VMRUN:
+            return handle_exit_vmrun(vcpu);
+            
+        case SVM_EXIT_VMLOAD:
+        case SVM_EXIT_VMSAVE:
+        case SVM_EXIT_STGI:
+        case SVM_EXIT_CLGI:
+            kprintf("  [EXIT] SVM instruction (nested virt) - injecting #UD\n");
+            svm_inject_exception(vcpu, 6);
+            return VMEXIT_CONTINUE;
+            
+        /* Shutdown */
+        case SVM_EXIT_SHUTDOWN:
+            return handle_exit_shutdown(vcpu);
+            
+        /* Nested page fault */
+        case SVM_EXIT_NPF:
+            return handle_exit_npf(vcpu);
+            
+        /* Interrupts */
+        case SVM_EXIT_INTR:
+            exit_stats.interrupt_exits++;
+            kprintf("  [EXIT] Physical interrupt\n");
+            return VMEXIT_CONTINUE;
+            
+        case SVM_EXIT_NMI:
+            kprintf("  [EXIT] NMI\n");
+            return VMEXIT_CONTINUE;
+            
+        case SVM_EXIT_VINTR:
+            kprintf("  [EXIT] Virtual interrupt window\n");
+            return VMEXIT_CONTINUE;
+            
+        /* CR access */
+        case SVM_EXIT_CR0_READ ... SVM_EXIT_CR15_WRITE:
+            return handle_exit_cr_access(vcpu, exit_code);
+            
+        /* Exceptions */
+        case SVM_EXIT_EXCP_DE ... SVM_EXIT_EXCP_SX:
+            return handle_exit_exception(vcpu, (uint8_t)(exit_code - SVM_EXIT_EXCP_BASE));
+            
+        /* Pause instruction (can be used for spinlock optimization) */
+        case SVM_EXIT_PAUSE:
+            vmexit_advance_rip(vcpu, 2);  /* PAUSE = F3 90 */
+            return VMEXIT_CONTINUE;
+            
+        /* RDTSC/RDTSCP */
+        case SVM_EXIT_RDTSC:
+        case SVM_EXIT_RDTSCP:
+            {
+                uint64_t tsc = rdtsc() + vmcb->control.tsc_offset;
+                vmcb->state.rax = (uint32_t)tsc;
+                vcpu->rdx = (uint32_t)(tsc >> 32);
+                if (exit_code == SVM_EXIT_RDTSCP) {
+                    vcpu->rcx = 0;  /* TSC_AUX value */
+                }
+                vmexit_advance_rip(vcpu, (exit_code == SVM_EXIT_RDTSC) ? 2 : 3);
+            }
+            return VMEXIT_CONTINUE;
+            
+        /* Unknown/unhandled exit */
+        default:
+            exit_stats.unhandled_exits++;
+            kprintf("  [EXIT] Unhandled exit code: 0x%llx (%s)\n",
+                    (unsigned long long)exit_code,
+                    svm_exit_code_name(exit_code));
+            kprintf("         EXITINFO1: 0x%llx\n", 
+                    (unsigned long long)vmcb->control.exit_info_1);
+            kprintf("         EXITINFO2: 0x%llx\n", 
+                    (unsigned long long)vmcb->control.exit_info_2);
+            kprintf("         Guest RIP: 0x%llx\n",
+                    (unsigned long long)vmcb->state.rip);
+            return VMEXIT_UNHANDLED;
+    }
+}
+
+/* ===========================================================================
+ * Statistics Functions
+ * ===========================================================================
+ */
+
+const vmexit_stats_t *vmexit_get_stats(void)
+{
+    return &exit_stats;
+}
+
+void vmexit_reset_stats(void)
+{
+    memset(&exit_stats, 0, sizeof(exit_stats));
+}
+
+void vmexit_dump_stats(void)
+{
+    kprintf("\n=== VM Exit Statistics ===\n");
+    kprintf("Total exits:      %llu\n", (unsigned long long)exit_stats.total_exits);
+    kprintf("HLT exits:        %llu\n", (unsigned long long)exit_stats.hlt_exits);
+    kprintf("CPUID exits:      %llu\n", (unsigned long long)exit_stats.cpuid_exits);
+    kprintf("I/O exits:        %llu\n", (unsigned long long)exit_stats.ioio_exits);
+    kprintf("MSR exits:        %llu\n", (unsigned long long)exit_stats.msr_exits);
+    kprintf("VMMCALL exits:    %llu\n", (unsigned long long)exit_stats.vmmcall_exits);
+    kprintf("CR exits:         %llu\n", (unsigned long long)exit_stats.cr_exits);
+    kprintf("Exception exits:  %llu\n", (unsigned long long)exit_stats.exception_exits);
+    kprintf("Interrupt exits:  %llu\n", (unsigned long long)exit_stats.interrupt_exits);
+    kprintf("NPF exits:        %llu\n", (unsigned long long)exit_stats.npf_exits);
+    kprintf("Shutdown exits:   %llu\n", (unsigned long long)exit_stats.shutdown_exits);
+    kprintf("Unhandled exits:  %llu\n", (unsigned long long)exit_stats.unhandled_exits);
+    kprintf("===========================\n\n");
+}

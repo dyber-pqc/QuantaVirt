@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: Apache-2.0 OR GPL-2.0-only
+# Copyright (c) 2024 Dyber, Inc.
+# QuantaVirt - Security Kconfig
+
+menuconfig SECURITY
+	bool "Security Subsystem"
+	default y
+	help
+	  Enable the QuantaVirt security subsystem including
+	  confidential computing, access control, and introspection.
+
+if SECURITY
+
+config SECURE_BOOT
+	bool "Secure boot chain verification"
+	default y
+	help
+	  Verify boot chain integrity with PQC signatures.
+
+config SEV_SNP
+	bool "AMD SEV-SNP confidential computing"
+	default y
+	help
+	  Enable AMD Secure Encrypted Virtualization with
+	  Secure Nested Paging for memory encryption and attestation.
+
+config INTEL_TDX
+	bool "Intel TDX confidential computing"
+	default y
+	help
+	  Enable Intel Trust Domain Extensions for hardware-isolated
+	  virtual machines.
+
+config ARM_CCA
+	bool "ARM CCA confidential computing"
+	default n
+	help
+	  Enable ARM Confidential Compute Architecture (Arm CCA)
+	  with Realm Management Extension.
+
+config RBAC
+	bool "Role-Based Access Control"
+	default y
+	help
+	  Enable RBAC for management API authorization.
+
+config MAC
+	bool "Mandatory Access Control"
+	default y
+	help
+	  Enable MAC policy enforcement for VM resource access.
+
+config AUDIT_LOG
+	bool "Security audit logging"
+	default y
+	help
+	  Log all security-relevant events for compliance auditing.
+
+config INTROSPECTION
+	bool "VM introspection and monitoring"
+	default y
+	help
+	  Enable guest VM introspection for anomaly detection,
+	  memory monitoring, and syscall analysis.
+
+config SHADOW_STACK
+	bool "Shadow stack enforcement (CET)"
+	depends on INTROSPECTION
+	default y
+	help
+	  Enable shadow stack for control-flow integrity.
+
+endif # SECURITY

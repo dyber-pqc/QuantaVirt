@@ -1,0 +1,5 @@
+# Legacy location - the active CI workflows are in .github/workflows/
+# This file is kept for reference. See .github/workflows/build.yml for the active config.
+
+# To use GitHub Actions, workflows must be in .github/workflows/
+# Copy this file there if needed, or use the existing .github/workflows/build.yml

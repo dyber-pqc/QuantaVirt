@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: Apache-2.0 OR GPL-2.0-only
+# Copyright (c) 2024 Dyber, Inc.
+# QuantaVirt Hypervisor Kconfig
+
+menuconfig HYPERVISOR
+	bool "Hypervisor Core"
+	default y
+	help
+	  Enable the QuantaVirt hypervisor core including virtualization
+	  engine, memory management, scheduler, and device emulation.
+
+if HYPERVISOR
+
+config MAX_VCPUS
+	int "Maximum vCPUs per VM"
+	default 256
+	range 1 1024
+
+config MAX_VMS
+	int "Maximum concurrent VMs"
+	default 64
+	range 1 4096
+
+config MAX_MEMORY_SLOTS
+	int "Maximum memory slots per VM"
+	default 128
+	range 16 512
+
+choice
+	prompt "Scheduler Policy"
+	default SCHED_CFS
+
+config SCHED_CFS
+	bool "Completely Fair Scheduler"
+
+config SCHED_FIFO
+	bool "FIFO Real-Time Scheduler"
+
+config SCHED_RR
+	bool "Round-Robin Scheduler"
+
+endchoice
+
+config PREEMPT
+	bool "Preemptible hypervisor"
+	default y
+
+config NUMA_AWARE
+	bool "NUMA-aware scheduling and allocation"
+	default y
+
+config KSM
+	bool "Kernel Same-page Merging"
+	default y
+
+config BALLOON
+	bool "Memory ballooning support"
+	default y
+
+config IOMMU
+	bool "IOMMU support (VT-d / AMD-Vi)"
+	default y
+
+config VFIO_PASSTHROUGH
+	bool "VFIO device passthrough"
+	depends on IOMMU
+	default y
+
+config DEBUG_VM
+	bool "VM debugging support"
+	default n
+
+config DEBUG_MM
+	bool "Memory management debugging"
+	default n
+
+endif # HYPERVISOR

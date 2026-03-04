@@ -1,0 +1,198 @@
+/* ===========================================================================
+ * QuantaVirt Hypervisor - Multiboot Linker Script
+ * File: boot/multiboot/linker.ld
+ * Copyright (c) 2024 Dyber, Inc.
+ * SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
+ * ===========================================================================
+ * Linker script for Multiboot2-compliant QuantaVirt loader.
+ * The hypervisor is loaded at 1MB (0x100000) by the bootloader.
+ * 
+ * CRITICAL: The multiboot2 header MUST be within the first 32KB of the image!
+ * ===========================================================================
+ */
+
+/* Entry point - defined in entry.asm */
+ENTRY(_start)
+
+/* Load address - standard location for Multiboot kernels */
+LOAD_ADDR = 0x100000;
+
+SECTIONS
+{
+    /* Start at 1MB physical address */
+    . = LOAD_ADDR;
+    __kernel_start = .;
+    
+    /* ===================================================================== */
+    /* Multiboot2 Header - MUST BE FIRST (within first 32KB) */
+    /* ===================================================================== */
+    
+    .multiboot2 ALIGN(8) :
+    {
+        KEEP(*(.multiboot2))
+    }
+    
+    /* Also accept .multiboot section name */
+    .multiboot ALIGN(8) :
+    {
+        KEEP(*(.multiboot))
+    }
+    
+    /* ===================================================================== */
+    /* Code Section */
+    /* ===================================================================== */
+    
+    .text ALIGN(4K) :
+    {
+        __text_start = .;
+        
+        /* Entry point code first */
+        *(.text.entry)
+        *(.text.boot)
+        
+        /* Main code */
+        *(.text)
+        *(.text.*)
+        
+        /* GNU linkonce sections */
+        *(.gnu.linkonce.t.*)
+        
+        __text_end = .;
+    }
+    
+    /* ===================================================================== */
+    /* Read-Only Data */
+    /* ===================================================================== */
+    
+    .rodata ALIGN(4K) :
+    {
+        __rodata_start = .;
+        
+        *(.rodata)
+        *(.rodata.*)
+        *(.gnu.linkonce.r.*)
+        
+        /* String literals */
+        *(.rodata.str1.1)
+        *(.rodata.str1.4)
+        *(.rodata.str1.8)
+        
+        __rodata_end = .;
+    }
+    
+    /* ===================================================================== */
+    /* Data Section */
+    /* ===================================================================== */
+    
+    .data ALIGN(4K) :
+    {
+        __data_start = .;
+        
+        *(.data)
+        *(.data.*)
+        *(.gnu.linkonce.d.*)
+        
+        __data_end = .;
+    }
+    
+    /* ===================================================================== */
+    /* BSS Section (uninitialized data) */
+    /* ===================================================================== */
+    
+    .bss ALIGN(4K) :
+    {
+        __bss_start = .;
+        
+        *(.bss)
+        *(.bss.*)
+        *(.gnu.linkonce.b.*)
+        *(COMMON)
+        
+        __bss_end = .;
+    }
+    
+    /* ===================================================================== */
+    /* Boot Stack */
+    /* ===================================================================== */
+    
+    .boot_stack ALIGN(4K) (NOLOAD) :
+    {
+        __stack_bottom = .;
+        . += 16K;   /* 16KB boot stack */
+        __stack_top = .;
+    }
+    
+    /* ===================================================================== */
+    /* Page Tables (identity mapping for boot) */
+    /* ===================================================================== */
+    
+    .page_tables ALIGN(4K) (NOLOAD) :
+    {
+        __page_tables_start = .;
+        
+        /* PML4 (Page Map Level 4) - 4KB */
+        __pml4 = .;
+        . += 4K;
+        
+        /* PDPT (Page Directory Pointer Table) - 4KB */
+        __pdpt = .;
+        . += 4K;
+        
+        /* PD (Page Directory) - 4KB */
+        __pd = .;
+        . += 4K;
+        
+        /* PT (Page Table) - enough for first 2MB */
+        __pt = .;
+        . += 4K;
+        
+        __page_tables_end = .;
+    }
+    
+    /* ===================================================================== */
+    /* End of Kernel */
+    /* ===================================================================== */
+    
+    . = ALIGN(4K);
+    __kernel_end = .;
+    __kernel_size = __kernel_end - LOAD_ADDR;
+    
+    /* ===================================================================== */
+    /* Debug Sections (stripped in release) */
+    /* ===================================================================== */
+    
+    .comment 0 : { *(.comment) }
+    .debug 0 : { *(.debug) }
+    .debug_line 0 : { *(.debug_line) }
+    .debug_info 0 : { *(.debug_info) }
+    .debug_abbrev 0 : { *(.debug_abbrev) }
+    .debug_aranges 0 : { *(.debug_aranges) }
+    .debug_str 0 : { *(.debug_str) }
+    .debug_ranges 0 : { *(.debug_ranges) }
+    .debug_loc 0 : { *(.debug_loc) }
+    
+    /* ===================================================================== */
+    /* Discard Unwanted Sections */
+    /* ===================================================================== */
+    
+    /DISCARD/ :
+    {
+        *(.note.GNU-stack)
+        *(.note.gnu.build-id)
+        *(.eh_frame)
+        *(.eh_frame_hdr)
+        *(.gcc_except_table)
+    }
+}
+
+/* =========================================================================== */
+/* Symbol Assertions */
+/* =========================================================================== */
+
+/* Ensure multiboot header is within first 32KB (Multiboot2 requirement) */
+ASSERT(. - LOAD_ADDR < 32768 || __text_start - LOAD_ADDR < 32768, 
+       "Multiboot2 header must be within first 32KB")
+
+/* Ensure we don't exceed reasonable size for bootloader */
+ASSERT(__kernel_size < 1M, 
+       "Boot loader exceeds 1MB - check for bloat")
