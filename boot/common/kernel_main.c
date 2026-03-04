@@ -1267,13 +1267,24 @@ void kernel_main(uint32_t magic, void *mbi)
     kprintf("Multiboot2 magic validated: 0x%x\n", magic);
     kprintf("Multiboot2 info at: 0x%p\n", mbi);
     kprintf("\n");
-    
+
+    /* Early IDT setup - catch exceptions before memory init.
+     * Uses early_idt_init() which avoids memset (may not be linked yet)
+     * and sets IST=0 for all entries (safe without TSS). */
+    kprintf("=== Early Exception Handler Setup ===\n");
+    early_idt_init();
+    pic_init();
+    idt_register_handler(EXCEPTION_DF, double_fault_handler);
+    idt_register_handler(EXCEPTION_GP, gpf_handler);
+    idt_register_handler(EXCEPTION_PF, page_fault_handler);
+    kprintf("[IDT] Early exception handlers active (no IST)\n\n");
+
     /* Parse and display Multiboot2 information */
     if (mbi) {
         multiboot2_info_t *info = (multiboot2_info_t *)mbi;
         kprintf("Parsing Multiboot2 boot information...\n");
         multiboot2_dump_info(info);
-        
+
         /* Initialize memory management */
         ret = init_memory(info);
         if (ret != 0) {

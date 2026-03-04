@@ -1,0 +1,2 @@
+/usr/bin/ar qc libquantavirt_migration.a CMakeFiles/quantavirt_migration.dir/compression.c.o CMakeFiles/quantavirt_migration.dir/dirty_tracking.c.o CMakeFiles/quantavirt_migration.dir/migration_core.c.o CMakeFiles/quantavirt_migration.dir/postcopy.c.o CMakeFiles/quantavirt_migration.dir/pqc_migration.c.o CMakeFiles/quantavirt_migration.dir/precopy.c.o CMakeFiles/quantavirt_migration.dir/transport/pqc_tunnel.c.o CMakeFiles/quantavirt_migration.dir/transport/rdma.c.o CMakeFiles/quantavirt_migration.dir/transport/tcp.c.o
+/usr/bin/ranlib libquantavirt_migration.a
