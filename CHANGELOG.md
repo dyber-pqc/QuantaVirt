@@ -5,6 +5,126 @@ All notable changes to QuantaVirt will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0.8] - 2026-03-05
+
+### Added — Linux Guest Boot (VMX)
+
+QuantaVirt boots a real Linux 6.x kernel to userspace. The guest decompresses the kernel,
+calibrates timers, mounts initramfs, runs `/init`, and prints
+`QuantaVirt Linux Guest - Hello World!` on serial console. BusyBox shell starts and the guest idles stably.
+
+#### Linux Direct Boot (bzImage Protocol)
+- Parse bzImage setup header from GRUB2 multiboot2 module
+- Construct `struct boot_params` at guest physical 0x10000 with E820 memory map
+- Kernel command line at 0x20000: `console=ttyS0 earlyprintk=serial,ttyS0,115200`
+- Copy protected-mode kernel to 0x100000, initrd to high memory
+- Enter guest in 32-bit protected mode with RSI pointing to boot_params
+
+#### VMCS MSR Load/Store Areas
+- Implemented VM-entry MSR-load, VM-exit MSR-store, and VM-exit MSR-load areas
+- Proper save/restore of STAR, LSTAR, CSTAR, SFMASK, KERNEL_GS_BASE across VM transitions
+- Enables SYSCALL/SYSRET — userspace BusyBox can make system calls without triple-faulting
+
+#### CR Access Handling
+- Full CR0/CR3/CR4 read/write emulation with GPR decode from exit qualification
+- Long mode activation: set EFER.LMA when guest writes CR0 with PG=1 while EFER.LME=1
+- Supports guest transition from protected mode → long mode
+
+#### MSR Emulation Expansion
+- IA32_APIC_BASE (0x1B), IA32_MISC_ENABLE (0x1A0), PAT (0x277), MTRR_DEF_TYPE (0x2FF)
+- STAR/LSTAR/CSTAR/SFMASK (0xC0000081-84), KERNEL_GS_BASE (0xC0000102)
+- IA32_TSC_DEADLINE (0x6E0), IA32_TSC_ADJUST (0x3B)
+- Per-vCPU MSR storage fields in vmx_vcpu_t and svm_vcpu_t
+
+#### Exception Reflection
+- Re-inject #PF, #GP, #DF back to guest instead of aborting
+- Set guest CR2 for page faults from exit_info_2/exit qualification
+- Fatal handling only for unexpected triple faults
+
+#### Guest 16550A UART (`boot/common/guest_uart.c`)
+- Full register model: RBR/THR, IER, IIR/FCR, LCR, MCR, LSR, MSR, DLL/DLM
+- TX writes forwarded to host serial via `kprintf()`
+- LSR reports TX empty (0x60), supports divisor latch access via DLAB
+- Registered at PIO 0x3F8 (COM1), 8 ports
+
+#### Guest 8259 PIC (`boot/common/guest_pic.c`)
+- Master (0x20-0x21) and slave (0xA0-0xA1) PIC emulation
+- ICW1-ICW4 initialization sequence tracking
+- IMR read/write, EOI handling (OCW2), IRR/ISR read (OCW3)
+- `guest_pic_raise_irq()` / `guest_pic_get_vector()` for interrupt delivery
+- Edge-triggered IRQ support with proper priority resolution
+
+#### Guest PIT Timer (`boot/common/guest_pit.c`)
+- PIO handler at 0x40-0x43 with channel 0 mode/command tracking
+- TSC-based counter decrement for guest reads
+- IRQ0 generation on tick expiry when guest is interruptible (RFLAGS.IF=1)
+- Enables Linux `calibrate_delay()` to complete (BogoMIPS measurement)
+
+#### Minimal LAPIC MMIO
+- Registered at 0xFEE00000 with ID, Version, TPR, EOI, SVR, LVT, timer registers
+- LAPIC timer in one-shot and periodic modes with TSC-based countdown
+- EOI clears highest-priority ISR bit
+- Supports Linux LAPIC timer calibration
+
+#### Minimal IOAPIC MMIO
+- Registered at 0xFEC00000 with IOREGSEL/IOWIN register access pattern
+- ID, version, arbitration ID registers
+- 24 redirection table entries (read/write)
+
+#### Guest ACPI Tables (`boot/common/guest_acpi.c`)
+- Builds RSDP → RSDT → MADT in guest memory at 0xE0000
+- MADT: LAPIC at 0xFEE00000 (APIC ID 0), I/O APIC at 0xFEC00000
+- Proper ACPI checksums for all tables
+
+#### Guest Virtual Address Translation
+- Walk guest page tables (PML4 → PDPT → PD → PT) for instruction decode
+- Required for MMIO emulation when guest runs in long mode with paging enabled
+
+#### CPUID Masking
+- Mask x2APIC, PCID, TSC-Deadline, XSAVE, RDRAND, RDSEED, SMAP, SMEP
+- Advertise APIC, MSR, TSC, PAT, PSE, PAE, SSE/SSE2/SSE3, LAHF
+- Prevents guest from using features the hypervisor doesn't yet virtualize
+
+#### ISA Port Stubs
+- CMOS/RTC (0x70-0x71): basic time register reads
+- POST code (0x80): absorb writes
+- A20 gate (0x92): return 0x02
+- PC speaker (0x61): return 0
+- Reset (0xCF9): absorb
+- DMA controller (0x00-0x0F): absorb
+- PS/2 controller (0x60, 0x64): return not-ready status
+
+#### HLT Interruptibility Fix
+- Clear STI blocking (interruptibility state bit 0) after HLT in VMX
+- Prevents invalid guest state on next VM entry after HLT instruction
+
+### Test Results
+- **VMX (Intel Core Ultra 9 285 via KVM): Linux boots to userspace**
+  - Kernel decompression, calibration, initramfs mount, `/init` execution
+  - `QuantaVirt Linux Guest - Hello World!` printed on serial
+  - BusyBox shell starts, guest idles stably
+  - All 9 existing guest tests still pass (regression verified)
+- **SVM (QEMU emulated): 8/9 existing tests PASSED, 1 SKIPPED**
+  - Linux guest boot on SVM pending (requires SVM-side CR/MSR/exception work)
+
+### New Files
+- `boot/common/linux_boot.c` — bzImage parser, boot_params construction, kernel/initrd loading
+- `boot/include/boot/linux_boot.h` — Linux boot types and declarations
+- `boot/common/guest_uart.c` — 16550A UART emulation for guest serial console
+- `boot/common/guest_pic.c` — Virtual 8259 PIC (master + slave)
+- `boot/common/guest_pit.c` — Virtual PIT timer with IRQ0 generation
+- `boot/common/guest_acpi.c` — Minimal ACPI RSDP/MADT table builder for guest
+
+### Modified Files
+- `boot/common/vmx_guest_test.c` — VMCS MSR load/store areas, CR access, MSR expansion, CPUID masking, LAPIC timer, guest VA translation, HLT interruptibility fix, Linux guest run loop
+- `boot/common/vmexit.c` — CR access handler, MSR expansion, exception reflection, interrupt window (VINTR)
+- `boot/common/device_init.c` — UART/PIC/PIT/LAPIC/IOAPIC/ACPI registration, ISA port stubs
+- `boot/common/kernel_main.c` — Linux guest boot path after existing tests
+- `boot/include/boot/svm.h` — MSR storage fields in svm_vcpu_t
+- `boot/include/boot/vmx.h` — MSR storage fields in vmx_vcpu_t (including msr_kernel_gs_base)
+
+---
+
 ## [1.0.0.6] - 2026-03-04
 
 ### Added — Virtual Device Emulation (Phases 1–5)
