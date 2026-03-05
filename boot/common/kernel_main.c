@@ -21,10 +21,13 @@
 #include <boot/pit.h>
 #include <boot/acpi.h>
 #include <boot/svm.h>
+#include <boot/npt.h>
 #include <boot/guest_test.h>
 #include <boot/lapic.h>
 #include <boot/ioapic.h>
 #include <boot/device_init.h>
+#include <boot/linux_boot.h>
+#include <boot/vmexit.h>
 #include <quantavirt/types.h>
 
 #ifndef QUANTAVIRT_VERSION
@@ -1465,8 +1468,110 @@ void kernel_main(uint32_t magic, void *mbi)
             kprintf("\nWARNING: No hardware virtualization support detected!\n");
             kprintf("         Enable VT-x or AMD-V in BIOS.\n");
         }
+
+        /* ---------------------------------------------------------------
+         * Linux Guest Boot
+         * ---------------------------------------------------------------
+         * If multiboot2 modules are present, attempt to boot a Linux
+         * kernel from the first module (vmlinuz) with optional initrd
+         * from the second module.
+         * --------------------------------------------------------------- */
+        if (linux_boot_has_modules(info)) {
+            kprintf("\n=== Linux Guest Boot ===\n");
+
+            /* Guest ACPI table builder */
+            extern uint64_t guest_acpi_build(uint8_t *guest_mem, int num_cpus);
+
+            /* Allocate 256MB of guest memory via NPT */
+            uint32_t guest_mem_kb = 256 * 1024;
+            uint64_t guest_mem_bytes = (uint64_t)guest_mem_kb * 1024;
+
+            if (cpu_has_svm()) {
+                svm_vcpu_t *vcpu = svm_vcpu_create_with_npt(guest_mem_kb);
+                if (!vcpu) {
+                    kprintf("[LINUX] Failed to create vCPU with NPT\n");
+                } else if (!vcpu->npt || !vcpu->use_npt) {
+                    kprintf("[LINUX] NPT not available, cannot boot Linux\n");
+                } else {
+                    /* Get guest memory base (HPA = GPA for identity map) */
+                    uint8_t *guest_mem = (uint8_t *)(uintptr_t)vcpu->npt->guest_memory_base;
+                    linux_boot_info_t lbi;
+
+                    /* Load kernel and initrd */
+                    ret = linux_boot_load(info, guest_mem, guest_mem_bytes,
+                                          NULL, &lbi);
+                    if (ret == 0) {
+                        /* Build ACPI tables in guest memory */
+                        uint64_t rsdp_addr = guest_acpi_build(guest_mem, 1);
+                        /* Store RSDP address in boot_params */
+                        linux_boot_params_t *bp = (linux_boot_params_t *)
+                            (guest_mem + LINUX_BOOT_PARAMS_ADDR);
+                        bp->acpi_rsdp_addr = rsdp_addr;
+
+                        /* Configure vCPU for 32-bit protected mode entry */
+                        svm_vmcb_setup_protected_mode(vcpu,
+                            (uint32_t)lbi.entry_point, 0);
+
+                        /* Set RSI = boot_params address (Linux boot protocol) */
+                        vcpu->rsi = LINUX_BOOT_PARAMS_ADDR;
+
+                        /* Mark as Linux guest (enables exception reflection,
+                         * silent MSR handling, PIT/PIC interrupt injection) */
+                        vcpu->linux_guest = true;
+
+                        /* Enable intercepts needed for Linux boot:
+                         * CR0/CR3/CR4 writes for mode transitions */
+                        vcpu->vmcb->control.intercept_cr |=
+                            SVM_INTERCEPT_CR0_WRITE | SVM_INTERCEPT_CR3_WRITE |
+                            SVM_INTERCEPT_CR4_WRITE |
+                            SVM_INTERCEPT_CR0_READ | SVM_INTERCEPT_CR3_READ |
+                            SVM_INTERCEPT_CR4_READ;
+
+                        kprintf("[LINUX] Entering guest at 0x%x, "
+                                "boot_params at 0x%llx\n",
+                                (uint32_t)lbi.entry_point,
+                                (unsigned long long)LINUX_BOOT_PARAMS_ADDR);
+
+                        /* Run the guest */
+                        uint64_t max_exits = 10000000;  /* Safety limit */
+                        uint64_t exit_nr = 0;
+                        vmexit_result_t result;
+
+                        do {
+                            uint64_t exit_code = svm_vmrun(vcpu);
+                            (void)exit_code;
+                            result = svm_handle_exit(vcpu);
+                            exit_nr++;
+
+                            if (exit_nr % 1000000 == 0) {
+                                kprintf("[LINUX] %llu exits processed\n",
+                                        (unsigned long long)exit_nr);
+                            }
+                        } while (result == VMEXIT_CONTINUE &&
+                                 exit_nr < max_exits);
+
+                        kprintf("\n[LINUX] Guest exited: result=%d, "
+                                "exits=%llu, last_code=0x%llx\n",
+                                result,
+                                (unsigned long long)exit_nr,
+                                (unsigned long long)vcpu->last_exit_code);
+                        kprintf("[LINUX] Final RIP=0x%llx\n",
+                                (unsigned long long)vcpu->vmcb->state.rip);
+
+                        vmexit_dump_stats();
+                    } else {
+                        kprintf("[LINUX] Failed to load kernel: %d\n", ret);
+                    }
+                }
+            } else if (cpu_has_vmx()) {
+                extern int vmx_run_linux_guest(void *info);
+                vmx_run_linux_guest(info);
+            } else {
+                kprintf("[LINUX] No VMX or SVM available\n");
+            }
+        }
     }
-    
+
     /* =========================================
      * TODO: Future initialization steps:
      * =========================================

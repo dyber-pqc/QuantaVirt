@@ -894,6 +894,19 @@ typedef struct {
     /* Exit statistics */
     uint64_t        exit_count;     /* Total VM exits */
     uint64_t        last_exit_code; /* Last exit code */
+
+    /* MSR storage (guest values not saved in VMCB) */
+    uint64_t        msr_star;       /* SYSCALL target address */
+    uint64_t        msr_lstar;      /* Long mode SYSCALL target */
+    uint64_t        msr_cstar;      /* Compat mode SYSCALL target */
+    uint64_t        msr_sfmask;     /* SYSCALL flag mask */
+    uint64_t        msr_apic_base;  /* IA32_APIC_BASE */
+    uint64_t        msr_pat;        /* Page attribute table */
+    uint64_t        msr_misc_enable; /* IA32_MISC_ENABLE */
+    uint64_t        msr_mtrr_def_type; /* MTRR default type */
+
+    /* Linux guest mode flag */
+    bool            linux_guest;    /* Running a Linux guest (affects exit handling) */
 } svm_vcpu_t;
 
 /**

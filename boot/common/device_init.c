@@ -105,24 +105,23 @@ int device_get_pending_irq(void)
 }
 
 /* ===========================================================================
- * COM1 Serial Port (0x3F8) Handler
+ * Guest Device Emulation (boot/common/guest_*.c)
  * ===========================================================================
  */
 
-static uint32_t com1_read(void *opaque, uint16_t offset, int size)
-{
-    (void)opaque; (void)size;
-    if (offset == 5) return 0x60;  /* LSR: TX empty */
-    return 0;
-}
+/* Guest 16550A UART (COM1) */
+extern uint32_t guest_uart_read(void *opaque, uint16_t offset, int size);
+extern void guest_uart_write(void *opaque, uint16_t offset, uint32_t val, int size);
 
-static void com1_write(void *opaque, uint16_t offset, uint32_t val, int size)
-{
-    (void)opaque; (void)size;
-    if (offset == 0) {
-        kprintf("  [COM1] '%c'\n", (char)(val & 0xFF));
-    }
-}
+/* Guest 8259 PIC (master 0x20-0x21, slave 0xA0-0xA1) */
+extern uint32_t guest_pic_master_read(void *opaque, uint16_t offset, int size);
+extern void guest_pic_master_write(void *opaque, uint16_t offset, uint32_t val, int size);
+extern uint32_t guest_pic_slave_read(void *opaque, uint16_t offset, int size);
+extern void guest_pic_slave_write(void *opaque, uint16_t offset, uint32_t val, int size);
+
+/* Guest 8254 PIT (0x40-0x43) */
+extern uint32_t guest_pit_read(void *opaque, uint16_t offset, int size);
+extern void guest_pit_write(void *opaque, uint16_t offset, uint32_t val, int size);
 
 /* ===========================================================================
  * Standard ISA Port Stubs
@@ -149,6 +148,326 @@ static uint32_t vga_status_read(void *opaque, uint16_t offset, int size)
 static void vga_status_write(void *opaque, uint16_t offset, uint32_t val, int size)
 {
     (void)opaque; (void)offset; (void)val; (void)size;
+}
+
+/* CMOS/RTC (0x70-0x71) */
+static uint8_t g_cmos_index = 0;
+static uint32_t cmos_read(void *opaque, uint16_t offset, int size)
+{
+    (void)opaque; (void)size;
+    if (offset == 1) {
+        /* CMOS data port — return reasonable defaults */
+        switch (g_cmos_index) {
+        case 0x0F: return 0x00;  /* Shutdown status: normal */
+        case 0x10: return 0x00;  /* Floppy type: none */
+        case 0x12: return 0x00;  /* HD type: none */
+        case 0x15: return 0x80;  /* Base memory low (640KB) */
+        case 0x16: return 0x02;  /* Base memory high */
+        case 0x17: return 0x00;  /* Extended memory low */
+        case 0x18: return 0xFC;  /* Extended memory high (64512 KB) */
+        default:   return 0x00;
+        }
+    }
+    return g_cmos_index;
+}
+
+static void cmos_write(void *opaque, uint16_t offset, uint32_t val, int size)
+{
+    (void)opaque; (void)size;
+    if (offset == 0) {
+        g_cmos_index = (uint8_t)(val & 0x7F);  /* Mask NMI disable bit */
+    }
+}
+
+/* POST code port (0x80) */
+static uint32_t post_read(void *opaque, uint16_t offset, int size)
+{
+    (void)opaque; (void)offset; (void)size;
+    return 0;
+}
+static void post_write(void *opaque, uint16_t offset, uint32_t val, int size)
+{
+    (void)opaque; (void)offset; (void)val; (void)size;
+}
+
+/* A20 gate (0x92) */
+static uint32_t a20_read(void *opaque, uint16_t offset, int size)
+{
+    (void)opaque; (void)offset; (void)size;
+    return 0x02;  /* A20 enabled */
+}
+static void a20_write(void *opaque, uint16_t offset, uint32_t val, int size)
+{
+    (void)opaque; (void)offset; (void)val; (void)size;
+}
+
+/* PC speaker control (0x61) */
+static uint32_t speaker_read(void *opaque, uint16_t offset, int size)
+{
+    (void)opaque; (void)offset; (void)size;
+    return 0x00;
+}
+static void speaker_write(void *opaque, uint16_t offset, uint32_t val, int size)
+{
+    (void)opaque; (void)offset; (void)val; (void)size;
+}
+
+/* Reset port (0xCF9) */
+static uint32_t reset_read(void *opaque, uint16_t offset, int size)
+{
+    (void)opaque; (void)offset; (void)size;
+    return 0;
+}
+static void reset_write(void *opaque, uint16_t offset, uint32_t val, int size)
+{
+    (void)opaque; (void)offset; (void)val; (void)size;
+}
+
+/* ACPI PM ports (0x600-0x60B) */
+/* ACPI PM Timer: 24-bit free-running counter at 3.579545 MHz.
+ * We derive the value from TSC using an assumed 2GHz TSC frequency.
+ * The exact frequency doesn't matter much — the kernel uses the PM timer
+ * to calibrate the TSC, so the ratio is what matters. */
+#define PMTMR_FREQ 3579545ULL
+#define PMTMR_MASK 0x00FFFFFFU  /* 24-bit counter */
+
+static uint64_t g_pmtmr_tsc_start = 0;
+static uint64_t g_pmtmr_tsc_freq = 2000000000ULL;  /* 2 GHz assumed */
+
+static uint32_t acpi_pm_read(void *opaque, uint16_t offset, int size)
+{
+    (void)opaque; (void)size;
+    if (offset == 8 || (offset == 8 && size == 4)) {
+        /* PM_TMR: free-running 3.579545 MHz counter */
+        uint32_t lo, hi;
+        __asm__ volatile("rdtsc" : "=a"(lo), "=d"(hi));
+        uint64_t now = ((uint64_t)hi << 32) | lo;
+        if (g_pmtmr_tsc_start == 0) g_pmtmr_tsc_start = now;
+        uint64_t elapsed = now - g_pmtmr_tsc_start;
+        /* Convert TSC ticks to PM timer ticks: pm = elapsed * PMTMR_FREQ / TSC_FREQ */
+        uint64_t pm_ticks = elapsed / (g_pmtmr_tsc_freq / PMTMR_FREQ);
+        return (uint32_t)(pm_ticks & PMTMR_MASK);
+    }
+    if (offset == 0) return 0;      /* PM1a_STS */
+    return 0;
+}
+static void acpi_pm_write(void *opaque, uint16_t offset, uint32_t val, int size)
+{
+    (void)opaque; (void)offset; (void)val; (void)size;
+}
+
+/* ===========================================================================
+ * LAPIC/IOAPIC MMIO Handlers
+ * ===========================================================================
+ */
+
+/* Minimal LAPIC at 0xFEE00000 */
+static uint32_t g_lapic_regs[1024/4] = {0};
+
+/* ===========================================================================
+ * LAPIC Timer Emulation
+ * ===========================================================================
+ * The LAPIC timer counts down from Initial Count at a rate determined by
+ * the bus frequency and divide configuration. We use TSC ticks to emulate.
+ *   TSC freq = 2 GHz (from CPUID leaf 0x15)
+ *   Bus freq = 100 MHz (from CPUID leaf 0x16)
+ *   Ratio = 20 TSC ticks per bus tick
+ */
+#define LAPIC_TSC_PER_BUS_TICK  20ULL
+
+static struct {
+    uint32_t lvt_timer;      /* 0x320: [vector | mode | mask] */
+    uint32_t initial_count;  /* 0x380 */
+    uint32_t divide_config;  /* 0x3E0 */
+    uint64_t start_tsc;      /* TSC when initial count was written */
+    uint64_t period_tsc;     /* TSC ticks per full countdown */
+    bool     armed;          /* Timer is active */
+} g_lapic_timer = {0};
+
+static inline uint64_t lapic_rdtsc(void)
+{
+    uint32_t lo, hi;
+    __asm__ volatile("rdtsc" : "=a"(lo), "=d"(hi));
+    return ((uint64_t)hi << 32) | lo;
+}
+
+static uint32_t lapic_timer_get_divide(void)
+{
+    uint32_t val = g_lapic_timer.divide_config;
+    uint32_t d = ((val & 0x08) >> 1) | (val & 0x03);
+    /* d: 0=/2, 1=/4, 2=/8, 3=/16, 4=/32, 5=/64, 6=/128, 7=/1 */
+    static const uint32_t div_table[] = {2, 4, 8, 16, 32, 64, 128, 1};
+    return div_table[d & 7];
+}
+
+static void lapic_timer_arm(void)
+{
+    if (g_lapic_timer.initial_count == 0) {
+        g_lapic_timer.armed = false;
+        return;
+    }
+    uint32_t divide = lapic_timer_get_divide();
+    g_lapic_timer.period_tsc = (uint64_t)g_lapic_timer.initial_count *
+                               divide * LAPIC_TSC_PER_BUS_TICK;
+    g_lapic_timer.start_tsc = lapic_rdtsc();
+    g_lapic_timer.armed = true;
+}
+
+/**
+ * Check if the LAPIC timer has fired.
+ * Returns the interrupt vector to inject, or -1 if not yet.
+ * Called from the VM exit handler on every exit (especially HLT).
+ */
+int guest_lapic_timer_check(void)
+{
+    if (!g_lapic_timer.armed)
+        return -1;
+
+    /* Check if masked */
+    if (g_lapic_timer.lvt_timer & (1U << 16))
+        return -1;
+
+    uint64_t now = lapic_rdtsc();
+    uint64_t elapsed = now - g_lapic_timer.start_tsc;
+
+    if (elapsed < g_lapic_timer.period_tsc)
+        return -1;
+
+    uint32_t vector = g_lapic_timer.lvt_timer & 0xFF;
+    uint32_t mode = (g_lapic_timer.lvt_timer >> 17) & 0x03;
+
+    if (mode == 1) {
+        /* Periodic: restart from now */
+        g_lapic_timer.start_tsc = now;
+    } else {
+        /* One-shot: disarm */
+        g_lapic_timer.armed = false;
+    }
+
+    return (int)vector;
+}
+
+static uint64_t lapic_mmio_read(void *opaque, uint64_t offset, int size)
+{
+    (void)opaque; (void)size;
+    uint32_t idx = (uint32_t)(offset / 4);
+    if (idx >= 1024/4) return 0;
+
+    switch (offset) {
+    case 0x20:  return 0;           /* LAPIC ID = 0 */
+    case 0x30:  return 0x00050014;  /* Version: max LVT=5, version=0x14 */
+    case 0x80:  return g_lapic_regs[0x80/4]; /* TPR */
+    case 0xD0:  return 0x01000000;  /* Logical Destination */
+    case 0xE0:  return 0xFFFFFFFF;  /* Destination Format */
+    case 0xF0:  return g_lapic_regs[0xF0/4]; /* SVR */
+    case 0x320: return g_lapic_timer.lvt_timer;
+    case 0x380: return g_lapic_timer.initial_count;
+    case 0x390: {
+        /* Current Count — compute from TSC */
+        if (!g_lapic_timer.armed || g_lapic_timer.period_tsc == 0)
+            return 0;
+        uint64_t now = lapic_rdtsc();
+        uint64_t elapsed = now - g_lapic_timer.start_tsc;
+        if (elapsed >= g_lapic_timer.period_tsc)
+            return 0;
+        uint32_t divide = lapic_timer_get_divide();
+        uint64_t remaining_tsc = g_lapic_timer.period_tsc - elapsed;
+        uint64_t tsc_per_tick = (uint64_t)divide * LAPIC_TSC_PER_BUS_TICK;
+        return (uint32_t)(remaining_tsc / tsc_per_tick);
+    }
+    case 0x3E0: return g_lapic_timer.divide_config;
+    default:
+        if (idx < 1024/4)
+            return g_lapic_regs[idx];
+        return 0;
+    }
+}
+
+extern void guest_pic_lapic_eoi(void);
+
+static void lapic_mmio_write(void *opaque, uint64_t offset, uint64_t val, int size)
+{
+    (void)opaque; (void)size;
+    uint32_t idx = (uint32_t)(offset / 4);
+    if (idx >= 1024/4) return;
+
+    switch (offset) {
+    case 0xB0:  /* EOI */
+        guest_pic_lapic_eoi();
+        break;
+    case 0x320: /* LVT Timer */
+        g_lapic_timer.lvt_timer = (uint32_t)val;
+        {
+            static int lvt_log = 0;
+            if (lvt_log++ < 5)
+                kprintf("[LAPIC] LVT Timer = 0x%x (vec=%u mode=%u mask=%u)\n",
+                        (uint32_t)val, (uint32_t)val & 0xFF,
+                        ((uint32_t)val >> 17) & 3, ((uint32_t)val >> 16) & 1);
+        }
+        break;
+    case 0x380: /* Initial Count — arms the timer */
+        g_lapic_timer.initial_count = (uint32_t)val;
+        lapic_timer_arm();
+        {
+            static int ic_log = 0;
+            if (ic_log++ < 5)
+                kprintf("[LAPIC] InitCount = %u div=%u period_tsc=%llu armed=%d\n",
+                        (uint32_t)val, lapic_timer_get_divide(),
+                        (unsigned long long)g_lapic_timer.period_tsc,
+                        g_lapic_timer.armed);
+        }
+        break;
+    case 0x3E0: /* Divide Configuration */
+        g_lapic_timer.divide_config = (uint32_t)val;
+        /* Re-arm if timer is active */
+        if (g_lapic_timer.armed)
+            lapic_timer_arm();
+        break;
+    default:
+        g_lapic_regs[idx] = (uint32_t)val;
+        break;
+    }
+}
+
+/* Minimal IOAPIC at 0xFEC00000 */
+static uint32_t g_ioapic_regsel = 0;
+static uint32_t g_ioapic_redtbl[48] = {0};  /* 24 entries x 2 dwords */
+
+static uint64_t ioapic_mmio_read(void *opaque, uint64_t offset, int size)
+{
+    (void)opaque; (void)size;
+
+    if (offset == 0x00) {
+        /* IOREGSEL */
+        return g_ioapic_regsel;
+    }
+    if (offset == 0x10) {
+        /* IOWIN — read register selected by IOREGSEL */
+        uint32_t reg = g_ioapic_regsel;
+        switch (reg) {
+        case 0x00: return 0x00;       /* IOAPIC ID */
+        case 0x01: return 0x00170011; /* Version=0x11, max_redir=23 */
+        case 0x02: return 0x00;       /* Arbitration ID */
+        default:
+            if (reg >= 0x10 && reg < 0x40)
+                return g_ioapic_redtbl[reg - 0x10];
+            return 0;
+        }
+    }
+    return 0;
+}
+
+static void ioapic_mmio_write(void *opaque, uint64_t offset, uint64_t val, int size)
+{
+    (void)opaque; (void)size;
+
+    if (offset == 0x00) {
+        g_ioapic_regsel = (uint32_t)val;
+    } else if (offset == 0x10) {
+        uint32_t reg = g_ioapic_regsel;
+        if (reg >= 0x10 && reg < 0x40)
+            g_ioapic_redtbl[reg - 0x10] = (uint32_t)val;
+    }
 }
 
 /* ===========================================================================
@@ -515,15 +834,54 @@ int device_init(void)
     pio_register_region(NULL, 0xE9, 1,
                         debug_port_read, debug_port_write,
                         NULL, "debug-port", 0);
+
+    /* COM1 — full 16550A UART emulation (guest serial console) */
     pio_register_region(NULL, 0x3F8, 8,
-                        com1_read, com1_write,
-                        NULL, "com1", 0);
+                        guest_uart_read, guest_uart_write,
+                        NULL, "com1-uart", 0);
+
+    /* 8259 PIC — master (0x20-0x21) and slave (0xA0-0xA1) */
+    pio_register_region(NULL, 0x20, 2,
+                        guest_pic_master_read, guest_pic_master_write,
+                        NULL, "pic-master", 0);
+    pio_register_region(NULL, 0xA0, 2,
+                        guest_pic_slave_read, guest_pic_slave_write,
+                        NULL, "pic-slave", 0);
+
+    /* 8254 PIT — channels 0-2 + command (0x40-0x43) */
+    pio_register_region(NULL, 0x40, 4,
+                        guest_pit_read, guest_pit_write,
+                        NULL, "pit", 0);
+
+    /* Keyboard controller */
     pio_register_region(NULL, 0x60, 5,
                         kbd_ctrl_read, kbd_ctrl_write,
                         NULL, "kbd-ctrl", 0);
+
+    /* VGA status */
     pio_register_region(NULL, 0x3DA, 1,
                         vga_status_read, vga_status_write,
                         NULL, "vga-status", 0);
+
+    /* ISA stubs for Linux boot */
+    pio_register_region(NULL, 0x70, 2,
+                        cmos_read, cmos_write,
+                        NULL, "cmos-rtc", 0);
+    pio_register_region(NULL, 0x80, 1,
+                        post_read, post_write,
+                        NULL, "post-code", 0);
+    pio_register_region(NULL, 0x92, 1,
+                        a20_read, a20_write,
+                        NULL, "a20-gate", 0);
+    pio_register_region(NULL, 0x61, 1,
+                        speaker_read, speaker_write,
+                        NULL, "speaker", 0);
+    pio_register_region(NULL, 0xCF9, 1,
+                        reset_read, reset_write,
+                        NULL, "reset-port", 0);
+    pio_register_region(NULL, 0x600, 12,
+                        acpi_pm_read, acpi_pm_write,
+                        NULL, "acpi-pm", 0);
 
     /* Initialize VirtIO console on PCI bus */
     ret = init_virtio_console();
@@ -541,6 +899,26 @@ int device_init(void)
         kprintf("[DEVICE] MMIO test region at 0x%lx-%lx\n",
                 (unsigned long)MMIO_TEST_BASE,
                 (unsigned long)(MMIO_TEST_BASE + MMIO_TEST_SIZE - 1));
+    }
+
+    /* Register LAPIC MMIO at 0xFEE00000 (4KB) */
+    ret = mmio_register_region(NULL, 0xFEE00000ULL, 4096,
+                                lapic_mmio_read, lapic_mmio_write,
+                                NULL, "lapic", 0, 0);
+    if (ret < 0) {
+        kprintf("[DEVICE] Warning: LAPIC MMIO registration failed: %d\n", ret);
+    } else {
+        kprintf("[DEVICE] LAPIC MMIO at 0xFEE00000\n");
+    }
+
+    /* Register IOAPIC MMIO at 0xFEC00000 (4KB) */
+    ret = mmio_register_region(NULL, 0xFEC00000ULL, 4096,
+                                ioapic_mmio_read, ioapic_mmio_write,
+                                NULL, "ioapic", 0, 0);
+    if (ret < 0) {
+        kprintf("[DEVICE] Warning: IOAPIC MMIO registration failed: %d\n", ret);
+    } else {
+        kprintf("[DEVICE] IOAPIC MMIO at 0xFEC00000\n");
     }
 
     g_devices_initialized = true;

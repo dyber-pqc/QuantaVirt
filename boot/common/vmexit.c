@@ -30,6 +30,11 @@ extern uint64_t mmio_read(void *mmio, uint64_t addr, int size);
 extern void mmio_write(void *mmio, uint64_t addr, uint64_t val, int size);
 extern int mmio_find_region(void *mmio, uint64_t addr);
 
+/* Guest device interfaces (boot/common/guest_*.c) */
+extern void guest_pit_check_timer(void);
+extern bool guest_pic_has_irq(void);
+extern int  guest_pic_get_vector(void);
+
 /* ===========================================================================
  * Static Data
  * ===========================================================================
@@ -98,14 +103,27 @@ vmexit_result_t handle_exit_hlt(svm_vcpu_t *vcpu)
     /* Advance past HLT instruction (1 byte) */
     vmexit_advance_rip(vcpu, 1);
 
-    kprintf("  [EXIT] HLT at RIP=0x%llx\n",
-            (unsigned long long)(vcpu->vmcb->state.rip - 1));
-
     /* If an interrupt injection is pending, resume the guest immediately.
      * The event_inj field will cause the processor to deliver the interrupt
      * on the next VMRUN before executing the instruction at RIP. */
     if (vcpu->pending_event) {
         vcpu->pending_event = false;
+        return VMEXIT_CONTINUE;
+    }
+
+    /* For Linux guests, HLT waits for the next interrupt (not a stop).
+     * Check PIT timer and PIC to see if we should resume. */
+    if (vcpu->linux_guest) {
+        guest_pit_check_timer();
+        if (guest_pic_has_irq()) {
+            int vec = guest_pic_get_vector();
+            if (vec >= 0) {
+                svm_inject_interrupt(vcpu, (uint8_t)vec);
+                return VMEXIT_CONTINUE;
+            }
+        }
+        /* No interrupt ready — continue with VMRUN, the PIT check at
+         * the top of svm_handle_exit will inject when the timer fires. */
         return VMEXIT_CONTINUE;
     }
 
@@ -248,63 +266,148 @@ vmexit_result_t handle_exit_msr(svm_vcpu_t *vcpu)
     if (is_write) {
         /* WRMSR: value in EDX:EAX */
         uint64_t value = ((uint64_t)vcpu->rdx << 32) | (uint32_t)vmcb->state.rax;
-        
-        /* Handle specific MSRs */
+
         switch (msr) {
             case MSR_EFER:
-                /* Don't let guest enable SVM */
-                value &= ~EFER_SVME;
+                /* Preserve SVME bit, let guest set LME/LMA/SCE */
+                value = (value & ~EFER_SVME) | (vmcb->state.efer & EFER_SVME);
                 vmcb->state.efer = value;
                 break;
-                
             case MSR_FS_BASE:
                 vmcb->state.fs.base = value;
                 break;
-                
             case MSR_GS_BASE:
                 vmcb->state.gs.base = value;
                 break;
-                
             case MSR_KERNEL_GS_BASE:
                 vmcb->state.kernel_gs_base = value;
                 break;
-                
+
+            /* Syscall MSRs */
+            case 0xC0000081:  /* MSR_STAR */
+                vcpu->msr_star = value;
+                break;
+            case 0xC0000082:  /* MSR_LSTAR */
+                vcpu->msr_lstar = value;
+                break;
+            case 0xC0000083:  /* MSR_CSTAR */
+                vcpu->msr_cstar = value;
+                break;
+            case 0xC0000084:  /* MSR_SFMASK */
+                vcpu->msr_sfmask = value;
+                break;
+
+            /* APIC/PAT/MISC */
+            case 0x1B:        /* IA32_APIC_BASE */
+                vcpu->msr_apic_base = value;
+                break;
+            case 0x277:       /* IA32_PAT */
+                vcpu->msr_pat = value;
+                break;
+            case 0x1A0:       /* IA32_MISC_ENABLE */
+                vcpu->msr_misc_enable = value;
+                break;
+            case 0x2FF:       /* MTRR_DEF_TYPE */
+                vcpu->msr_mtrr_def_type = value;
+                break;
+
+            /* MTRR range MSRs — absorb silently */
+            case 0x200 ... 0x20F:  /* MTRR_PHYSBASE/MASK 0-7 */
+            case 0x250:            /* MTRR_FIX64K_00000 */
+            case 0x258 ... 0x259:  /* MTRR_FIX16K */
+            case 0x268 ... 0x26F:  /* MTRR_FIX4K */
+                break;
+
+            /* TSC MSRs */
+            case 0x10:        /* IA32_TSC */
+                vmcb->control.tsc_offset = (int64_t)(value - rdtsc());
+                break;
+
             default:
-                kprintf("  [WARN] Unhandled WRMSR 0x%x = 0x%llx\n", 
-                        msr, (unsigned long long)value);
+                if (vcpu->linux_guest) {
+                    /* Silently absorb unknown MSR writes in Linux mode */
+                } else {
+                    kprintf("  [WARN] Unhandled WRMSR 0x%x = 0x%llx\n",
+                            msr, (unsigned long long)value);
+                }
                 break;
         }
     } else {
         /* RDMSR: return value in EDX:EAX */
         uint64_t value = 0;
-        
+
         switch (msr) {
             case MSR_EFER:
                 value = vmcb->state.efer;
                 break;
-                
             case MSR_FS_BASE:
                 value = vmcb->state.fs.base;
                 break;
-                
             case MSR_GS_BASE:
                 value = vmcb->state.gs.base;
                 break;
-                
             case MSR_KERNEL_GS_BASE:
                 value = vmcb->state.kernel_gs_base;
                 break;
-                
             case MSR_TSC:
                 value = rdtsc() + vmcb->control.tsc_offset;
                 break;
-                
-            default:
-                kprintf("  [WARN] Unhandled RDMSR 0x%x\n", msr);
+
+            /* Syscall MSRs */
+            case 0xC0000081:  value = vcpu->msr_star; break;
+            case 0xC0000082:  value = vcpu->msr_lstar; break;
+            case 0xC0000083:  value = vcpu->msr_cstar; break;
+            case 0xC0000084:  value = vcpu->msr_sfmask; break;
+
+            /* APIC/PAT/MISC */
+            case 0x1B:        /* IA32_APIC_BASE */
+                value = vcpu->msr_apic_base;
+                if (value == 0)
+                    value = 0xFEE00000ULL | 0x800 | 0x100;  /* Default: enable + BSP */
+                break;
+            case 0x277:       /* IA32_PAT */
+                value = vcpu->msr_pat;
+                if (value == 0)
+                    value = 0x0007040600070406ULL;  /* Default PAT */
+                break;
+            case 0x1A0:       /* IA32_MISC_ENABLE */
+                value = vcpu->msr_misc_enable;
+                if (value == 0)
+                    value = 0x1;  /* Fast strings enabled */
+                break;
+            case 0x2FF:       /* MTRR_DEF_TYPE */
+                value = vcpu->msr_mtrr_def_type;
+                if (value == 0)
+                    value = 0x06;  /* WB default */
+                break;
+
+            /* MTRR range MSRs */
+            case 0x200 ... 0x20F:
+            case 0x250:
+            case 0x258 ... 0x259:
+            case 0x268 ... 0x26F:
                 value = 0;
                 break;
+
+            /* IA32_MCG_CAP, IA32_MCG_STATUS */
+            case 0x179:       value = 0; break;  /* No MCA banks */
+            case 0x17A:       value = 0; break;
+
+            /* Feature control */
+            case 0x3A:        /* IA32_FEATURE_CONTROL */
+                value = 0x1;  /* Locked */
+                break;
+
+            default:
+                if (vcpu->linux_guest) {
+                    value = 0;
+                } else {
+                    kprintf("  [WARN] Unhandled RDMSR 0x%x\n", msr);
+                    value = 0;
+                }
+                break;
         }
-        
+
         vmcb->state.rax = (uint32_t)value;
         vcpu->rdx = (uint32_t)(value >> 32);
     }
@@ -396,39 +499,61 @@ vmexit_result_t handle_exit_shutdown(svm_vcpu_t *vcpu)
 
 /**
  * Handle exception exit
+ *
+ * For Linux guests, most exceptions must be reflected back into the guest
+ * (Linux installs its own IDT and expects to handle #PF, #GP, etc.).
+ * For test guests, we still stop on exceptions.
  */
 vmexit_result_t handle_exit_exception(svm_vcpu_t *vcpu, uint8_t vector)
 {
     vmcb_t *vmcb = vcpu->vmcb;
     exit_stats.exception_exits++;
-    
+
     static const char *exception_names[] = {
         "#DE", "#DB", "NMI", "#BP", "#OF", "#BR", "#UD", "#NM",
         "#DF", "Coproc", "#TS", "#NP", "#SS", "#GP", "#PF", "Rsv",
         "#MF", "#AC", "#MC", "#XF", "#VE", "#CP"
     };
-    
+
     const char *name = (vector < 22) ? exception_names[vector] : "Unknown";
-    
+    uint64_t error_code = vmcb->control.exit_info_1;
+
+    /* In Linux guest mode, reflect exceptions back to the guest */
+    if (vcpu->linux_guest) {
+        /* #PF: set guest CR2 to faulting address */
+        if (vector == 14) {
+            vmcb->state.cr2 = vmcb->control.exit_info_2;
+        }
+
+        /* Exceptions with error codes: #DF(8), #TS(10), #NP(11), #SS(12),
+         * #GP(13), #PF(14), #AC(17), #CP(21) */
+        bool has_error_code = (vector == 8 || vector == 10 || vector == 11 ||
+                               vector == 12 || vector == 13 || vector == 14 ||
+                               vector == 17 || vector == 21);
+
+        if (has_error_code) {
+            svm_inject_exception_ec(vcpu, vector, (uint32_t)error_code);
+        } else {
+            svm_inject_exception(vcpu, vector);
+        }
+        return VMEXIT_CONTINUE;
+    }
+
+    /* Test guest mode: log and stop */
     kprintf("  [EXIT] Exception %s (vector %d) at RIP=0x%llx\n",
             name, vector, (unsigned long long)vmcb->state.rip);
-    
-    /* Get error code if applicable */
-    if (vmcb->control.exit_info_1 != 0) {
-        kprintf("         Error code: 0x%llx\n", 
-                (unsigned long long)vmcb->control.exit_info_1);
+
+    if (error_code != 0) {
+        kprintf("         Error code: 0x%llx\n",
+                (unsigned long long)error_code);
     }
-    
-    /* For page faults, show CR2 */
+
     if (vector == 14) {
         kprintf("         Fault address (CR2): 0x%llx\n",
                 (unsigned long long)vmcb->state.cr2);
     }
-    
-    /* Most exceptions we just reflect back to guest */
-    /* In a real hypervisor, we'd handle #PF for shadow paging, etc. */
-    
-    return VMEXIT_ERROR;  /* For now, stop on any exception */
+
+    return VMEXIT_ERROR;
 }
 
 /**
@@ -577,23 +702,77 @@ vmexit_result_t handle_exit_npf(svm_vcpu_t *vcpu)
 
 /**
  * Handle CR access exit
+ *
+ * SVM exit codes: 0x00-0x0F = CR0-CR15 READ, 0x10-0x1F = CR0-CR15 WRITE
+ * EXITINFO1 bits[3:0] = GPR index that holds source/dest value
  */
 vmexit_result_t handle_exit_cr_access(svm_vcpu_t *vcpu, uint64_t exit_code)
 {
+    vmcb_t *vmcb = vcpu->vmcb;
     exit_stats.cr_exits++;
-    
-    int cr_num = (int)(exit_code & 0xF);
+
     bool is_write = (exit_code >= 0x10);
-    
-    kprintf("  [EXIT] CR%d %s at RIP=0x%llx\n",
-            cr_num,
-            is_write ? "write" : "read",
-            (unsigned long long)vcpu->vmcb->state.rip);
-    
-    /* CR access handling would go here */
-    /* For now, just advance RIP */
-    vmexit_advance_rip(vcpu, 3);  /* MOV CR,reg is 3 bytes */
-    
+    int cr_num = (int)(exit_code & 0xF);
+    int gpr_idx = (int)(vmcb->control.exit_info_1 & 0xF);
+    uint64_t *gpr = svm_get_reg(vcpu, gpr_idx);
+
+    if (!gpr) {
+        vmexit_advance_rip(vcpu, 3);
+        return VMEXIT_CONTINUE;
+    }
+
+    if (is_write) {
+        /* MOV CRn, reg */
+        uint64_t val = *gpr;
+
+        switch (cr_num) {
+        case 0: {
+            uint64_t old_cr0 = vmcb->state.cr0;
+            vmcb->state.cr0 = val;
+
+            /* Activate long mode: PG set and EFER.LME set -> set EFER.LMA */
+            if ((val & BIT(31)) && (vmcb->state.efer & BIT(8))) {
+                vmcb->state.efer |= BIT(10);  /* LMA */
+            }
+            /* Deactivate long mode: PG cleared */
+            if (!(val & BIT(31)) && (old_cr0 & BIT(31))) {
+                vmcb->state.efer &= ~BIT(10);
+            }
+
+            vmcb->control.vmcb_clean &= ~VMCB_CLEAN_CR;
+            break;
+        }
+        case 3:
+            vmcb->state.cr3 = val;
+            vmcb->control.vmcb_clean &= ~VMCB_CLEAN_CR;
+            break;
+        case 4:
+            vmcb->state.cr4 = val;
+            vmcb->control.vmcb_clean &= ~VMCB_CLEAN_CR;
+            break;
+        case 8:
+            vmcb->control.v_tpr = (uint8_t)(val & 0xF);
+            break;
+        default:
+            break;
+        }
+    } else {
+        /* MOV reg, CRn */
+        uint64_t val = 0;
+
+        switch (cr_num) {
+        case 0:  val = vmcb->state.cr0; break;
+        case 2:  val = vmcb->state.cr2; break;
+        case 3:  val = vmcb->state.cr3; break;
+        case 4:  val = vmcb->state.cr4; break;
+        case 8:  val = vmcb->control.v_tpr; break;
+        default: break;
+        }
+
+        *gpr = val;
+    }
+
+    vmexit_advance_rip(vcpu, 3);
     return VMEXIT_CONTINUE;
 }
 
@@ -613,7 +792,27 @@ vmexit_result_t svm_handle_exit(svm_vcpu_t *vcpu)
     exit_stats.total_exits++;
     vcpu->exit_count++;
     vcpu->last_exit_code = exit_code;
-    
+
+    /* For Linux guests: check PIT timer and inject PIC interrupts */
+    if (vcpu->linux_guest) {
+        guest_pit_check_timer();
+
+        /* If a PIC interrupt is pending and guest is interruptible, inject it */
+        if (guest_pic_has_irq() && !vcpu->pending_event) {
+            if (vmexit_guest_interruptible(vcpu)) {
+                int vec = guest_pic_get_vector();
+                if (vec >= 0) {
+                    svm_inject_interrupt(vcpu, (uint8_t)vec);
+                }
+            } else {
+                /* Request VINTR exit when guest becomes interruptible */
+                vmcb->control.intercept_misc1 |= SVM_INTERCEPT_VINTR;
+                vmcb->control.v_irq = 1;
+                vmcb->control.v_intr_vector = 0;
+            }
+        }
+    }
+
     /* Dispatch based on exit code */
     switch (exit_code) {
         /* HLT instruction */
@@ -667,7 +866,10 @@ vmexit_result_t svm_handle_exit(svm_vcpu_t *vcpu)
             return VMEXIT_CONTINUE;
             
         case SVM_EXIT_VINTR:
-            kprintf("  [EXIT] Virtual interrupt window\n");
+            /* Virtual interrupt window opened — clear VINTR intercept
+             * and inject any pending PIC interrupt */
+            vmcb->control.intercept_misc1 &= ~SVM_INTERCEPT_VINTR;
+            vmcb->control.v_irq = 0;
             return VMEXIT_CONTINUE;
             
         /* CR access */
