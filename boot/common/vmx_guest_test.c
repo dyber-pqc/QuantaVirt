@@ -30,6 +30,8 @@
 #include <boot/mm.h>
 #include <boot/device_init.h>
 #include <boot/insn_decode.h>
+#include <boot/linux_boot.h>
+#include <boot/string.h>
 
 /* PIO dispatch (devices/common/pio.c) */
 extern uint32_t pio_read(void *pio, uint16_t port, int size);
@@ -283,14 +285,122 @@ static uint64_t *vmx_get_reg(vmx_vcpu_t *vcpu, int reg_idx)
  * Handle EPT violation as MMIO access.
  * Decodes instruction at guest RIP, dispatches to MMIO framework.
  */
+/* Guest memory base HPA — set during Linux guest setup */
+static uint64_t g_linux_guest_mem_base = 0;
+
+/* ===========================================================================
+ * VMCS MSR Load/Store Areas for SYSCALL/SYSRET support
+ *
+ * VMX doesn't automatically save/restore STAR, LSTAR, CSTAR, SFMASK,
+ * or KERNEL_GS_BASE between host and guest.  We must use the VMCS
+ * MSR load/store mechanism so the CPU loads guest values on VM entry
+ * and restores host values on VM exit.
+ * ===========================================================================
+ */
+typedef struct {
+    uint32_t index;
+    uint32_t reserved;
+    uint64_t value;
+} __attribute__((packed)) vmx_msr_entry_t;
+
+#define VMX_MSR_AREA_COUNT 5
+
+/* VM-entry: loaded into CPU before guest runs (guest MSR values) */
+static vmx_msr_entry_t g_vmentry_msr_load[VMX_MSR_AREA_COUNT]
+    __attribute__((aligned(16))) = {
+    { 0xC0000081, 0, 0 }, /* STAR */
+    { 0xC0000082, 0, 0 }, /* LSTAR */
+    { 0xC0000083, 0, 0 }, /* CSTAR */
+    { 0xC0000084, 0, 0 }, /* SFMASK */
+    { 0xC0000102, 0, 0 }, /* KERNEL_GS_BASE */
+};
+
+/* VM-exit store: CPU saves guest MSR values here on VM exit */
+static vmx_msr_entry_t g_vmexit_msr_store[VMX_MSR_AREA_COUNT]
+    __attribute__((aligned(16))) = {
+    { 0xC0000081, 0, 0 },
+    { 0xC0000082, 0, 0 },
+    { 0xC0000083, 0, 0 },
+    { 0xC0000084, 0, 0 },
+    { 0xC0000102, 0, 0 },
+};
+
+/* VM-exit load: loaded into CPU after guest exits (host MSR values) */
+static vmx_msr_entry_t g_vmexit_msr_load[VMX_MSR_AREA_COUNT]
+    __attribute__((aligned(16))) = {
+    { 0xC0000081, 0, 0 },
+    { 0xC0000082, 0, 0 },
+    { 0xC0000083, 0, 0 },
+    { 0xC0000084, 0, 0 },
+    { 0xC0000102, 0, 0 },
+};
+
+/**
+ * Translate a guest virtual address to a host pointer.
+ * Walks the guest's 4-level page tables (using EPT GPA->HPA mapping).
+ * Returns NULL if translation fails.
+ */
+static const uint8_t *guest_va_to_host_ptr(uint64_t guest_va)
+{
+    if (g_linux_guest_mem_base == 0)
+        return (const uint8_t *)(uintptr_t)guest_va; /* fallback for real/32-bit mode */
+
+    uint64_t cr3 = vmread(VMCS_GUEST_CR3) & ~0xFFFULL;
+    uint64_t base = g_linux_guest_mem_base;
+
+    /* PML4 */
+    uint64_t *pml4 = (uint64_t *)(uintptr_t)(base + cr3);
+    uint64_t pml4e = pml4[(guest_va >> 39) & 0x1FF];
+    if (!(pml4e & 1)) return NULL;
+
+    /* PDPT */
+    uint64_t *pdpt = (uint64_t *)(uintptr_t)(base + (pml4e & 0x000FFFFFFFFFF000ULL));
+    uint64_t pdpte = pdpt[(guest_va >> 30) & 0x1FF];
+    if (!(pdpte & 1)) return NULL;
+    if (pdpte & (1ULL << 7)) { /* 1GB page */
+        uint64_t pa = (pdpte & 0x000FFFFFC0000000ULL) | (guest_va & 0x3FFFFFFFULL);
+        return (const uint8_t *)(uintptr_t)(base + pa);
+    }
+
+    /* PD */
+    uint64_t *pd = (uint64_t *)(uintptr_t)(base + (pdpte & 0x000FFFFFFFFFF000ULL));
+    uint64_t pde = pd[(guest_va >> 21) & 0x1FF];
+    if (!(pde & 1)) return NULL;
+    if (pde & (1ULL << 7)) { /* 2MB page */
+        uint64_t pa = (pde & 0x000FFFFFFFE00000ULL) | (guest_va & 0x1FFFFFULL);
+        return (const uint8_t *)(uintptr_t)(base + pa);
+    }
+
+    /* PT */
+    uint64_t *pt = (uint64_t *)(uintptr_t)(base + (pde & 0x000FFFFFFFFFF000ULL));
+    uint64_t pte = pt[(guest_va >> 12) & 0x1FF];
+    if (!(pte & 1)) return NULL;
+    uint64_t pa = (pte & 0x000FFFFFFFFFF000ULL) | (guest_va & 0xFFFULL);
+    return (const uint8_t *)(uintptr_t)(base + pa);
+}
+
 static int vmx_handle_ept_mmio(vmx_vcpu_t *vcpu, uint64_t gpa)
 {
     uint64_t rip = vmread(VMCS_GUEST_RIP);
-    const uint8_t *insn = (const uint8_t *)(uintptr_t)rip;
+    const uint8_t *insn;
 
-    /* Determine CPU mode from CS access rights */
-    int mode = INSN_MODE_16;
+    /* Translate guest RIP to host pointer via guest page tables */
     uint64_t cs_ar = vmread(VMCS_GUEST_CS_ACCESS_RIGHTS);
+    if (cs_ar & (1 << 13)) {
+        /* 64-bit mode: need page table walk */
+        insn = guest_va_to_host_ptr(rip);
+        if (!insn) {
+            kprintf("  [MMIO] Failed to translate guest RIP=0x%llx\n",
+                    (unsigned long long)rip);
+            return VMX_TEST_ERROR;
+        }
+    } else {
+        /* Real/32-bit mode: guest VA == guest PA, EPT maps it */
+        insn = (const uint8_t *)(uintptr_t)rip;
+    }
+
+    /* Determine CPU mode from CS access rights (already read above) */
+    int mode = INSN_MODE_16;
     if (cs_ar & (1 << 13))        /* L bit — 64-bit */
         mode = INSN_MODE_64;
     else if (cs_ar & (1 << 14))   /* D/B bit — 32-bit */
@@ -303,10 +413,13 @@ static int vmx_handle_ept_mmio(vmx_vcpu_t *vcpu, uint64_t gpa)
         return VMX_TEST_ERROR;
     }
 
-    kprintf("  [MMIO] %s size=%d reg=%d at GPA=0x%llx (insn_len=%d)\n",
-            decode.is_write ? "WRITE" : "READ",
-            decode.access_size, decode.reg_index,
-            (unsigned long long)gpa, decode.insn_len);
+    /* Only log MMIO for test guests (real mode), not Linux */
+    if (g_linux_guest_mem_base == 0) {
+        kprintf("  [MMIO] %s size=%d reg=%d at GPA=0x%llx (insn_len=%d)\n",
+                decode.is_write ? "WRITE" : "READ",
+                decode.access_size, decode.reg_index,
+                (unsigned long long)gpa, decode.insn_len);
+    }
 
     if (decode.is_write) {
         uint64_t val = 0;
@@ -1137,4 +1250,1829 @@ int vmx_run_guest_tests(void)
     kprintf("\n");
 
     return failures;
+}
+
+/* ===========================================================================
+ * VMX Linux Guest Boot Support
+ * ===========================================================================
+ * Boots a real Linux kernel using EPT identity mapping over the full guest
+ * memory. Uses the same inline-asm VMLAUNCH/VMRESUME loop as tests but
+ * with a Linux-aware exit handler.
+ * ===========================================================================
+ */
+
+/* Guest device interfaces */
+extern void guest_pit_check_timer(void);
+extern uint16_t guest_pit_get_reload(void);
+extern uint8_t guest_pic_get_master_imr(void);
+extern uint8_t guest_pic_get_master_irr(void);
+extern uint8_t guest_pic_get_master_isr(void);
+extern uint8_t guest_pic_get_master_offset(void);
+extern int guest_lapic_timer_check(void);
+extern bool guest_pic_has_irq(void);
+extern int  guest_pic_get_vector(void);
+extern uint64_t guest_acpi_build(uint8_t *guest_mem, int num_cpus);
+extern const char *guest_uart_get_capture(int *len);
+
+/**
+ * Set up EPT for Linux guest.
+ * Maps GPA 0 -> HPA guest_mem_base (not identity map!).
+ * Also maps LAPIC/IOAPIC MMIO regions at their physical addresses.
+ * Uses 2MB pages for efficiency.
+ */
+static uint64_t setup_ept_for_linux(uint64_t guest_mem_base,
+                                      uint64_t guest_mem_size)
+{
+    const vmx_caps_t *caps = vmx_get_caps();
+    uint64_t num_4k_pages = guest_mem_size / 4096;
+
+    /* Check if guest_mem_base is 2MB-aligned; if so, use 2MB pages */
+    bool use_2mb = ((guest_mem_base & 0x1FFFFF) == 0);
+
+    /* Allocate PML4 */
+    uint64_t *pml4 = (uint64_t *)page_alloc_zero();
+    if (!pml4) return 0;
+
+    /* Allocate PDPT for first 512GB */
+    uint64_t *pdpt0 = (uint64_t *)page_alloc_zero();
+    if (!pdpt0) return 0;
+    pml4[0] = virt_to_phys(pdpt0) | 0x7;
+
+    if (use_2mb) {
+        /* 2MB pages — guest_mem_base is 2MB aligned */
+        int num_2mb_pages = (guest_mem_size + (2ULL << 20) - 1) / (2ULL << 20);
+        int num_pds = (num_2mb_pages + 511) / 512;
+        for (int di = 0; di < num_pds; di++) {
+            uint64_t *pd = (uint64_t *)page_alloc_zero();
+            if (!pd) return 0;
+            pdpt0[di] = virt_to_phys(pd) | 0x7;
+
+            int entries = num_2mb_pages - (di * 512);
+            if (entries > 512) entries = 512;
+            for (int ei = 0; ei < entries; ei++) {
+                uint64_t gpa_2mb = (uint64_t)(di * 512 + ei) << 21;
+                uint64_t hpa_2mb = guest_mem_base + gpa_2mb;
+                pd[ei] = hpa_2mb | (1ULL << 7) | (6ULL << 3) | 0x7;
+            }
+        }
+        kprintf("[EPT] Using 2MB pages (%d entries)\n", num_2mb_pages);
+    } else {
+        /* 4KB pages — guest_mem_base is NOT 2MB aligned */
+        /* We need: PML4 -> PDPT -> PD -> PT (4 levels) */
+        int num_pts = (num_4k_pages + 511) / 512;   /* PTs needed */
+        int num_pds = (num_pts + 511) / 512;         /* PDs needed */
+
+        for (int di = 0; di < num_pds; di++) {
+            uint64_t *pd = (uint64_t *)page_alloc_zero();
+            if (!pd) return 0;
+            pdpt0[di] = virt_to_phys(pd) | 0x7;
+
+            int pts_in_pd = num_pts - (di * 512);
+            if (pts_in_pd > 512) pts_in_pd = 512;
+
+            for (int ti = 0; ti < pts_in_pd; ti++) {
+                uint64_t *pt = (uint64_t *)page_alloc_zero();
+                if (!pt) return 0;
+                pd[ti] = virt_to_phys(pt) | 0x7;
+
+                int pages_in_pt = (int)(num_4k_pages -
+                    (uint64_t)(di * 512 + ti) * 512);
+                if (pages_in_pt > 512) pages_in_pt = 512;
+                if (pages_in_pt < 0) pages_in_pt = 0;
+
+                for (int pi = 0; pi < pages_in_pt; pi++) {
+                    uint64_t gpa_4k = ((uint64_t)(di * 512 + ti) * 512 +
+                                       pi) * 4096;
+                    uint64_t hpa_4k = guest_mem_base + gpa_4k;
+                    /* 4KB page: HPA | MemType WB(bits 5:3=6) | RWX(bits 2:0=7) */
+                    pt[pi] = hpa_4k | (6ULL << 3) | 0x7;
+                }
+            }
+        }
+        kprintf("[EPT] Using 4KB pages (%llu entries, base not 2MB aligned)\n",
+                (unsigned long long)num_4k_pages);
+    }
+
+    /* Map LAPIC (0xFEE00000) and IOAPIC (0xFEC00000) — identity mapped, UC */
+    /* These are at GPA 3GB+: PDPT index 3 */
+    uint64_t *pdpt3_pd = (uint64_t *)page_alloc_zero();
+    if (pdpt3_pd) {
+        pdpt0[3] = virt_to_phys(pdpt3_pd) | 0x7;
+        /* LAPIC (0xFEE00000) and IOAPIC (0xFEC00000) are NOT mapped in EPT.
+         * Accesses cause EPT violations, which are handled as MMIO via
+         * the EPT violation handler -> mmio_read/mmio_write dispatch.
+         * Entries pdpt3_pd[502] and pdpt3_pd[503] are left as 0 (unmapped). */
+    }
+
+    uint64_t eptp = virt_to_phys(pml4) | VMX_EPTP_PAGE_WALK_4 | VMX_EPTP_MEM_TYPE_WB;
+    if (caps->ept_ad_bits)
+        eptp |= VMX_EPTP_AD_ENABLE;
+
+    kprintf("[EPT] Linux map: GPA 0-%lluMB -> HPA 0x%llx + APIC, EPTP=0x%llx\n",
+            (unsigned long long)(guest_mem_size >> 20),
+            (unsigned long long)guest_mem_base,
+            (unsigned long long)eptp);
+    return eptp;
+}
+
+/**
+ * Handle VMX exit for Linux guest.
+ * Returns: 0 = continue, 1 = halt, -1 = error
+ */
+static int vmx_linux_handle_exit(vmx_vcpu_t *vcpu)
+{
+    uint32_t reason = vcpu->last_exit_reason & 0xFFFF;
+
+    switch (reason) {
+    case VMX_EXIT_HLT: {
+        /* HLT = wait for interrupt in Linux */
+        static uint64_t hlt_count = 0;
+        hlt_count++;
+        if (hlt_count == 1 || hlt_count == 10 || hlt_count == 100) {
+            kprintf("[LINUX] HLT #%llu RIP=0x%llx IF=%d "
+                    "PIT_reload=%u PIC_imr=0x%02x irr=0x%02x isr=0x%02x off=0x%02x\n",
+                    (unsigned long long)hlt_count,
+                    (unsigned long long)vmread(VMCS_GUEST_RIP),
+                    !!(vmread(VMCS_GUEST_RFLAGS) & (1ULL << 9)),
+                    guest_pit_get_reload(),
+                    guest_pic_get_master_imr(),
+                    guest_pic_get_master_irr(),
+                    guest_pic_get_master_isr(),
+                    guest_pic_get_master_offset());
+        }
+        vmx_skip_instruction();
+        /* Clear any blocking state (STI, MOV-SS) — HLT consumes it */
+        vmwrite(VMCS_GUEST_INTERRUPTIBILITY, 0);
+        guest_pit_check_timer();
+        /* Check LAPIC timer */
+        {
+            int lapic_vec = guest_lapic_timer_check();
+            if (lapic_vec >= 0) {
+                uint64_t rflags = vmread(VMCS_GUEST_RFLAGS);
+                if (rflags & (1ULL << 9)) {
+                    vmwrite(VMCS_ENTRY_INTR_INFO,
+                            VMX_INTR_INFO_INTERRUPT((uint8_t)lapic_vec));
+                    return 0;
+                }
+            }
+        }
+        if (guest_pic_has_irq()) {
+            uint64_t rflags = vmread(VMCS_GUEST_RFLAGS);
+            if (rflags & (1ULL << 9)) { /* IF set */
+                int vec = guest_pic_get_vector();
+                if (vec >= 0) {
+                    vmwrite(VMCS_ENTRY_INTR_INFO,
+                            VMX_INTR_INFO_INTERRUPT((uint8_t)vec));
+                }
+            }
+        }
+        return 0;
+    }
+
+    case VMX_EXIT_CPUID: {
+        uint32_t leaf = (uint32_t)vcpu->rax;
+        uint32_t subleaf = (uint32_t)vcpu->rcx;
+        cpuid_regs_t regs;
+        cpuid(leaf, subleaf, &regs);
+
+        /* Mask features based on what our VMX config actually supports */
+        if (leaf == 1) {
+            /* Mask hypervisor bit for transparent operation */
+            regs.ecx &= ~(1U << 31);
+            /* Mask x2APIC — force xAPIC (MMIO) mode since we emulate LAPIC via MMIO */
+            regs.ecx &= ~(1U << 21);
+            /* Mask TSC-Deadline — force periodic LAPIC timer mode */
+            regs.ecx &= ~(1U << 24);
+        }
+
+        /* Check which secondary controls are active */
+        uint32_t proc2 = (uint32_t)vmread(VMCS_PROC_BASED_CTLS2);
+
+        if (leaf == 7 && subleaf == 0) {
+            /* Mask INVPCID if not enabled in secondary controls */
+            if (!(proc2 & VMX_PROC2_INVPCID))
+                regs.ebx &= ~(1U << 10);
+            /* Mask WAITPKG (TPAUSE/UMONITOR/UMWAIT) — not virtualized */
+            regs.ecx &= ~(1U << 5);
+        }
+
+        if (leaf == 0x80000001) {
+            /* Mask RDTSCP if not enabled in secondary controls */
+            if (!(proc2 & VMX_PROC2_RDTSCP))
+                regs.edx &= ~(1U << 27);
+        }
+
+        if (leaf == 0xD && subleaf == 1) {
+            /* Mask XSAVES/XRSTORS if not enabled */
+            if (!(proc2 & VMX_PROC2_XSAVES_XRSTORS))
+                regs.eax &= ~(1U << 3);
+        }
+
+        if (leaf == 0x15) {
+            /*
+             * CPUID leaf 0x15: Time Stamp Counter / Core Crystal Clock
+             * Provide TSC frequency so Linux skips PIT-based calibration.
+             * TSC freq = ECX * EBX / EAX
+             * If host provides valid data (EBX != 0), pass it through.
+             * Otherwise synthesize: 25MHz crystal * 80 / 1 = 2GHz.
+             */
+            if (regs.ebx == 0) {
+                regs.eax = 1;           /* denominator */
+                regs.ebx = 80;          /* numerator */
+                regs.ecx = 25000000;    /* 25 MHz crystal */
+                /* TSC freq = 25MHz * 80 / 1 = 2.0 GHz */
+            }
+        }
+
+        if (leaf == 0x16) {
+            /*
+             * CPUID leaf 0x16: Processor Frequency Information
+             * If host doesn't provide, synthesize 2GHz.
+             */
+            if (regs.eax == 0) {
+                regs.eax = 2000;    /* base freq MHz */
+                regs.ebx = 2000;    /* max freq MHz */
+                regs.ecx = 100;     /* bus freq MHz */
+            }
+        }
+
+        vcpu->rax = regs.eax;
+        vcpu->rbx = regs.ebx;
+        vcpu->rcx = regs.ecx;
+        vcpu->rdx = regs.edx;
+        vmx_skip_instruction();
+        return 0;
+    }
+
+    case VMX_EXIT_VMCALL:
+        kprintf("[LINUX] VMCALL at RIP=0x%llx\n",
+                (unsigned long long)vmread(VMCS_GUEST_RIP));
+        vmx_skip_instruction();
+        return 0;
+
+    case VMX_EXIT_IO_INSTR: {
+        uint64_t qual = vcpu->last_exit_qual;
+        uint16_t port = (uint16_t)((qual >> 16) & 0xFFFF);
+        uint8_t size = (uint8_t)((qual & 0x7) + 1);
+        bool is_out = !(qual & (1ULL << 3));
+
+        if (is_out) {
+            uint64_t mask = (size < 4) ? ((1ULL << (size * 8)) - 1) : 0xFFFFFFFF;
+            uint32_t value = (uint32_t)(vcpu->rax & mask);
+            pio_write(NULL, port, value, size);
+        } else {
+            uint32_t value = pio_read(NULL, port, size);
+            uint64_t mask = (size < 4) ? ((1ULL << (size * 8)) - 1) : 0xFFFFFFFF;
+            vcpu->rax = (vcpu->rax & ~mask) | (value & mask);
+        }
+        vmx_skip_instruction();
+        return 0;
+    }
+
+    case VMX_EXIT_CR_ACCESS: {
+        uint64_t qual = vcpu->last_exit_qual;
+        int cr_num = (int)(qual & 0xF);
+        int access_type = (int)((qual >> 4) & 0x3);
+        int reg_idx = (int)((qual >> 8) & 0xF);
+        uint64_t *reg = vmx_get_reg(vcpu, reg_idx);
+        if (!reg) {
+            vmx_skip_instruction();
+            return 0;
+        }
+
+        if (access_type == 0) {
+            /* MOV to CR (write) */
+            uint64_t val = *reg;
+            const vmx_caps_t *caps = vmx_get_caps();
+            switch (cr_num) {
+            case 0: {
+                uint64_t old_cr0 = vmread(VMCS_GUEST_CR0);
+                uint64_t new_cr0 = (val & ~(uint64_t)caps->cr0_fixed0) |
+                                    caps->cr0_fixed0;
+                vmwrite(VMCS_GUEST_CR0, new_cr0);
+                vmwrite(VMCS_CR0_READ_SHADOW, val);
+                kprintf("[LINUX] CR0 write: guest=0x%llx actual=0x%llx RIP=0x%llx\n",
+                        (unsigned long long)val, (unsigned long long)new_cr0,
+                        (unsigned long long)vmread(VMCS_GUEST_RIP));
+                /* Check for paging enable → long mode activation */
+                if ((val & CR0_PG) && !(old_cr0 & CR0_PG)) {
+                    uint64_t efer = vmread(VMCS_GUEST_EFER);
+                    kprintf("[LINUX] PG enable: EFER=0x%llx LME=%d\n",
+                            (unsigned long long)efer, !!(efer & EFER_LME));
+                    if (efer & EFER_LME) {
+                        efer |= EFER_LMA;
+                        vmwrite(VMCS_GUEST_EFER, efer);
+                        /* Switch to 64-bit mode: update entry controls */
+                        uint64_t entry_ctls = vmread(VMCS_ENTRY_CTLS);
+                        entry_ctls |= VMX_ENTRY_IA32E_MODE;
+                        vmwrite(VMCS_ENTRY_CTLS, entry_ctls);
+                        kprintf("[LINUX] Long mode activated: EFER=0x%llx entry_ctls=0x%llx\n",
+                                (unsigned long long)efer,
+                                (unsigned long long)entry_ctls);
+                    }
+                }
+                if (!(val & CR0_PG) && (old_cr0 & CR0_PG)) {
+                    uint64_t efer = vmread(VMCS_GUEST_EFER);
+                    efer &= ~EFER_LMA;
+                    vmwrite(VMCS_GUEST_EFER, efer);
+                    uint64_t entry_ctls = vmread(VMCS_ENTRY_CTLS);
+                    entry_ctls &= ~VMX_ENTRY_IA32E_MODE;
+                    vmwrite(VMCS_ENTRY_CTLS, entry_ctls);
+                }
+                break;
+            }
+            case 3:
+                vmwrite(VMCS_GUEST_CR3, val);
+                break;
+            case 4: {
+                uint64_t new_cr4 = (val & ~(uint64_t)caps->cr4_fixed0) |
+                                    caps->cr4_fixed0;
+                vmwrite(VMCS_GUEST_CR4, new_cr4);
+                vmwrite(VMCS_CR4_READ_SHADOW, val);
+                kprintf("[LINUX] CR4 write: guest=0x%llx actual=0x%llx PAE=%d\n",
+                        (unsigned long long)val, (unsigned long long)new_cr4,
+                        !!(val & CR4_PAE));
+                break;
+            }
+            }
+        } else if (access_type == 1) {
+            /* MOV from CR (read) */
+            switch (cr_num) {
+            case 0: *reg = vmread(VMCS_CR0_READ_SHADOW); break;
+            case 3: *reg = vmread(VMCS_GUEST_CR3); break;
+            case 4: *reg = vmread(VMCS_CR4_READ_SHADOW); break;
+            }
+        }
+        vmx_skip_instruction();
+        return 0;
+    }
+
+    case VMX_EXIT_RDMSR: {
+        uint32_t msr = (uint32_t)vcpu->rcx;
+        uint64_t value = 0;
+
+        switch (msr) {
+        case 0xC0000080: /* EFER */
+            value = vmread(VMCS_GUEST_EFER);
+            break;
+        case 0xC0000081: value = vcpu->msr_star; break;
+        case 0xC0000082: value = vcpu->msr_lstar; break;
+        case 0xC0000083: value = vcpu->msr_cstar; break;
+        case 0xC0000084: value = vcpu->msr_sfmask; break;
+        case 0xC0000100: /* FS_BASE */
+            value = vmread(VMCS_GUEST_FS_BASE);
+            break;
+        case 0xC0000101: /* GS_BASE */
+            value = vmread(VMCS_GUEST_GS_BASE);
+            break;
+        case 0xC0000102: /* KERNEL_GS_BASE */
+            value = vcpu->msr_kernel_gs_base;
+            break;
+        case 0x1B: /* APIC_BASE */
+            value = vcpu->msr_apic_base;
+            if (!value) value = 0xFEE00900;
+            break;
+        case 0x277: /* PAT */
+            value = vcpu->msr_pat;
+            if (!value) value = 0x0007040600070406ULL;
+            break;
+        case 0x1A0: /* MISC_ENABLE */
+            value = vcpu->msr_misc_enable;
+            if (!value) value = 1;
+            break;
+        case 0x2FF: /* MTRR_DEF_TYPE */
+            value = vcpu->msr_mtrr_def_type;
+            if (!value) value = 6;
+            break;
+        case 0x179: /* MCG_CAP */
+        case 0x17A: /* MCG_STATUS */
+            value = 0;
+            break;
+        case 0x3A: /* IA32_FEATURE_CONTROL */
+            value = 1; /* locked */
+            break;
+        case 0x10: /* TSC */
+            __asm__ volatile("rdtsc" : "=a"(value) : : "rdx");
+            {
+                uint64_t hi;
+                __asm__ volatile("rdtsc" : "=a"(value), "=d"(hi));
+                value |= hi << 32;
+            }
+            break;
+        default:
+            /* Silently return 0 for unknown MSRs */
+            break;
+        }
+
+        vcpu->rax = value & 0xFFFFFFFF;
+        vcpu->rdx = value >> 32;
+        vmx_skip_instruction();
+        return 0;
+    }
+
+    case VMX_EXIT_WRMSR: {
+        uint32_t msr = (uint32_t)vcpu->rcx;
+        uint64_t value = (vcpu->rax & 0xFFFFFFFF) | (vcpu->rdx << 32);
+
+        switch (msr) {
+        case 0xC0000080: /* EFER */
+            /* Preserve host bits, take guest LME/LMA/SCE/NXE */
+            kprintf("[LINUX] WRMSR EFER=0x%llx (LME=%d LMA=%d SCE=%d NXE=%d) "
+                    "RIP=0x%llx CR0=0x%llx\n",
+                    (unsigned long long)value,
+                    !!(value & EFER_LME), !!(value & (1ULL << 10)),
+                    !!(value & 1), !!(value & (1ULL << 11)),
+                    (unsigned long long)vmread(VMCS_GUEST_RIP),
+                    (unsigned long long)vmread(VMCS_GUEST_CR0));
+            vmwrite(VMCS_GUEST_EFER, value);
+            break;
+        case 0xC0000081: vcpu->msr_star = value; break;
+        case 0xC0000082:
+            if (!vcpu->msr_lstar) /* Log first LSTAR write */
+                kprintf("[LINUX] WRMSR LSTAR=0x%llx (syscall entry)\n",
+                        (unsigned long long)value);
+            vcpu->msr_lstar = value;
+            break;
+        case 0xC0000083: vcpu->msr_cstar = value; break;
+        case 0xC0000084: vcpu->msr_sfmask = value; break;
+        case 0xC0000100: /* FS_BASE */
+            vmwrite(VMCS_GUEST_FS_BASE, value);
+            break;
+        case 0xC0000101: /* GS_BASE */
+            vmwrite(VMCS_GUEST_GS_BASE, value);
+            break;
+        case 0xC0000102: /* KERNEL_GS_BASE */
+            vcpu->msr_kernel_gs_base = value;
+            break;
+        case 0x1B: vcpu->msr_apic_base = value; break;
+        case 0x277: vcpu->msr_pat = value; break;
+        case 0x1A0: vcpu->msr_misc_enable = value; break;
+        case 0x2FF: vcpu->msr_mtrr_def_type = value; break;
+        default:
+            /* Silently absorb unknown MSR writes */
+            break;
+        }
+
+        vmx_skip_instruction();
+        return 0;
+    }
+
+    case 0: { /* Exception or NMI */
+        uint64_t intr_info = vmread(VMCS_EXIT_INTR_INFO);
+        uint32_t vector = intr_info & VMX_INTR_INFO_VECTOR_MASK;
+        bool has_ec = (intr_info & VMX_INTR_INFO_ERROR_CODE_VALID) != 0;
+        uint32_t ec = has_ec ? (uint32_t)vmread(VMCS_EXIT_INTR_ERROR_CODE) : 0;
+
+        if (vector == 2) {
+            /* NMI — just continue */
+            return 0;
+        }
+
+        /* Log exceptions for debugging */
+        {
+            static int exc_log_count = 0;
+            if (exc_log_count < 30) {
+                uint64_t rip = vmread(VMCS_GUEST_RIP);
+                uint64_t cr3 = vmread(VMCS_GUEST_CR3);
+                if (vector == 14) {
+                    /* #PF: exit_qual = faulting linear address */
+                    kprintf("[LINUX] #PF at RIP=0x%llx fault_addr=0x%llx "
+                            "ec=0x%x (P=%d W=%d U=%d) CR3=0x%llx\n",
+                            (unsigned long long)rip,
+                            (unsigned long long)vcpu->last_exit_qual,
+                            ec, ec & 1, (ec >> 1) & 1, (ec >> 2) & 1,
+                            (unsigned long long)cr3);
+                } else {
+                    kprintf("[LINUX] Exception #%u ec=0x%x RIP=0x%llx "
+                            "CR3=0x%llx GDTR=0x%llx:%x IDTR=0x%llx:%x\n",
+                            vector, ec,
+                            (unsigned long long)rip,
+                            (unsigned long long)cr3,
+                            (unsigned long long)vmread(VMCS_GUEST_GDTR_BASE),
+                            (uint32_t)vmread(VMCS_GUEST_GDTR_LIMIT),
+                            (unsigned long long)vmread(VMCS_GUEST_IDTR_BASE),
+                            (uint32_t)vmread(VMCS_GUEST_IDTR_LIMIT));
+                }
+                exc_log_count++;
+            }
+        }
+
+        /* #DF = fatal */
+        if (vector == 8) {
+            kprintf("[LINUX] Double fault at RIP=0x%llx\n",
+                    (unsigned long long)vmread(VMCS_GUEST_RIP));
+            return -1;
+        }
+
+        /* Check if guest has a valid IDT (set up by kernel) */
+        uint64_t idtr_base = vmread(VMCS_GUEST_IDTR_BASE);
+        bool guest_has_idt = (idtr_base != 0);
+
+        if (vector == 14) {
+            /* #PF: page fault */
+            uint64_t fault_addr = vcpu->last_exit_qual;
+
+            if (guest_has_idt) {
+                /* Guest has IDT — reflect #PF so kernel handles it */
+                __asm__ volatile("mov %0, %%cr2" : : "r"(fault_addr));
+                uint32_t inject = VMX_INTR_INFO_VALID |
+                                  VMX_INTR_INFO_ERROR_CODE_VALID |
+                                  VMX_INTR_TYPE_HW_EXCEPTION | 14;
+                vmwrite(VMCS_ENTRY_INTR_INFO, inject);
+                vmwrite(VMCS_ENTRY_EXCEPTION_ERRCODE, ec);
+                return 0;
+            }
+
+            /* No guest IDT — diagnose and stop */
+            kprintf("[LINUX] #PF with no guest IDT! fault_addr=0x%llx "
+                    "RIP=0x%llx ec=0x%x\n",
+                    (unsigned long long)fault_addr,
+                    (unsigned long long)vmread(VMCS_GUEST_RIP), ec);
+            /* Dump instruction at RIP */
+            uint64_t rip = vmread(VMCS_GUEST_RIP);
+            if (rip < vcpu->guest_memory_size - 8) {
+                uint8_t *hva = (uint8_t *)(uintptr_t)(vcpu->guest_memory_base + rip);
+                kprintf("[LINUX] Insn at RIP: %02x %02x %02x %02x %02x %02x %02x %02x\n",
+                        hva[0], hva[1], hva[2], hva[3],
+                        hva[4], hva[5], hva[6], hva[7]);
+            }
+            kprintf("[LINUX] RSP=0x%llx RSI=0x%llx RDI=0x%llx RBP=0x%llx\n",
+                    (unsigned long long)vmread(VMCS_GUEST_RSP),
+                    (unsigned long long)vcpu->rsi,
+                    (unsigned long long)vcpu->rdi,
+                    (unsigned long long)vcpu->rbp);
+            kprintf("[LINUX] CR0=0x%llx CR3=0x%llx CR4=0x%llx EFER=0x%llx\n",
+                    (unsigned long long)vmread(VMCS_GUEST_CR0),
+                    (unsigned long long)vmread(VMCS_GUEST_CR3),
+                    (unsigned long long)vmread(VMCS_GUEST_CR4),
+                    (unsigned long long)vmread(VMCS_GUEST_EFER));
+            return -1;
+        }
+
+        if (vector == 13) {
+            /* #GP */
+            if (guest_has_idt) {
+                /* Reflect #GP to guest */
+                uint32_t inject = VMX_INTR_INFO_VALID |
+                                  VMX_INTR_INFO_ERROR_CODE_VALID |
+                                  VMX_INTR_TYPE_HW_EXCEPTION | 13;
+                vmwrite(VMCS_ENTRY_INTR_INFO, inject);
+                vmwrite(VMCS_ENTRY_EXCEPTION_ERRCODE, ec);
+                return 0;
+            }
+            kprintf("[LINUX] #GP(0x%x) at RIP=0x%llx — no guest IDT\n",
+                    ec, (unsigned long long)vmread(VMCS_GUEST_RIP));
+            uint64_t rip = vmread(VMCS_GUEST_RIP);
+            if (rip < vcpu->guest_memory_size - 8) {
+                uint8_t *hva = (uint8_t *)(uintptr_t)(vcpu->guest_memory_base + rip);
+                kprintf("[LINUX] Insn at RIP: %02x %02x %02x %02x %02x %02x %02x %02x\n",
+                        hva[0], hva[1], hva[2], hva[3],
+                        hva[4], hva[5], hva[6], hva[7]);
+            }
+            return -1;
+        }
+
+        /* Reflect other exceptions back to guest if it has an IDT */
+        if (guest_has_idt) {
+            uint32_t inject = VMX_INTR_INFO_VALID | VMX_INTR_TYPE_HW_EXCEPTION | vector;
+            if (has_ec) {
+                inject |= VMX_INTR_INFO_ERROR_CODE_VALID;
+                vmwrite(VMCS_ENTRY_INTR_INFO, inject);
+                vmwrite(VMCS_ENTRY_EXCEPTION_ERRCODE, ec);
+            } else {
+                vmwrite(VMCS_ENTRY_INTR_INFO, inject);
+            }
+            return 0;
+        }
+
+        /* No IDT and unknown exception — fatal */
+        kprintf("[LINUX] Exception #%u with no guest IDT at RIP=0x%llx\n",
+                vector, (unsigned long long)vmread(VMCS_GUEST_RIP));
+        return -1;
+    }
+
+    case 1: /* External interrupt */
+        return 0;
+
+    case VMX_EXIT_EPT_VIOLATION: {
+        uint64_t gpa = vmread(VMCS_GUEST_PHYS_ADDR);
+        return vmx_handle_ept_mmio(vcpu, gpa);
+    }
+
+    case VMX_EXIT_EPT_MISCONFIG: {
+        uint64_t gpa = vmread(VMCS_GUEST_PHYS_ADDR);
+        kprintf("[LINUX] EPT MISCONFIG at GPA=0x%llx RIP=0x%llx\n",
+                (unsigned long long)gpa,
+                (unsigned long long)vmread(VMCS_GUEST_RIP));
+        return -1;
+    }
+
+    case 2: /* Triple fault */
+        kprintf("[LINUX] Triple fault at RIP=0x%llx\n",
+                (unsigned long long)vmread(VMCS_GUEST_RIP));
+        return -1;
+
+    case 33: { /* Invalid guest state */
+        kprintf("[LINUX] Invalid guest state at RIP=0x%llx\n",
+                (unsigned long long)vmread(VMCS_GUEST_RIP));
+        kprintf("  CR0=0x%llx CR3=0x%llx CR4=0x%llx EFER=0x%llx\n",
+                (unsigned long long)vmread(VMCS_GUEST_CR0),
+                (unsigned long long)vmread(VMCS_GUEST_CR3),
+                (unsigned long long)vmread(VMCS_GUEST_CR4),
+                (unsigned long long)vmread(VMCS_GUEST_EFER));
+        kprintf("  CS sel=0x%x ar=0x%x base=0x%llx lim=0x%x\n",
+                (uint32_t)vmread(VMCS_GUEST_CS_SELECTOR),
+                (uint32_t)vmread(VMCS_GUEST_CS_ACCESS_RIGHTS),
+                (unsigned long long)vmread(VMCS_GUEST_CS_BASE),
+                (uint32_t)vmread(VMCS_GUEST_CS_LIMIT));
+        kprintf("  SS sel=0x%x ar=0x%x DS sel=0x%x ar=0x%x\n",
+                (uint32_t)vmread(VMCS_GUEST_SS_SELECTOR),
+                (uint32_t)vmread(VMCS_GUEST_SS_ACCESS_RIGHTS),
+                (uint32_t)vmread(VMCS_GUEST_DS_SELECTOR),
+                (uint32_t)vmread(VMCS_GUEST_DS_ACCESS_RIGHTS));
+        kprintf("  TR sel=0x%x ar=0x%x LDTR sel=0x%x ar=0x%x\n",
+                (uint32_t)vmread(VMCS_GUEST_TR_SELECTOR),
+                (uint32_t)vmread(VMCS_GUEST_TR_ACCESS_RIGHTS),
+                (uint32_t)vmread(VMCS_GUEST_LDTR_SELECTOR),
+                (uint32_t)vmread(VMCS_GUEST_LDTR_ACCESS_RIGHTS));
+        kprintf("  GDTR base=0x%llx lim=0x%x IDTR base=0x%llx lim=0x%x\n",
+                (unsigned long long)vmread(VMCS_GUEST_GDTR_BASE),
+                (uint32_t)vmread(VMCS_GUEST_GDTR_LIMIT),
+                (unsigned long long)vmread(VMCS_GUEST_IDTR_BASE),
+                (uint32_t)vmread(VMCS_GUEST_IDTR_LIMIT));
+        kprintf("  CR0_SHADOW=0x%llx CR4_SHADOW=0x%llx\n",
+                (unsigned long long)vmread(VMCS_CR0_READ_SHADOW),
+                (unsigned long long)vmread(VMCS_CR4_READ_SHADOW));
+        kprintf("  Activity=%llu Interruptibility=%llu RFLAGS=0x%llx\n",
+                (unsigned long long)vmread(VMCS_GUEST_ACTIVITY_STATE),
+                (unsigned long long)vmread(VMCS_GUEST_INTERRUPTIBILITY),
+                (unsigned long long)vmread(VMCS_GUEST_RFLAGS));
+        kprintf("  Exit qual=0x%llx\n",
+                (unsigned long long)vcpu->last_exit_qual);
+        return -1;
+    }
+
+    case VMX_EXIT_XSETBV: {
+        /* XSETBV — guest setting XCR0 */
+        uint32_t xcr = (uint32_t)vcpu->rcx;
+        uint64_t value = (vcpu->rax & 0xFFFFFFFF) | (vcpu->rdx << 32);
+        if (xcr == 0) {
+            /* Enable CR4.OSXSAVE if not already set, then write XCR0 */
+            uint64_t host_cr4;
+            __asm__ volatile("mov %%cr4, %0" : "=r"(host_cr4));
+            if (!(host_cr4 & (1ULL << 18))) {
+                host_cr4 |= (1ULL << 18);
+                __asm__ volatile("mov %0, %%cr4" : : "r"(host_cr4));
+            }
+            __asm__ volatile("xsetbv" : : "c"(0), "a"((uint32_t)value),
+                             "d"((uint32_t)(value >> 32)));
+        }
+        vmx_skip_instruction();
+        return 0;
+    }
+
+    case VMX_EXIT_INVLPG:
+        /* INVLPG — TLB invalidation, skip since EPT handles TLB */
+        vmx_skip_instruction();
+        return 0;
+
+    case VMX_EXIT_PREEMPTION_TIMER:
+        /* VMX preemption timer expired — re-arm and check PIT */
+        vmwrite(VMCS_PREEMPTION_TIMER, 100000);
+        guest_pit_check_timer();
+        return 0;
+
+    case VMX_EXIT_INTR_WINDOW:
+        /* Guest is now interruptible — injection happens in the run loop */
+        return 0;
+
+    default: {
+        static int unknown_count = 0;
+        if (unknown_count < 20) {
+            kprintf("[LINUX] UNHANDLED exit reason=%u RIP=0x%llx qual=0x%llx\n",
+                    reason,
+                    (unsigned long long)vmread(VMCS_GUEST_RIP),
+                    (unsigned long long)vcpu->last_exit_qual);
+            unknown_count++;
+        }
+        /* Skip instruction for unknown exits to prevent infinite loops */
+        vmx_skip_instruction();
+        return 0;
+    }
+    }
+}
+
+/**
+ * Run a Linux guest using VMX with EPT.
+ * Called from kernel_main.c when multiboot2 modules are present and
+ * the CPU supports VMX.
+ *
+ * @param info   Multiboot2 info pointer
+ * @return 0 on success, negative on error
+ */
+int vmx_run_linux_guest(void *info)
+{
+    if (!vmx_is_enabled()) {
+        kprintf("[LINUX] VMX not enabled\n");
+        return -1;
+    }
+
+    kprintf("\n=== Linux Guest Boot (VMX) ===\n");
+
+    const vmx_caps_t *caps = vmx_get_caps();
+    if (!caps->ept_supported) {
+        kprintf("[LINUX] EPT not supported, cannot boot Linux\n");
+        return -1;
+    }
+
+    /* IMPORTANT: The multiboot2 modules reside in physical memory that may
+     * overlap with our guest memory allocation (the page allocator doesn't
+     * reserve module pages).  We must save the module data to a temporary
+     * buffer BEFORE allocating guest memory.
+     *
+     * Strategy: iterate modules, save their data, allocate + zero guest
+     * memory, then pass the saved data to linux_boot_load.
+     */
+
+    /* First, save the multiboot2 module data before it gets overwritten.
+     * We parse the multiboot2 tags to find module addresses and copy
+     * their contents to temporary buffers. */
+
+    /* Find modules and save their data */
+    typedef struct {
+        uint8_t *start; uint32_t size; char cmdline[256];
+    } saved_mod_t;
+    saved_mod_t saved_mods[3];
+    memset(&saved_mods, 0, sizeof(saved_mods));
+    int mod_count = 0;
+
+    {
+        /* Use the multiboot2 parsing to find modules */
+        typedef struct { uint32_t type; uint32_t size; } mb2_tag_t;
+        typedef struct {
+            uint32_t type; uint32_t size;
+            uint32_t mod_start; uint32_t mod_end; char cmdline[];
+        } mb2_mod_t;
+
+        uint8_t *base = (uint8_t *)info + 8;  /* skip total_size + reserved */
+        uint32_t total_size = *(uint32_t *)info;
+        uint8_t *end = (uint8_t *)info + total_size;
+
+        /* Pass 1: discover module sizes and source addresses */
+        uint8_t *mod_src[3] = {NULL, NULL, NULL};
+        uint32_t mod_sz[3] = {0, 0, 0};
+        uint8_t *scan = base;
+
+        while (scan < end) {
+            mb2_tag_t *tag = (mb2_tag_t *)scan;
+            if (tag->type == 0 || tag->size < 8) break;
+
+            if (tag->type == 3 && mod_count < 3) {  /* MODULE tag */
+                mb2_mod_t *mod = (mb2_mod_t *)scan;
+                mod_src[mod_count] = (uint8_t *)(uintptr_t)mod->mod_start;
+                mod_sz[mod_count] = mod->mod_end - mod->mod_start;
+
+                /* Copy command line */
+                int i;
+                for (i = 0; i < 255 && mod->cmdline[i]; i++)
+                    saved_mods[mod_count].cmdline[i] = mod->cmdline[i];
+                saved_mods[mod_count].cmdline[i] = '\0';
+
+                mod_count++;
+            }
+
+            /* Advance to next tag (8-byte aligned) */
+            scan += (tag->size + 7) & ~7;
+        }
+
+        /* Pass 2: allocate ONE contiguous block for all modules to prevent
+         * overlap bugs from separate page_alloc_contiguous calls */
+        if (mod_count > 0) {
+            uint64_t total_bytes = 0;
+            uint64_t mod_offset[3] = {0, 0, 0};
+            for (int m = 0; m < mod_count; m++) {
+                mod_offset[m] = total_bytes;
+                /* Page-align each module within the combined buffer */
+                total_bytes += ((uint64_t)mod_sz[m] + 4095) & ~4095ULL;
+            }
+
+            uint64_t total_pages = total_bytes / 4096;
+            uint8_t *combined_buf = (uint8_t *)page_alloc_contiguous(total_pages);
+            if (!combined_buf) {
+                kprintf("[LINUX] Failed to allocate %llu pages for module save\n",
+                        (unsigned long long)total_pages);
+                return -1;
+            }
+
+            kprintf("[LINUX] Combined module buffer: %llu bytes (%llu pages) at 0x%llx\n",
+                    (unsigned long long)total_bytes,
+                    (unsigned long long)total_pages,
+                    (unsigned long long)(uintptr_t)combined_buf);
+
+            /* Set up destination pointers first */
+            for (int m = 0; m < mod_count; m++) {
+                saved_mods[m].start = combined_buf + mod_offset[m];
+                saved_mods[m].size = mod_sz[m];
+            }
+
+            /* Copy modules in REVERSE order (highest source address first).
+             * GRUB2 loads modules at increasing physical addresses, and our
+             * combined buffer may overlap with later modules' source data.
+             * Copying in reverse prevents earlier copies from corrupting
+             * later modules' source memory. */
+            for (int m = mod_count - 1; m >= 0; m--) {
+                memmove(saved_mods[m].start, mod_src[m], mod_sz[m]);
+                kprintf("[LINUX] Saved module %d: %u bytes from 0x%llx to 0x%llx\n",
+                        m, mod_sz[m],
+                        (unsigned long long)(uintptr_t)mod_src[m],
+                        (unsigned long long)(uintptr_t)saved_mods[m].start);
+            }
+        }
+    }
+
+    if (mod_count == 0) {
+        kprintf("[LINUX] No modules found!\n");
+        return -1;
+    }
+
+    /* Verify saved kernel has valid bzImage header */
+    if (saved_mods[0].size >= 0x260) {
+        uint32_t magic = *(uint32_t *)(saved_mods[0].start + 0x202);
+        kprintf("[LINUX] Saved kernel bzImage magic: 0x%08x %s\n",
+                magic, (magic == 0x53726448) ? "(OK)" : "(BAD!)");
+
+        /* Check ZSTD/GZIP compressed payload */
+        linux_setup_header_t *shdr = (linux_setup_header_t *)(saved_mods[0].start + 0x1F1);
+        uint8_t sects = shdr->setup_sects ? shdr->setup_sects : 4;
+        uint32_t setup_sz = (sects + 1) * 512;
+        uint32_t pay_off = shdr->payload_offset;
+        uint32_t pay_len = shdr->payload_length;
+        kprintf("[LINUX] payload_offset=%u payload_length=%u init_size=%u\n",
+                pay_off, pay_len, shdr->init_size);
+        kprintf("[LINUX] pref_address=0x%llx relocatable=%d kernel_alignment=0x%x\n",
+                (unsigned long long)shdr->pref_address,
+                shdr->relocatable_kernel, shdr->kernel_alignment);
+
+        /* Check compressed data magic at kernel_payload + payload_offset */
+        uint8_t *comp_data = saved_mods[0].start + setup_sz + pay_off;
+        kprintf("[LINUX] Compressed data first 16 bytes:\n");
+        kprintf("[LINUX]   %02x %02x %02x %02x %02x %02x %02x %02x "
+                "%02x %02x %02x %02x %02x %02x %02x %02x\n",
+                comp_data[0], comp_data[1], comp_data[2], comp_data[3],
+                comp_data[4], comp_data[5], comp_data[6], comp_data[7],
+                comp_data[8], comp_data[9], comp_data[10], comp_data[11],
+                comp_data[12], comp_data[13], comp_data[14], comp_data[15]);
+        /* ZSTD magic = 0xFD2FB528, GZIP magic = 0x1F 0x8B */
+        if (comp_data[0] == 0x28 && comp_data[1] == 0xB5 &&
+            comp_data[2] == 0x2F && comp_data[3] == 0xFD) {
+            kprintf("[LINUX] Compression: ZSTD (magic OK)\n");
+            /* Parse ZSTD frame header */
+            uint8_t fhd = comp_data[4];
+            kprintf("[LINUX] ZSTD Frame_Header_Descriptor=0x%02x: "
+                    "DID_flag=%d Checksum=%d SingleSeg=%d FCS_flag=%d\n",
+                    fhd, fhd & 3, (fhd >> 2) & 1, (fhd >> 5) & 1, (fhd >> 6) & 3);
+            if (!((fhd >> 5) & 1)) {
+                /* Has window descriptor */
+                uint8_t wd = comp_data[5];
+                int exponent = wd >> 3;
+                int mantissa = wd & 0x7;
+                int wlog = 10 + exponent;
+                uint64_t wbase = 1ULL << wlog;
+                uint64_t wsize = wbase + (wbase / 8) * mantissa;
+                kprintf("[LINUX] ZSTD Window: desc=0x%02x exp=%d mant=%d "
+                        "windowLog=%d windowSize=%llu (%lluMB)\n",
+                        wd, exponent, mantissa, wlog,
+                        (unsigned long long)wsize,
+                        (unsigned long long)(wsize >> 20));
+            }
+        } else if (comp_data[0] == 0x1F && comp_data[1] == 0x8B)
+            kprintf("[LINUX] Compression: GZIP\n");
+        else
+            kprintf("[LINUX] Compression: UNKNOWN (may be corrupt!)\n");
+    }
+
+    /* Check if module[2] is a pre-decompressed vmlinux ELF.
+     * If present, we bypass the bzImage decompressor entirely and load
+     * the ELF segments directly into guest memory in 64-bit long mode. */
+    bool have_vmlinux_elf = false;
+    if (mod_count >= 3 && saved_mods[2].size > 4) {
+        uint32_t elf_magic = *(uint32_t *)saved_mods[2].start;
+        kprintf("[LINUX] Module 2 ELF check: first 4 bytes = 0x%02x 0x%02x 0x%02x 0x%02x "
+                "(magic=0x%08x, expect 0x464c457f)\n",
+                saved_mods[2].start[0], saved_mods[2].start[1],
+                saved_mods[2].start[2], saved_mods[2].start[3],
+                elf_magic);
+        if (elf_magic == 0x464C457F) {  /* "\x7fELF" */
+            have_vmlinux_elf = true;
+            kprintf("[LINUX] Module 2 is ELF vmlinux (%u bytes) - direct 64-bit boot\n",
+                    saved_mods[2].size);
+        }
+    } else {
+        kprintf("[LINUX] No vmlinux ELF module (mod_count=%d, mod2_size=%u)\n",
+                mod_count, (mod_count >= 3) ? saved_mods[2].size : 0);
+    }
+
+    /* Allocate guest memory */
+    uint64_t guest_mem_size = 512ULL * 1024 * 1024;
+    uint64_t guest_pages = guest_mem_size / 4096;
+    void *guest_mem = (void *)page_alloc_contiguous(guest_pages);
+    if (!guest_mem) {
+        kprintf("[LINUX] Failed to allocate %lluMB guest memory\n",
+                (unsigned long long)(guest_mem_size >> 20));
+        return -1;
+    }
+    memset(guest_mem, 0, guest_mem_size);
+    uint64_t guest_mem_base = virt_to_phys(guest_mem);
+    g_linux_guest_mem_base = guest_mem_base;
+    kprintf("[LINUX] Guest memory: %lluMB at HPA 0x%llx\n",
+            (unsigned long long)(guest_mem_size >> 20),
+            (unsigned long long)guest_mem_base);
+
+    /* Set up EPT identity map */
+    uint64_t eptp = setup_ept_for_linux(guest_mem_base, guest_mem_size);
+    if (!eptp) {
+        kprintf("[LINUX] Failed to set up EPT\n");
+        return -1;
+    }
+
+    /* Load boot_params, cmdline, E820 map from bzImage (module 0).
+     * Even when using vmlinux.bin directly, we still need boot_params
+     * from the bzImage setup header. */
+    linux_boot_info_t lbi;
+    int ret = linux_boot_load_raw(
+        saved_mods[0].start, saved_mods[0].size,
+        saved_mods[0].cmdline[0] ? saved_mods[0].cmdline : NULL,
+        (mod_count >= 2) ? saved_mods[1].start : NULL,
+        (mod_count >= 2) ? saved_mods[1].size : 0,
+        (uint8_t *)guest_mem, guest_mem_size,
+        NULL, &lbi);
+    if (ret != 0) {
+        kprintf("[LINUX] Failed to load kernel: %d\n", ret);
+        return ret;
+    }
+
+    /* Entry point and VMCS mode depend on whether we have vmlinux ELF */
+    uint64_t guest_entry = lbi.entry_point;
+
+    if (have_vmlinux_elf) {
+        /* ================================================================
+         * DIRECT VMLINUX.BIN ELF LOADING — bypass bzImage decompressor
+         * ================================================================
+         * Parse ELF64 LOAD segments, copy to guest physical addresses,
+         * build identity-mapped page tables, enter in 64-bit long mode.
+         */
+        typedef struct {
+            uint32_t p_type;
+            uint32_t p_flags;
+            uint64_t p_offset;
+            uint64_t p_vaddr;
+            uint64_t p_paddr;
+            uint64_t p_filesz;
+            uint64_t p_memsz;
+            uint64_t p_align;
+        } elf64_phdr_t;
+
+        typedef struct {
+            uint8_t  e_ident[16];
+            uint16_t e_type;
+            uint16_t e_machine;
+            uint32_t e_version;
+            uint64_t e_entry;
+            uint64_t e_phoff;
+            uint64_t e_shoff;
+            uint32_t e_flags;
+            uint16_t e_ehsize;
+            uint16_t e_phentsize;
+            uint16_t e_phnum;
+            uint16_t e_shentsize;
+            uint16_t e_shnum;
+            uint16_t e_shstrndx;
+        } elf64_ehdr_t;
+
+        uint8_t *elf_data = saved_mods[2].start;
+        elf64_ehdr_t *ehdr = (elf64_ehdr_t *)elf_data;
+
+        if (ehdr->e_ident[4] != 2 || ehdr->e_machine != 62) {
+            kprintf("[LINUX] Not a 64-bit x86 ELF!\n");
+            return -1;
+        }
+
+        guest_entry = ehdr->e_entry;
+        /* The ELF entry is a virtual address like 0x1000080; the physical
+         * address is obtained by masking off the kernel base (0xFFFFFFFF80000000)
+         * or reading from phdr. For vmlinux, entry phys = entry & 0x3FFFFFFF
+         * since the kernel text maps at -2GB virtual → 0x1000000 physical */
+        uint64_t entry_phys = guest_entry;
+        if (entry_phys > 0xFFFFFFFF00000000ULL)
+            entry_phys = entry_phys - 0xFFFFFFFF80000000ULL;
+
+        kprintf("[LINUX] ELF entry: virt=0x%llx phys=0x%llx\n",
+                (unsigned long long)guest_entry,
+                (unsigned long long)entry_phys);
+        kprintf("[LINUX] ELF phnum=%u phoff=0x%llx\n",
+                ehdr->e_phnum, (unsigned long long)ehdr->e_phoff);
+
+        /* Load LOAD segments into guest physical memory */
+        uint64_t max_phys = 0;
+        for (int i = 0; i < ehdr->e_phnum; i++) {
+            elf64_phdr_t *phdr = (elf64_phdr_t *)
+                (elf_data + ehdr->e_phoff + i * ehdr->e_phentsize);
+            if (phdr->p_type != 1)  /* PT_LOAD */
+                continue;
+            if (phdr->p_paddr + phdr->p_memsz > guest_mem_size) {
+                kprintf("[LINUX] ELF segment %d exceeds guest memory "
+                        "(paddr=0x%llx memsz=0x%llx)\n",
+                        i, (unsigned long long)phdr->p_paddr,
+                        (unsigned long long)phdr->p_memsz);
+                return -1;
+            }
+            kprintf("[LINUX] LOAD seg %d: paddr=0x%llx filesz=0x%llx "
+                    "memsz=0x%llx flags=0x%x\n",
+                    i, (unsigned long long)phdr->p_paddr,
+                    (unsigned long long)phdr->p_filesz,
+                    (unsigned long long)phdr->p_memsz,
+                    phdr->p_flags);
+            /* Copy file data */
+            memcpy((uint8_t *)guest_mem + phdr->p_paddr,
+                   elf_data + phdr->p_offset, phdr->p_filesz);
+            /* Zero BSS (memsz > filesz) — guest_mem already zeroed */
+            if (phdr->p_paddr + phdr->p_memsz > max_phys)
+                max_phys = phdr->p_paddr + phdr->p_memsz;
+        }
+        kprintf("[LINUX] ELF loaded, highest phys: 0x%llx (%lluMB)\n",
+                (unsigned long long)max_phys,
+                (unsigned long long)(max_phys >> 20));
+
+        /* Verify ELF entry point data */
+        uint8_t *ep = (uint8_t *)guest_mem + entry_phys;
+        kprintf("[LINUX] Data at entry (GPA 0x%llx): %02x %02x %02x %02x\n",
+                (unsigned long long)entry_phys,
+                ep[0], ep[1], ep[2], ep[3]);
+
+        /* Build identity-mapped guest page tables at GPA 0x70000.
+         * We need to map 0 to guest_mem_size using 2MB pages.
+         * Page table layout:
+         *   0x70000: PML4 (1 page)
+         *   0x71000: PDPT (1 page, maps first 512GB)
+         *   0x72000+: PD tables (1 page per GB, each has 512 2MB entries)
+         */
+        #define GUEST_PT_BASE  0x70000ULL
+        uint64_t *pml4 = (uint64_t *)((uint8_t *)guest_mem + GUEST_PT_BASE);
+        uint64_t *pdpt = (uint64_t *)((uint8_t *)guest_mem + GUEST_PT_BASE + 0x1000);
+        memset(pml4, 0, 4096);
+        memset(pdpt, 0, 4096);
+
+        /* PML4[0] → PDPT (identity map low 512GB) */
+        pml4[0] = (GUEST_PT_BASE + 0x1000) | 0x3;  /* Present + RW */
+
+        /* How many GB to map */
+        uint64_t gb_needed = (guest_mem_size + (1ULL << 30) - 1) >> 30;
+        if (gb_needed > 4) gb_needed = 4;  /* Map at most 4GB */
+        kprintf("[LINUX] Building guest page tables: %llu GB identity map\n",
+                (unsigned long long)gb_needed);
+
+        for (uint64_t g = 0; g < gb_needed; g++) {
+            uint64_t pd_gpa = GUEST_PT_BASE + 0x2000 + g * 0x1000;
+            uint64_t *pd = (uint64_t *)((uint8_t *)guest_mem + pd_gpa);
+            memset(pd, 0, 4096);
+
+            /* PDPT[g] → PD */
+            pdpt[g] = pd_gpa | 0x3;  /* Present + RW */
+
+            /* Fill PD with 2MB page entries */
+            for (int j = 0; j < 512; j++) {
+                uint64_t phys_addr = (g << 30) | ((uint64_t)j << 21);
+                if (phys_addr >= guest_mem_size)
+                    break;
+                /* 2MB page: Present + RW + PS (bit 7) */
+                pd[j] = phys_addr | 0x83;
+            }
+        }
+
+        /* Also map the higher-half kernel virtual addresses.
+         * Linux vmlinux uses virtual addresses like 0xFFFFFFFF81000000
+         * which map to physical 0x1000000. The virtual address space layout:
+         *   0xFFFFFFFF80000000 → phys 0x0 (kernel text base, -2GB)
+         * PML4 index for 0xFFFFFFFF80000000 = (addr >> 39) & 0x1FF = 511
+         * PDPT index = (addr >> 30) & 0x1FF = 510
+         */
+        uint64_t kernel_pdpt_gpa = GUEST_PT_BASE + 0x2000 + gb_needed * 0x1000;
+        uint64_t *kernel_pdpt = (uint64_t *)((uint8_t *)guest_mem + kernel_pdpt_gpa);
+        memset(kernel_pdpt, 0, 4096);
+        pml4[511] = kernel_pdpt_gpa | 0x3;  /* PML4[511] → kernel PDPT */
+
+        /* PDPT[510] and PDPT[511] need PD tables mapping kernel physical memory.
+         * 0xFFFFFFFF80000000 → PDPT index 510 → maps phys 0x00000000 - 0x3FFFFFFF
+         * 0xFFFFFFFFC0000000 → PDPT index 511 → maps phys 0x40000000 - 0x7FFFFFFF
+         */
+        for (int k = 0; k < 2; k++) {
+            uint64_t kpd_gpa = kernel_pdpt_gpa + 0x1000 + k * 0x1000;
+            uint64_t *kpd = (uint64_t *)((uint8_t *)guest_mem + kpd_gpa);
+            memset(kpd, 0, 4096);
+            kernel_pdpt[510 + k] = kpd_gpa | 0x3;
+
+            for (int j = 0; j < 512; j++) {
+                uint64_t phys_addr = ((uint64_t)k << 30) | ((uint64_t)j << 21);
+                if (phys_addr >= guest_mem_size)
+                    break;
+                kpd[j] = phys_addr | 0x83;  /* 2MB page */
+            }
+        }
+
+        kprintf("[LINUX] Guest page tables at GPA 0x%llx (PML4)\n",
+                (unsigned long long)GUEST_PT_BASE);
+
+        /* Build a 64-bit GDT at GPA 0x1000 (overwrite the 32-bit one):
+         *   0x00: null
+         *   0x08: 64-bit code (unused, placeholder)
+         *   0x10: __KERNEL_CS — 64-bit code, L=1, D=0
+         *   0x18: __KERNEL_DS — 64-bit data
+         */
+        uint64_t *gdt = (uint64_t *)((uint8_t *)guest_mem + LINUX_GDT_ADDR);
+        gdt[0] = 0;
+        /* Entry 1 (0x08): 32-bit code (keep for compatibility) */
+        gdt[1] = 0x00CF9A000000FFFFULL;
+        /* Entry 2 (0x10): __KERNEL_CS — 64-bit code, L=1, D=0 */
+        gdt[2] = 0x00AF9A000000FFFFULL;  /* L=1, G=1, P=1, S=1, Type=0xA */
+        /* Entry 3 (0x18): __KERNEL_DS — 64-bit data */
+        gdt[3] = 0x00CF92000000FFFFULL;  /* G=1, B=1, P=1, S=1, Type=0x2 */
+
+        /* Use entry_phys for RIP (identity-mapped physical address) */
+        guest_entry = entry_phys;
+    }
+
+    /* Build ACPI tables */
+    uint64_t rsdp_addr = guest_acpi_build((uint8_t *)guest_mem, 1);
+    linux_boot_params_t *bp = (linux_boot_params_t *)
+        ((uint8_t *)guest_mem + LINUX_BOOT_PARAMS_ADDR);
+    bp->acpi_rsdp_addr = rsdp_addr;
+
+    /* Create and configure vCPU */
+    vmx_vcpu_t *vcpu = vmx_vcpu_create();
+    if (!vcpu) {
+        kprintf("[LINUX] Failed to create VMX vCPU\n");
+        return -1;
+    }
+
+    if (vmx_vmcs_init(vcpu) != 0) {
+        kprintf("[LINUX] VMCS init failed\n");
+        vmx_vcpu_destroy(vcpu);
+        return -1;
+    }
+
+    vmx_vmptrld(vcpu->vmcs_pa);
+
+    /* --- Enable additional secondary proc-based controls --- */
+    {
+        const vmx_caps_t *caps2 = vmx_get_caps();
+        uint32_t proc2 = (uint32_t)vmread(VMCS_PROC_BASED_CTLS2);
+        proc2 |= VMX_PROC2_RDTSCP | VMX_PROC2_INVPCID |
+                 VMX_PROC2_XSAVES_XRSTORS;
+        proc2 = vmx_adjust_controls(proc2,
+                                    caps2->proc_based_ctls2_0,
+                                    caps2->proc_based_ctls2_1);
+        vmwrite(VMCS_PROC_BASED_CTLS2, proc2);
+        kprintf("[LINUX] Secondary controls: 0x%08x (RDTSCP=%d INVPCID=%d XSAVES=%d)\n",
+                proc2,
+                !!(proc2 & VMX_PROC2_RDTSCP),
+                !!(proc2 & VMX_PROC2_INVPCID),
+                !!(proc2 & VMX_PROC2_XSAVES_XRSTORS));
+    }
+
+    if (have_vmlinux_elf) {
+        /* ================================================================
+         * VMCS setup for 64-bit long mode (direct vmlinux entry)
+         * ================================================================ */
+        const vmx_caps_t *caps2 = vmx_get_caps();
+
+        /* CR0: PE + PG + NE + ET (paging enabled for long mode).
+         * Mask the fixed0 bits so the guest can write CR0 freely
+         * without #GP from required bits (NE, ET, etc). */
+        uint64_t guest_visible_cr0 = CR0_PE | CR0_PG | CR0_NE | CR0_WP;
+        uint64_t guest_cr0 = guest_visible_cr0 | caps2->cr0_fixed0;
+        vmwrite(VMCS_GUEST_CR0, guest_cr0);
+        vmwrite(VMCS_CR0_READ_SHADOW, guest_visible_cr0);
+        vmwrite(VMCS_CR0_GUEST_HOST_MASK, caps2->cr0_fixed0);
+
+        /* CR3: guest page tables */
+        vmwrite(VMCS_GUEST_CR3, GUEST_PT_BASE);
+
+        /* CR4: PAE required for long mode.
+         * Mask the fixed0 bits (VMXE etc.) so the guest can write CR4
+         * without #GP from VMX-required bits the guest doesn't know about. */
+        uint64_t guest_visible_cr4 = CR4_PAE | CR4_PGE | CR4_PSE;
+        uint64_t guest_cr4 = guest_visible_cr4 | caps2->cr4_fixed0;
+        vmwrite(VMCS_GUEST_CR4, guest_cr4);
+        vmwrite(VMCS_CR4_READ_SHADOW, guest_visible_cr4);
+        vmwrite(VMCS_CR4_GUEST_HOST_MASK, caps2->cr4_fixed0);
+
+        /* EFER: LME + LMA (long mode active) + SCE (syscall enable) */
+        vmwrite(VMCS_GUEST_EFER, (1ULL << 8) | (1ULL << 10) | (1ULL << 0));
+
+        /* VM-entry controls: must set IA-32e mode guest */
+        uint32_t entry_ctls = (uint32_t)vmread(VMCS_ENTRY_CTLS);
+        entry_ctls |= (1U << 9);  /* IA-32e mode guest */
+        entry_ctls = vmx_adjust_controls(entry_ctls,
+                                         caps2->entry_ctls_0,
+                                         caps2->entry_ctls_1);
+        vmwrite(VMCS_ENTRY_CTLS, entry_ctls);
+
+        /* 64-bit code segment: L=1, D=0 */
+        #define AR_CODE64 0xA09B  /* G=1, L=1, D=0, P=1, S=1, Type=0xB */
+        #define AR_DATA64 0xC093  /* G=1, B=1, P=1, S=1, Type=0x3 */
+
+        /* CS: selector 0x10 (__KERNEL_CS) */
+        vmwrite(VMCS_GUEST_CS_SELECTOR, 0x10);
+        vmwrite(VMCS_GUEST_CS_BASE, 0);
+        vmwrite(VMCS_GUEST_CS_LIMIT, 0xFFFFFFFF);
+        vmwrite(VMCS_GUEST_CS_ACCESS_RIGHTS, AR_CODE64);
+
+        /* SS: selector 0x18 (__KERNEL_DS) */
+        vmwrite(VMCS_GUEST_SS_SELECTOR, 0x18);
+        vmwrite(VMCS_GUEST_SS_BASE, 0);
+        vmwrite(VMCS_GUEST_SS_LIMIT, 0xFFFFFFFF);
+        vmwrite(VMCS_GUEST_SS_ACCESS_RIGHTS, AR_DATA64);
+
+        /* DS, ES, FS, GS: data segments */
+        vmwrite(VMCS_GUEST_DS_SELECTOR, 0x18);
+        vmwrite(VMCS_GUEST_DS_BASE, 0);
+        vmwrite(VMCS_GUEST_DS_LIMIT, 0xFFFFFFFF);
+        vmwrite(VMCS_GUEST_DS_ACCESS_RIGHTS, AR_DATA64);
+
+        vmwrite(VMCS_GUEST_ES_SELECTOR, 0x18);
+        vmwrite(VMCS_GUEST_ES_BASE, 0);
+        vmwrite(VMCS_GUEST_ES_LIMIT, 0xFFFFFFFF);
+        vmwrite(VMCS_GUEST_ES_ACCESS_RIGHTS, AR_DATA64);
+
+        vmwrite(VMCS_GUEST_FS_SELECTOR, 0);
+        vmwrite(VMCS_GUEST_FS_BASE, 0);
+        vmwrite(VMCS_GUEST_FS_LIMIT, 0xFFFFFFFF);
+        vmwrite(VMCS_GUEST_FS_ACCESS_RIGHTS, AR_DATA64);
+
+        vmwrite(VMCS_GUEST_GS_SELECTOR, 0);
+        vmwrite(VMCS_GUEST_GS_BASE, 0);
+        vmwrite(VMCS_GUEST_GS_LIMIT, 0xFFFFFFFF);
+        vmwrite(VMCS_GUEST_GS_ACCESS_RIGHTS, AR_DATA64);
+
+        /* LDTR: unusable */
+        vmwrite(VMCS_GUEST_LDTR_SELECTOR, 0);
+        vmwrite(VMCS_GUEST_LDTR_BASE, 0);
+        vmwrite(VMCS_GUEST_LDTR_LIMIT, 0);
+        vmwrite(VMCS_GUEST_LDTR_ACCESS_RIGHTS, VMX_SEG_AR_UNUSABLE);
+
+        /* TR: 64-bit busy TSS */
+        vmwrite(VMCS_GUEST_TR_SELECTOR, 0);
+        vmwrite(VMCS_GUEST_TR_BASE, 0);
+        vmwrite(VMCS_GUEST_TR_LIMIT, 0xFFFF);
+        vmwrite(VMCS_GUEST_TR_ACCESS_RIGHTS, 0x8B);
+
+        /* GDTR: 4 entries */
+        vmwrite(VMCS_GUEST_GDTR_BASE, LINUX_GDT_ADDR);
+        vmwrite(VMCS_GUEST_GDTR_LIMIT, 31);  /* 4 entries * 8 - 1 */
+
+        vmwrite(VMCS_GUEST_IDTR_BASE, 0);
+        vmwrite(VMCS_GUEST_IDTR_LIMIT, 0xFFFF);
+
+        /* RIP = physical entry point, RSP = stack, RFLAGS = reserved bit */
+        vmwrite(VMCS_GUEST_RIP, guest_entry);
+        vmwrite(VMCS_GUEST_RSP, 0x0000F000);
+        vmwrite(VMCS_GUEST_RFLAGS, 0x2);
+
+        kprintf("[LINUX] 64-bit mode: CR0=0x%llx CR3=0x%llx CR4=0x%llx EFER=0x%llx\n",
+                (unsigned long long)vmread(VMCS_GUEST_CR0),
+                (unsigned long long)vmread(VMCS_GUEST_CR3),
+                (unsigned long long)vmread(VMCS_GUEST_CR4),
+                (unsigned long long)vmread(VMCS_GUEST_EFER));
+        kprintf("[LINUX] CR0: mask=0x%llx shadow=0x%llx | "
+                "CR4: mask=0x%llx shadow=0x%llx\n",
+                (unsigned long long)vmread(VMCS_CR0_GUEST_HOST_MASK),
+                (unsigned long long)vmread(VMCS_CR0_READ_SHADOW),
+                (unsigned long long)vmread(VMCS_CR4_GUEST_HOST_MASK),
+                (unsigned long long)vmread(VMCS_CR4_READ_SHADOW));
+    } else {
+        /* ================================================================
+         * VMCS setup for 32-bit protected mode (bzImage entry)
+         * ================================================================ */
+        const vmx_caps_t *caps2 = vmx_get_caps();
+        uint64_t guest_cr0 = caps2->cr0_fixed0 | CR0_PE | CR0_NE;
+        guest_cr0 &= ~CR0_PG;
+        vmwrite(VMCS_GUEST_CR0, guest_cr0);
+        vmwrite(VMCS_CR0_READ_SHADOW, CR0_PE | CR0_NE);
+        vmwrite(VMCS_CR0_GUEST_HOST_MASK,
+                CR0_PE | CR0_PG | CR0_WP | CR0_NE | CR0_CD | CR0_NW);
+
+        vmwrite(VMCS_GUEST_CR4, caps2->cr4_fixed0);
+        vmwrite(VMCS_CR4_READ_SHADOW, 0);
+        vmwrite(VMCS_CR4_GUEST_HOST_MASK,
+                CR4_PAE | CR4_PSE | CR4_PGE | CR4_VMXE);
+
+        #define AR_CODE32 0xC09B
+        #define AR_DATA32 0xC093
+
+        vmwrite(VMCS_GUEST_CS_SELECTOR, 0x08);
+        vmwrite(VMCS_GUEST_CS_BASE, 0);
+        vmwrite(VMCS_GUEST_CS_LIMIT, 0xFFFFFFFF);
+        vmwrite(VMCS_GUEST_CS_ACCESS_RIGHTS, AR_CODE32);
+
+        vmwrite(VMCS_GUEST_SS_SELECTOR, 0x10);
+        vmwrite(VMCS_GUEST_SS_BASE, 0);
+        vmwrite(VMCS_GUEST_SS_LIMIT, 0xFFFFFFFF);
+        vmwrite(VMCS_GUEST_SS_ACCESS_RIGHTS, AR_DATA32);
+
+        vmwrite(VMCS_GUEST_DS_SELECTOR, 0x10);
+        vmwrite(VMCS_GUEST_DS_BASE, 0);
+        vmwrite(VMCS_GUEST_DS_LIMIT, 0xFFFFFFFF);
+        vmwrite(VMCS_GUEST_DS_ACCESS_RIGHTS, AR_DATA32);
+
+        vmwrite(VMCS_GUEST_ES_SELECTOR, 0x10);
+        vmwrite(VMCS_GUEST_ES_BASE, 0);
+        vmwrite(VMCS_GUEST_ES_LIMIT, 0xFFFFFFFF);
+        vmwrite(VMCS_GUEST_ES_ACCESS_RIGHTS, AR_DATA32);
+
+        vmwrite(VMCS_GUEST_FS_SELECTOR, 0x10);
+        vmwrite(VMCS_GUEST_FS_BASE, 0);
+        vmwrite(VMCS_GUEST_FS_LIMIT, 0xFFFFFFFF);
+        vmwrite(VMCS_GUEST_FS_ACCESS_RIGHTS, AR_DATA32);
+
+        vmwrite(VMCS_GUEST_GS_SELECTOR, 0x10);
+        vmwrite(VMCS_GUEST_GS_BASE, 0);
+        vmwrite(VMCS_GUEST_GS_LIMIT, 0xFFFFFFFF);
+        vmwrite(VMCS_GUEST_GS_ACCESS_RIGHTS, AR_DATA32);
+
+        vmwrite(VMCS_GUEST_LDTR_SELECTOR, 0);
+        vmwrite(VMCS_GUEST_LDTR_BASE, 0);
+        vmwrite(VMCS_GUEST_LDTR_LIMIT, 0);
+        vmwrite(VMCS_GUEST_LDTR_ACCESS_RIGHTS, VMX_SEG_AR_UNUSABLE);
+
+        vmwrite(VMCS_GUEST_TR_SELECTOR, 0);
+        vmwrite(VMCS_GUEST_TR_BASE, 0);
+        vmwrite(VMCS_GUEST_TR_LIMIT, 0xFFFF);
+        vmwrite(VMCS_GUEST_TR_ACCESS_RIGHTS, 0x8B);
+
+        vmwrite(VMCS_GUEST_GDTR_BASE, LINUX_GDT_ADDR);
+        vmwrite(VMCS_GUEST_GDTR_LIMIT, 23);
+
+        vmwrite(VMCS_GUEST_IDTR_BASE, 0);
+        vmwrite(VMCS_GUEST_IDTR_LIMIT, 0xFFFF);
+
+        vmwrite(VMCS_GUEST_RIP, (uint32_t)lbi.entry_point);
+        vmwrite(VMCS_GUEST_RSP, 0x0000F000);
+        vmwrite(VMCS_GUEST_RFLAGS, 0x2);
+        vmwrite(VMCS_GUEST_EFER, 0);
+    }
+
+    /* --- EPT --- */
+    vmwrite(VMCS_EPTP, eptp);
+
+    /* Only intercept #DF (8) — let guest handle #PF and #GP via its own IDT */
+    vmwrite(VMCS_EXCEPTION_BITMAP, (1U << 8));
+
+    /* --- VMX Preemption Timer --- */
+    /* Enable the preemption timer so we get periodic VM exits even during
+     * tight guest loops (e.g., timer calibration).  This ensures we can
+     * check the PIT and deliver timer interrupts. */
+    {
+        uint32_t pin_ctls = (uint32_t)vmread(VMCS_PIN_BASED_CTLS);
+        const vmx_caps_t *caps_pin = vmx_get_caps();
+        pin_ctls |= VMX_PIN_PREEMPTION_TIMER;
+        pin_ctls = vmx_adjust_controls(pin_ctls,
+                                       caps_pin->pin_based_ctls_0,
+                                       caps_pin->pin_based_ctls_1);
+        vmwrite(VMCS_PIN_BASED_CTLS, pin_ctls);
+        /* Set timer value — decrements at TSC rate / 2^timer_rate.
+         * A value of ~100000 gives ~10-50 microsecond preemption intervals. */
+        vmwrite(VMCS_PREEMPTION_TIMER, 100000);
+        /* Save preemption timer on exit so we can re-arm it */
+        uint32_t exit_ctls = (uint32_t)vmread(VMCS_EXIT_CTLS);
+        exit_ctls |= VMX_EXIT_SAVE_PREEMPT_TIMER;
+        exit_ctls = vmx_adjust_controls(exit_ctls,
+                                        caps_pin->exit_ctls_0,
+                                        caps_pin->exit_ctls_1);
+        vmwrite(VMCS_EXIT_CTLS, exit_ctls);
+        kprintf("[LINUX] VMX preemption timer enabled (initial=%u)\n", 100000);
+    }
+
+    /* --- VMCS MSR Load/Store Areas (SYSCALL/SYSRET support) ---
+     * STAR, LSTAR, CSTAR, SFMASK, and KERNEL_GS_BASE are not
+     * automatically saved/restored by VMX.  Without this, the guest's
+     * LSTAR value isn't loaded on VM entry, so SYSCALL from userspace
+     * jumps to address 0 → double fault. */
+    {
+        /* VM-exit MSR-load area: host values (all 0 — we're bare-metal,
+         * don't use SYSCALL in our hypervisor code) */
+        /* g_vmexit_msr_load already zero-initialized */
+
+        /* Guest values start at 0 — updated by WRMSR handler + pre-entry sync */
+
+        /* Set VMCS MSR load/store addresses (physical, 16-byte aligned) */
+        uint64_t entry_load_pa = virt_to_phys(g_vmentry_msr_load);
+        uint64_t exit_store_pa = virt_to_phys(g_vmexit_msr_store);
+        uint64_t exit_load_pa  = virt_to_phys(g_vmexit_msr_load);
+
+        kprintf("[LINUX] MSR areas: entry_load=0x%llx exit_store=0x%llx "
+                "exit_load=0x%llx\n",
+                (unsigned long long)entry_load_pa,
+                (unsigned long long)exit_store_pa,
+                (unsigned long long)exit_load_pa);
+
+        vmwrite(VMCS_ENTRY_MSR_LOAD_ADDR, entry_load_pa);
+        vmwrite(VMCS_ENTRY_MSR_LOAD_COUNT, VMX_MSR_AREA_COUNT);
+
+        vmwrite(VMCS_EXIT_MSR_STORE_ADDR, exit_store_pa);
+        vmwrite(VMCS_EXIT_MSR_STORE_COUNT, VMX_MSR_AREA_COUNT);
+
+        vmwrite(VMCS_EXIT_MSR_LOAD_ADDR, exit_load_pa);
+        vmwrite(VMCS_EXIT_MSR_LOAD_COUNT, VMX_MSR_AREA_COUNT);
+
+        kprintf("[LINUX] VMCS MSR load/store areas configured (%d MSRs: "
+                "STAR/LSTAR/CSTAR/SFMASK/KERNEL_GS_BASE)\n",
+                VMX_MSR_AREA_COUNT);
+    }
+
+    /* Set RSI = boot_params address (Linux boot protocol) */
+    vcpu->rsi = LINUX_BOOT_PARAMS_ADDR;
+
+    /* Mark as Linux guest */
+    vcpu->linux_guest = true;
+    vcpu->guest_memory_base = guest_mem_base;
+    vcpu->guest_memory_size = guest_mem_size;
+
+    kprintf("[LINUX] Entering guest at 0x%llx (%s mode), boot_params at 0x%x\n",
+            (unsigned long long)guest_entry,
+            have_vmlinux_elf ? "64-bit" : "32-bit",
+            LINUX_BOOT_PARAMS_ADDR);
+
+    /* Run the guest */
+    uint64_t max_exits = 500000000;
+    uint64_t exit_nr = 0;
+    int result;
+    uint64_t exit_hist[64];
+    memset(exit_hist, 0, sizeof(exit_hist));
+    uint64_t *gprs = (uint64_t *)&vcpu->rax;
+    g_current_gprs = gprs;
+
+    vmx_vmptrld(vcpu->vmcs_pa);
+    uint64_t injected_count = 0;
+
+    do {
+        long entry_result;
+
+        /* Check timers and inject pending interrupts */
+        guest_pit_check_timer();
+
+        /* Check LAPIC timer — highest priority interrupt source */
+        bool injected_this_iter = false;
+        {
+            int lapic_vec = guest_lapic_timer_check();
+            if (lapic_vec >= 0) {
+                uint64_t rflags = vmread(VMCS_GUEST_RFLAGS);
+                uint64_t interruptibility = vmread(VMCS_GUEST_INTERRUPTIBILITY);
+                if ((rflags & (1ULL << 9)) && interruptibility == 0) {
+                    vmwrite(VMCS_ENTRY_INTR_INFO,
+                            VMX_INTR_INFO_INTERRUPT((uint8_t)lapic_vec));
+                    injected_count++;
+                    injected_this_iter = true;
+                    if (injected_count <= 5) {
+                        kprintf("[LINUX] Injected LAPIC timer vec=0x%x (count=%llu)\n",
+                                lapic_vec, (unsigned long long)injected_count);
+                    }
+                    /* Clear interrupt-window exiting since we injected */
+                    uint32_t proc = (uint32_t)vmread(VMCS_PROC_BASED_CTLS);
+                    if (proc & VMX_PROC_INTR_WINDOW_EXITING) {
+                        proc &= ~VMX_PROC_INTR_WINDOW_EXITING;
+                        vmwrite(VMCS_PROC_BASED_CTLS, proc);
+                    }
+                } else {
+                    /* IF=0 — request interrupt window exit */
+                    uint32_t proc = (uint32_t)vmread(VMCS_PROC_BASED_CTLS);
+                    if (!(proc & VMX_PROC_INTR_WINDOW_EXITING)) {
+                        proc |= VMX_PROC_INTR_WINDOW_EXITING;
+                        vmwrite(VMCS_PROC_BASED_CTLS, proc);
+                    }
+                }
+            }
+        }
+
+        /* Check PIC interrupts (if LAPIC timer didn't inject) */
+        if (!injected_this_iter && guest_pic_has_irq()) {
+            uint64_t rflags = vmread(VMCS_GUEST_RFLAGS);
+            uint64_t interruptibility = vmread(VMCS_GUEST_INTERRUPTIBILITY);
+            if ((rflags & (1ULL << 9)) && interruptibility == 0) {
+                int vec = guest_pic_get_vector();
+                if (vec >= 0) {
+                    vmwrite(VMCS_ENTRY_INTR_INFO,
+                            VMX_INTR_INFO_INTERRUPT((uint8_t)vec));
+                    injected_count++;
+                    if (injected_count <= 5) {
+                        kprintf("[LINUX] Injected PIC vec=0x%x (count=%llu)\n",
+                                vec, (unsigned long long)injected_count);
+                    }
+                }
+                /* Clear interrupt-window exiting since we injected */
+                uint32_t proc = (uint32_t)vmread(VMCS_PROC_BASED_CTLS);
+                if (proc & VMX_PROC_INTR_WINDOW_EXITING) {
+                    proc &= ~VMX_PROC_INTR_WINDOW_EXITING;
+                    vmwrite(VMCS_PROC_BASED_CTLS, proc);
+                }
+            } else {
+                /* IF=0 or interruptibility set — request interrupt window exit */
+                uint32_t proc = (uint32_t)vmread(VMCS_PROC_BASED_CTLS);
+                if (!(proc & VMX_PROC_INTR_WINDOW_EXITING)) {
+                    proc |= VMX_PROC_INTR_WINDOW_EXITING;
+                    vmwrite(VMCS_PROC_BASED_CTLS, proc);
+                }
+            }
+        } else if (!injected_this_iter) {
+            /* No pending IRQ or timer — ensure interrupt window exiting is off */
+            uint32_t proc = (uint32_t)vmread(VMCS_PROC_BASED_CTLS);
+            if (proc & VMX_PROC_INTR_WINDOW_EXITING) {
+                proc &= ~VMX_PROC_INTR_WINDOW_EXITING;
+                vmwrite(VMCS_PROC_BASED_CTLS, proc);
+            }
+        }
+
+        /* Sync guest SYSCALL MSR values into VM-entry MSR-load area.
+         * The CPU will load these into the physical MSRs on VM entry. */
+        g_vmentry_msr_load[0].value = vcpu->msr_star;
+        g_vmentry_msr_load[1].value = vcpu->msr_lstar;
+        g_vmentry_msr_load[2].value = vcpu->msr_cstar;
+        g_vmentry_msr_load[3].value = vcpu->msr_sfmask;
+        g_vmentry_msr_load[4].value = vcpu->msr_kernel_gs_base;
+
+        if (!vcpu->launched) {
+            __asm__ __volatile__ (
+                "push %%rbx\n\t"
+                "push %%rbp\n\t"
+                "push %%r12\n\t"
+                "push %%r13\n\t"
+                "push %%r14\n\t"
+                "push %%r15\n\t"
+                "mov $0x6C14, %%rbx\n\t"
+                "mov %%rsp, %%rax\n\t"
+                "vmwrite %%rax, %%rbx\n\t"
+                "lea 1f(%%rip), %%rax\n\t"
+                "mov $0x6C16, %%rbx\n\t"
+                "vmwrite %%rax, %%rbx\n\t"
+                "mov %[gprs_addr], %%r15\n\t"
+                "mov 0(%%r15), %%rax\n\t"
+                "mov 8(%%r15), %%rbx\n\t"
+                "mov 16(%%r15), %%rcx\n\t"
+                "mov 24(%%r15), %%rdx\n\t"
+                "mov 32(%%r15), %%rsi\n\t"
+                "mov 40(%%r15), %%rdi\n\t"
+                "mov 48(%%r15), %%rbp\n\t"
+                "mov 64(%%r15), %%r8\n\t"
+                "mov 72(%%r15), %%r9\n\t"
+                "mov 80(%%r15), %%r10\n\t"
+                "mov 88(%%r15), %%r11\n\t"
+                "mov 96(%%r15), %%r12\n\t"
+                "mov 104(%%r15), %%r13\n\t"
+                "mov 112(%%r15), %%r14\n\t"
+                "mov 120(%%r15), %%r15\n\t"
+                "vmlaunch\n\t"
+                "jmp 3f\n\t"
+                "1:\n\t"
+                "push %%rax\n\t"
+                "mov %[gprs_mem], %%rax\n\t"
+                "mov %%rbx, 8(%%rax)\n\t"
+                "mov %%rcx, 16(%%rax)\n\t"
+                "mov %%rdx, 24(%%rax)\n\t"
+                "mov %%rsi, 32(%%rax)\n\t"
+                "mov %%rdi, 40(%%rax)\n\t"
+                "mov %%rbp, 48(%%rax)\n\t"
+                "mov %%r8, 64(%%rax)\n\t"
+                "mov %%r9, 72(%%rax)\n\t"
+                "mov %%r10, 80(%%rax)\n\t"
+                "mov %%r11, 88(%%rax)\n\t"
+                "mov %%r12, 96(%%rax)\n\t"
+                "mov %%r13, 104(%%rax)\n\t"
+                "mov %%r14, 112(%%rax)\n\t"
+                "mov %%r15, 120(%%rax)\n\t"
+                "pop %%rbx\n\t"
+                "mov %%rbx, 0(%%rax)\n\t"
+                "xor %%eax, %%eax\n\t"
+                "jmp 2f\n\t"
+                "3:\n\t"
+                "mov $-1, %%rax\n\t"
+                "2:\n\t"
+                "pop %%r15\n\t"
+                "pop %%r14\n\t"
+                "pop %%r13\n\t"
+                "pop %%r12\n\t"
+                "pop %%rbp\n\t"
+                "pop %%rbx\n\t"
+                "mov %%rax, %[result]\n\t"
+                : [result] "=&r" (entry_result)
+                : [gprs_addr] "r" (gprs),
+                  [gprs_mem] "m" (g_current_gprs)
+                : "rax", "rcx", "rdx", "rsi", "rdi",
+                  "r8", "r9", "r10", "r11", "memory", "cc"
+            );
+            if (entry_result == 0)
+                vcpu->launched = true;
+        } else {
+            __asm__ __volatile__ (
+                "push %%rbx\n\t"
+                "push %%rbp\n\t"
+                "push %%r12\n\t"
+                "push %%r13\n\t"
+                "push %%r14\n\t"
+                "push %%r15\n\t"
+                "mov $0x6C14, %%rbx\n\t"
+                "mov %%rsp, %%rax\n\t"
+                "vmwrite %%rax, %%rbx\n\t"
+                "lea 1f(%%rip), %%rax\n\t"
+                "mov $0x6C16, %%rbx\n\t"
+                "vmwrite %%rax, %%rbx\n\t"
+                "mov %[gprs_addr], %%r15\n\t"
+                "mov 0(%%r15), %%rax\n\t"
+                "mov 8(%%r15), %%rbx\n\t"
+                "mov 16(%%r15), %%rcx\n\t"
+                "mov 24(%%r15), %%rdx\n\t"
+                "mov 32(%%r15), %%rsi\n\t"
+                "mov 40(%%r15), %%rdi\n\t"
+                "mov 48(%%r15), %%rbp\n\t"
+                "mov 64(%%r15), %%r8\n\t"
+                "mov 72(%%r15), %%r9\n\t"
+                "mov 80(%%r15), %%r10\n\t"
+                "mov 88(%%r15), %%r11\n\t"
+                "mov 96(%%r15), %%r12\n\t"
+                "mov 104(%%r15), %%r13\n\t"
+                "mov 112(%%r15), %%r14\n\t"
+                "mov 120(%%r15), %%r15\n\t"
+                "vmresume\n\t"
+                "jmp 3f\n\t"
+                "1:\n\t"
+                "push %%rax\n\t"
+                "mov %[gprs_mem], %%rax\n\t"
+                "mov %%rbx, 8(%%rax)\n\t"
+                "mov %%rcx, 16(%%rax)\n\t"
+                "mov %%rdx, 24(%%rax)\n\t"
+                "mov %%rsi, 32(%%rax)\n\t"
+                "mov %%rdi, 40(%%rax)\n\t"
+                "mov %%rbp, 48(%%rax)\n\t"
+                "mov %%r8, 64(%%rax)\n\t"
+                "mov %%r9, 72(%%rax)\n\t"
+                "mov %%r10, 80(%%rax)\n\t"
+                "mov %%r11, 88(%%rax)\n\t"
+                "mov %%r12, 96(%%rax)\n\t"
+                "mov %%r13, 104(%%rax)\n\t"
+                "mov %%r14, 112(%%rax)\n\t"
+                "mov %%r15, 120(%%rax)\n\t"
+                "pop %%rbx\n\t"
+                "mov %%rbx, 0(%%rax)\n\t"
+                "xor %%eax, %%eax\n\t"
+                "jmp 2f\n\t"
+                "3:\n\t"
+                "mov $-1, %%rax\n\t"
+                "2:\n\t"
+                "pop %%r15\n\t"
+                "pop %%r14\n\t"
+                "pop %%r13\n\t"
+                "pop %%r12\n\t"
+                "pop %%rbp\n\t"
+                "pop %%rbx\n\t"
+                "mov %%rax, %[result]\n\t"
+                : [result] "=&r" (entry_result)
+                : [gprs_addr] "r" (gprs),
+                  [gprs_mem] "m" (g_current_gprs)
+                : "rax", "rcx", "rdx", "rsi", "rdi",
+                  "r8", "r9", "r10", "r11", "memory", "cc"
+            );
+        }
+
+        /* Read back guest MSR values from VM-exit MSR-store area */
+        vcpu->msr_star           = g_vmexit_msr_store[0].value;
+        vcpu->msr_lstar          = g_vmexit_msr_store[1].value;
+        vcpu->msr_cstar          = g_vmexit_msr_store[2].value;
+        vcpu->msr_sfmask         = g_vmexit_msr_store[3].value;
+        vcpu->msr_kernel_gs_base = g_vmexit_msr_store[4].value;
+
+        if (entry_result < 0) {
+            uint64_t err = vmread(0x4400);
+            uint32_t exit_reason = (uint32_t)vmread(VMCS_EXIT_REASON);
+            kprintf("[LINUX] VM entry FAILED! Error=%llu reason=0x%x RIP=0x%llx\n",
+                    (unsigned long long)err, exit_reason,
+                    (unsigned long long)vmread(VMCS_GUEST_RIP));
+            kprintf("[LINUX] CR0=0x%llx CR3=0x%llx CR4=0x%llx EFER=0x%llx\n",
+                    (unsigned long long)vmread(VMCS_GUEST_CR0),
+                    (unsigned long long)vmread(VMCS_GUEST_CR3),
+                    (unsigned long long)vmread(VMCS_GUEST_CR4),
+                    (unsigned long long)vmread(VMCS_GUEST_EFER));
+            kprintf("[LINUX] CS sel=0x%x ar=0x%x base=0x%llx lim=0x%x\n",
+                    (uint32_t)vmread(VMCS_GUEST_CS_SELECTOR),
+                    (uint32_t)vmread(VMCS_GUEST_CS_ACCESS_RIGHTS),
+                    (unsigned long long)vmread(VMCS_GUEST_CS_BASE),
+                    (uint32_t)vmread(VMCS_GUEST_CS_LIMIT));
+            kprintf("[LINUX] SS sel=0x%x ar=0x%x TR sel=0x%x ar=0x%x\n",
+                    (uint32_t)vmread(VMCS_GUEST_SS_SELECTOR),
+                    (uint32_t)vmread(VMCS_GUEST_SS_ACCESS_RIGHTS),
+                    (uint32_t)vmread(VMCS_GUEST_TR_SELECTOR),
+                    (uint32_t)vmread(VMCS_GUEST_TR_ACCESS_RIGHTS));
+            kprintf("[LINUX] GDTR base=0x%llx lim=0x%x IDTR base=0x%llx\n",
+                    (unsigned long long)vmread(VMCS_GUEST_GDTR_BASE),
+                    (uint32_t)vmread(VMCS_GUEST_GDTR_LIMIT),
+                    (unsigned long long)vmread(VMCS_GUEST_IDTR_BASE));
+            kprintf("[LINUX] CR0_SHADOW=0x%llx CR0_MASK=0x%llx\n",
+                    (unsigned long long)vmread(VMCS_CR0_READ_SHADOW),
+                    (unsigned long long)vmread(VMCS_CR0_GUEST_HOST_MASK));
+            kprintf("[LINUX] Activity=%llu Interruptibility=%llu\n",
+                    (unsigned long long)vmread(VMCS_GUEST_ACTIVITY_STATE),
+                    (unsigned long long)vmread(VMCS_GUEST_INTERRUPTIBILITY));
+            kprintf("[LINUX] Exit qual=0x%llx\n",
+                    (unsigned long long)vmread(VMCS_EXIT_QUALIFICATION));
+            result = -1;
+            break;
+        }
+
+        vcpu->last_exit_reason = (uint32_t)vmread(VMCS_EXIT_REASON);
+        vcpu->last_exit_qual = vmread(VMCS_EXIT_QUALIFICATION);
+        exit_nr++;
+        { uint32_t r = vcpu->last_exit_reason & 0x3F;
+          exit_hist[r]++; }
+
+        /* Log first 30 exits for debugging */
+        if (exit_nr <= 30) {
+            uint32_t reason = vcpu->last_exit_reason & 0xFFFF;
+            if (reason == 0) {
+                uint64_t intr = vmread(VMCS_EXIT_INTR_INFO);
+                kprintf("[LINUX] Exit #%llu EXCEPTION vec=%u RIP=0x%llx "
+                        "info=0x%llx qual=0x%llx\n",
+                        (unsigned long long)exit_nr,
+                        (uint32_t)(intr & 0xFF),
+                        (unsigned long long)vmread(VMCS_GUEST_RIP),
+                        (unsigned long long)intr,
+                        (unsigned long long)vcpu->last_exit_qual);
+            } else {
+                kprintf("[LINUX] Exit #%llu reason=%u RIP=0x%llx qual=0x%llx\n",
+                        (unsigned long long)exit_nr,
+                        reason,
+                        (unsigned long long)vmread(VMCS_GUEST_RIP),
+                        (unsigned long long)vcpu->last_exit_qual);
+            }
+        } else if (exit_nr % 100000 == 0) {
+            uint32_t reason = vcpu->last_exit_reason & 0xFFFF;
+            uint64_t rflags = vmread(VMCS_GUEST_RFLAGS);
+            kprintf("[LINUX] %llu exits r=%u RIP=0x%llx IF=%d "
+                    "PIT_reload=%u PIC_imr=0x%02x irr=0x%02x isr=0x%02x vec_off=0x%02x "
+                    "injected=%llu\n",
+                    (unsigned long long)exit_nr, reason,
+                    (unsigned long long)vmread(VMCS_GUEST_RIP),
+                    !!(rflags & (1ULL << 9)),
+                    guest_pit_get_reload(),
+                    guest_pic_get_master_imr(),
+                    guest_pic_get_master_irr(),
+                    guest_pic_get_master_isr(),
+                    guest_pic_get_master_offset(),
+                    (unsigned long long)injected_count);
+        }
+
+        /* (ZSTD relocation diagnostics removed — use vmlinux direct boot) */
+
+        /* Stop after 500 consecutive HLTs (indicates guest error loop) */
+        {
+            static uint64_t hlt_streak = 0;
+            if ((vcpu->last_exit_reason & 0xFFFF) == VMX_EXIT_HLT)
+                hlt_streak++;
+            else
+                hlt_streak = 0;
+            if (hlt_streak > 500) {
+                kprintf("[LINUX] Guest in HLT loop (500+ consecutive HLTs)\n");
+                result = -1;
+                break;
+            }
+        }
+
+        result = vmx_linux_handle_exit(vcpu);
+    } while (result == 0 && exit_nr < max_exits);
+
+    kprintf("\n[LINUX] Guest exited: result=%d, exits=%llu, "
+            "last_reason=0x%x, RIP=0x%llx\n",
+            result,
+            (unsigned long long)exit_nr,
+            vcpu->last_exit_reason & 0xFFFF,
+            (unsigned long long)vmread(VMCS_GUEST_RIP));
+
+    /* Print exit type histogram */
+    kprintf("[LINUX] Exit histogram:");
+    for (int i = 0; i < 64; i++) {
+        if (exit_hist[i] > 0)
+            kprintf(" r%d=%llu", i, (unsigned long long)exit_hist[i]);
+    }
+    kprintf("\n");
+
+    /* (Post-exit ZSTD diagnostics removed — use vmlinux direct boot) */
+
+    /* Dump complete guest serial output */
+    {
+        int cap_len = 0;
+        const char *cap = guest_uart_get_capture(&cap_len);
+        kprintf("\n[LINUX] === Guest Serial Output (%d chars) ===\n", cap_len);
+        if (cap_len > 0)
+            kprintf("%s", cap);
+        kprintf("\n[LINUX] === End Guest Serial Output ===\n");
+    }
+
+    vmx_vcpu_destroy(vcpu);
+    return result;
 }

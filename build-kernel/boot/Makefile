@@ -202,6 +202,78 @@ common/device_init.c.s:
 	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/device_init.c.s
 .PHONY : common/device_init.c.s
 
+common/guest_acpi.o: common/guest_acpi.c.o
+.PHONY : common/guest_acpi.o
+
+# target to build an object file
+common/guest_acpi.c.o:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/guest_acpi.c.o
+.PHONY : common/guest_acpi.c.o
+
+common/guest_acpi.i: common/guest_acpi.c.i
+.PHONY : common/guest_acpi.i
+
+# target to preprocess a source file
+common/guest_acpi.c.i:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/guest_acpi.c.i
+.PHONY : common/guest_acpi.c.i
+
+common/guest_acpi.s: common/guest_acpi.c.s
+.PHONY : common/guest_acpi.s
+
+# target to generate assembly for a file
+common/guest_acpi.c.s:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/guest_acpi.c.s
+.PHONY : common/guest_acpi.c.s
+
+common/guest_pic.o: common/guest_pic.c.o
+.PHONY : common/guest_pic.o
+
+# target to build an object file
+common/guest_pic.c.o:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/guest_pic.c.o
+.PHONY : common/guest_pic.c.o
+
+common/guest_pic.i: common/guest_pic.c.i
+.PHONY : common/guest_pic.i
+
+# target to preprocess a source file
+common/guest_pic.c.i:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/guest_pic.c.i
+.PHONY : common/guest_pic.c.i
+
+common/guest_pic.s: common/guest_pic.c.s
+.PHONY : common/guest_pic.s
+
+# target to generate assembly for a file
+common/guest_pic.c.s:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/guest_pic.c.s
+.PHONY : common/guest_pic.c.s
+
+common/guest_pit.o: common/guest_pit.c.o
+.PHONY : common/guest_pit.o
+
+# target to build an object file
+common/guest_pit.c.o:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/guest_pit.c.o
+.PHONY : common/guest_pit.c.o
+
+common/guest_pit.i: common/guest_pit.c.i
+.PHONY : common/guest_pit.i
+
+# target to preprocess a source file
+common/guest_pit.c.i:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/guest_pit.c.i
+.PHONY : common/guest_pit.c.i
+
+common/guest_pit.s: common/guest_pit.c.s
+.PHONY : common/guest_pit.s
+
+# target to generate assembly for a file
+common/guest_pit.c.s:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/guest_pit.c.s
+.PHONY : common/guest_pit.c.s
+
 common/guest_test.o: common/guest_test.c.o
 .PHONY : common/guest_test.o
 
@@ -225,6 +297,30 @@ common/guest_test.s: common/guest_test.c.s
 common/guest_test.c.s:
 	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/guest_test.c.s
 .PHONY : common/guest_test.c.s
+
+common/guest_uart.o: common/guest_uart.c.o
+.PHONY : common/guest_uart.o
+
+# target to build an object file
+common/guest_uart.c.o:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/guest_uart.c.o
+.PHONY : common/guest_uart.c.o
+
+common/guest_uart.i: common/guest_uart.c.i
+.PHONY : common/guest_uart.i
+
+# target to preprocess a source file
+common/guest_uart.c.i:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/guest_uart.c.i
+.PHONY : common/guest_uart.c.i
+
+common/guest_uart.s: common/guest_uart.c.s
+.PHONY : common/guest_uart.s
+
+# target to generate assembly for a file
+common/guest_uart.c.s:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/guest_uart.c.s
+.PHONY : common/guest_uart.c.s
 
 common/heap.o: common/heap.c.o
 .PHONY : common/heap.o
@@ -369,6 +465,30 @@ common/lapic.s: common/lapic.c.s
 common/lapic.c.s:
 	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/lapic.c.s
 .PHONY : common/lapic.c.s
+
+common/linux_boot.o: common/linux_boot.c.o
+.PHONY : common/linux_boot.o
+
+# target to build an object file
+common/linux_boot.c.o:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/linux_boot.c.o
+.PHONY : common/linux_boot.c.o
+
+common/linux_boot.i: common/linux_boot.c.i
+.PHONY : common/linux_boot.i
+
+# target to preprocess a source file
+common/linux_boot.c.i:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/linux_boot.c.i
+.PHONY : common/linux_boot.c.i
+
+common/linux_boot.s: common/linux_boot.c.s
+.PHONY : common/linux_boot.s
+
+# target to generate assembly for a file
+common/linux_boot.c.s:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/linux_boot.c.s
+.PHONY : common/linux_boot.c.s
 
 common/memory.o: common/memory.c.o
 .PHONY : common/memory.o
@@ -868,9 +988,21 @@ help:
 	@echo "... common/device_init.o"
 	@echo "... common/device_init.i"
 	@echo "... common/device_init.s"
+	@echo "... common/guest_acpi.o"
+	@echo "... common/guest_acpi.i"
+	@echo "... common/guest_acpi.s"
+	@echo "... common/guest_pic.o"
+	@echo "... common/guest_pic.i"
+	@echo "... common/guest_pic.s"
+	@echo "... common/guest_pit.o"
+	@echo "... common/guest_pit.i"
+	@echo "... common/guest_pit.s"
 	@echo "... common/guest_test.o"
 	@echo "... common/guest_test.i"
 	@echo "... common/guest_test.s"
+	@echo "... common/guest_uart.o"
+	@echo "... common/guest_uart.i"
+	@echo "... common/guest_uart.s"
 	@echo "... common/heap.o"
 	@echo "... common/heap.i"
 	@echo "... common/heap.s"
@@ -889,6 +1021,9 @@ help:
 	@echo "... common/lapic.o"
 	@echo "... common/lapic.i"
 	@echo "... common/lapic.s"
+	@echo "... common/linux_boot.o"
+	@echo "... common/linux_boot.i"
+	@echo "... common/linux_boot.s"
 	@echo "... common/memory.o"
 	@echo "... common/memory.i"
 	@echo "... common/memory.s"

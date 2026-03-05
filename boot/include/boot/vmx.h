@@ -39,11 +39,24 @@
 
 #ifndef CR0_PE
 #define CR0_PE  (1ULL << 0)   /* Protection Enable */
+#define CR0_MP  (1ULL << 1)   /* Monitor Coprocessor */
+#define CR0_EM  (1ULL << 2)   /* Emulation */
+#define CR0_TS  (1ULL << 3)   /* Task Switched */
+#define CR0_ET  (1ULL << 4)   /* Extension Type */
+#define CR0_NE  (1ULL << 5)   /* Numeric Error */
+#define CR0_WP  (1ULL << 16)  /* Write Protect */
+#define CR0_AM  (1ULL << 18)  /* Alignment Mask */
+#define CR0_NW  (1ULL << 29)  /* Not Write-through */
+#define CR0_CD  (1ULL << 30)  /* Cache Disable */
 #define CR0_PG  (1ULL << 31)  /* Paging */
 #endif
 
 #ifndef CR4_PAE
+#define CR4_PSE  (1ULL << 4)   /* Page Size Extensions */
 #define CR4_PAE  (1ULL << 5)   /* Physical Address Extension */
+#define CR4_PGE  (1ULL << 7)   /* Page Global Enable */
+#define CR4_OSFXSR (1ULL << 9) /* OS FXSAVE/FXRSTOR support */
+#define CR4_OSXMMEXCPT (1ULL << 10) /* OS SIMD exception support */
 #endif
 
 #ifndef CR4_VMXE
@@ -810,6 +823,18 @@ typedef struct {
 
     /* Statistics */
     vmx_vcpu_stats_t stats;         /* Detailed exit statistics */
+
+    /* MSR storage for Linux guest */
+    uint64_t msr_star, msr_lstar, msr_cstar, msr_sfmask;
+    uint64_t msr_kernel_gs_base;
+    uint64_t msr_apic_base, msr_pat, msr_misc_enable, msr_mtrr_def_type;
+
+    /* Linux guest mode flag */
+    bool            linux_guest;    /* Enables exception reflection, etc. */
+
+    /* EPT guest memory tracking */
+    uint64_t        guest_memory_base;  /* HPA of guest memory */
+    uint64_t        guest_memory_size;  /* Size in bytes */
 } vmx_vcpu_t;
 
 /**

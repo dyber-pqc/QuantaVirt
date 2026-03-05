@@ -16,4 +16,6 @@ boot/CMakeFiles/quantavirt_boot.dir/common/vmx_guest_test.c.o: \
  /mnt/h/quantavirt-main/boot/include/boot/heap.h \
  /mnt/h/quantavirt-main/boot/include/boot/mm.h \
  /mnt/h/quantavirt-main/boot/include/boot/device_init.h \
- /mnt/h/quantavirt-main/boot/include/boot/insn_decode.h
+ /mnt/h/quantavirt-main/boot/include/boot/insn_decode.h \
+ /mnt/h/quantavirt-main/boot/include/boot/linux_boot.h \
+ /mnt/h/quantavirt-main/boot/include/boot/string.h
