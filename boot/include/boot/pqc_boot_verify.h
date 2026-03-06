@@ -1,0 +1,32 @@
+/* ===========================================================================
+ * QuantaVirt Hypervisor - PQC Boot Verification
+ * File: boot/include/boot/pqc_boot_verify.h
+ * Copyright (c) 2024 Dyber, Inc.
+ * SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
+ * ===========================================================================
+ * ML-DSA-65 signature verification for PQC secure boot.
+ *
+ * Called from kernel_main() after heap initialization. Verifies the kernel
+ * image signature loaded as a multiboot2 module by GRUB.
+ *
+ * Returns:
+ *   0  = Signature verified (boot is authenticated)
+ *  -1  = Signature verification FAILED (boot must halt)
+ *  -2  = No signature module found (development/unsigned mode)
+ * ===========================================================================
+ */
+
+#ifndef QUANTAVIRT_BOOT_PQC_BOOT_VERIFY_H
+#define QUANTAVIRT_BOOT_PQC_BOOT_VERIFY_H
+
+#include <boot/multiboot2.h>
+
+/**
+ * Verify PQC secure boot signature
+ *
+ * @param info  Multiboot2 info structure (to find signature module)
+ * @return      0 = verified, -1 = failed, -2 = no signature (dev mode)
+ */
+int pqc_verify_boot(multiboot2_info_t *info);
+
+#endif /* QUANTAVIRT_BOOT_PQC_BOOT_VERIFY_H */
