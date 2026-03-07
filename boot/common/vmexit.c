@@ -20,6 +20,7 @@
 #include <boot/memory.h>
 #include <boot/insn_decode.h>
 #include <boot/device_init.h>
+#include <boot/guest_smp.h>
 
 /* PIO dispatch (devices/common/pio.c) */
 extern uint32_t pio_read(void *pio, uint16_t port, int size);
@@ -34,11 +35,16 @@ extern int mmio_find_region(void *mmio, uint64_t addr);
 extern void guest_pit_check_timer(void);
 extern bool guest_pic_has_irq(void);
 extern int  guest_pic_get_vector(void);
+extern void guest_uart_rx_poll(void);
+extern void debug_monitor_poll(svm_vcpu_t *vcpu);
 
 /* ===========================================================================
  * Static Data
  * ===========================================================================
  */
+
+/* LAPIC ICR high dword (saved for INIT/SIPI delivery) */
+static uint32_t g_lapic_icr_hi;
 
 /* Exit statistics */
 static vmexit_stats_t exit_stats = {0};
@@ -89,6 +95,268 @@ bool vmexit_guest_interruptible(svm_vcpu_t *vcpu)
 }
 
 /* ===========================================================================
+ * LAPIC Timer Emulation
+ * ===========================================================================
+ */
+
+/* LAPIC register offsets (from LAPIC base 0xFEE00000) */
+#define LAPIC_ID_REG        0x020
+#define LAPIC_VERSION_REG   0x030
+#define LAPIC_TPR_REG       0x080
+#define LAPIC_EOI_REG       0x0B0
+#define LAPIC_SVR_REG       0x0F0
+#define LAPIC_ESR_REG       0x280
+#define LAPIC_ICR_LO_REG    0x300
+#define LAPIC_ICR_HI_REG    0x310
+#define LAPIC_LVT_TIMER_REG 0x320
+#define LAPIC_LVT_LINT0_REG 0x350
+#define LAPIC_LVT_LINT1_REG 0x360
+#define LAPIC_LVT_ERROR_REG 0x370
+#define LAPIC_TIMER_ICR_REG 0x380
+#define LAPIC_TIMER_CCR_REG 0x390
+#define LAPIC_TIMER_DCR_REG 0x3E0
+
+#define LAPIC_BASE_ADDR     0xFEE00000ULL
+#define LAPIC_SIZE          0x1000
+
+/* LVT Timer mode bits */
+#define LVT_MASKED          (1U << 16)
+#define LVT_MODE_PERIODIC   (1U << 17)
+#define LVT_VECTOR_MASK     0xFF
+
+/**
+ * Get LAPIC timer divisor from divide configuration register
+ */
+static uint32_t lapic_get_divisor(uint32_t dcr)
+{
+    /* DCR encodes divisor: bits [3,1:0] map to powers of 2
+     * 0b0000=2, 0b0001=4, 0b0010=8, 0b0011=16,
+     * 0b1000=32, 0b1001=64, 0b1010=128, 0b1011=1 */
+    static const uint32_t divisors[] = {2, 4, 8, 16, 32, 64, 128, 1};
+    uint32_t idx = ((dcr >> 1) & 0x4) | (dcr & 0x3);
+    return (idx < 8) ? divisors[idx] : 1;
+}
+
+/**
+ * Arm the LAPIC timer based on initial count and divide config
+ */
+static void lapic_arm_timer(svm_vcpu_t *vcpu)
+{
+    if (vcpu->lapic_timer_initial == 0) {
+        vcpu->lapic_timer_armed = false;
+        return;
+    }
+
+    uint32_t divisor = lapic_get_divisor(vcpu->lapic_timer_divide);
+    /* Timer counts at bus_freq / divisor.  We approximate bus_freq as
+     * TSC frequency (close enough for emulation).  Each tick = divisor TSC cycles. */
+    uint64_t tsc_ticks = (uint64_t)vcpu->lapic_timer_initial * divisor;
+    vcpu->lapic_timer_deadline = rdtsc() + tsc_ticks;
+    vcpu->lapic_timer_armed = true;
+}
+
+/**
+ * Check if LAPIC timer has fired and inject interrupt if so
+ */
+static bool lapic_check_timer(svm_vcpu_t *vcpu)
+{
+    if (!vcpu->lapic_timer_armed)
+        return false;
+
+    uint64_t now = rdtsc();
+    if (now < vcpu->lapic_timer_deadline)
+        return false;
+
+    /* Timer fired */
+    uint32_t lvt = vcpu->lapic_lvt_timer;
+    if (lvt & LVT_MASKED)
+        return false;
+
+    uint8_t vector = (uint8_t)(lvt & LVT_VECTOR_MASK);
+    if (vector == 0)
+        return false;
+
+    svm_inject_interrupt(vcpu, vector);
+
+    /* Re-arm if periodic mode */
+    if (lvt & LVT_MODE_PERIODIC) {
+        lapic_arm_timer(vcpu);
+    } else {
+        vcpu->lapic_timer_armed = false;
+    }
+
+    return true;
+}
+
+/**
+ * Handle LAPIC MMIO read
+ */
+static uint64_t lapic_mmio_read(svm_vcpu_t *vcpu, uint64_t offset)
+{
+    switch (offset) {
+    case LAPIC_ID_REG:
+        return (uint64_t)vcpu->lapic_id << 24;
+    case LAPIC_VERSION_REG:
+        return 0x00050014;  /* Version 20, max LVT entry 5 */
+    case LAPIC_TPR_REG:
+        return vcpu->lapic_tpr;
+    case LAPIC_SVR_REG:
+        return vcpu->lapic_svr;
+    case LAPIC_ESR_REG:
+        return vcpu->lapic_esr;
+    case LAPIC_ICR_LO_REG:
+        return 0;  /* ICR reads as 0 (delivery complete) */
+    case LAPIC_ICR_HI_REG:
+        return 0;
+    case LAPIC_LVT_TIMER_REG:
+        return vcpu->lapic_lvt_timer;
+    case LAPIC_LVT_LINT0_REG:
+        return vcpu->lapic_lvt_lint0;
+    case LAPIC_LVT_LINT1_REG:
+        return vcpu->lapic_lvt_lint1;
+    case LAPIC_LVT_ERROR_REG:
+        return vcpu->lapic_lvt_error;
+    case LAPIC_TIMER_ICR_REG:
+        return vcpu->lapic_timer_initial;
+    case LAPIC_TIMER_CCR_REG: {
+        /* Current count: compute remaining ticks */
+        if (!vcpu->lapic_timer_armed || vcpu->lapic_timer_initial == 0)
+            return 0;
+        uint64_t now = rdtsc();
+        if (now >= vcpu->lapic_timer_deadline)
+            return 0;
+        uint32_t divisor = lapic_get_divisor(vcpu->lapic_timer_divide);
+        uint64_t remaining_tsc = vcpu->lapic_timer_deadline - now;
+        return (uint32_t)(remaining_tsc / divisor);
+    }
+    case LAPIC_TIMER_DCR_REG:
+        return vcpu->lapic_timer_divide;
+    default:
+        return 0;
+    }
+}
+
+/**
+ * Handle LAPIC MMIO write
+ */
+static void lapic_mmio_write(svm_vcpu_t *vcpu, uint64_t offset, uint64_t val)
+{
+    switch (offset) {
+    case LAPIC_TPR_REG:
+        vcpu->lapic_tpr = (uint32_t)val;
+        break;
+    case LAPIC_EOI_REG:
+        /* EOI — acknowledge interrupt (no action needed for edge-triggered) */
+        break;
+    case LAPIC_SVR_REG:
+        vcpu->lapic_svr = (uint32_t)val;
+        break;
+    case LAPIC_ESR_REG:
+        /* Write to ESR clears it (write-to-clear behavior) */
+        vcpu->lapic_esr = 0;
+        break;
+    case LAPIC_ICR_LO_REG:
+        /* IPI delivery — dispatch INIT/SIPI to SMP subsystem */
+        if (guest_smp_num_cpus() > 1)
+            guest_smp_handle_icr(vcpu, (uint32_t)val, g_lapic_icr_hi);
+        break;
+    case LAPIC_ICR_HI_REG:
+        /* Save ICR_HI for when ICR_LO is written (contains dest APIC ID) */
+        g_lapic_icr_hi = (uint32_t)val;
+        break;
+    case LAPIC_LVT_TIMER_REG:
+        vcpu->lapic_lvt_timer = (uint32_t)val;
+        break;
+    case LAPIC_LVT_LINT0_REG:
+        vcpu->lapic_lvt_lint0 = (uint32_t)val;
+        break;
+    case LAPIC_LVT_LINT1_REG:
+        vcpu->lapic_lvt_lint1 = (uint32_t)val;
+        break;
+    case LAPIC_LVT_ERROR_REG:
+        vcpu->lapic_lvt_error = (uint32_t)val;
+        break;
+    case LAPIC_TIMER_ICR_REG:
+        vcpu->lapic_timer_initial = (uint32_t)val;
+        lapic_arm_timer(vcpu);
+        break;
+    case LAPIC_TIMER_DCR_REG:
+        vcpu->lapic_timer_divide = (uint32_t)val;
+        /* Re-arm timer if already counting (divisor changed) */
+        if (vcpu->lapic_timer_armed)
+            lapic_arm_timer(vcpu);
+        break;
+    default:
+        break;
+    }
+}
+
+/* ===========================================================================
+ * Guest Virtual Address Translation (for MMIO decode in long mode)
+ * ===========================================================================
+ */
+
+/**
+ * Translate a guest virtual address to guest physical address by walking
+ * the guest's 4-level page tables via NPT-mapped memory.
+ *
+ * Returns 0 on success, -1 on translation failure.
+ */
+static int svm_translate_gva(svm_vcpu_t *vcpu, uint64_t gva, uint64_t *gpa_out)
+{
+    if (!vcpu->npt || !vcpu->use_npt) {
+        /* No NPT — assume identity mapping */
+        *gpa_out = gva;
+        return 0;
+    }
+
+    uint64_t cr3 = vcpu->vmcb->state.cr3;
+    uint64_t guest_base = vcpu->npt->guest_memory_base;
+
+    /* 4-level page table indices */
+    uint64_t pml4_idx = (gva >> 39) & 0x1FF;
+    uint64_t pdpt_idx = (gva >> 30) & 0x1FF;
+    uint64_t pd_idx   = (gva >> 21) & 0x1FF;
+    uint64_t pt_idx   = (gva >> 12) & 0x1FF;
+    uint64_t page_off = gva & 0xFFF;
+
+    /* Read PML4 entry */
+    uint64_t *pml4 = (uint64_t *)(guest_base + (cr3 & 0x000FFFFFFFFFF000ULL));
+    uint64_t pml4e = pml4[pml4_idx];
+    if (!(pml4e & 1)) return -1;  /* Not present */
+
+    /* Read PDPT entry */
+    uint64_t *pdpt = (uint64_t *)(guest_base + (pml4e & 0x000FFFFFFFFFF000ULL));
+    uint64_t pdpte = pdpt[pdpt_idx];
+    if (!(pdpte & 1)) return -1;
+
+    /* 1GB huge page? */
+    if (pdpte & (1ULL << 7)) {
+        *gpa_out = (pdpte & 0x000FFFFFC0000000ULL) | (gva & 0x3FFFFFFF);
+        return 0;
+    }
+
+    /* Read PD entry */
+    uint64_t *pd = (uint64_t *)(guest_base + (pdpte & 0x000FFFFFFFFFF000ULL));
+    uint64_t pde = pd[pd_idx];
+    if (!(pde & 1)) return -1;
+
+    /* 2MB huge page? */
+    if (pde & (1ULL << 7)) {
+        *gpa_out = (pde & 0x000FFFFFFFE00000ULL) | (gva & 0x1FFFFF);
+        return 0;
+    }
+
+    /* Read PT entry */
+    uint64_t *pt = (uint64_t *)(guest_base + (pde & 0x000FFFFFFFFFF000ULL));
+    uint64_t pte = pt[pt_idx];
+    if (!(pte & 1)) return -1;
+
+    *gpa_out = (pte & 0x000FFFFFFFFFF000ULL) | page_off;
+    return 0;
+}
+
+/* ===========================================================================
  * Individual Exit Handlers
  * ===========================================================================
  */
@@ -112,8 +380,22 @@ vmexit_result_t handle_exit_hlt(svm_vcpu_t *vcpu)
     }
 
     /* For Linux guests, HLT waits for the next interrupt (not a stop).
-     * Check PIT timer and PIC to see if we should resume. */
+     * Check LAPIC timer, PIT timer and PIC to see if we should resume. */
     if (vcpu->linux_guest) {
+        /* SMP: AP halting yields to the scheduler */
+        if (guest_smp_num_cpus() > 1 && !guest_smp_is_bsp(vcpu))
+            return VMEXIT_HALT;
+
+        /* Poll host serial for input to guest UART */
+        guest_uart_rx_poll();
+
+        /* Poll COM2 for debug monitor commands */
+        debug_monitor_poll(vcpu);
+
+        /* Check LAPIC timer first (Linux uses this after early boot) */
+        if (lapic_check_timer(vcpu))
+            return VMEXIT_CONTINUE;
+
         guest_pit_check_timer();
         if (guest_pic_has_irq()) {
             int vec = guest_pic_get_vector();
@@ -122,8 +404,13 @@ vmexit_result_t handle_exit_hlt(svm_vcpu_t *vcpu)
                 return VMEXIT_CONTINUE;
             }
         }
-        /* No interrupt ready — continue with VMRUN, the PIT check at
-         * the top of svm_handle_exit will inject when the timer fires. */
+
+        /* SMP: BSP halting yields if APs are runnable */
+        if (guest_smp_num_cpus() > 1 && guest_smp_get_runnable_ap())
+            return VMEXIT_HALT;
+
+        /* No interrupt ready — continue with VMRUN, the timer checks at
+         * the top of svm_handle_exit will inject when a timer fires. */
         return VMEXIT_CONTINUE;
     }
 
@@ -151,8 +438,25 @@ vmexit_result_t handle_exit_cpuid(svm_vcpu_t *vcpu)
         case 0x00000001:
             /* Feature flags - indicate we're running under a hypervisor */
             regs.ecx |= (1 << 31);  /* Hypervisor present bit */
+            if (vcpu->linux_guest) {
+                /* Hide x2APIC — force xAPIC MMIO mode */
+                regs.ecx &= ~(1 << 21);
+                /* Hide TSC-Deadline timer — force periodic LAPIC timer */
+                regs.ecx &= ~(1 << 24);
+                /* Hide PCID (requires CR4.PCIDE handling) */
+                regs.ecx &= ~(1 << 17);
+            }
             break;
-            
+
+        case 0x00000007:
+            if (vcpu->linux_guest) {
+                /* Hide SGX (not emulated) */
+                regs.ebx &= ~(1 << 2);
+                /* Hide INVPCID (requires emulation) */
+                regs.ebx &= ~(1 << 10);
+            }
+            break;
+
         case 0x40000000:
             /* Hypervisor identification leaf */
             /* Return "QuantaVirt" signature */
@@ -161,7 +465,7 @@ vmexit_result_t handle_exit_cpuid(svm_vcpu_t *vcpu)
             regs.ecx = 0x72695661;  /* "aVir" */
             regs.edx = 0x00000074;  /* "t\0\0\0" */
             break;
-            
+
         case 0x40000001:
             /* Hypervisor version */
             regs.eax = 0x00010000;  /* Version 1.0 */
@@ -169,25 +473,36 @@ vmexit_result_t handle_exit_cpuid(svm_vcpu_t *vcpu)
             regs.ecx = 0;           /* Reserved */
             regs.edx = 0;           /* Reserved */
             break;
-            
+
         case 0x80000001:
             /* Extended features - hide SVM from guest for now */
             regs.ecx &= ~(1 << 2);  /* Clear SVM bit */
             break;
+
+        case 0x0000000D:
+            if (vcpu->linux_guest && subleaf == 0) {
+                /* Report only x87 + SSE (no AVX) to avoid XSAVE confusion */
+                regs.eax = 0x3;  /* x87 + SSE */
+                regs.ebx = 512 + 64;  /* XSAVE area size */
+                regs.ecx = 512 + 64;
+            }
+            break;
     }
-    
+
     /* Store results back to guest */
     vmcb->state.rax = regs.eax;
     vcpu->rbx = regs.ebx;
     vcpu->rcx = regs.ecx;
     vcpu->rdx = regs.edx;
-    
+
     /* Advance past CPUID instruction (2 bytes: 0F A2) */
     vmexit_advance_rip(vcpu, 2);
-    
-    kprintf("  [EXIT] CPUID leaf=0x%x subleaf=0x%x -> EAX=0x%x\n",
-            leaf, subleaf, regs.eax);
-    
+
+    if (!vcpu->linux_guest) {
+        kprintf("  [EXIT] CPUID leaf=0x%x subleaf=0x%x -> EAX=0x%x\n",
+                leaf, subleaf, regs.eax);
+    }
+
     return VMEXIT_CONTINUE;
 }
 
@@ -212,12 +527,14 @@ vmexit_result_t handle_exit_ioio(svm_vcpu_t *vcpu)
     
     uint16_t port = (uint16_t)((exitinfo1 >> 16) & 0xFFFF);
     
-    kprintf("  [EXIT] %s port=0x%x size=%d%s%s\n",
-            is_in ? "IN" : "OUT",
-            port, size,
-            is_string ? " [STR]" : "",
-            is_rep ? " [REP]" : "");
-    
+    if (!vcpu->linux_guest) {
+        kprintf("  [EXIT] %s port=0x%x size=%d%s%s\n",
+                is_in ? "IN" : "OUT",
+                port, size,
+                is_string ? " [STR]" : "",
+                is_rep ? " [REP]" : "");
+    }
+
     /* Route I/O through PIO dispatch framework */
     if (is_in) {
         uint32_t value = pio_read(NULL, port, size);
@@ -261,8 +578,10 @@ vmexit_result_t handle_exit_msr(svm_vcpu_t *vcpu)
     bool is_write = (vmcb->control.exit_info_1 & 1) != 0;
     uint32_t msr = (uint32_t)vcpu->rcx;
     
-    kprintf("  [EXIT] %s MSR 0x%x\n", is_write ? "WRMSR" : "RDMSR", msr);
-    
+    if (!vcpu->linux_guest) {
+        kprintf("  [EXIT] %s MSR 0x%x\n", is_write ? "WRMSR" : "RDMSR", msr);
+    }
+
     if (is_write) {
         /* WRMSR: value in EDX:EAX */
         uint64_t value = ((uint64_t)vcpu->rdx << 32) | (uint32_t)vmcb->state.rax;
@@ -592,10 +911,26 @@ static vmexit_result_t handle_npf_mmio(svm_vcpu_t *vcpu, uint64_t gpa)
     vmcb_t *vmcb = vcpu->vmcb;
 
     /* Read instruction bytes from guest RIP.
-     * Guest code is identity-mapped (GPA == HPA for mapped pages)
-     * and the code page IS mapped in NPT. */
+     * In long mode, RIP is a virtual address — translate via guest page tables.
+     * In real/protected mode, RIP is identity-mapped. */
     uint64_t rip = vmcb->state.rip;
-    const uint8_t *insn = (const uint8_t *)(uintptr_t)rip;
+    uint64_t rip_gpa = rip;
+
+    bool long_mode = (vmcb->state.efer & BIT(10)) != 0;  /* EFER.LMA */
+    if (long_mode && vcpu->npt && vcpu->use_npt) {
+        if (svm_translate_gva(vcpu, rip, &rip_gpa) != 0) {
+            kprintf("  [MMIO] Failed to translate RIP 0x%llx\n",
+                    (unsigned long long)rip);
+            return VMEXIT_ERROR;
+        }
+    }
+
+    const uint8_t *insn;
+    if (vcpu->npt && vcpu->use_npt) {
+        insn = (const uint8_t *)(vcpu->npt->guest_memory_base + rip_gpa);
+    } else {
+        insn = (const uint8_t *)(uintptr_t)rip_gpa;
+    }
 
     /* Determine CPU mode from CS attributes */
     int mode = INSN_MODE_16;
@@ -613,10 +948,12 @@ static vmexit_result_t handle_npf_mmio(svm_vcpu_t *vcpu, uint64_t gpa)
         return VMEXIT_ERROR;
     }
 
-    kprintf("  [MMIO] %s size=%d reg=%d at GPA=0x%llx (insn_len=%d)\n",
-            decode.is_write ? "WRITE" : "READ",
-            decode.access_size, decode.reg_index,
-            (unsigned long long)gpa, decode.insn_len);
+    if (!vcpu->linux_guest) {
+        kprintf("  [MMIO] %s size=%d reg=%d at GPA=0x%llx (insn_len=%d)\n",
+                decode.is_write ? "WRITE" : "READ",
+                decode.access_size, decode.reg_index,
+                (unsigned long long)gpa, decode.insn_len);
+    }
 
     if (decode.is_write) {
         uint64_t val = 0;
@@ -656,6 +993,86 @@ static vmexit_result_t handle_npf_mmio(svm_vcpu_t *vcpu, uint64_t gpa)
 }
 
 /**
+ * Handle LAPIC MMIO via NPF
+ *
+ * When the guest accesses 0xFEE00xxx, the NPF fires because the LAPIC page
+ * is not mapped in NPT. We decode the instruction, dispatch the read/write
+ * to our LAPIC emulation, and advance RIP.
+ */
+static vmexit_result_t handle_npf_lapic(svm_vcpu_t *vcpu, uint64_t gpa)
+{
+    vmcb_t *vmcb = vcpu->vmcb;
+    uint64_t offset = gpa - LAPIC_BASE_ADDR;
+
+    /* Fetch instruction bytes at guest RIP.
+     * In long mode, RIP is a virtual address — translate via guest page tables. */
+    uint64_t rip = vmcb->state.rip;
+    uint64_t rip_gpa = rip;
+
+    /* If guest is in long mode, translate RIP via guest page tables */
+    bool long_mode = (vmcb->state.efer & BIT(10)) != 0;  /* EFER.LMA */
+    if (long_mode) {
+        if (svm_translate_gva(vcpu, rip, &rip_gpa) != 0) {
+            kprintf("  [LAPIC] Failed to translate RIP 0x%llx\n",
+                    (unsigned long long)rip);
+            return VMEXIT_ERROR;
+        }
+    }
+
+    uint8_t *insn = (uint8_t *)(vcpu->npt->guest_memory_base + rip_gpa);
+
+    /* Determine CPU mode */
+    int mode = INSN_MODE_16;
+    uint16_t cs_attrib = vmcb->state.cs.attrib;
+    if (cs_attrib & (1 << 9))
+        mode = INSN_MODE_64;
+    else if (cs_attrib & (1 << 10))
+        mode = INSN_MODE_32;
+
+    /* Decode instruction */
+    insn_mmio_decode_t decode;
+    if (insn_decode_mmio(insn, 15, mode, &decode) != 0 || !decode.valid) {
+        kprintf("  [LAPIC] Failed to decode instruction at RIP=0x%llx\n",
+                (unsigned long long)rip);
+        return VMEXIT_ERROR;
+    }
+
+    if (decode.is_write) {
+        uint64_t val = 0;
+        if (decode.reg_index >= 0) {
+            uint64_t *reg = svm_get_reg(vcpu, decode.reg_index);
+            if (reg) {
+                uint64_t mask = (decode.access_size < 8)
+                    ? ((1ULL << (decode.access_size * 8)) - 1) : ~0ULL;
+                val = *reg & mask;
+            }
+        }
+        lapic_mmio_write(vcpu, offset, val);
+    } else {
+        uint64_t val = lapic_mmio_read(vcpu, offset);
+
+        if (decode.sign_extend && decode.access_size < 8) {
+            int shift = 64 - (decode.access_size * 8);
+            val = (uint64_t)((int64_t)(val << shift) >> shift);
+        }
+
+        uint64_t *reg = svm_get_reg(vcpu, decode.reg_index);
+        if (reg) {
+            int write_size = decode.extend_size ? decode.extend_size : decode.access_size;
+            if (write_size >= 4) {
+                *reg = val & ((write_size >= 8) ? ~0ULL : 0xFFFFFFFFULL);
+            } else {
+                uint64_t mask = (1ULL << (write_size * 8)) - 1;
+                *reg = (*reg & ~mask) | (val & mask);
+            }
+        }
+    }
+
+    vmcb->state.rip += decode.insn_len;
+    return VMEXIT_CONTINUE;
+}
+
+/**
  * Handle nested page fault
  */
 vmexit_result_t handle_exit_npf(svm_vcpu_t *vcpu)
@@ -666,14 +1083,22 @@ vmexit_result_t handle_exit_npf(svm_vcpu_t *vcpu)
     uint64_t error = vmcb->control.exit_info_1;
     uint64_t gpa = vmcb->control.exit_info_2;
 
-    kprintf("  [EXIT] Nested Page Fault at GPA=0x%llx\n",
-            (unsigned long long)gpa);
-    kprintf("         Error: P=%d W=%d U=%d RSVD=%d ID=%d\n",
-            (int)(error & 1),
-            (int)((error >> 1) & 1),
-            (int)((error >> 2) & 1),
-            (int)((error >> 3) & 1),
-            (int)((error >> 4) & 1));
+    if (!vcpu->linux_guest) {
+        kprintf("  [EXIT] Nested Page Fault at GPA=0x%llx\n",
+                (unsigned long long)gpa);
+        kprintf("         Error: P=%d W=%d U=%d RSVD=%d ID=%d\n",
+                (int)(error & 1),
+                (int)((error >> 1) & 1),
+                (int)((error >> 2) & 1),
+                (int)((error >> 3) & 1),
+                (int)((error >> 4) & 1));
+    }
+
+    /* LAPIC MMIO: 0xFEE00000 - 0xFEE00FFF */
+    if (vcpu->linux_guest &&
+        gpa >= LAPIC_BASE_ADDR && gpa < LAPIC_BASE_ADDR + LAPIC_SIZE) {
+        return handle_npf_lapic(vcpu, gpa);
+    }
 
     /* If vCPU has NPT context, try to handle the fault */
     if (vcpu->npt && vcpu->use_npt) {
@@ -686,12 +1111,18 @@ vmexit_result_t handle_exit_npf(svm_vcpu_t *vcpu)
         /* Try to handle the fault (map page on demand) */
         ret = npt_handle_fault(vcpu->npt, &fault);
         if (ret == 0) {
-            kprintf("  [NPF] Page mapped, resuming guest\n");
+            if (!vcpu->linux_guest) {
+                kprintf("  [NPF] Page mapped, resuming guest\n");
+            }
             return VMEXIT_CONTINUE;
         }
 
         /* NPT mapping failed — try MMIO dispatch */
-        kprintf("  [NPF] Page mapping failed, trying MMIO dispatch\n");
+        if (!vcpu->linux_guest) {
+            kprintf("  [NPF] Page mapping failed, trying MMIO dispatch\n");
+        }
+
+        /* For MMIO in long mode, we need GVA→GPA translation for instruction fetch */
         return handle_npf_mmio(vcpu, gpa);
     } else {
         kprintf("  [NPF] No NPT context for vCPU\n");
@@ -793,8 +1224,13 @@ vmexit_result_t svm_handle_exit(svm_vcpu_t *vcpu)
     vcpu->exit_count++;
     vcpu->last_exit_code = exit_code;
 
-    /* For Linux guests: check PIT timer and inject PIC interrupts */
+    /* For Linux guests: check LAPIC timer, PIT timer, and inject interrupts */
     if (vcpu->linux_guest) {
+        /* LAPIC timer (primary timer after early boot) */
+        if (!vcpu->pending_event && vmexit_guest_interruptible(vcpu)) {
+            lapic_check_timer(vcpu);
+        }
+
         guest_pit_check_timer();
 
         /* If a PIC interrupt is pending and guest is interruptible, inject it */
@@ -858,11 +1294,13 @@ vmexit_result_t svm_handle_exit(svm_vcpu_t *vcpu)
         /* Interrupts */
         case SVM_EXIT_INTR:
             exit_stats.interrupt_exits++;
-            kprintf("  [EXIT] Physical interrupt\n");
+            if (!vcpu->linux_guest)
+                kprintf("  [EXIT] Physical interrupt\n");
             return VMEXIT_CONTINUE;
-            
+
         case SVM_EXIT_NMI:
-            kprintf("  [EXIT] NMI\n");
+            if (!vcpu->linux_guest)
+                kprintf("  [EXIT] NMI\n");
             return VMEXIT_CONTINUE;
             
         case SVM_EXIT_VINTR:
@@ -885,6 +1323,10 @@ vmexit_result_t svm_handle_exit(svm_vcpu_t *vcpu)
             vmexit_advance_rip(vcpu, 2);  /* PAUSE = F3 90 */
             return VMEXIT_CONTINUE;
             
+        /* INIT signal — used during SMP boot, absorb and continue */
+        case SVM_EXIT_INIT:
+            return VMEXIT_CONTINUE;
+
         /* RDTSC/RDTSCP */
         case SVM_EXIT_RDTSC:
         case SVM_EXIT_RDTSCP:

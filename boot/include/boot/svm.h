@@ -907,6 +907,22 @@ typedef struct {
 
     /* Linux guest mode flag */
     bool            linux_guest;    /* Running a Linux guest (affects exit handling) */
+
+    /* LAPIC timer emulation (for Linux guests that use LAPIC periodic timer) */
+    uint32_t        lapic_lvt_timer;      /* LVT Timer register */
+    uint32_t        lapic_timer_initial;  /* Initial count */
+    uint32_t        lapic_timer_divide;   /* Divide configuration register */
+    uint64_t        lapic_timer_deadline; /* TSC value at which timer fires */
+    bool            lapic_timer_armed;    /* Timer is counting down */
+    uint32_t        lapic_id;             /* LAPIC ID for this vCPU */
+
+    /* LAPIC registers (non-timer) */
+    uint32_t        lapic_svr;            /* Spurious vector register */
+    uint32_t        lapic_lvt_lint0;      /* LVT LINT0 */
+    uint32_t        lapic_lvt_lint1;      /* LVT LINT1 */
+    uint32_t        lapic_lvt_error;      /* LVT Error */
+    uint32_t        lapic_esr;            /* Error status register */
+    uint32_t        lapic_tpr;            /* Task priority register */
 } svm_vcpu_t;
 
 /**
@@ -1004,6 +1020,15 @@ svm_vcpu_t *svm_vcpu_create(void);
  * @return              Pointer to vCPU, or NULL on failure
  */
 svm_vcpu_t *svm_vcpu_create_with_npt(uint32_t guest_mem_kb);
+
+/**
+ * Create an AP (Application Processor) vCPU sharing BSP's NPT.
+ * The AP starts in real mode; its CS:IP will be set when SIPI arrives.
+ *
+ * @param bsp  BSP vCPU to share NPT with
+ * @return     Pointer to AP vCPU, or NULL on failure
+ */
+svm_vcpu_t *svm_vcpu_create_ap(svm_vcpu_t *bsp);
 
 /**
  * Enable NPT for an existing vCPU

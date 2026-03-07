@@ -604,6 +604,83 @@ static const pci_device_ops_t virtio_console_pci_ops = {
     .destroy = NULL,
 };
 
+/* ===========================================================================
+ * VirtIO PCI Capability Setup
+ * ===========================================================================
+ * Adds the 4 VirtIO PCI capability structures to config space so Linux's
+ * modern virtio_pci driver can discover the BAR layout.
+ *
+ * VirtIO PCI capabilities (vendor-specific, cap_id=0x09):
+ *   0x40: COMMON_CFG  (type=1) → BAR 0 (common config registers)
+ *   0x50: ISR_CFG     (type=3) → BAR 1 (interrupt status)
+ *   0x60: NOTIFY_CFG  (type=2) → BAR 2 (queue notification, +4 byte multiplier)
+ *   0x74: DEVICE_CFG  (type=4) → BAR 3 (device-specific config)
+ */
+void virtio_pci_setup_caps(pci_device_t *dev,
+                           uint32_t bar0_size, uint32_t bar1_size,
+                           uint32_t bar2_size, uint32_t bar3_size)
+{
+    uint8_t *cfg = dev->config;
+
+    /* Enable capabilities list in PCI Status register */
+    *(uint16_t *)&cfg[PCI_STATUS] |= PCI_STATUS_CAP_LIST;
+
+    /* Set capabilities pointer to first cap at 0x40 */
+    cfg[PCI_CAP_PTR] = 0x40;
+
+    /* Set interrupt pin to INTA# (required for INTx delivery) */
+    cfg[PCI_INTERRUPT_PIN] = 1;
+
+    /* --- Cap 1: VIRTIO_PCI_CAP_COMMON_CFG at offset 0x40 (16 bytes) --- */
+    cfg[0x40] = 0x09;    /* cap_vndr = PCI_CAP_ID_VNDR */
+    cfg[0x41] = 0x50;    /* cap_next → ISR cap */
+    cfg[0x42] = 0x10;    /* cap_len = 16 */
+    cfg[0x43] = 0x01;    /* cfg_type = VIRTIO_PCI_CAP_COMMON_CFG */
+    cfg[0x44] = 0x00;    /* bar = 0 */
+    cfg[0x45] = 0x00;    /* id */
+    cfg[0x46] = 0x00;    /* padding */
+    cfg[0x47] = 0x00;    /* padding */
+    *(uint32_t *)&cfg[0x48] = 0;          /* offset within BAR */
+    *(uint32_t *)&cfg[0x4C] = bar0_size;  /* length */
+
+    /* --- Cap 2: VIRTIO_PCI_CAP_ISR_CFG at offset 0x50 (16 bytes) --- */
+    cfg[0x50] = 0x09;    /* cap_vndr */
+    cfg[0x51] = 0x60;    /* cap_next → notify cap */
+    cfg[0x52] = 0x10;    /* cap_len = 16 */
+    cfg[0x53] = 0x03;    /* cfg_type = VIRTIO_PCI_CAP_ISR_CFG */
+    cfg[0x54] = 0x01;    /* bar = 1 */
+    cfg[0x55] = 0x00;
+    cfg[0x56] = 0x00;
+    cfg[0x57] = 0x00;
+    *(uint32_t *)&cfg[0x58] = 0;          /* offset */
+    *(uint32_t *)&cfg[0x5C] = bar1_size;  /* length */
+
+    /* --- Cap 3: VIRTIO_PCI_CAP_NOTIFY_CFG at offset 0x60 (20 bytes) --- */
+    cfg[0x60] = 0x09;    /* cap_vndr */
+    cfg[0x61] = 0x74;    /* cap_next → device cfg cap */
+    cfg[0x62] = 0x14;    /* cap_len = 20 (16 + notify_off_multiplier) */
+    cfg[0x63] = 0x02;    /* cfg_type = VIRTIO_PCI_CAP_NOTIFY_CFG */
+    cfg[0x64] = 0x02;    /* bar = 2 */
+    cfg[0x65] = 0x00;
+    cfg[0x66] = 0x00;
+    cfg[0x67] = 0x00;
+    *(uint32_t *)&cfg[0x68] = 0;          /* offset */
+    *(uint32_t *)&cfg[0x6C] = bar2_size;  /* length */
+    *(uint32_t *)&cfg[0x70] = 0;          /* notify_off_multiplier (0 = all at offset 0) */
+
+    /* --- Cap 4: VIRTIO_PCI_CAP_DEVICE_CFG at offset 0x74 (16 bytes) --- */
+    cfg[0x74] = 0x09;    /* cap_vndr */
+    cfg[0x75] = 0x00;    /* cap_next = 0 (last capability) */
+    cfg[0x76] = 0x10;    /* cap_len = 16 */
+    cfg[0x77] = 0x04;    /* cfg_type = VIRTIO_PCI_CAP_DEVICE_CFG */
+    cfg[0x78] = 0x03;    /* bar = 3 */
+    cfg[0x79] = 0x00;
+    cfg[0x7A] = 0x00;
+    cfg[0x7B] = 0x00;
+    *(uint32_t *)&cfg[0x7C] = 0;          /* offset */
+    *(uint32_t *)&cfg[0x80] = bar3_size;  /* length */
+}
+
 static int init_virtio_console(void)
 {
     int ret;
@@ -713,15 +790,32 @@ static int init_virtio_console(void)
 
     /* Write BAR values into raw PCI config space.
      * BAR registers are at offsets 0x10-0x24 (4 bytes each).
-     * I/O BAR format: [base address | reserved | type=01] */
+     * I/O BAR format: [base address | reserved | type=01]
+     *
+     * The wmask must also be set so Linux can size BARs by writing
+     * 0xFFFFFFFF and reading back the mask of address bits.
+     * For I/O BAR of size S: wmask = ~(S-1) & 0xFFFFFFFC */
     uint32_t *cfg32 = (uint32_t *)g_virtio_pci_dev->config;
-    cfg32[0x10/4] = (VIRTIO_BAR0_BASE & 0xFFFC) | 0x01;  /* I/O BAR */
+    uint32_t *wmk32 = (uint32_t *)g_virtio_pci_dev->wmask;
+    cfg32[0x10/4] = (VIRTIO_BAR0_BASE & 0xFFFC) | 0x01;
+    wmk32[0x10/4] = ~(VIRTIO_BAR0_SIZE - 1) & 0xFFFFFFFC;
     cfg32[0x14/4] = (VIRTIO_BAR1_BASE & 0xFFFC) | 0x01;
+    wmk32[0x14/4] = ~(VIRTIO_BAR1_SIZE - 1) & 0xFFFFFFFC;
     cfg32[0x18/4] = (VIRTIO_BAR2_BASE & 0xFFFC) | 0x01;
+    wmk32[0x18/4] = ~(VIRTIO_BAR2_SIZE - 1) & 0xFFFFFFFC;
     cfg32[0x1C/4] = (VIRTIO_BAR3_BASE & 0xFFFC) | 0x01;
+    wmk32[0x1C/4] = ~(VIRTIO_BAR3_SIZE - 1) & 0xFFFFFFFC;
 
     /* Set subsystem vendor/device in config space */
     cfg32[0x2C/4] = 0x00031AF4;  /* subsys_vendor=0x1AF4, subsys_id=3 (console) */
+
+    /* Add VirtIO PCI capability structures for modern driver */
+    virtio_pci_setup_caps(g_virtio_pci_dev,
+                          VIRTIO_BAR0_SIZE, VIRTIO_BAR1_SIZE,
+                          VIRTIO_BAR2_SIZE, VIRTIO_BAR3_SIZE);
+
+    /* Set interrupt line for PCI IRQ routing (IRQ 10, level-triggered) */
+    g_virtio_pci_dev->config[PCI_INTERRUPT_LINE] = 10;
 
     /* Register device on PCI bus slot 1 */
     ret = pci_device_register(g_pci_host->root_bus, g_virtio_pci_dev, 1, 0);
@@ -824,6 +918,18 @@ int device_init(void)
             kprintf("[DEVICE] Warning: failed to register PCI config ports: %d\n", ret);
         } else {
             kprintf("[DEVICE] PCI host bridge created\n");
+        }
+
+        /* Register PCI host bridge device at slot 0.
+         * Linux pci_sanity_check() reads bus 0/dev 0/func 0 after
+         * detecting type 1 config access — slot 0 must have a valid
+         * device or PCI is considered broken. */
+        {
+            pci_device_t *hostdev = pci_device_alloc(
+                "host-bridge", 0x8086, 0x1237, 0x06, 0x00, NULL);
+            if (hostdev) {
+                pci_device_register(g_pci_host->root_bus, hostdev, 0, 0);
+            }
         }
     }
 
@@ -1150,6 +1256,11 @@ void device_get_virtio_init_test_guest(const uint8_t **code_out, size_t *size_ou
 {
     *code_out = virtio_init_test_guest_code;
     *size_out = sizeof(virtio_init_test_guest_code);
+}
+
+pci_host_t *device_get_pci_host(void)
+{
+    return g_pci_host;
 }
 
 void device_shutdown(void)

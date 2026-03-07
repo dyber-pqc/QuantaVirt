@@ -11,6 +11,7 @@ BUILD_DIR="${1:-$ROOT_DIR/build-kernel}"
 VMLINUZ="${2:-}"        # Optional: path to vmlinuz
 INITRD="${3:-}"         # Optional: path to initrd.img
 VMLINUX="${4:-}"        # Optional: path to vmlinux.bin (pre-decompressed ELF)
+DISKIMG="${5:-}"        # Optional: path to disk image for VirtIO-blk
 KERNEL="$BUILD_DIR/kernel/quantavirt-mb.elf"
 ISO_DIR="$BUILD_DIR/iso"
 ISO_OUTPUT="$BUILD_DIR/quantavirt.iso"
@@ -56,6 +57,16 @@ mkdir -p "$ISO_DIR/boot/grub"
 echo -e "${GREEN}[2/4]${NC} Copying kernel..."
 cp "$KERNEL" "$ISO_DIR/boot/quantavirt.elf"
 
+# Copy PQC signature if present
+HAS_SIG=""
+SIG_FILE="$BUILD_DIR/quantavirt.sig"
+if [ -f "$SIG_FILE" ]; then
+    cp "$SIG_FILE" "$ISO_DIR/boot/quantavirt.sig"
+    SIG_SIZE=$(du -h "$SIG_FILE" | cut -f1)
+    echo -e "         PQC signature: ${YELLOW}$SIG_SIZE${NC} ($SIG_FILE)"
+    HAS_SIG="yes"
+fi
+
 # Copy optional Linux kernel and initrd
 LINUX_MODULES=""
 if [ -n "$VMLINUZ" ] && [ -f "$VMLINUZ" ]; then
@@ -77,6 +88,14 @@ if [ -n "$VMLINUX" ] && [ -f "$VMLINUX" ]; then
     echo -e "         vmlinux.bin:  ${YELLOW}$VMLINUX_SIZE${NC} ($VMLINUX)"
     HAS_VMLINUX="yes"
 fi
+# Copy optional disk image for VirtIO-blk
+HAS_DISKIMG=""
+if [ -n "$DISKIMG" ] && [ -f "$DISKIMG" ]; then
+    cp "$DISKIMG" "$ISO_DIR/boot/disk.img"
+    DISKIMG_SIZE=$(du -h "$DISKIMG" | cut -f1)
+    echo -e "         disk.img:    ${YELLOW}$DISKIMG_SIZE${NC} ($DISKIMG)"
+    HAS_DISKIMG="yes"
+fi
 
 echo -e "${GREEN}[3/4]${NC} Creating GRUB configuration..."
 if [ -n "$LINUX_MODULES" ]; then
@@ -88,13 +107,19 @@ set default=0
 
 menuentry "QuantaVirt Hypervisor + Linux Guest" {
     multiboot2 /boot/quantavirt.elf
-    module2 /boot/vmlinuz console=ttyS0 earlyprintk=serial,ttyS0,115200 nokaslr noapic lpj=1000000 tsc=reliable clocksource=jiffies
+    module2 /boot/vmlinuz console=ttyS0 earlyprintk=serial,ttyS0,115200 nokaslr noapic pci=noacpi lpj=1000000 tsc=reliable clocksource=jiffies
 GRUBCFG
     if [ -f "$ISO_DIR/boot/initrd.img" ]; then
         echo '    module2 /boot/initrd.img' >> "$ISO_DIR/boot/grub/grub.cfg"
     fi
     if [ -n "$HAS_VMLINUX" ]; then
         echo '    module2 /boot/vmlinux.bin' >> "$ISO_DIR/boot/grub/grub.cfg"
+    fi
+    if [ -n "$HAS_DISKIMG" ]; then
+        echo '    module2 /boot/disk.img disk' >> "$ISO_DIR/boot/grub/grub.cfg"
+    fi
+    if [ -n "$HAS_SIG" ]; then
+        echo '    module2 /boot/quantavirt.sig' >> "$ISO_DIR/boot/grub/grub.cfg"
     fi
     cat >> "$ISO_DIR/boot/grub/grub.cfg" << 'GRUBCFG'
     boot
@@ -108,6 +133,11 @@ set default=0
 
 menuentry "QuantaVirt Hypervisor" {
     multiboot2 /boot/quantavirt.elf
+GRUBCFG
+    if [ -n "$HAS_SIG" ]; then
+        echo '    module2 /boot/quantavirt.sig' >> "$ISO_DIR/boot/grub/grub.cfg"
+    fi
+    cat >> "$ISO_DIR/boot/grub/grub.cfg" << 'GRUBCFG'
     boot
 }
 GRUBCFG

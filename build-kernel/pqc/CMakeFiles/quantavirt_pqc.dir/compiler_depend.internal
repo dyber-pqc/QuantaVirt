@@ -209,6 +209,42 @@ pqc/CMakeFiles/quantavirt_pqc.dir/algorithms/slhdsa/wots.c.o
  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h
  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
 
+pqc/CMakeFiles/quantavirt_pqc.dir/crypto/aes_gcm.c.o
+ /mnt/h/quantavirt-main/pqc/crypto/aes_gcm.c
+ /mnt/h/quantavirt-main/boot/include/boot/string.h
+ /mnt/h/quantavirt-main/boot/include/boot/types.h
+ /mnt/h/quantavirt-main/pqc/crypto/sha3.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
+
+pqc/CMakeFiles/quantavirt_pqc.dir/crypto/chacha20_poly1305.c.o
+ /mnt/h/quantavirt-main/pqc/crypto/chacha20_poly1305.c
+ /mnt/h/quantavirt-main/boot/include/boot/string.h
+ /mnt/h/quantavirt-main/boot/include/boot/types.h
+ /mnt/h/quantavirt-main/pqc/crypto/sha3.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
+
+pqc/CMakeFiles/quantavirt_pqc.dir/crypto/kdf.c.o
+ /mnt/h/quantavirt-main/pqc/crypto/kdf.c
+ /mnt/h/quantavirt-main/boot/include/boot/string.h
+ /mnt/h/quantavirt-main/boot/include/boot/types.h
+ /mnt/h/quantavirt-main/pqc/crypto/sha3.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
+
+pqc/CMakeFiles/quantavirt_pqc.dir/crypto/sha3.c.o
+ /mnt/h/quantavirt-main/pqc/crypto/sha3.c
+ /mnt/h/quantavirt-main/boot/include/boot/string.h
+ /mnt/h/quantavirt-main/boot/include/boot/types.h
+ /mnt/h/quantavirt-main/pqc/crypto/sha3.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
+
 pqc/CMakeFiles/quantavirt_pqc.dir/keystore/key_derivation.c.o
  /mnt/h/quantavirt-main/pqc/keystore/key_derivation.c
  /mnt/h/quantavirt-main/boot/include/boot/types.h

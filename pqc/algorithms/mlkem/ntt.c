@@ -90,7 +90,7 @@ const int16_t mlkem_zetas_inv[128] = {
     2053,  470,  839, 2195, 2395, 2714, 2576, 2391,
     1932, 2587, 1761,  529, 2272,  929,  591, 3185,
      704, 1804, 2152, 1288,  188,  747, 2113, 2441,
-    2586, 2441, 2441, 2441, 2441, 2441, 2441, 2441
+    2586, 2303, 2857, 2073, 1090, 2291, 2106,  860
 };
 
 /* ===========================================================================
@@ -175,26 +175,29 @@ void mlkem_invntt(poly_t *p)
      */
     const int16_t f = 1441;  /* 128^{-1} * R mod q = (256/2)^{-1} * 2^16 mod q */
     
-    k = 127;  /* Start from end of zetas_inv table */
-    
+    k = 127;  /* Start from end of forward zetas table */
+
     /*
      * Process stages from len=2 up to len=128
-     * Each stage doubles len and halves the number of sub-arrays
+     * Each stage doubles len and halves the number of sub-arrays.
+     *
+     * Uses the FORWARD zetas table (same as FIPS 203 reference).
+     * The sign flip (b-a vs a-b) handles the inverse direction.
      */
     for (len = 2; len <= 128; len <<= 1) {
         for (start = 0; start < MLKEM_N; start = j + len) {
-            zeta = mlkem_zetas_inv[k--];
-            
+            zeta = mlkem_zetas[k--];
+
             for (j = start; j < start + len; j++) {
                 /*
-                 * Gentleman-Sande butterfly:
+                 * Gentleman-Sande butterfly (FIPS 203 reference form):
                  * t = p[j]
-                 * p[j] = t + p[j + len]
-                 * p[j + len] = (t - p[j + len]) * zeta^{-1}
+                 * p[j] = barrett_reduce(t + p[j + len])
+                 * p[j + len] = fqmul(zeta, p[j + len] - t)
                  */
                 t = p->coeffs[j];
-                p->coeffs[j] = t + p->coeffs[j + len];
-                p->coeffs[j + len] = t - p->coeffs[j + len];
+                p->coeffs[j] = mlkem_barrett_reduce(t + p->coeffs[j + len]);
+                p->coeffs[j + len] = p->coeffs[j + len] - t;
                 p->coeffs[j + len] = mlkem_fqmul(zeta, p->coeffs[j + len]);
             }
         }

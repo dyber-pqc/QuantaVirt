@@ -339,21 +339,12 @@ int mldsa_sign_internal(uint8_t *sig, size_t *siglen,
             reject = 1;
             continue;
         }
-        
-        /* w0 = w0 + ct0 */
+
+        /* Compute hints: w0 already holds (w0_orig - cs2) from above.
+         * Add ct0 to get the value for make_hint.
+         * h = (w0 - cs2) + ct0, then make_hint(h, w1) */
         mldsa_polyveck_add(&w0, &w0, &ct0, k);
-        
-        /* Make hint h = MakeHint(-ct0, w0 + ct0) */
-        mldsa_polyveck_sub(&ct0, &w, &cs2, k);  /* Recompute for hint */
-        for (int i = 0; i < k; i++) {
-            mldsa_poly_pointwise_montgomery(&h.vec[i], &cp, &t0.vec[i]);
-            mldsa_invntt(&h.vec[i]);
-        }
-        mldsa_polyveck_sub(&ct0, &ct0, &h, k);
-        mldsa_polyveck_reduce(&ct0, k);
-        mldsa_polyveck_caddq(&ct0, k);
-        
-        hint_count = mldsa_polyveck_make_hint(&h, &ct0, &w1, gamma2, k);
+        hint_count = mldsa_polyveck_make_hint(&h, &w0, &w1, gamma2, k);
         
         if (hint_count > (unsigned int)omega) {
             reject = 1;

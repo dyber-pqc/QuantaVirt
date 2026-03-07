@@ -28,6 +28,10 @@
 #include <boot/device_init.h>
 #include <boot/linux_boot.h>
 #include <boot/vmexit.h>
+#include <boot/guest_virtio_blk.h>
+#include <boot/guest_virtio_net.h>
+#include <boot/guest_smp.h>
+#include <boot/pqc_boot_verify.h>
 #include <quantavirt/types.h>
 
 #ifndef QUANTAVIRT_VERSION
@@ -1228,6 +1232,32 @@ static void test_svm(void)
 }
 
 /* ===========================================================================
+ * Disk Image Module Finder (for VirtIO-blk)
+ * ===========================================================================
+ * Searches multiboot2 modules for one with "disk" in the cmdline.
+ */
+
+typedef struct {
+    uint8_t  *data;
+    uint32_t  size;
+} disk_module_result_t;
+
+static disk_module_result_t g_disk_module;
+
+static void disk_module_callback(multiboot2_tag_module_t *mod, void *user_data)
+{
+    (void)user_data;
+    const char *cl = mod->cmdline;
+    for (int i = 0; cl[i]; i++) {
+        if (cl[i] == 'd' && cl[i+1] == 'i' && cl[i+2] == 's' && cl[i+3] == 'k') {
+            g_disk_module.data = (uint8_t *)(uintptr_t)mod->mod_start;
+            g_disk_module.size = mod->mod_end - mod->mod_start;
+            return;
+        }
+    }
+}
+
+/* ===========================================================================
  * Main Entry Point
  * ===========================================================================
  */
@@ -1290,6 +1320,19 @@ void kernel_main(uint32_t magic, void *mbi)
         multiboot2_info_t *info = (multiboot2_info_t *)mbi;
         kprintf("Parsing Multiboot2 boot information...\n");
         multiboot2_dump_info(info);
+
+        /* PQC Secure Boot — verify kernel signature BEFORE init_memory
+         * (heap init at 0x100000 overwrites kernel region) */
+        kprintf("\n=== PQC Secure Boot Verification ===\n");
+        ret = pqc_verify_boot(info);
+        if (ret == 0) {
+            kprintf("[PQC] VERIFIED — Kernel signature valid (ML-DSA-65)\n\n");
+        } else if (ret == -2) {
+            kprintf("[PQC] WARNING — No signature module present (unsigned boot)\n\n");
+        } else {
+            kprintf("[PQC] FAILED — Kernel signature invalid! Halting.\n");
+            goto halt;
+        }
 
         /* Initialize memory management */
         ret = init_memory(info);
@@ -1429,6 +1472,22 @@ void kernel_main(uint32_t magic, void *mbi)
             kprintf("[DEVICE] Warning: device init failed (ret=%d)\n", ret);
         }
 
+        /* Initialize debug monitor on COM2 */
+        {
+            extern void debug_monitor_init(void);
+            debug_monitor_init();
+        }
+
+        /* Generate PQC attestation report */
+        {
+            extern int boot_attestation_generate(const uint8_t *kernel_hash, uint64_t total_mem);
+            extern const uint8_t *pqc_boot_get_kernel_hash(void);
+            extern uint64_t page_alloc_total_count(void);
+            const uint8_t *khash = pqc_boot_get_kernel_hash();
+            uint64_t total_mem = page_alloc_total_count() * 4096ULL;
+            boot_attestation_generate(khash, total_mem);
+        }
+
         /* Initialize SVM if running on AMD CPU with SVM support */
         if (cpu_has_svm()) {
             ret = init_svm_subsystem();
@@ -1469,6 +1528,12 @@ void kernel_main(uint32_t magic, void *mbi)
             kprintf("         Enable VT-x or AMD-V in BIOS.\n");
         }
 
+        /* PQC Encrypted VM Migration Test */
+        {
+            extern int pqc_migration_test(void);
+            pqc_migration_test();
+        }
+
         /* ---------------------------------------------------------------
          * Linux Guest Boot
          * ---------------------------------------------------------------
@@ -1482,85 +1547,144 @@ void kernel_main(uint32_t magic, void *mbi)
             /* Guest ACPI table builder */
             extern uint64_t guest_acpi_build(uint8_t *guest_mem, int num_cpus);
 
-            /* Allocate 256MB of guest memory via NPT */
-            uint32_t guest_mem_kb = 256 * 1024;
+            /* Allocate 1GB of guest memory via NPT (Linux needs more for init) */
+            uint32_t guest_mem_kb = 1024 * 1024;
             uint64_t guest_mem_bytes = (uint64_t)guest_mem_kb * 1024;
 
             if (cpu_has_svm()) {
                 svm_vcpu_t *vcpu = svm_vcpu_create_with_npt(guest_mem_kb);
                 if (!vcpu) {
-                    kprintf("[LINUX] Failed to create vCPU with NPT\n");
-                } else if (!vcpu->npt || !vcpu->use_npt) {
-                    kprintf("[LINUX] NPT not available, cannot boot Linux\n");
+                    kprintf("[LINUX] Failed to create vCPU\n");
                 } else {
-                    /* Get guest memory base (HPA = GPA for identity map) */
-                    uint8_t *guest_mem = (uint8_t *)(uintptr_t)vcpu->npt->guest_memory_base;
-                    linux_boot_info_t lbi;
+                    uint8_t *guest_mem;
 
-                    /* Load kernel and initrd */
-                    ret = linux_boot_load(info, guest_mem, guest_mem_bytes,
-                                          NULL, &lbi);
-                    if (ret == 0) {
-                        /* Build ACPI tables in guest memory */
-                        uint64_t rsdp_addr = guest_acpi_build(guest_mem, 1);
-                        /* Store RSDP address in boot_params */
-                        linux_boot_params_t *bp = (linux_boot_params_t *)
-                            (guest_mem + LINUX_BOOT_PARAMS_ADDR);
-                        bp->acpi_rsdp_addr = rsdp_addr;
-
-                        /* Configure vCPU for 32-bit protected mode entry */
-                        svm_vmcb_setup_protected_mode(vcpu,
-                            (uint32_t)lbi.entry_point, 0);
-
-                        /* Set RSI = boot_params address (Linux boot protocol) */
-                        vcpu->rsi = LINUX_BOOT_PARAMS_ADDR;
-
-                        /* Mark as Linux guest (enables exception reflection,
-                         * silent MSR handling, PIT/PIC interrupt injection) */
-                        vcpu->linux_guest = true;
-
-                        /* Enable intercepts needed for Linux boot:
-                         * CR0/CR3/CR4 writes for mode transitions */
-                        vcpu->vmcb->control.intercept_cr |=
-                            SVM_INTERCEPT_CR0_WRITE | SVM_INTERCEPT_CR3_WRITE |
-                            SVM_INTERCEPT_CR4_WRITE |
-                            SVM_INTERCEPT_CR0_READ | SVM_INTERCEPT_CR3_READ |
-                            SVM_INTERCEPT_CR4_READ;
-
-                        kprintf("[LINUX] Entering guest at 0x%x, "
-                                "boot_params at 0x%llx\n",
-                                (uint32_t)lbi.entry_point,
-                                (unsigned long long)LINUX_BOOT_PARAMS_ADDR);
-
-                        /* Run the guest */
-                        uint64_t max_exits = 10000000;  /* Safety limit */
-                        uint64_t exit_nr = 0;
-                        vmexit_result_t result;
-
-                        do {
-                            uint64_t exit_code = svm_vmrun(vcpu);
-                            (void)exit_code;
-                            result = svm_handle_exit(vcpu);
-                            exit_nr++;
-
-                            if (exit_nr % 1000000 == 0) {
-                                kprintf("[LINUX] %llu exits processed\n",
-                                        (unsigned long long)exit_nr);
-                            }
-                        } while (result == VMEXIT_CONTINUE &&
-                                 exit_nr < max_exits);
-
-                        kprintf("\n[LINUX] Guest exited: result=%d, "
-                                "exits=%llu, last_code=0x%llx\n",
-                                result,
-                                (unsigned long long)exit_nr,
-                                (unsigned long long)vcpu->last_exit_code);
-                        kprintf("[LINUX] Final RIP=0x%llx\n",
-                                (unsigned long long)vcpu->vmcb->state.rip);
-
-                        vmexit_dump_stats();
+                    if (vcpu->npt && vcpu->use_npt) {
+                        /* NPT available: guest memory managed by NPT */
+                        guest_mem = (uint8_t *)(uintptr_t)vcpu->npt->guest_memory_base;
+                        kprintf("[LINUX] Using NPT (guest base=0x%llx)\n",
+                                (unsigned long long)vcpu->npt->guest_memory_base);
                     } else {
-                        kprintf("[LINUX] Failed to load kernel: %d\n", ret);
+                        /* No NPT: Linux boot requires nested page tables for
+                         * guest physical address isolation. Without NPT, GPA==HPA
+                         * and the guest conflicts with the hypervisor at 0x100000.
+                         * This path only works on AMD hardware with NPT support. */
+                        kprintf("[LINUX] NPT not available — SVM Linux boot requires\n"
+                                "        AMD hardware with NPT (Nested Page Tables).\n"
+                                "        QEMU emulated SVM does not support NPT.\n");
+                        guest_mem = NULL;
+                    }
+
+                    if (guest_mem) {
+                        linux_boot_info_t lbi;
+
+                        /* Load kernel and initrd */
+                        ret = linux_boot_load(info, guest_mem, guest_mem_bytes,
+                                              NULL, &lbi);
+                        if (ret == 0) {
+                            /* Build ACPI tables in guest memory (2 CPUs for SMP) */
+                            uint64_t rsdp_addr = guest_acpi_build(guest_mem, 2);
+                            /* Store RSDP address in boot_params */
+                            linux_boot_params_t *bp = (linux_boot_params_t *)
+                                (guest_mem + LINUX_BOOT_PARAMS_ADDR);
+                            bp->acpi_rsdp_addr = rsdp_addr;
+
+                            /* Initialize VirtIO-blk if disk image module present */
+                            memset(&g_disk_module, 0, sizeof(g_disk_module));
+                            multiboot2_foreach_module(info,
+                                disk_module_callback, NULL);
+                            if (g_disk_module.data && g_disk_module.size > 0) {
+                                kprintf("[LINUX] Disk image module: %u bytes\n",
+                                        g_disk_module.size);
+                                guest_virtio_blk_init(g_disk_module.data,
+                                                      g_disk_module.size);
+                            }
+
+                            /* Initialize VirtIO-net (sink mode) */
+                            guest_virtio_net_init(NULL);
+
+                            /* Configure vCPU for 32-bit protected mode entry */
+                            svm_vmcb_setup_protected_mode(vcpu,
+                                (uint32_t)lbi.entry_point, 0);
+
+                            /* Set RSI = boot_params address (Linux boot protocol) */
+                            vcpu->rsi = LINUX_BOOT_PARAMS_ADDR;
+
+                            /* Mark as Linux guest (enables exception reflection,
+                             * silent MSR handling, PIT/PIC/LAPIC timer injection) */
+                            vcpu->linux_guest = true;
+
+                            /* Initialize LAPIC emulation */
+                            vcpu->lapic_id = 0;
+                            vcpu->lapic_svr = 0x1FF;  /* Enabled, vector 0xFF */
+
+                            /* Initialize SMP (2 vCPUs: BSP + 1 AP) */
+                            int smp_ret = guest_smp_init(vcpu, 2);
+                            if (smp_ret == 0) {
+                                kprintf("[LINUX] SMP: 2 vCPUs (BSP + 1 AP)\n");
+                            }
+
+                            /* Enable intercepts needed for Linux boot:
+                             * CR0/CR3/CR4 writes for mode transitions */
+                            vcpu->vmcb->control.intercept_cr |=
+                                SVM_INTERCEPT_CR0_WRITE | SVM_INTERCEPT_CR3_WRITE |
+                                SVM_INTERCEPT_CR4_WRITE |
+                                SVM_INTERCEPT_CR0_READ | SVM_INTERCEPT_CR3_READ |
+                                SVM_INTERCEPT_CR4_READ;
+
+                            kprintf("[LINUX] Entering guest at 0x%x, "
+                                    "boot_params at 0x%llx\n",
+                                    (uint32_t)lbi.entry_point,
+                                    (unsigned long long)LINUX_BOOT_PARAMS_ADDR);
+
+                            /* Run the guest with cooperative AP scheduling */
+                            uint64_t max_exits = 10000000;
+                            uint64_t exit_nr = 0;
+                            vmexit_result_t result;
+                            svm_vcpu_t *cur_vcpu = vcpu;
+
+                            do {
+                                uint64_t exit_code = svm_vmrun(cur_vcpu);
+                                (void)exit_code;
+                                result = svm_handle_exit(cur_vcpu);
+                                exit_nr++;
+
+                                /* Cooperative scheduling: on HLT, try APs */
+                                if (result == VMEXIT_HALT) {
+                                    if (!guest_smp_is_bsp(cur_vcpu)) {
+                                        /* AP halted — mark and switch to BSP */
+                                        guest_smp_ap_halted(cur_vcpu);
+                                        cur_vcpu = vcpu;
+                                        result = VMEXIT_CONTINUE;
+                                    } else {
+                                        /* BSP halted — check for runnable APs */
+                                        svm_vcpu_t *ap = guest_smp_get_runnable_ap();
+                                        if (ap) {
+                                            cur_vcpu = ap;
+                                            result = VMEXIT_CONTINUE;
+                                        }
+                                        /* else: BSP truly halted with no APs to run */
+                                    }
+                                }
+
+                                if (exit_nr % 1000000 == 0) {
+                                    kprintf("[LINUX] %llu exits processed\n",
+                                            (unsigned long long)exit_nr);
+                                }
+                            } while (result == VMEXIT_CONTINUE &&
+                                     exit_nr < max_exits);
+
+                            kprintf("\n[LINUX] Guest exited: result=%d, "
+                                    "exits=%llu, last_code=0x%llx\n",
+                                    result,
+                                    (unsigned long long)exit_nr,
+                                    (unsigned long long)vcpu->last_exit_code);
+                            kprintf("[LINUX] Final RIP=0x%llx\n",
+                                    (unsigned long long)vcpu->vmcb->state.rip);
+
+                            vmexit_dump_stats();
+                        } else {
+                            kprintf("[LINUX] Failed to load kernel: %d\n", ret);
+                        }
                     }
                 }
             } else if (cpu_has_vmx()) {

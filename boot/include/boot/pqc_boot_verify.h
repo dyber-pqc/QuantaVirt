@@ -29,4 +29,11 @@
  */
 int pqc_verify_boot(multiboot2_info_t *info);
 
+/**
+ * Get the kernel hash computed during boot verification.
+ *
+ * @return  Pointer to 64-byte SHA3-512 hash, or NULL if not available
+ */
+const uint8_t *pqc_boot_get_kernel_hash(void);
+
 #endif /* QUANTAVIRT_BOOT_PQC_BOOT_VERIFY_H */

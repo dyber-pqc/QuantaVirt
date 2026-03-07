@@ -154,6 +154,30 @@ common/acpi.c.s:
 	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/acpi.c.s
 .PHONY : common/acpi.c.s
 
+common/boot_attestation.o: common/boot_attestation.c.o
+.PHONY : common/boot_attestation.o
+
+# target to build an object file
+common/boot_attestation.c.o:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/boot_attestation.c.o
+.PHONY : common/boot_attestation.c.o
+
+common/boot_attestation.i: common/boot_attestation.c.i
+.PHONY : common/boot_attestation.i
+
+# target to preprocess a source file
+common/boot_attestation.c.i:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/boot_attestation.c.i
+.PHONY : common/boot_attestation.c.i
+
+common/boot_attestation.s: common/boot_attestation.c.s
+.PHONY : common/boot_attestation.s
+
+# target to generate assembly for a file
+common/boot_attestation.c.s:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/boot_attestation.c.s
+.PHONY : common/boot_attestation.c.s
+
 common/cpu.o: common/cpu.c.o
 .PHONY : common/cpu.o
 
@@ -177,6 +201,30 @@ common/cpu.s: common/cpu.c.s
 common/cpu.c.s:
 	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/cpu.c.s
 .PHONY : common/cpu.c.s
+
+common/debug_monitor.o: common/debug_monitor.c.o
+.PHONY : common/debug_monitor.o
+
+# target to build an object file
+common/debug_monitor.c.o:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/debug_monitor.c.o
+.PHONY : common/debug_monitor.c.o
+
+common/debug_monitor.i: common/debug_monitor.c.i
+.PHONY : common/debug_monitor.i
+
+# target to preprocess a source file
+common/debug_monitor.c.i:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/debug_monitor.c.i
+.PHONY : common/debug_monitor.c.i
+
+common/debug_monitor.s: common/debug_monitor.c.s
+.PHONY : common/debug_monitor.s
+
+# target to generate assembly for a file
+common/debug_monitor.c.s:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/debug_monitor.c.s
+.PHONY : common/debug_monitor.c.s
 
 common/device_init.o: common/device_init.c.o
 .PHONY : common/device_init.o
@@ -274,6 +322,30 @@ common/guest_pit.c.s:
 	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/guest_pit.c.s
 .PHONY : common/guest_pit.c.s
 
+common/guest_smp.o: common/guest_smp.c.o
+.PHONY : common/guest_smp.o
+
+# target to build an object file
+common/guest_smp.c.o:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/guest_smp.c.o
+.PHONY : common/guest_smp.c.o
+
+common/guest_smp.i: common/guest_smp.c.i
+.PHONY : common/guest_smp.i
+
+# target to preprocess a source file
+common/guest_smp.c.i:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/guest_smp.c.i
+.PHONY : common/guest_smp.c.i
+
+common/guest_smp.s: common/guest_smp.c.s
+.PHONY : common/guest_smp.s
+
+# target to generate assembly for a file
+common/guest_smp.c.s:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/guest_smp.c.s
+.PHONY : common/guest_smp.c.s
+
 common/guest_test.o: common/guest_test.c.o
 .PHONY : common/guest_test.o
 
@@ -321,6 +393,54 @@ common/guest_uart.s: common/guest_uart.c.s
 common/guest_uart.c.s:
 	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/guest_uart.c.s
 .PHONY : common/guest_uart.c.s
+
+common/guest_virtio_blk.o: common/guest_virtio_blk.c.o
+.PHONY : common/guest_virtio_blk.o
+
+# target to build an object file
+common/guest_virtio_blk.c.o:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/guest_virtio_blk.c.o
+.PHONY : common/guest_virtio_blk.c.o
+
+common/guest_virtio_blk.i: common/guest_virtio_blk.c.i
+.PHONY : common/guest_virtio_blk.i
+
+# target to preprocess a source file
+common/guest_virtio_blk.c.i:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/guest_virtio_blk.c.i
+.PHONY : common/guest_virtio_blk.c.i
+
+common/guest_virtio_blk.s: common/guest_virtio_blk.c.s
+.PHONY : common/guest_virtio_blk.s
+
+# target to generate assembly for a file
+common/guest_virtio_blk.c.s:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/guest_virtio_blk.c.s
+.PHONY : common/guest_virtio_blk.c.s
+
+common/guest_virtio_net.o: common/guest_virtio_net.c.o
+.PHONY : common/guest_virtio_net.o
+
+# target to build an object file
+common/guest_virtio_net.c.o:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/guest_virtio_net.c.o
+.PHONY : common/guest_virtio_net.c.o
+
+common/guest_virtio_net.i: common/guest_virtio_net.c.i
+.PHONY : common/guest_virtio_net.i
+
+# target to preprocess a source file
+common/guest_virtio_net.c.i:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/guest_virtio_net.c.i
+.PHONY : common/guest_virtio_net.c.i
+
+common/guest_virtio_net.s: common/guest_virtio_net.c.s
+.PHONY : common/guest_virtio_net.s
+
+# target to generate assembly for a file
+common/guest_virtio_net.c.s:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/guest_virtio_net.c.s
+.PHONY : common/guest_virtio_net.c.s
 
 common/heap.o: common/heap.c.o
 .PHONY : common/heap.o
@@ -609,6 +729,54 @@ common/pit.s: common/pit.c.s
 common/pit.c.s:
 	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/pit.c.s
 .PHONY : common/pit.c.s
+
+common/pqc_boot_verify.o: common/pqc_boot_verify.c.o
+.PHONY : common/pqc_boot_verify.o
+
+# target to build an object file
+common/pqc_boot_verify.c.o:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/pqc_boot_verify.c.o
+.PHONY : common/pqc_boot_verify.c.o
+
+common/pqc_boot_verify.i: common/pqc_boot_verify.c.i
+.PHONY : common/pqc_boot_verify.i
+
+# target to preprocess a source file
+common/pqc_boot_verify.c.i:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/pqc_boot_verify.c.i
+.PHONY : common/pqc_boot_verify.c.i
+
+common/pqc_boot_verify.s: common/pqc_boot_verify.c.s
+.PHONY : common/pqc_boot_verify.s
+
+# target to generate assembly for a file
+common/pqc_boot_verify.c.s:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/pqc_boot_verify.c.s
+.PHONY : common/pqc_boot_verify.c.s
+
+common/pqc_migration.o: common/pqc_migration.c.o
+.PHONY : common/pqc_migration.o
+
+# target to build an object file
+common/pqc_migration.c.o:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/pqc_migration.c.o
+.PHONY : common/pqc_migration.c.o
+
+common/pqc_migration.i: common/pqc_migration.c.i
+.PHONY : common/pqc_migration.i
+
+# target to preprocess a source file
+common/pqc_migration.c.i:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/pqc_migration.c.i
+.PHONY : common/pqc_migration.c.i
+
+common/pqc_migration.s: common/pqc_migration.c.s
+.PHONY : common/pqc_migration.s
+
+# target to generate assembly for a file
+common/pqc_migration.c.s:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/pqc_migration.c.s
+.PHONY : common/pqc_migration.c.s
 
 common/print.o: common/print.c.o
 .PHONY : common/print.o
@@ -982,9 +1150,15 @@ help:
 	@echo "... common/acpi.o"
 	@echo "... common/acpi.i"
 	@echo "... common/acpi.s"
+	@echo "... common/boot_attestation.o"
+	@echo "... common/boot_attestation.i"
+	@echo "... common/boot_attestation.s"
 	@echo "... common/cpu.o"
 	@echo "... common/cpu.i"
 	@echo "... common/cpu.s"
+	@echo "... common/debug_monitor.o"
+	@echo "... common/debug_monitor.i"
+	@echo "... common/debug_monitor.s"
 	@echo "... common/device_init.o"
 	@echo "... common/device_init.i"
 	@echo "... common/device_init.s"
@@ -997,12 +1171,21 @@ help:
 	@echo "... common/guest_pit.o"
 	@echo "... common/guest_pit.i"
 	@echo "... common/guest_pit.s"
+	@echo "... common/guest_smp.o"
+	@echo "... common/guest_smp.i"
+	@echo "... common/guest_smp.s"
 	@echo "... common/guest_test.o"
 	@echo "... common/guest_test.i"
 	@echo "... common/guest_test.s"
 	@echo "... common/guest_uart.o"
 	@echo "... common/guest_uart.i"
 	@echo "... common/guest_uart.s"
+	@echo "... common/guest_virtio_blk.o"
+	@echo "... common/guest_virtio_blk.i"
+	@echo "... common/guest_virtio_blk.s"
+	@echo "... common/guest_virtio_net.o"
+	@echo "... common/guest_virtio_net.i"
+	@echo "... common/guest_virtio_net.s"
 	@echo "... common/heap.o"
 	@echo "... common/heap.i"
 	@echo "... common/heap.s"
@@ -1039,6 +1222,12 @@ help:
 	@echo "... common/pit.o"
 	@echo "... common/pit.i"
 	@echo "... common/pit.s"
+	@echo "... common/pqc_boot_verify.o"
+	@echo "... common/pqc_boot_verify.i"
+	@echo "... common/pqc_boot_verify.s"
+	@echo "... common/pqc_migration.o"
+	@echo "... common/pqc_migration.i"
+	@echo "... common/pqc_migration.s"
 	@echo "... common/print.o"
 	@echo "... common/print.i"
 	@echo "... common/print.s"

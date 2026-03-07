@@ -100,6 +100,35 @@ static int  g_uart_outbuf_pos = 0;
 static char g_uart_capture[UART_CAPTURE_SIZE];
 static int  g_uart_capture_pos = 0;
 
+/* RX ring buffer — fed by host serial input, read by guest via RBR */
+#define UART_RXBUF_SIZE 256
+static uint8_t g_uart_rxbuf[UART_RXBUF_SIZE];
+static volatile int g_uart_rxbuf_head = 0;
+static volatile int g_uart_rxbuf_tail = 0;
+
+static inline int uart_rxbuf_empty(void)
+{
+    return g_uart_rxbuf_head == g_uart_rxbuf_tail;
+}
+
+static inline int uart_rxbuf_get(void)
+{
+    if (uart_rxbuf_empty())
+        return -1;
+    uint8_t c = g_uart_rxbuf[g_uart_rxbuf_tail];
+    g_uart_rxbuf_tail = (g_uart_rxbuf_tail + 1) % UART_RXBUF_SIZE;
+    return c;
+}
+
+static inline void uart_rxbuf_put(uint8_t c)
+{
+    int next = (g_uart_rxbuf_head + 1) % UART_RXBUF_SIZE;
+    if (next != g_uart_rxbuf_tail) {  /* Drop if full */
+        g_uart_rxbuf[g_uart_rxbuf_head] = c;
+        g_uart_rxbuf_head = next;
+    }
+}
+
 /**
  * Update UART interrupt state.
  * Computes IIR from pending conditions and raises/lowers IRQ 4.
@@ -108,6 +137,13 @@ static int  g_uart_capture_pos = 0;
 static void uart_update_irq(void)
 {
     uint8_t fifo_bits = (g_uart.fcr & 0x01) ? IIR_FIFO_EN : 0;
+
+    /* Check RDA: Received Data Available (higher priority than THRE) */
+    if ((g_uart.ier & IER_RDA) && !uart_rxbuf_empty()) {
+        g_uart.iir = fifo_bits | IIR_RDA_ID;
+        guest_pic_raise_irq(UART_IRQ);
+        return;
+    }
 
     /* Check THRE: THR is always empty in our emulation */
     if ((g_uart.ier & IER_THRE) && (g_uart.lsr & LSR_THRE)) {
@@ -174,8 +210,15 @@ uint32_t guest_uart_read(void *opaque, uint16_t offset, int size)
 
     switch (offset) {
     case 0: /* RBR - Receive Buffer Register */
-        /* No data available */
-        return 0;
+        {
+            int c = uart_rxbuf_get();
+            if (c >= 0) {
+                /* Update interrupt state after consuming data */
+                uart_update_irq();
+                return (uint32_t)(uint8_t)c;
+            }
+            return 0;
+        }
 
     case 1: /* IER - Interrupt Enable Register */
         return g_uart.ier;
@@ -202,8 +245,12 @@ uint32_t guest_uart_read(void *opaque, uint16_t offset, int size)
         return g_uart.mcr;
 
     case 5: /* LSR - Line Status Register */
-        /* TX always empty, no RX data */
-        return g_uart.lsr | LSR_THRE | LSR_TEMT;
+        {
+            uint8_t lsr = g_uart.lsr | LSR_THRE | LSR_TEMT;
+            if (!uart_rxbuf_empty())
+                lsr |= LSR_DR;  /* Data Ready */
+            return lsr;
+        }
 
     case 6: /* MSR - Modem Status Register */
         return g_uart.msr;
@@ -287,6 +334,25 @@ void guest_uart_reset(void)
     memset(&g_uart, 0, sizeof(g_uart));
     g_uart_outbuf_pos = 0;
     g_uart_capture_pos = 0;
+    g_uart_rxbuf_head = 0;
+    g_uart_rxbuf_tail = 0;
+}
+
+/**
+ * Poll host serial port for input and enqueue into guest UART RX buffer.
+ * Called from HLT exit handler when guest is idle.
+ */
+void guest_uart_rx_poll(void)
+{
+    /* Read all available bytes from host COM1 into guest RX buffer */
+    while (serial_is_rx_ready(COM1_PORT)) {
+        uint8_t c = (uint8_t)serial_getchar(COM1_PORT);
+        uart_rxbuf_put(c);
+    }
+
+    /* If we got data and guest has RDA interrupts enabled, update IRQ */
+    if (!uart_rxbuf_empty())
+        uart_update_irq();
 }
 
 const char *guest_uart_get_capture(int *len)

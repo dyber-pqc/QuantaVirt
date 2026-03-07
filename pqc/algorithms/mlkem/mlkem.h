@@ -492,7 +492,7 @@ int mlkem_verify(const uint8_t *a, const uint8_t *b, size_t len);
  * @param r     Output buffer
  * @param x     Source buffer
  * @param len   Length to copy
- * @param b     Condition: if 0, copy x to r; otherwise r unchanged
+ * @param b     Condition: if non-zero, copy x to r; if 0, r unchanged
  */
 void mlkem_cmov(uint8_t *r, const uint8_t *x, size_t len, uint8_t b);
 

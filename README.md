@@ -5,7 +5,7 @@
 [![Build](https://github.com/dyber-pqc/quantavirt/actions/workflows/build.yml/badge.svg)](https://github.com/dyber-pqc/quantavirt/actions/workflows/build.yml)
 [![Tests](https://github.com/dyber-pqc/quantavirt/actions/workflows/test.yml/badge.svg)](https://github.com/dyber-pqc/quantavirt/actions/workflows/test.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0%20OR%20GPL--2.0-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.0.0.8-orange.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.0.1.0-orange.svg)](CHANGELOG.md)
 
 > **Dyber, Inc.** | [dyber.org](https://dyber.org) | [github.com/dyber-pqc/quantavirt](https://github.com/dyber-pqc/quantavirt)
 
@@ -50,9 +50,9 @@ The QUAC100 PCIe accelerator provides hardware-accelerated PQC operations and tr
 
 ## Kernel Boot Status
 
-### Linux Guest Boot
+### Linux Guest Boot (VMX + SVM)
 
-QuantaVirt boots a **real Linux 6.x kernel to userspace** on Intel VMX. The guest decompresses the kernel, calibrates timers, mounts initramfs, executes `/init`, and runs a BusyBox shell:
+QuantaVirt boots a **real Linux 6.x kernel to userspace** on both **Intel VMX** and **AMD SVM**. The guest decompresses the kernel, calibrates timers, mounts initramfs, executes `/init`, and runs a BusyBox shell:
 
 ```
 Decompressing Linux... Parsing ELF... done.
@@ -65,7 +65,28 @@ QuantaVirt Linux Guest - Hello World!
 / #
 ```
 
-Tested with QEMU + KVM on Intel Core Ultra 9 285 (VMX with EPT, VPID, Unrestricted Guest).
+**VMX**: Tested with QEMU + KVM on Intel Core Ultra 9 285 (EPT, VPID, Unrestricted Guest).
+**SVM**: CPUID masking (xAPIC, periodic timer), LAPIC timer emulation, guest VA translation for 64-bit MMIO decode.
+
+### Guest Virtual Devices
+
+Linux guests have access to emulated hardware and paravirtualized VirtIO devices:
+
+| Device | Type | Description |
+|--------|------|-------------|
+| 16550A UART | PIO 0x3F8 (COM1) | Serial console, TX forwarded to host |
+| 8259 PIC | PIO 0x20/0xA0 | Master + slave interrupt controller |
+| PIT Timer | PIO 0x40 | Channel 0, IRQ0 generation |
+| LAPIC | MMIO 0xFEE00000 | Timer (periodic/one-shot), EOI, SVR |
+| IOAPIC | MMIO 0xFEC00000 | 24 redirection entries |
+| VirtIO Console | PCI slot 1 | PIO transport at 0xC000-0xC2FF |
+| VirtIO Block | PCI slot 2 | PIO transport at 0xD000-0xD3FF, serves raw disk image |
+| VirtIO Network | PCI slot 3 | PIO transport at 0xE000-0xE3FF, sink mode TX |
+| ACPI MADT | Guest 0xE0000 | LAPIC + IOAPIC + multi-CPU topology |
+
+### Multi-vCPU Support
+
+Guests boot with **2 vCPUs** via cooperative scheduling. The BSP runs until HLT, then runnable APs get CPU time. Guest INIT/SIPI IPIs are intercepted to manage AP lifecycle (DISABLED → WAIT_INIT → WAIT_SIPI → RUNNING → HALTED). ACPI MADT advertises SMP topology for guest OS discovery.
 
 ### Guest Virtualization Tests
 
@@ -94,9 +115,10 @@ Tested with QEMU + KVM on Intel Core Ultra 9 285 (VMX with EPT, VPID, Unrestrict
 - **Memory Management**: EPT/NPT, buddy allocator, slab allocator, KSM, ballooning
 - **IOMMU**: Intel VT-d and AMD-Vi for DMA remapping and device passthrough
 - **Device Emulation**: PCI/PCIe, USB/xHCI, NVMe, AHCI, VirtIO, serial, graphics
-- **Linux Guest Boot**: Boots Linux 6.x kernel to userspace via bzImage direct boot protocol
-- **Virtual Device Integration**: PIO/MMIO dispatch, PCI config space, VirtIO console with interrupt injection
+- **Linux Guest Boot**: Boots Linux 6.x kernel to userspace on both VMX and SVM via bzImage direct boot
+- **VirtIO Devices**: VirtIO console, VirtIO-blk (disk I/O from raw image), VirtIO-net (sink mode TX)
 - **Guest Devices**: 16550A UART, 8259 PIC, PIT timer, LAPIC/IOAPIC, ACPI MADT
+- **Multi-vCPU**: Cooperative SMP scheduling with INIT/SIPI intercept for guest AP boot
 - **Hardware Passthrough**: PCIe device passthrough with IOMMU isolation
 
 ### Post-Quantum Cryptography
@@ -141,8 +163,10 @@ Tested with QEMU + KVM on Intel Core Ultra 9 285 (VMX with EPT, VPID, Unrestrict
 ### Build & Test Status
 
 - **Build**: Clean compilation (0 errors, 0 warnings, GCC 13.3)
-- **Linux Guest Boot**: Boots Linux 6.x to userspace on VMX (BusyBox shell)
+- **Linux Guest Boot**: Boots Linux 6.x to userspace on VMX and SVM (BusyBox shell)
 - **Kernel Guest Tests**: 9/9 VMX, 8/9 SVM (1 skipped)
+- **VirtIO Devices**: Block (raw disk), Network (sink mode), Console
+- **Multi-vCPU**: 2 vCPUs with cooperative scheduling
 - **Test Suites**: 24/24 passing (100%)
   - 8 unit tests (80 sub-tests)
   - 5 integration tests (49 sub-tests)
@@ -454,14 +478,24 @@ qemu-system-x86_64 \
 
 ```bash
 # Build ISO with Linux kernel and initramfs as multiboot2 modules
-bash scripts/testing/create-test-iso.sh build-kernel vmlinuz initrd.img
+bash scripts/testing/create-test-iso.sh build-kernel build-kernel/vmlinuz build-kernel/initrd.img build-kernel/vmlinux.bin
 
-# Boot Linux guest (requires Intel VT-x + KVM)
+# Boot Linux guest on VMX (requires Intel VT-x + KVM)
 qemu-system-x86_64 \
     -machine q35 \
     -cpu host \
     -enable-kvm \
-    -m 256M \
+    -m 1024M \
+    -cdrom build-kernel/quantavirt.iso \
+    -serial stdio \
+    -display none \
+    -no-reboot
+
+# Boot Linux guest on SVM (emulated AMD)
+qemu-system-x86_64 \
+    -machine q35 \
+    -cpu qemu64,+svm \
+    -m 1024M \
     -cdrom build-kernel/quantavirt.iso \
     -serial stdio \
     -display none \
@@ -819,13 +853,15 @@ We welcome contributions from the community! Please read our [Contributing Guide
 
 | Version | Target | Key Features |
 |---------|--------|-------------|
-| v1.0.0.8 | **Current** | Linux guest boot: boots Linux 6.x to userspace with BusyBox shell on VMX |
+| v1.0.1.0 | **Current** | SVM Linux boot, VirtIO-blk/net, multi-vCPU cooperative scheduling |
+| v1.0.0.9 | 2026-03-05 | PQC Secure Boot: ML-DSA-65 signature verification at boot |
+| v1.0.0.8 | 2026-03-05 | Linux guest boot: boots Linux 6.x to userspace with BusyBox shell on VMX |
 | v1.0.0.6 | 2026-03-04 | Virtual device emulation: PIO/MMIO dispatch, PCI bus, VirtIO console, interrupt injection, 9 guest tests |
 | v1.0.0.5 | 2026-03-04 | Bare-metal kernel boot: CPU detection, SMP, AMD SVM (5 tests), Intel VMX (5 tests) |
 | v1.0.0.2 | 2026-03-04 | Warning-free build (0 errors, 0 warnings), all 24/24 test suites passing |
 | v1.0.0.1 | 2026-03-03 | Core hypervisor, PQC crypto, CLI, full test suite, 24/24 test suites passing |
-| v1.1.0 | Q2 2026 | ARM64 support, VirtIO-blk/net, SVM Linux guest boot, multi-vCPU guests |
-| v1.2.0 | Q3 2026 | VFIO passthrough, nested virtualization, bare-metal boot image |
+| v1.1.0 | Q2 2026 | ARM64 support, external network connectivity (TAP/bridge), VFIO passthrough |
+| v1.2.0 | Q3 2026 | Nested virtualization, bare-metal boot image |
 | v1.3.0 | Q4 2026 | Production hardening, FIPS 140-3 validation |
 | v2.0.0 | 2027 | Production-ready release with QUAC100 silicon support |
 

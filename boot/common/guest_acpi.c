@@ -134,17 +134,134 @@ uint64_t guest_acpi_build(uint8_t *guest_mem, int num_cpus)
     /* Clear the ACPI region */
     memset(base, 0, 0x300);
 
-    /* ----- DSDT (minimal empty definition block) ----- */
+    /* ----- DSDT with PCI root bridge (hand-crafted AML) ----- */
     {
+        /*
+         * Minimal DSDT containing a PCI root bridge so Linux scans bus 0.
+         *
+         * AML structure (133 bytes, all PkgLen values pre-computed):
+         *   Scope(\_SB) {                              // PkgLen = 132
+         *     Device(PCI0) {                           // PkgLen = 122
+         *       Name(_HID, EisaId("PNP0A03"))          // PCI Host Bridge
+         *       Name(_UID, 0)
+         *       Name(_BBN, 0)                          // Base bus number
+         *       Name(_CRS, Buffer(84) {                // PkgLen = 88
+         *         WordBusNumber(0, 0, 0xFF, 0, 0x100)
+         *         IO(Decode16, 0x0CF8, 0x0CF8, 1, 8)
+         *         WordIO(0, 0, 0x0CF7, 0, 0x0CF8)
+         *         WordIO(0, 0x1000, 0xFFFF, 0, 0xF000)
+         *         DWordMemory(0, 0, 0xA0000000, 0xBFFFFFFF, 0, 0x20000000)
+         *       })
+         *     }
+         *   }
+         *
+         * PkgLen 2-byte encoding: byte0 = 0x40 | (val & 0xF), byte1 = val >> 4
+         *   Scope:  132 = 0x84 → 0x44, 0x08
+         *   Device: 122 = 0x7A → 0x4A, 0x07
+         *   Buffer:  88 = 0x58 → 0x48, 0x05
+         */
+        static const uint8_t dsdt_aml[] = {
+            /* Scope(\_SB) */
+            0x10,                                       /* ScopeOp */
+            0x44, 0x08,                                 /* PkgLen: 132 */
+            0x5C, 0x2E, 0x5F, 0x53, 0x42, 0x5F,        /* "\_SB_" */
+
+            /* Device(PCI0) */
+            0x5B, 0x82,                                 /* DeviceOp */
+            0x4A, 0x07,                                 /* PkgLen: 122 */
+            0x50, 0x43, 0x49, 0x30,                     /* "PCI0" */
+
+            /* Name(_HID, EisaId("PNP0A03")) */
+            0x08,                                       /* NameOp */
+            0x5F, 0x48, 0x49, 0x44,                     /* "_HID" */
+            0x0C,                                       /* DWordPrefix */
+            0x41, 0xD0, 0x0A, 0x03,                     /* EISA ID for PNP0A03 */
+
+            /* Name(_UID, 0) */
+            0x08,
+            0x5F, 0x55, 0x49, 0x44,                     /* "_UID" */
+            0x00,                                       /* ZeroOp */
+
+            /* Name(_BBN, 0) */
+            0x08,
+            0x5F, 0x42, 0x42, 0x4E,                     /* "_BBN" */
+            0x00,                                       /* ZeroOp */
+
+            /* Name(_CRS, ResourceTemplate() { ... }) */
+            0x08,                                       /* NameOp */
+            0x5F, 0x43, 0x52, 0x53,                     /* "_CRS" */
+            0x11,                                       /* BufferOp */
+            0x48, 0x05,                                 /* PkgLen: 88 */
+            0x0A, 0x54,                                 /* BytePrefix, 84 (resource size) */
+
+            /* WordBusNumber: min=0, max=0xFF, len=0x100 */
+            0x88, 0x0D, 0x00,                           /* Word addr space, length=13 */
+            0x02,                                       /* bus number range */
+            0x0C,                                       /* min fixed, max fixed */
+            0x00,                                       /* type-specific flags */
+            0x00, 0x00,                                 /* granularity */
+            0x00, 0x00,                                 /* min: 0 */
+            0xFF, 0x00,                                 /* max: 255 */
+            0x00, 0x00,                                 /* translation */
+            0x00, 0x01,                                 /* length: 256 */
+
+            /* IO(Decode16, 0x0CF8, 0x0CF8, 1, 8) — PCI config ports */
+            0x47, 0x01,                                 /* IO descriptor, Decode16 */
+            0xF8, 0x0C,                                 /* min: 0x0CF8 */
+            0xF8, 0x0C,                                 /* max: 0x0CF8 */
+            0x01,                                       /* alignment */
+            0x08,                                       /* length: 8 */
+
+            /* WordIO: min=0x0000, max=0x0CF7, len=0x0CF8 (low I/O) */
+            0x88, 0x0D, 0x00,
+            0x01,                                       /* I/O */
+            0x0C,                                       /* min fixed, max fixed */
+            0x03,                                       /* ISA + full decode */
+            0x00, 0x00,                                 /* granularity */
+            0x00, 0x00,                                 /* min: 0x0000 */
+            0xF7, 0x0C,                                 /* max: 0x0CF7 */
+            0x00, 0x00,                                 /* translation */
+            0xF8, 0x0C,                                 /* length: 0x0CF8 */
+
+            /* WordIO: min=0x1000, max=0xFFFF, len=0xF000 (high I/O) */
+            0x88, 0x0D, 0x00,
+            0x01, 0x0C, 0x03,
+            0x00, 0x00,
+            0x00, 0x10,                                 /* min: 0x1000 */
+            0xFF, 0xFF,                                 /* max: 0xFFFF */
+            0x00, 0x00,
+            0x00, 0xF0,                                 /* length: 0xF000 */
+
+            /* DWordMemory: min=0xA0000000, max=0xBFFFFFFF, len=0x20000000 */
+            0x87, 0x17, 0x00,                           /* DWord addr space, length=23 */
+            0x00,                                       /* memory */
+            0x0C,                                       /* min fixed, max fixed */
+            0x03,                                       /* read/write */
+            0x00, 0x00, 0x00, 0x00,                     /* granularity */
+            0x00, 0x00, 0x00, 0xA0,                     /* min: 0xA0000000 */
+            0xFF, 0xFF, 0xFF, 0xBF,                     /* max: 0xBFFFFFFF */
+            0x00, 0x00, 0x00, 0x00,                     /* translation */
+            0x00, 0x00, 0x00, 0x20,                     /* length: 0x20000000 */
+
+            /* End Tag */
+            0x79, 0x00,
+        };
+
+        /* Build DSDT: SDT header + pre-computed AML (no patching needed) */
         acpi_sdt_header_t *dsdt = (acpi_sdt_header_t *)(base + DSDT_OFFSET);
         memcpy(dsdt->signature, "DSDT", 4);
-        dsdt->length = sizeof(acpi_sdt_header_t);
         dsdt->revision = 1;
         memcpy(dsdt->oemid, "QVIRT ", 6);
         memcpy(dsdt->oem_table_id, "QVDSDT  ", 8);
         dsdt->oem_revision = 1;
         dsdt->creator_id = 0x54524951;  /* "QIRT" */
         dsdt->creator_revision = 1;
+
+        uint8_t *aml = (uint8_t *)dsdt + sizeof(acpi_sdt_header_t);
+        memcpy(aml, dsdt_aml, sizeof(dsdt_aml));
+
+        dsdt->length = sizeof(acpi_sdt_header_t) + sizeof(dsdt_aml);
+        dsdt->checksum = 0;
         dsdt->checksum = acpi_checksum(dsdt, dsdt->length);
     }
 

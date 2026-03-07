@@ -315,37 +315,37 @@ int mlkem_verify(const uint8_t *a, const uint8_t *b, size_t len)
         r |= a[i] ^ b[i];
     }
     
-    return (int)(-((int64_t)r >> 63) | (r >> 7));
+    /* Return 0 if equal, 1 if different (constant-time) */
+    return (int)((-(uint64_t)r) >> 63);
 }
 
 /**
- * Constant-time conditional move
+ * Constant-time conditional move (FIPS 203 / ML-KEM standard semantics)
  *
- * If b == 0, copy x to r; otherwise leave r unchanged.
+ * If b != 0, copy x to r; if b == 0, leave r unchanged.
  *
  * @param r     Destination buffer
  * @param x     Source buffer
  * @param len   Number of bytes
- * @param b     Condition byte (0 = copy, non-zero = don't copy)
+ * @param b     Condition byte (non-zero = copy, 0 = don't copy)
  */
 void mlkem_cmov(uint8_t *r, const uint8_t *x, size_t len, uint8_t b)
 {
     size_t i;
-    
+
     /* Convert b to a mask: 0 -> 0x00, non-zero -> 0xFF */
     b = -((b != 0) & 1);
-    
+
     for (i = 0; i < len; i++) {
-        /* r[i] = (r[i] & b) | (x[i] & ~b) when b=0 means r[i] = x[i] */
-        /* But we want: b=0 -> copy, b!=0 -> don't copy */
-        /* So: r[i] = (x[i] & ~b) | (r[i] & b) */
-        r[i] ^= (x[i] ^ r[i]) & ~b;
+        /* When b=0xFF (non-zero input): r[i] ^= (x[i] ^ r[i]) & 0xFF = x[i] */
+        /* When b=0x00 (zero input):     r[i] ^= (x[i] ^ r[i]) & 0x00 = r[i] */
+        r[i] ^= (x[i] ^ r[i]) & b;
     }
 }
 
 /**
- * Constant-time conditional copy (inverse of cmov)
- * 
+ * Constant-time conditional copy (int version of cmov)
+ *
  * If b == 1, copy x to r; otherwise leave r unchanged.
  */
 void mlkem_cmov_int(uint8_t *r, const uint8_t *x, size_t len, int b)

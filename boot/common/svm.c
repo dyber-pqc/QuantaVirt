@@ -515,6 +515,39 @@ svm_vcpu_t *svm_vcpu_create_with_npt(uint32_t guest_mem_kb)
     return vcpu;
 }
 
+svm_vcpu_t *svm_vcpu_create_ap(svm_vcpu_t *bsp)
+{
+    svm_vcpu_t *ap;
+
+    if (!bsp)
+        return NULL;
+
+    /* Create a basic vCPU */
+    ap = svm_vcpu_create();
+    if (!ap)
+        return NULL;
+
+    /* Share BSP's NPT — AP uses the same guest physical memory */
+    if (bsp->npt && bsp->use_npt) {
+        ap->npt = bsp->npt;
+        ap->use_npt = true;
+        ap->vmcb->control.np_enable = 1;
+        ap->vmcb->control.n_cr3 = bsp->vmcb->control.n_cr3;
+    }
+
+    /* Copy BSP's intercept configuration */
+    ap->vmcb->control.intercept_cr = bsp->vmcb->control.intercept_cr;
+    ap->vmcb->control.intercept_dr = bsp->vmcb->control.intercept_dr;
+    ap->vmcb->control.intercept_misc1 = bsp->vmcb->control.intercept_misc1;
+    ap->vmcb->control.intercept_misc2 = bsp->vmcb->control.intercept_misc2;
+
+    /* AP starts in real mode (will be configured when SIPI arrives) */
+    ap->vmcb->state.cr0 = 0x10;  /* Real mode, ET set */
+    ap->vmcb->state.rflags = 0x02;
+
+    return ap;
+}
+
 void svm_dump_state(void)
 {
     kprintf("=== SVM Global State ===\n");

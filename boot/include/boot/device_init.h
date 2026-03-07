@@ -89,4 +89,12 @@ int device_get_pending_irq(void);
  */
 void device_get_virtio_init_test_guest(const uint8_t **code_out, size_t *size_out);
 
+/**
+ * Get the PCI host bridge.
+ * Used by VirtIO-blk/net to register PCI devices on the bus.
+ *
+ * @return Pointer to PCI host, or NULL if not initialized
+ */
+struct pci_host *device_get_pci_host(void);
+
 #endif /* QUANTAVIRT_BOOT_DEVICE_INIT_H */

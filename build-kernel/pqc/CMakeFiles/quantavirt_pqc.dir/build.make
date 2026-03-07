@@ -363,10 +363,66 @@ pqc/CMakeFiles/quantavirt_pqc.dir/algorithms/slhdsa/wots.c.s: cmake_force
 	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_pqc.dir/algorithms/slhdsa/wots.c.s"
 	cd /mnt/h/quantavirt-main/build-kernel/pqc && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/pqc/algorithms/slhdsa/wots.c -o CMakeFiles/quantavirt_pqc.dir/algorithms/slhdsa/wots.c.s
 
+pqc/CMakeFiles/quantavirt_pqc.dir/crypto/aes_gcm.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/flags.make
+pqc/CMakeFiles/quantavirt_pqc.dir/crypto/aes_gcm.c.o: /mnt/h/quantavirt-main/pqc/crypto/aes_gcm.c
+pqc/CMakeFiles/quantavirt_pqc.dir/crypto/aes_gcm.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/compiler_depend.ts
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_22) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/crypto/aes_gcm.c.o"
+	cd /mnt/h/quantavirt-main/build-kernel/pqc && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT pqc/CMakeFiles/quantavirt_pqc.dir/crypto/aes_gcm.c.o -MF CMakeFiles/quantavirt_pqc.dir/crypto/aes_gcm.c.o.d -o CMakeFiles/quantavirt_pqc.dir/crypto/aes_gcm.c.o -c /mnt/h/quantavirt-main/pqc/crypto/aes_gcm.c
+
+pqc/CMakeFiles/quantavirt_pqc.dir/crypto/aes_gcm.c.i: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Preprocessing C source to CMakeFiles/quantavirt_pqc.dir/crypto/aes_gcm.c.i"
+	cd /mnt/h/quantavirt-main/build-kernel/pqc && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -E /mnt/h/quantavirt-main/pqc/crypto/aes_gcm.c > CMakeFiles/quantavirt_pqc.dir/crypto/aes_gcm.c.i
+
+pqc/CMakeFiles/quantavirt_pqc.dir/crypto/aes_gcm.c.s: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_pqc.dir/crypto/aes_gcm.c.s"
+	cd /mnt/h/quantavirt-main/build-kernel/pqc && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/pqc/crypto/aes_gcm.c -o CMakeFiles/quantavirt_pqc.dir/crypto/aes_gcm.c.s
+
+pqc/CMakeFiles/quantavirt_pqc.dir/crypto/chacha20_poly1305.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/flags.make
+pqc/CMakeFiles/quantavirt_pqc.dir/crypto/chacha20_poly1305.c.o: /mnt/h/quantavirt-main/pqc/crypto/chacha20_poly1305.c
+pqc/CMakeFiles/quantavirt_pqc.dir/crypto/chacha20_poly1305.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/compiler_depend.ts
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_23) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/crypto/chacha20_poly1305.c.o"
+	cd /mnt/h/quantavirt-main/build-kernel/pqc && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT pqc/CMakeFiles/quantavirt_pqc.dir/crypto/chacha20_poly1305.c.o -MF CMakeFiles/quantavirt_pqc.dir/crypto/chacha20_poly1305.c.o.d -o CMakeFiles/quantavirt_pqc.dir/crypto/chacha20_poly1305.c.o -c /mnt/h/quantavirt-main/pqc/crypto/chacha20_poly1305.c
+
+pqc/CMakeFiles/quantavirt_pqc.dir/crypto/chacha20_poly1305.c.i: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Preprocessing C source to CMakeFiles/quantavirt_pqc.dir/crypto/chacha20_poly1305.c.i"
+	cd /mnt/h/quantavirt-main/build-kernel/pqc && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -E /mnt/h/quantavirt-main/pqc/crypto/chacha20_poly1305.c > CMakeFiles/quantavirt_pqc.dir/crypto/chacha20_poly1305.c.i
+
+pqc/CMakeFiles/quantavirt_pqc.dir/crypto/chacha20_poly1305.c.s: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_pqc.dir/crypto/chacha20_poly1305.c.s"
+	cd /mnt/h/quantavirt-main/build-kernel/pqc && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/pqc/crypto/chacha20_poly1305.c -o CMakeFiles/quantavirt_pqc.dir/crypto/chacha20_poly1305.c.s
+
+pqc/CMakeFiles/quantavirt_pqc.dir/crypto/kdf.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/flags.make
+pqc/CMakeFiles/quantavirt_pqc.dir/crypto/kdf.c.o: /mnt/h/quantavirt-main/pqc/crypto/kdf.c
+pqc/CMakeFiles/quantavirt_pqc.dir/crypto/kdf.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/compiler_depend.ts
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_24) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/crypto/kdf.c.o"
+	cd /mnt/h/quantavirt-main/build-kernel/pqc && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT pqc/CMakeFiles/quantavirt_pqc.dir/crypto/kdf.c.o -MF CMakeFiles/quantavirt_pqc.dir/crypto/kdf.c.o.d -o CMakeFiles/quantavirt_pqc.dir/crypto/kdf.c.o -c /mnt/h/quantavirt-main/pqc/crypto/kdf.c
+
+pqc/CMakeFiles/quantavirt_pqc.dir/crypto/kdf.c.i: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Preprocessing C source to CMakeFiles/quantavirt_pqc.dir/crypto/kdf.c.i"
+	cd /mnt/h/quantavirt-main/build-kernel/pqc && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -E /mnt/h/quantavirt-main/pqc/crypto/kdf.c > CMakeFiles/quantavirt_pqc.dir/crypto/kdf.c.i
+
+pqc/CMakeFiles/quantavirt_pqc.dir/crypto/kdf.c.s: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_pqc.dir/crypto/kdf.c.s"
+	cd /mnt/h/quantavirt-main/build-kernel/pqc && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/pqc/crypto/kdf.c -o CMakeFiles/quantavirt_pqc.dir/crypto/kdf.c.s
+
+pqc/CMakeFiles/quantavirt_pqc.dir/crypto/sha3.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/flags.make
+pqc/CMakeFiles/quantavirt_pqc.dir/crypto/sha3.c.o: /mnt/h/quantavirt-main/pqc/crypto/sha3.c
+pqc/CMakeFiles/quantavirt_pqc.dir/crypto/sha3.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/compiler_depend.ts
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_25) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/crypto/sha3.c.o"
+	cd /mnt/h/quantavirt-main/build-kernel/pqc && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT pqc/CMakeFiles/quantavirt_pqc.dir/crypto/sha3.c.o -MF CMakeFiles/quantavirt_pqc.dir/crypto/sha3.c.o.d -o CMakeFiles/quantavirt_pqc.dir/crypto/sha3.c.o -c /mnt/h/quantavirt-main/pqc/crypto/sha3.c
+
+pqc/CMakeFiles/quantavirt_pqc.dir/crypto/sha3.c.i: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Preprocessing C source to CMakeFiles/quantavirt_pqc.dir/crypto/sha3.c.i"
+	cd /mnt/h/quantavirt-main/build-kernel/pqc && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -E /mnt/h/quantavirt-main/pqc/crypto/sha3.c > CMakeFiles/quantavirt_pqc.dir/crypto/sha3.c.i
+
+pqc/CMakeFiles/quantavirt_pqc.dir/crypto/sha3.c.s: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_pqc.dir/crypto/sha3.c.s"
+	cd /mnt/h/quantavirt-main/build-kernel/pqc && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/pqc/crypto/sha3.c -o CMakeFiles/quantavirt_pqc.dir/crypto/sha3.c.s
+
 pqc/CMakeFiles/quantavirt_pqc.dir/keystore/key_derivation.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/flags.make
 pqc/CMakeFiles/quantavirt_pqc.dir/keystore/key_derivation.c.o: /mnt/h/quantavirt-main/pqc/keystore/key_derivation.c
 pqc/CMakeFiles/quantavirt_pqc.dir/keystore/key_derivation.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_22) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/keystore/key_derivation.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_26) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/keystore/key_derivation.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/pqc && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT pqc/CMakeFiles/quantavirt_pqc.dir/keystore/key_derivation.c.o -MF CMakeFiles/quantavirt_pqc.dir/keystore/key_derivation.c.o.d -o CMakeFiles/quantavirt_pqc.dir/keystore/key_derivation.c.o -c /mnt/h/quantavirt-main/pqc/keystore/key_derivation.c
 
 pqc/CMakeFiles/quantavirt_pqc.dir/keystore/key_derivation.c.i: cmake_force
@@ -380,7 +436,7 @@ pqc/CMakeFiles/quantavirt_pqc.dir/keystore/key_derivation.c.s: cmake_force
 pqc/CMakeFiles/quantavirt_pqc.dir/keystore/key_rotation.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/flags.make
 pqc/CMakeFiles/quantavirt_pqc.dir/keystore/key_rotation.c.o: /mnt/h/quantavirt-main/pqc/keystore/key_rotation.c
 pqc/CMakeFiles/quantavirt_pqc.dir/keystore/key_rotation.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_23) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/keystore/key_rotation.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_27) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/keystore/key_rotation.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/pqc && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT pqc/CMakeFiles/quantavirt_pqc.dir/keystore/key_rotation.c.o -MF CMakeFiles/quantavirt_pqc.dir/keystore/key_rotation.c.o.d -o CMakeFiles/quantavirt_pqc.dir/keystore/key_rotation.c.o -c /mnt/h/quantavirt-main/pqc/keystore/key_rotation.c
 
 pqc/CMakeFiles/quantavirt_pqc.dir/keystore/key_rotation.c.i: cmake_force
@@ -394,7 +450,7 @@ pqc/CMakeFiles/quantavirt_pqc.dir/keystore/key_rotation.c.s: cmake_force
 pqc/CMakeFiles/quantavirt_pqc.dir/keystore/key_wrapping.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/flags.make
 pqc/CMakeFiles/quantavirt_pqc.dir/keystore/key_wrapping.c.o: /mnt/h/quantavirt-main/pqc/keystore/key_wrapping.c
 pqc/CMakeFiles/quantavirt_pqc.dir/keystore/key_wrapping.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_24) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/keystore/key_wrapping.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_28) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/keystore/key_wrapping.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/pqc && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT pqc/CMakeFiles/quantavirt_pqc.dir/keystore/key_wrapping.c.o -MF CMakeFiles/quantavirt_pqc.dir/keystore/key_wrapping.c.o.d -o CMakeFiles/quantavirt_pqc.dir/keystore/key_wrapping.c.o -c /mnt/h/quantavirt-main/pqc/keystore/key_wrapping.c
 
 pqc/CMakeFiles/quantavirt_pqc.dir/keystore/key_wrapping.c.i: cmake_force
@@ -408,7 +464,7 @@ pqc/CMakeFiles/quantavirt_pqc.dir/keystore/key_wrapping.c.s: cmake_force
 pqc/CMakeFiles/quantavirt_pqc.dir/keystore/keystore.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/flags.make
 pqc/CMakeFiles/quantavirt_pqc.dir/keystore/keystore.c.o: /mnt/h/quantavirt-main/pqc/keystore/keystore.c
 pqc/CMakeFiles/quantavirt_pqc.dir/keystore/keystore.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_25) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/keystore/keystore.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_29) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/keystore/keystore.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/pqc && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT pqc/CMakeFiles/quantavirt_pqc.dir/keystore/keystore.c.o -MF CMakeFiles/quantavirt_pqc.dir/keystore/keystore.c.o.d -o CMakeFiles/quantavirt_pqc.dir/keystore/keystore.c.o -c /mnt/h/quantavirt-main/pqc/keystore/keystore.c
 
 pqc/CMakeFiles/quantavirt_pqc.dir/keystore/keystore.c.i: cmake_force
@@ -422,7 +478,7 @@ pqc/CMakeFiles/quantavirt_pqc.dir/keystore/keystore.c.s: cmake_force
 pqc/CMakeFiles/quantavirt_pqc.dir/keystore/secure_memory.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/flags.make
 pqc/CMakeFiles/quantavirt_pqc.dir/keystore/secure_memory.c.o: /mnt/h/quantavirt-main/pqc/keystore/secure_memory.c
 pqc/CMakeFiles/quantavirt_pqc.dir/keystore/secure_memory.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_26) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/keystore/secure_memory.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_30) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/keystore/secure_memory.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/pqc && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT pqc/CMakeFiles/quantavirt_pqc.dir/keystore/secure_memory.c.o -MF CMakeFiles/quantavirt_pqc.dir/keystore/secure_memory.c.o.d -o CMakeFiles/quantavirt_pqc.dir/keystore/secure_memory.c.o -c /mnt/h/quantavirt-main/pqc/keystore/secure_memory.c
 
 pqc/CMakeFiles/quantavirt_pqc.dir/keystore/secure_memory.c.i: cmake_force
@@ -436,7 +492,7 @@ pqc/CMakeFiles/quantavirt_pqc.dir/keystore/secure_memory.c.s: cmake_force
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_core.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/flags.make
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_core.c.o: /mnt/h/quantavirt-main/pqc/quac100/quac100_core.c
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_core.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_27) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_core.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_31) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_core.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/pqc && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_core.c.o -MF CMakeFiles/quantavirt_pqc.dir/quac100/quac100_core.c.o.d -o CMakeFiles/quantavirt_pqc.dir/quac100/quac100_core.c.o -c /mnt/h/quantavirt-main/pqc/quac100/quac100_core.c
 
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_core.c.i: cmake_force
@@ -450,7 +506,7 @@ pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_core.c.s: cmake_force
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_diag.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/flags.make
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_diag.c.o: /mnt/h/quantavirt-main/pqc/quac100/quac100_diag.c
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_diag.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_28) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_diag.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_32) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_diag.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/pqc && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_diag.c.o -MF CMakeFiles/quantavirt_pqc.dir/quac100/quac100_diag.c.o.d -o CMakeFiles/quantavirt_pqc.dir/quac100/quac100_diag.c.o -c /mnt/h/quantavirt-main/pqc/quac100/quac100_diag.c
 
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_diag.c.i: cmake_force
@@ -464,7 +520,7 @@ pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_diag.c.s: cmake_force
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_dma.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/flags.make
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_dma.c.o: /mnt/h/quantavirt-main/pqc/quac100/quac100_dma.c
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_dma.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_29) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_dma.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_33) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_dma.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/pqc && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_dma.c.o -MF CMakeFiles/quantavirt_pqc.dir/quac100/quac100_dma.c.o.d -o CMakeFiles/quantavirt_pqc.dir/quac100/quac100_dma.c.o -c /mnt/h/quantavirt-main/pqc/quac100/quac100_dma.c
 
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_dma.c.i: cmake_force
@@ -478,7 +534,7 @@ pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_dma.c.s: cmake_force
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_fw.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/flags.make
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_fw.c.o: /mnt/h/quantavirt-main/pqc/quac100/quac100_fw.c
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_fw.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_30) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_fw.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_34) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_fw.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/pqc && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_fw.c.o -MF CMakeFiles/quantavirt_pqc.dir/quac100/quac100_fw.c.o.d -o CMakeFiles/quantavirt_pqc.dir/quac100/quac100_fw.c.o -c /mnt/h/quantavirt-main/pqc/quac100/quac100_fw.c
 
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_fw.c.i: cmake_force
@@ -492,7 +548,7 @@ pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_fw.c.s: cmake_force
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_irq.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/flags.make
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_irq.c.o: /mnt/h/quantavirt-main/pqc/quac100/quac100_irq.c
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_irq.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_31) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_irq.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_35) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_irq.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/pqc && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_irq.c.o -MF CMakeFiles/quantavirt_pqc.dir/quac100/quac100_irq.c.o.d -o CMakeFiles/quantavirt_pqc.dir/quac100/quac100_irq.c.o -c /mnt/h/quantavirt-main/pqc/quac100/quac100_irq.c
 
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_irq.c.i: cmake_force
@@ -506,7 +562,7 @@ pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_irq.c.s: cmake_force
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_mldsa.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/flags.make
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_mldsa.c.o: /mnt/h/quantavirt-main/pqc/quac100/quac100_mldsa.c
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_mldsa.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_32) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_mldsa.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_36) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_mldsa.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/pqc && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_mldsa.c.o -MF CMakeFiles/quantavirt_pqc.dir/quac100/quac100_mldsa.c.o.d -o CMakeFiles/quantavirt_pqc.dir/quac100/quac100_mldsa.c.o -c /mnt/h/quantavirt-main/pqc/quac100/quac100_mldsa.c
 
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_mldsa.c.i: cmake_force
@@ -520,7 +576,7 @@ pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_mldsa.c.s: cmake_force
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_mlkem.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/flags.make
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_mlkem.c.o: /mnt/h/quantavirt-main/pqc/quac100/quac100_mlkem.c
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_mlkem.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_33) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_mlkem.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_37) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_mlkem.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/pqc && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_mlkem.c.o -MF CMakeFiles/quantavirt_pqc.dir/quac100/quac100_mlkem.c.o.d -o CMakeFiles/quantavirt_pqc.dir/quac100/quac100_mlkem.c.o -c /mnt/h/quantavirt-main/pqc/quac100/quac100_mlkem.c
 
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_mlkem.c.i: cmake_force
@@ -534,7 +590,7 @@ pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_mlkem.c.s: cmake_force
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_mmio.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/flags.make
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_mmio.c.o: /mnt/h/quantavirt-main/pqc/quac100/quac100_mmio.c
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_mmio.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_34) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_mmio.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_38) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_mmio.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/pqc && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_mmio.c.o -MF CMakeFiles/quantavirt_pqc.dir/quac100/quac100_mmio.c.o.d -o CMakeFiles/quantavirt_pqc.dir/quac100/quac100_mmio.c.o -c /mnt/h/quantavirt-main/pqc/quac100/quac100_mmio.c
 
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_mmio.c.i: cmake_force
@@ -548,7 +604,7 @@ pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_mmio.c.s: cmake_force
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_ops.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/flags.make
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_ops.c.o: /mnt/h/quantavirt-main/pqc/quac100/quac100_ops.c
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_ops.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_35) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_ops.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_39) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_ops.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/pqc && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_ops.c.o -MF CMakeFiles/quantavirt_pqc.dir/quac100/quac100_ops.c.o.d -o CMakeFiles/quantavirt_pqc.dir/quac100/quac100_ops.c.o -c /mnt/h/quantavirt-main/pqc/quac100/quac100_ops.c
 
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_ops.c.i: cmake_force
@@ -562,7 +618,7 @@ pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_ops.c.s: cmake_force
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_pcie.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/flags.make
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_pcie.c.o: /mnt/h/quantavirt-main/pqc/quac100/quac100_pcie.c
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_pcie.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_36) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_pcie.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_40) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_pcie.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/pqc && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_pcie.c.o -MF CMakeFiles/quantavirt_pqc.dir/quac100/quac100_pcie.c.o.d -o CMakeFiles/quantavirt_pqc.dir/quac100/quac100_pcie.c.o -c /mnt/h/quantavirt-main/pqc/quac100/quac100_pcie.c
 
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_pcie.c.i: cmake_force
@@ -576,7 +632,7 @@ pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_pcie.c.s: cmake_force
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_pm.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/flags.make
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_pm.c.o: /mnt/h/quantavirt-main/pqc/quac100/quac100_pm.c
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_pm.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_37) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_pm.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_41) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_pm.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/pqc && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_pm.c.o -MF CMakeFiles/quantavirt_pqc.dir/quac100/quac100_pm.c.o.d -o CMakeFiles/quantavirt_pqc.dir/quac100/quac100_pm.c.o -c /mnt/h/quantavirt-main/pqc/quac100/quac100_pm.c
 
 pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_pm.c.i: cmake_force
@@ -590,7 +646,7 @@ pqc/CMakeFiles/quantavirt_pqc.dir/quac100/quac100_pm.c.s: cmake_force
 pqc/CMakeFiles/quantavirt_pqc.dir/rng/csprng.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/flags.make
 pqc/CMakeFiles/quantavirt_pqc.dir/rng/csprng.c.o: /mnt/h/quantavirt-main/pqc/rng/csprng.c
 pqc/CMakeFiles/quantavirt_pqc.dir/rng/csprng.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_38) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/rng/csprng.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_42) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/rng/csprng.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/pqc && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT pqc/CMakeFiles/quantavirt_pqc.dir/rng/csprng.c.o -MF CMakeFiles/quantavirt_pqc.dir/rng/csprng.c.o.d -o CMakeFiles/quantavirt_pqc.dir/rng/csprng.c.o -c /mnt/h/quantavirt-main/pqc/rng/csprng.c
 
 pqc/CMakeFiles/quantavirt_pqc.dir/rng/csprng.c.i: cmake_force
@@ -604,7 +660,7 @@ pqc/CMakeFiles/quantavirt_pqc.dir/rng/csprng.c.s: cmake_force
 pqc/CMakeFiles/quantavirt_pqc.dir/rng/entropy_pool.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/flags.make
 pqc/CMakeFiles/quantavirt_pqc.dir/rng/entropy_pool.c.o: /mnt/h/quantavirt-main/pqc/rng/entropy_pool.c
 pqc/CMakeFiles/quantavirt_pqc.dir/rng/entropy_pool.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_39) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/rng/entropy_pool.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_43) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/rng/entropy_pool.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/pqc && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT pqc/CMakeFiles/quantavirt_pqc.dir/rng/entropy_pool.c.o -MF CMakeFiles/quantavirt_pqc.dir/rng/entropy_pool.c.o.d -o CMakeFiles/quantavirt_pqc.dir/rng/entropy_pool.c.o -c /mnt/h/quantavirt-main/pqc/rng/entropy_pool.c
 
 pqc/CMakeFiles/quantavirt_pqc.dir/rng/entropy_pool.c.i: cmake_force
@@ -618,7 +674,7 @@ pqc/CMakeFiles/quantavirt_pqc.dir/rng/entropy_pool.c.s: cmake_force
 pqc/CMakeFiles/quantavirt_pqc.dir/rng/qrng.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/flags.make
 pqc/CMakeFiles/quantavirt_pqc.dir/rng/qrng.c.o: /mnt/h/quantavirt-main/pqc/rng/qrng.c
 pqc/CMakeFiles/quantavirt_pqc.dir/rng/qrng.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_40) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/rng/qrng.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_44) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/rng/qrng.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/pqc && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT pqc/CMakeFiles/quantavirt_pqc.dir/rng/qrng.c.o -MF CMakeFiles/quantavirt_pqc.dir/rng/qrng.c.o.d -o CMakeFiles/quantavirt_pqc.dir/rng/qrng.c.o -c /mnt/h/quantavirt-main/pqc/rng/qrng.c
 
 pqc/CMakeFiles/quantavirt_pqc.dir/rng/qrng.c.i: cmake_force
@@ -632,7 +688,7 @@ pqc/CMakeFiles/quantavirt_pqc.dir/rng/qrng.c.s: cmake_force
 pqc/CMakeFiles/quantavirt_pqc.dir/rng/rng_test.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/flags.make
 pqc/CMakeFiles/quantavirt_pqc.dir/rng/rng_test.c.o: /mnt/h/quantavirt-main/pqc/rng/rng_test.c
 pqc/CMakeFiles/quantavirt_pqc.dir/rng/rng_test.c.o: pqc/CMakeFiles/quantavirt_pqc.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_41) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/rng/rng_test.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_45) "Building C object pqc/CMakeFiles/quantavirt_pqc.dir/rng/rng_test.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/pqc && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT pqc/CMakeFiles/quantavirt_pqc.dir/rng/rng_test.c.o -MF CMakeFiles/quantavirt_pqc.dir/rng/rng_test.c.o.d -o CMakeFiles/quantavirt_pqc.dir/rng/rng_test.c.o -c /mnt/h/quantavirt-main/pqc/rng/rng_test.c
 
 pqc/CMakeFiles/quantavirt_pqc.dir/rng/rng_test.c.i: cmake_force
@@ -666,6 +722,10 @@ quantavirt_pqc_OBJECTS = \
 "CMakeFiles/quantavirt_pqc.dir/algorithms/slhdsa/hash.c.o" \
 "CMakeFiles/quantavirt_pqc.dir/algorithms/slhdsa/slhdsa.c.o" \
 "CMakeFiles/quantavirt_pqc.dir/algorithms/slhdsa/wots.c.o" \
+"CMakeFiles/quantavirt_pqc.dir/crypto/aes_gcm.c.o" \
+"CMakeFiles/quantavirt_pqc.dir/crypto/chacha20_poly1305.c.o" \
+"CMakeFiles/quantavirt_pqc.dir/crypto/kdf.c.o" \
+"CMakeFiles/quantavirt_pqc.dir/crypto/sha3.c.o" \
 "CMakeFiles/quantavirt_pqc.dir/keystore/key_derivation.c.o" \
 "CMakeFiles/quantavirt_pqc.dir/keystore/key_rotation.c.o" \
 "CMakeFiles/quantavirt_pqc.dir/keystore/key_wrapping.c.o" \
@@ -711,6 +771,10 @@ pqc/libquantavirt_pqc.a: pqc/CMakeFiles/quantavirt_pqc.dir/algorithms/slhdsa/for
 pqc/libquantavirt_pqc.a: pqc/CMakeFiles/quantavirt_pqc.dir/algorithms/slhdsa/hash.c.o
 pqc/libquantavirt_pqc.a: pqc/CMakeFiles/quantavirt_pqc.dir/algorithms/slhdsa/slhdsa.c.o
 pqc/libquantavirt_pqc.a: pqc/CMakeFiles/quantavirt_pqc.dir/algorithms/slhdsa/wots.c.o
+pqc/libquantavirt_pqc.a: pqc/CMakeFiles/quantavirt_pqc.dir/crypto/aes_gcm.c.o
+pqc/libquantavirt_pqc.a: pqc/CMakeFiles/quantavirt_pqc.dir/crypto/chacha20_poly1305.c.o
+pqc/libquantavirt_pqc.a: pqc/CMakeFiles/quantavirt_pqc.dir/crypto/kdf.c.o
+pqc/libquantavirt_pqc.a: pqc/CMakeFiles/quantavirt_pqc.dir/crypto/sha3.c.o
 pqc/libquantavirt_pqc.a: pqc/CMakeFiles/quantavirt_pqc.dir/keystore/key_derivation.c.o
 pqc/libquantavirt_pqc.a: pqc/CMakeFiles/quantavirt_pqc.dir/keystore/key_rotation.c.o
 pqc/libquantavirt_pqc.a: pqc/CMakeFiles/quantavirt_pqc.dir/keystore/key_wrapping.c.o
@@ -733,7 +797,7 @@ pqc/libquantavirt_pqc.a: pqc/CMakeFiles/quantavirt_pqc.dir/rng/qrng.c.o
 pqc/libquantavirt_pqc.a: pqc/CMakeFiles/quantavirt_pqc.dir/rng/rng_test.c.o
 pqc/libquantavirt_pqc.a: pqc/CMakeFiles/quantavirt_pqc.dir/build.make
 pqc/libquantavirt_pqc.a: pqc/CMakeFiles/quantavirt_pqc.dir/link.txt
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --bold --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_42) "Linking C static library libquantavirt_pqc.a"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --bold --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_46) "Linking C static library libquantavirt_pqc.a"
 	cd /mnt/h/quantavirt-main/build-kernel/pqc && $(CMAKE_COMMAND) -P CMakeFiles/quantavirt_pqc.dir/cmake_clean_target.cmake
 	cd /mnt/h/quantavirt-main/build-kernel/pqc && $(CMAKE_COMMAND) -E cmake_link_script CMakeFiles/quantavirt_pqc.dir/link.txt --verbose=$(VERBOSE)
 

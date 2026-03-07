@@ -92,13 +92,16 @@ void poly_tobytes(uint8_t buf[MLKEM_POLYBYTES], const poly_t *p)
     uint16_t t0, t1;
     
     for (i = 0; i < MLKEM_N / 2; i++) {
-        /* Ensure coefficients are in [0, q) */
+        /*
+         * Map coefficients to positive standard representatives [0, q).
+         * After NTT, coefficients may be negative (in range (-q, q)).
+         * Use uint16_t wrapping: adding q to a negative uint16_t wraps
+         * to the correct positive value.
+         */
         t0 = p->coeffs[2*i];
+        t0 += ((int16_t)t0 >> 15) & MLKEM_Q;
         t1 = p->coeffs[2*i + 1];
-        
-        /* Make sure they're positive */
-        t0 = (t0 + MLKEM_Q) % MLKEM_Q;
-        t1 = (t1 + MLKEM_Q) % MLKEM_Q;
+        t1 += ((int16_t)t1 >> 15) & MLKEM_Q;
         
         /* Pack two 12-bit values into 3 bytes */
         buf[3*i + 0] = (uint8_t)(t0 & 0xFF);
@@ -353,21 +356,23 @@ void poly_frommsg(poly_t *p, const uint8_t msg[MLKEM_SYMBYTES])
 void poly_tomsg(uint8_t msg[MLKEM_SYMBYTES], const poly_t *p)
 {
     int i, j;
-    uint16_t t;
-    
+    uint32_t t;
+
     for (i = 0; i < MLKEM_N / 8; i++) {
         msg[i] = 0;
         for (j = 0; j < 8; j++) {
             /*
              * Coefficient is either close to 0 or close to q/2.
              * We want to recover the original bit.
-             * 
+             *
              * compress_1(x) = round(2*x/q) mod 2
              * = floor((2*x + q/2) / q) mod 2
+             *
+             * Handle negative coefficients by adding q if negative.
              */
             t = p->coeffs[8*i + j];
-            t = ((t << 1) + MLKEM_Q / 2) / MLKEM_Q;
-            t &= 1;
+            t += ((int16_t)t >> 15) & MLKEM_Q;
+            t = (((t << 1) + MLKEM_Q / 2) / MLKEM_Q) & 1;
             msg[i] |= (uint8_t)(t << j);
         }
     }
@@ -530,15 +535,15 @@ void poly_cbd(poly_t *p, const uint8_t seed[MLKEM_SYMBYTES],
               uint8_t nonce, int eta)
 {
     uint8_t buf[MLKEM_SYMBYTES + 1];
-    uint8_t prf_out[3 * 64];  /* Max needed: eta=3 -> 3*256/8 = 96 bytes */
+    uint8_t prf_out[3 * MLKEM_N / 4];  /* Max: eta=3 -> 3*256/4 = 192 bytes */
     size_t outlen;
     
     /* PRF input: seed || nonce */
     memcpy(buf, seed, MLKEM_SYMBYTES);
     buf[MLKEM_SYMBYTES] = nonce;
     
-    /* Output length depends on eta */
-    outlen = (eta == 2) ? 64 : 96;
+    /* Output length: eta * N/4 bytes (FIPS 203 Section 4.3) */
+    outlen = (size_t)eta * MLKEM_N / 4;
     
     /* Generate PRF output using SHAKE256 */
     shake256(buf, MLKEM_SYMBYTES + 1, prf_out, outlen);

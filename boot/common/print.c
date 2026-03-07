@@ -89,27 +89,26 @@ static inline uint8_t inb(uint16_t port) {
  * Returns: 0 on success
  */
 int serial_init(uint16_t port, uint16_t baud_div) {
-    (void)port;     /* Currently using fixed COM1 */
     (void)baud_div; /* Currently using fixed 115200 baud */
-    
+
     /* Disable interrupts */
-    outb(SERIAL_COM1 + SERIAL_INT_ENABLE, 0x00);
+    outb(port + SERIAL_INT_ENABLE, 0x00);
 
     /* Enable DLAB (set baud rate divisor) */
-    outb(SERIAL_COM1 + SERIAL_LINE_CTRL, 0x80);
+    outb(port + SERIAL_LINE_CTRL, 0x80);
 
     /* Set divisor to 1 (115200 baud) */
-    outb(SERIAL_COM1 + SERIAL_DATA, 0x01);       /* Low byte */
-    outb(SERIAL_COM1 + SERIAL_INT_ENABLE, 0x00); /* High byte */
+    outb(port + SERIAL_DATA, 0x01);       /* Low byte */
+    outb(port + SERIAL_INT_ENABLE, 0x00); /* High byte */
 
     /* 8 bits, no parity, one stop bit */
-    outb(SERIAL_COM1 + SERIAL_LINE_CTRL, 0x03);
+    outb(port + SERIAL_LINE_CTRL, 0x03);
 
     /* Enable FIFO, clear them, 14-byte threshold */
-    outb(SERIAL_COM1 + SERIAL_FIFO_CTRL, 0xC7);
+    outb(port + SERIAL_FIFO_CTRL, 0xC7);
 
     /* Enable IRQs, RTS/DSR set */
-    outb(SERIAL_COM1 + SERIAL_MODEM_CTRL, 0x0B);
+    outb(port + SERIAL_MODEM_CTRL, 0x0B);
 
     serial_initialized = 1;
     return 0;
@@ -135,6 +134,31 @@ void serial_putc(char c) {
         ;
 
     outb(SERIAL_COM1 + SERIAL_DATA, c);
+}
+
+/**
+ * serial_putchar - Write a character to a specific serial port
+ */
+void serial_putchar(uint16_t port, char c) {
+    while (!(inb(port + SERIAL_LINE_STATUS) & 0x20))
+        ;  /* Wait for TX empty */
+    outb(port + SERIAL_DATA, c);
+}
+
+/**
+ * serial_is_rx_ready - Check if serial receive buffer has data
+ */
+bool serial_is_rx_ready(uint16_t port) {
+    return (inb(port + SERIAL_LINE_STATUS) & 0x01) != 0;
+}
+
+/**
+ * serial_getchar - Receive a byte from serial port (blocking)
+ */
+char serial_getchar(uint16_t port) {
+    while (!serial_is_rx_ready(port))
+        ;
+    return (char)inb(port + SERIAL_DATA);
 }
 
 /**

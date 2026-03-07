@@ -115,6 +115,15 @@ static void find_sig_module(multiboot2_tag_module_t *mod, void *user_data)
  * ===========================================================================
  */
 
+/* Kernel hash saved during verification for use by attestation */
+static uint8_t g_boot_kernel_hash[SHA3_512_DIGEST_SIZE];
+static int     g_boot_kernel_hash_valid = 0;
+
+const uint8_t *pqc_boot_get_kernel_hash(void)
+{
+    return g_boot_kernel_hash_valid ? g_boot_kernel_hash : NULL;
+}
+
 /**
  * pqc_verify_boot - Verify kernel signature with ML-DSA-65
  *
@@ -157,6 +166,10 @@ int pqc_verify_boot(multiboot2_info_t *info)
         sha3_update(&ctx, (const uint8_t *)__rodata_start, seg1_size);
         sha3_final(&ctx, hash);
     }
+
+    /* Save kernel hash for attestation */
+    memcpy(g_boot_kernel_hash, hash, SHA3_512_DIGEST_SIZE);
+    g_boot_kernel_hash_valid = 1;
 
     kprintf("[PQC]   SHA3-512: %02x%02x%02x%02x%02x%02x%02x%02x...\n",
             hash[0], hash[1], hash[2], hash[3],

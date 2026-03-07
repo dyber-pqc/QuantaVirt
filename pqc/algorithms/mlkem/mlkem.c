@@ -192,7 +192,9 @@ void mlkem_indcpa_keygen(uint8_t *pk, uint8_t *sk,
     polyvec_add(&t, &t, &e, k);
     polyvec_reduce(&t, k);
     
-    /* Pack keys */
+    /* Pack keys — reduce s to [0,q) before encoding (NTT coefficients
+     * can exceed 12-bit range after 7 butterfly levels of accumulation) */
+    polyvec_reduce(&s, k);
     pack_pk(pk, &t, rho, k);
     pack_sk(sk, &s, k);
     
@@ -236,29 +238,29 @@ void mlkem_indcpa_enc(uint8_t *ct, const uint8_t msg[MLKEM_SYMBYTES],
     poly_t e2, v, mp;
     int i;
     uint8_t nonce = 0;
-    
+
     /* Unpack public key */
     unpack_pk(&t, rho, pk, k);
-    
+
     /* Generate A^T from rho */
     mlkem_gen_matrix(at, rho, k, true);  /* transposed = true */
-    
+
     /* Sample r from CBD(eta1) */
     for (i = 0; i < k; i++) {
         poly_cbd(&r.vec[i], coins, nonce++, eta1);
     }
-    
+
     /* Sample e1 from CBD(eta2) */
     for (i = 0; i < k; i++) {
         poly_cbd(&e1.vec[i], coins, nonce++, eta2);
     }
-    
+
     /* Sample e2 from CBD(eta2) */
     poly_cbd(&e2, coins, nonce++, eta2);
-    
+
     /* Convert r to NTT domain */
     polyvec_ntt(&r, k);
-    
+
     /* u = A^T * r + e1 */
     for (i = 0; i < k; i++) {
         polyvec_basemul_acc_montgomery(&u.vec[i], &at[i], &r, k);
@@ -266,17 +268,17 @@ void mlkem_indcpa_enc(uint8_t *ct, const uint8_t msg[MLKEM_SYMBYTES],
     }
     polyvec_add(&u, &u, &e1, k);
     polyvec_reduce(&u, k);
-    
+
     /* v = t^T * r + e2 + encode(msg) */
     polyvec_ntt(&t, k);
     polyvec_basemul_acc_montgomery(&v, &t, &r, k);
     poly_invntt(&v);
-    
+
     poly_frommsg(&mp, msg);
     poly_add(&v, &v, &e2);
     poly_add(&v, &v, &mp);
     poly_reduce(&v);
-    
+
     /* Pack ciphertext */
     pack_ct(ct, &u, &v, k, du, dv);
     

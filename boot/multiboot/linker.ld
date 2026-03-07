@@ -130,7 +130,7 @@ SECTIONS
     .boot_stack ALIGN(4K) (NOLOAD) :
     {
         __stack_bottom = .;
-        . += 16K;   /* 16KB boot stack */
+        . += 256K;  /* 256KB boot stack — ML-DSA-65 sign needs ~150KB */
         __stack_top = .;
     }
     

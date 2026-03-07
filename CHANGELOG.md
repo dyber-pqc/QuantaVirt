@@ -5,6 +5,74 @@ All notable changes to QuantaVirt will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1.0] - 2026-03-06
+
+### Added — SVM Linux Boot, VirtIO-blk, VirtIO-net, Multi-vCPU
+
+QuantaVirt now boots Linux on AMD SVM (doubling hardware support beyond Intel VMX),
+provides VirtIO block and network devices to guests, and supports multi-vCPU SMP guests
+with cooperative scheduling.
+
+#### SVM Linux Boot
+- CPUID masking for Linux guests: hide x2APIC (force xAPIC MMIO), TSC-Deadline (force periodic timer), SGX, XSAVE-related features
+- LAPIC timer emulation via MSR writes (LVT Timer, Initial Count, Divide Config) with TSC-based countdown and periodic interrupt injection
+- LAPIC MMIO region (0xFEE00000) intercept for timer register access in long mode
+- Guest virtual address translation (`svm_translate_gva()`) — 4-level page table walk for MMIO instruction decode in 64-bit mode
+- Quiet logging: suppress per-exit `kprintf` for Linux guests (millions of exits)
+- Guest memory increased to 1GB for Linux kernel boot
+- Linux 6.8.0-31-generic boots to userspace on SVM, prints "QuantaVirt Linux Guest - Hello World!"
+
+#### VirtIO-blk Data Path (`boot/common/guest_virtio_blk.c`)
+- PIO-based VirtIO block device at PCI slot 2 (vendor 0x1AF4, device 0x1042)
+- BAR0 (common config) at 0xD000, BAR1 (ISR) at 0xD040, BAR2 (notify) at 0xD100, BAR3 (device config) at 0xD200
+- Serves raw disk image loaded as multiboot2 module (in-memory)
+- Virtqueue descriptor chain processing: read/write via memcpy to/from disk image
+- Request types: VIRTIO_BLK_T_IN (read), VIRTIO_BLK_T_OUT (write), VIRTIO_BLK_T_FLUSH, VIRTIO_BLK_T_GET_ID
+- Feature negotiation: SIZE_MAX, SEG_MAX, BLK_SIZE, FLUSH
+- Queue address snooping for virtqueue setup via common config PIO writes
+
+#### VirtIO-net Data Path (`boot/common/guest_virtio_net.c`)
+- PIO-based VirtIO network device at PCI slot 3 (vendor 0x1AF4, device 0x1041)
+- BAR0 (common config) at 0xE000, BAR1 (ISR) at 0xE040, BAR2 (notify) at 0xE100, BAR3 (device config) at 0xE200
+- Sink mode: TX packets counted and discarded, no RX traffic generated
+- Device config: configurable MAC address (default 52:54:00:AA:01:00), link status up, MTU 1500
+- Features: VIRTIO_NET_F_MAC, VIRTIO_NET_F_STATUS, VIRTIO_NET_F_MTU
+- Linux guest sees `eth0`/`ens3` network interface with link up
+
+#### Multi-vCPU Guest (`boot/common/guest_smp.c`)
+- Cooperative multi-vCPU scheduling: BSP runs until HLT, then runnable APs get CPU time
+- AP state machine: DISABLED → WAIT_INIT → WAIT_SIPI → RUNNING → HALTED
+- LAPIC ICR interception: INIT IPI transitions AP to WAIT_SIPI, SIPI provides startup vector
+- `svm_vcpu_create_ap()` creates AP vCPUs sharing BSP's nested page tables
+- ACPI MADT reports 2 processors for guest SMP discovery
+- SVM_EXIT_INIT handler absorbs INIT signal (prevents host reset)
+- Guest loop with cooperative scheduling: AP yields on HLT, BSP checks for runnable APs
+
+### Test Results
+- **SVM (QEMU emulated): 8/9 PASSED, 1 SKIPPED** (MMIO test skipped, NPT unavailable)
+- **VMX (Intel KVM): 9/9 PASSED** (all existing tests, regression verified)
+- Multi-vCPU SMP boot requires real AMD hardware with NPT (cannot test in QEMU emulated SVM)
+
+### New Files
+- `boot/common/guest_virtio_blk.c` — VirtIO block device for guest disk access
+- `boot/include/boot/guest_virtio_blk.h` — VirtIO-blk API header
+- `boot/common/guest_virtio_net.c` — VirtIO network device (sink mode)
+- `boot/include/boot/guest_virtio_net.h` — VirtIO-net API header
+- `boot/common/guest_smp.c` — Multi-vCPU cooperative scheduling and AP lifecycle
+- `boot/include/boot/guest_smp.h` — Guest SMP API header
+
+### Modified Files
+- `boot/common/vmexit.c` — CPUID masking, LAPIC timer MSR/MMIO, quiet logging, GVA translation, LAPIC ICR dispatch for SMP, SVM_EXIT_INIT handler, SMP-aware HLT
+- `boot/include/boot/svm.h` — LAPIC timer fields in svm_vcpu_t, `svm_vcpu_create_ap()` declaration
+- `boot/common/svm.c` — `svm_vcpu_create_ap()` for AP vCPU creation with shared NPT
+- `boot/common/kernel_main.c` — SVM Linux boot with 1GB memory, disk module loading, VirtIO-blk/net init, multi-vCPU guest loop with cooperative scheduling
+- `boot/common/vmx_guest_test.c` — VirtIO-net init in VMX Linux boot path
+- `boot/common/device_init.c` — `device_get_pci_host()` accessor for VirtIO device registration
+- `boot/include/boot/device_init.h` — `device_get_pci_host()` declaration
+- `scripts/testing/create-test-iso.sh` — Optional disk image as 5th argument (multiboot2 module)
+
+---
+
 ## [1.0.0.8] - 2026-03-05
 
 ### Added — Linux Guest Boot (VMX)

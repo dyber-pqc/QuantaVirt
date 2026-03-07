@@ -2002,7 +2002,7 @@ int vmx_run_linux_guest(void *info)
     typedef struct {
         uint8_t *start; uint32_t size; char cmdline[256];
     } saved_mod_t;
-    saved_mod_t saved_mods[3];
+    saved_mod_t saved_mods[4];
     memset(&saved_mods, 0, sizeof(saved_mods));
     int mod_count = 0;
 
@@ -2019,15 +2019,15 @@ int vmx_run_linux_guest(void *info)
         uint8_t *end = (uint8_t *)info + total_size;
 
         /* Pass 1: discover module sizes and source addresses */
-        uint8_t *mod_src[3] = {NULL, NULL, NULL};
-        uint32_t mod_sz[3] = {0, 0, 0};
+        uint8_t *mod_src[4] = {NULL, NULL, NULL, NULL};
+        uint32_t mod_sz[4] = {0, 0, 0, 0};
         uint8_t *scan = base;
 
         while (scan < end) {
             mb2_tag_t *tag = (mb2_tag_t *)scan;
             if (tag->type == 0 || tag->size < 8) break;
 
-            if (tag->type == 3 && mod_count < 3) {  /* MODULE tag */
+            if (tag->type == 3 && mod_count < 4) {  /* MODULE tag */
                 mb2_mod_t *mod = (mb2_mod_t *)scan;
                 mod_src[mod_count] = (uint8_t *)(uintptr_t)mod->mod_start;
                 mod_sz[mod_count] = mod->mod_end - mod->mod_start;
@@ -2049,7 +2049,7 @@ int vmx_run_linux_guest(void *info)
          * overlap bugs from separate page_alloc_contiguous calls */
         if (mod_count > 0) {
             uint64_t total_bytes = 0;
-            uint64_t mod_offset[3] = {0, 0, 0};
+            uint64_t mod_offset[4] = {0, 0, 0, 0};
             for (int m = 0; m < mod_count; m++) {
                 mod_offset[m] = total_bytes;
                 /* Page-align each module within the combined buffer */
@@ -2406,6 +2406,17 @@ int vmx_run_linux_guest(void *info)
     linux_boot_params_t *bp = (linux_boot_params_t *)
         ((uint8_t *)guest_mem + LINUX_BOOT_PARAMS_ADDR);
     bp->acpi_rsdp_addr = rsdp_addr;
+
+    /* Initialize VirtIO-blk if disk image module present (module 3, cmdline "disk") */
+    extern int guest_virtio_blk_init(void *disk_data, size_t disk_size);
+    if (mod_count >= 4 && saved_mods[3].size > 0) {
+        kprintf("[LINUX] Disk image module: %u bytes\n", saved_mods[3].size);
+        guest_virtio_blk_init(saved_mods[3].start, saved_mods[3].size);
+    }
+
+    /* Initialize VirtIO-net (sink mode) for Linux guest networking */
+    extern int guest_virtio_net_init(const uint8_t *mac);
+    guest_virtio_net_init(NULL);
 
     /* Create and configure vCPU */
     vmx_vcpu_t *vcpu = vmx_vcpu_create();

@@ -634,6 +634,102 @@ algorithms/slhdsa/wots.c.s:
 	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f pqc/CMakeFiles/quantavirt_pqc.dir/build.make pqc/CMakeFiles/quantavirt_pqc.dir/algorithms/slhdsa/wots.c.s
 .PHONY : algorithms/slhdsa/wots.c.s
 
+crypto/aes_gcm.o: crypto/aes_gcm.c.o
+.PHONY : crypto/aes_gcm.o
+
+# target to build an object file
+crypto/aes_gcm.c.o:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f pqc/CMakeFiles/quantavirt_pqc.dir/build.make pqc/CMakeFiles/quantavirt_pqc.dir/crypto/aes_gcm.c.o
+.PHONY : crypto/aes_gcm.c.o
+
+crypto/aes_gcm.i: crypto/aes_gcm.c.i
+.PHONY : crypto/aes_gcm.i
+
+# target to preprocess a source file
+crypto/aes_gcm.c.i:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f pqc/CMakeFiles/quantavirt_pqc.dir/build.make pqc/CMakeFiles/quantavirt_pqc.dir/crypto/aes_gcm.c.i
+.PHONY : crypto/aes_gcm.c.i
+
+crypto/aes_gcm.s: crypto/aes_gcm.c.s
+.PHONY : crypto/aes_gcm.s
+
+# target to generate assembly for a file
+crypto/aes_gcm.c.s:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f pqc/CMakeFiles/quantavirt_pqc.dir/build.make pqc/CMakeFiles/quantavirt_pqc.dir/crypto/aes_gcm.c.s
+.PHONY : crypto/aes_gcm.c.s
+
+crypto/chacha20_poly1305.o: crypto/chacha20_poly1305.c.o
+.PHONY : crypto/chacha20_poly1305.o
+
+# target to build an object file
+crypto/chacha20_poly1305.c.o:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f pqc/CMakeFiles/quantavirt_pqc.dir/build.make pqc/CMakeFiles/quantavirt_pqc.dir/crypto/chacha20_poly1305.c.o
+.PHONY : crypto/chacha20_poly1305.c.o
+
+crypto/chacha20_poly1305.i: crypto/chacha20_poly1305.c.i
+.PHONY : crypto/chacha20_poly1305.i
+
+# target to preprocess a source file
+crypto/chacha20_poly1305.c.i:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f pqc/CMakeFiles/quantavirt_pqc.dir/build.make pqc/CMakeFiles/quantavirt_pqc.dir/crypto/chacha20_poly1305.c.i
+.PHONY : crypto/chacha20_poly1305.c.i
+
+crypto/chacha20_poly1305.s: crypto/chacha20_poly1305.c.s
+.PHONY : crypto/chacha20_poly1305.s
+
+# target to generate assembly for a file
+crypto/chacha20_poly1305.c.s:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f pqc/CMakeFiles/quantavirt_pqc.dir/build.make pqc/CMakeFiles/quantavirt_pqc.dir/crypto/chacha20_poly1305.c.s
+.PHONY : crypto/chacha20_poly1305.c.s
+
+crypto/kdf.o: crypto/kdf.c.o
+.PHONY : crypto/kdf.o
+
+# target to build an object file
+crypto/kdf.c.o:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f pqc/CMakeFiles/quantavirt_pqc.dir/build.make pqc/CMakeFiles/quantavirt_pqc.dir/crypto/kdf.c.o
+.PHONY : crypto/kdf.c.o
+
+crypto/kdf.i: crypto/kdf.c.i
+.PHONY : crypto/kdf.i
+
+# target to preprocess a source file
+crypto/kdf.c.i:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f pqc/CMakeFiles/quantavirt_pqc.dir/build.make pqc/CMakeFiles/quantavirt_pqc.dir/crypto/kdf.c.i
+.PHONY : crypto/kdf.c.i
+
+crypto/kdf.s: crypto/kdf.c.s
+.PHONY : crypto/kdf.s
+
+# target to generate assembly for a file
+crypto/kdf.c.s:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f pqc/CMakeFiles/quantavirt_pqc.dir/build.make pqc/CMakeFiles/quantavirt_pqc.dir/crypto/kdf.c.s
+.PHONY : crypto/kdf.c.s
+
+crypto/sha3.o: crypto/sha3.c.o
+.PHONY : crypto/sha3.o
+
+# target to build an object file
+crypto/sha3.c.o:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f pqc/CMakeFiles/quantavirt_pqc.dir/build.make pqc/CMakeFiles/quantavirt_pqc.dir/crypto/sha3.c.o
+.PHONY : crypto/sha3.c.o
+
+crypto/sha3.i: crypto/sha3.c.i
+.PHONY : crypto/sha3.i
+
+# target to preprocess a source file
+crypto/sha3.c.i:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f pqc/CMakeFiles/quantavirt_pqc.dir/build.make pqc/CMakeFiles/quantavirt_pqc.dir/crypto/sha3.c.i
+.PHONY : crypto/sha3.c.i
+
+crypto/sha3.s: crypto/sha3.c.s
+.PHONY : crypto/sha3.s
+
+# target to generate assembly for a file
+crypto/sha3.c.s:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f pqc/CMakeFiles/quantavirt_pqc.dir/build.make pqc/CMakeFiles/quantavirt_pqc.dir/crypto/sha3.c.s
+.PHONY : crypto/sha3.c.s
+
 keystore/key_derivation.o: keystore/key_derivation.c.o
 .PHONY : keystore/key_derivation.o
 
@@ -1186,6 +1282,18 @@ help:
 	@echo "... algorithms/slhdsa/wots.o"
 	@echo "... algorithms/slhdsa/wots.i"
 	@echo "... algorithms/slhdsa/wots.s"
+	@echo "... crypto/aes_gcm.o"
+	@echo "... crypto/aes_gcm.i"
+	@echo "... crypto/aes_gcm.s"
+	@echo "... crypto/chacha20_poly1305.o"
+	@echo "... crypto/chacha20_poly1305.i"
+	@echo "... crypto/chacha20_poly1305.s"
+	@echo "... crypto/kdf.o"
+	@echo "... crypto/kdf.i"
+	@echo "... crypto/kdf.s"
+	@echo "... crypto/sha3.o"
+	@echo "... crypto/sha3.i"
+	@echo "... crypto/sha3.s"
 	@echo "... keystore/key_derivation.o"
 	@echo "... keystore/key_derivation.i"
 	@echo "... keystore/key_derivation.s"

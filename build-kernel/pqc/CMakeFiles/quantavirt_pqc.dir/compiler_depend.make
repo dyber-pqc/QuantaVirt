@@ -188,6 +188,38 @@ pqc/CMakeFiles/quantavirt_pqc.dir/algorithms/slhdsa/wots.c.o: /mnt/h/quantavirt-
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h \
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
 
+pqc/CMakeFiles/quantavirt_pqc.dir/crypto/aes_gcm.c.o: /mnt/h/quantavirt-main/pqc/crypto/aes_gcm.c \
+  /mnt/h/quantavirt-main/boot/include/boot/string.h \
+  /mnt/h/quantavirt-main/boot/include/boot/types.h \
+  /mnt/h/quantavirt-main/pqc/crypto/sha3.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
+
+pqc/CMakeFiles/quantavirt_pqc.dir/crypto/chacha20_poly1305.c.o: /mnt/h/quantavirt-main/pqc/crypto/chacha20_poly1305.c \
+  /mnt/h/quantavirt-main/boot/include/boot/string.h \
+  /mnt/h/quantavirt-main/boot/include/boot/types.h \
+  /mnt/h/quantavirt-main/pqc/crypto/sha3.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
+
+pqc/CMakeFiles/quantavirt_pqc.dir/crypto/kdf.c.o: /mnt/h/quantavirt-main/pqc/crypto/kdf.c \
+  /mnt/h/quantavirt-main/boot/include/boot/string.h \
+  /mnt/h/quantavirt-main/boot/include/boot/types.h \
+  /mnt/h/quantavirt-main/pqc/crypto/sha3.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
+
+pqc/CMakeFiles/quantavirt_pqc.dir/crypto/sha3.c.o: /mnt/h/quantavirt-main/pqc/crypto/sha3.c \
+  /mnt/h/quantavirt-main/boot/include/boot/string.h \
+  /mnt/h/quantavirt-main/boot/include/boot/types.h \
+  /mnt/h/quantavirt-main/pqc/crypto/sha3.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
+
 pqc/CMakeFiles/quantavirt_pqc.dir/keystore/key_derivation.c.o: /mnt/h/quantavirt-main/pqc/keystore/key_derivation.c \
   /mnt/h/quantavirt-main/boot/include/boot/types.h \
   /mnt/h/quantavirt-main/pqc/crypto/sha3.h \
@@ -1151,8 +1183,6 @@ pqc/CMakeFiles/quantavirt_pqc.dir/rng/rng_test.c.o: /mnt/h/quantavirt-main/pqc/r
 
 /mnt/h/quantavirt-main/pqc/quac100/quac100_irq.c:
 
-/mnt/h/quantavirt-main/pqc/quac100/quac100_fw.c:
-
 /mnt/h/quantavirt-main/pqc/quac100/quac100_dma.c:
 
 /mnt/h/quantavirt-main/pqc/quac100/quac100_diag.c:
@@ -1167,15 +1197,13 @@ pqc/CMakeFiles/quantavirt_pqc.dir/rng/rng_test.c.o: /mnt/h/quantavirt-main/pqc/r
 
 /usr/include/x86_64-linux-gnu/bits/posix_opt.h:
 
-/usr/include/x86_64-linux-gnu/bits/pthreadtypes.h:
+/usr/include/x86_64-linux-gnu/bits/getopt_posix.h:
 
-/usr/include/x86_64-linux-gnu/bits/stdio2.h:
+/usr/include/x86_64-linux-gnu/bits/getopt_core.h:
 
-/usr/include/x86_64-linux-gnu/bits/mman.h:
+/usr/include/x86_64-linux-gnu/bits/errno.h:
 
-/usr/include/x86_64-linux-gnu/bits/pthreadtypes-arch.h:
-
-/usr/include/x86_64-linux-gnu/bits/libc-header-start.h:
+/usr/include/x86_64-linux-gnu/bits/environments.h:
 
 /usr/include/x86_64-linux-gnu/bits/atomic_wide_counter.h:
 
@@ -1183,15 +1211,15 @@ pqc/CMakeFiles/quantavirt_pqc.dir/rng/rng_test.c.o: /mnt/h/quantavirt-main/pqc/r
 
 /mnt/h/quantavirt-main/pqc/keystore/key_derivation.c:
 
-/usr/include/stdlib.h:
+/mnt/h/quantavirt-main/pqc/crypto/chacha20_poly1305.c:
 
 /usr/include/stdio.h:
 
 /usr/include/x86_64-linux-gnu/bits/types/__locale_t.h:
 
-/usr/include/x86_64-linux-gnu/bits/getopt_posix.h:
-
 /usr/include/x86_64-linux-gnu/bits/stdlib-bsearch.h:
+
+/usr/include/stdlib.h:
 
 /usr/include/x86_64-linux-gnu/bits/unistd_ext.h:
 
@@ -1243,21 +1271,15 @@ pqc/CMakeFiles/quantavirt_pqc.dir/rng/rng_test.c.o: /mnt/h/quantavirt-main/pqc/r
 
 /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h:
 
-/usr/include/x86_64-linux-gnu/bits/types/time_t.h:
-
-/mnt/h/quantavirt-main/pqc/algorithms/slhdsa/slhdsa.c:
-
 /mnt/h/quantavirt-main/pqc/algorithms/mlkem/mlkem_1024.c:
-
-/usr/include/x86_64-linux-gnu/bits/long-double.h:
-
-/usr/include/x86_64-linux-gnu/bits/byteswap.h:
-
-/usr/include/x86_64-linux-gnu/bits/types/__sigset_t.h:
 
 /mnt/h/quantavirt-main/pqc/include/pqc/mlkem.h:
 
 /usr/include/x86_64-linux-gnu/bits/endianness.h:
+
+/mnt/h/quantavirt-main/pqc/crypto/kdf.c:
+
+/usr/include/x86_64-linux-gnu/bits/string_fortified.h:
 
 /usr/include/x86_64-linux-gnu/bits/types/__mbstate_t.h:
 
@@ -1265,13 +1287,35 @@ pqc/CMakeFiles/quantavirt_pqc.dir/rng/rng_test.c.o: /mnt/h/quantavirt-main/pqc/r
 
 /mnt/h/quantavirt-main/pqc/algorithms/mldsa/sign.c:
 
+/usr/include/x86_64-linux-gnu/bits/byteswap.h:
+
+/usr/include/x86_64-linux-gnu/bits/long-double.h:
+
+/usr/include/x86_64-linux-gnu/bits/types/__sigset_t.h:
+
 /mnt/h/quantavirt-main/pqc/algorithms/hybrid/hybrid_kem.c:
+
+/mnt/h/quantavirt-main/pqc/algorithms/mlkem/mlkem.h:
+
+/usr/include/x86_64-linux-gnu/bits/types/cookie_io_functions_t.h:
+
+/mnt/h/quantavirt-main/pqc/algorithms/mldsa/mldsa.c:
 
 /mnt/h/quantavirt-main/pqc/algorithms/mlkem/ntt.c:
 
 /usr/include/x86_64-linux-gnu/bits/typesizes.h:
 
 /usr/include/x86_64-linux-gnu/bits/floatn-common.h:
+
+/mnt/h/quantavirt-main/pqc/quac100/quac100_fw.c:
+
+/mnt/h/quantavirt-main/pqc/crypto/aes_gcm.c:
+
+/usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h:
+
+/mnt/h/quantavirt-main/hypervisor/include/quantavirt/mm.h:
+
+/usr/include/x86_64-linux-gnu/bits/strings_fortified.h:
 
 /mnt/h/quantavirt-main/pqc/algorithms/hybrid/hybrid_sign.c:
 
@@ -1293,17 +1337,27 @@ pqc/CMakeFiles/quantavirt_pqc.dir/rng/rng_test.c.o: /mnt/h/quantavirt-main/pqc/r
 
 /usr/include/errno.h:
 
-/usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h:
-
-/mnt/h/quantavirt-main/hypervisor/include/quantavirt/mm.h:
-
-/usr/include/x86_64-linux-gnu/bits/strings_fortified.h:
-
 /mnt/h/quantavirt-main/hypervisor/include/quantavirt/log.h:
 
 /mnt/h/quantavirt-main/pqc/algorithms/mlkem/mlkem_768.c:
 
+/mnt/h/quantavirt-main/pqc/crypto/sha3.c:
+
 /usr/include/asm-generic/errno.h:
+
+/usr/include/x86_64-linux-gnu/bits/libc-header-start.h:
+
+/usr/include/x86_64-linux-gnu/bits/mman.h:
+
+/usr/include/x86_64-linux-gnu/bits/pthreadtypes-arch.h:
+
+/mnt/h/quantavirt-main/pqc/algorithms/slhdsa/slhdsa.c:
+
+/usr/include/x86_64-linux-gnu/bits/types/time_t.h:
+
+/usr/include/x86_64-linux-gnu/bits/pthreadtypes.h:
+
+/usr/include/x86_64-linux-gnu/bits/stdio2.h:
 
 /usr/include/x86_64-linux-gnu/bits/select-decl.h:
 
@@ -1326,16 +1380,6 @@ pqc/CMakeFiles/quantavirt_pqc.dir/rng/rng_test.c.o: /mnt/h/quantavirt-main/pqc/r
 /usr/include/x86_64-linux-gnu/bits/stdlib.h:
 
 /usr/include/x86_64-linux-gnu/gnu/stubs-64.h:
-
-/usr/include/x86_64-linux-gnu/bits/string_fortified.h:
-
-/mnt/h/quantavirt-main/pqc/algorithms/mlkem/mlkem.h:
-
-/mnt/h/quantavirt-main/pqc/algorithms/mldsa/mldsa.c:
-
-/usr/include/x86_64-linux-gnu/bits/types/cookie_io_functions_t.h:
-
-/usr/include/x86_64-linux-gnu/bits/errno.h:
 
 /usr/include/x86_64-linux-gnu/bits/struct_mutex.h:
 
@@ -1360,8 +1404,6 @@ pqc/CMakeFiles/quantavirt_pqc.dir/rng/rng_test.c.o: /mnt/h/quantavirt-main/pqc/r
 /usr/include/x86_64-linux-gnu/bits/types/sigset_t.h:
 
 /usr/include/x86_64-linux-gnu/bits/timesize.h:
-
-/usr/include/x86_64-linux-gnu/bits/getopt_core.h:
 
 /mnt/h/quantavirt-main/pqc/algorithms/mlkem/mlkem_512.c:
 
@@ -1400,8 +1442,6 @@ pqc/CMakeFiles/quantavirt_pqc.dir/rng/rng_test.c.o: /mnt/h/quantavirt-main/pqc/r
 /usr/include/x86_64-linux-gnu/bits/endian.h:
 
 /usr/include/x86_64-linux-gnu/gnu/stubs.h:
-
-/usr/include/x86_64-linux-gnu/bits/environments.h:
 
 /usr/include/x86_64-linux-gnu/bits/types/clock_t.h:
 
