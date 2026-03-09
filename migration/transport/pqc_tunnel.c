@@ -29,120 +29,17 @@
 #include <pqc/crypto.h>
 #include <pqc/mlkem.h>
 
+#include "pqc_tunnel.h"
+
 /* ===========================================================================
- * Constants
+ * Internal Constants (not in public header)
  * ===========================================================================
  */
 
-#define PQC_TUNNEL_KEY_SIZE             32      /* AES-256 key */
-#define PQC_TUNNEL_IV_SIZE              12      /* GCM nonce */
-#define PQC_TUNNEL_TAG_SIZE             16      /* GCM tag */
-#define PQC_TUNNEL_MAX_FRAME_SIZE       (4 * 1024 * 1024)  /* 4 MB max */
-#define PQC_TUNNEL_REKEY_INTERVAL       (256ULL * 1024 * 1024) /* Every 256 MB */
-#define PQC_TUNNEL_REKEY_FRAMES         (1 << 20)  /* Or every 1M frames */
-#define PQC_TUNNEL_MAGIC                0x50514354  /* "PQCT" */
-#define PQC_TUNNEL_VERSION              1
+#define PQC_TUNNEL_REKEY_INTERVAL       (256ULL * 1024 * 1024)
+#define PQC_TUNNEL_REKEY_FRAMES         (1 << 20)
 #define PQC_TUNNEL_HKDF_LABEL           "quantavirt-pqc-tunnel-v1"
 #define PQC_TUNNEL_REKEY_LABEL          "quantavirt-pqc-tunnel-rekey-v1"
-
-/* ===========================================================================
- * Data Structures
- * ===========================================================================
- */
-
-/**
- * Tunnel frame header (prepended to every encrypted message)
- */
-typedef struct {
-    uint32_t    magic;
-    uint16_t    version;
-    uint16_t    flags;
-    uint32_t    key_epoch;          /* Key generation for this frame */
-    uint64_t    sequence;           /* Monotonic sequence number */
-    uint32_t    payload_len;        /* Original plaintext length */
-    uint8_t     iv[PQC_TUNNEL_IV_SIZE];
-    uint8_t     tag[PQC_TUNNEL_TAG_SIZE];
-} __attribute__((packed)) pqc_tunnel_frame_hdr_t;
-
-/**
- * Tunnel frame flags
- */
-typedef enum {
-    PQC_TUNNEL_FLAG_ENCRYPTED   = (1 << 0),
-    PQC_TUNNEL_FLAG_REKEY       = (1 << 1),     /* Rekey notification */
-    PQC_TUNNEL_FLAG_KEEPALIVE   = (1 << 2)
-} pqc_tunnel_flags_t;
-
-/**
- * Tunnel key state
- */
-typedef struct {
-    uint8_t     send_key[PQC_TUNNEL_KEY_SIZE];
-    uint8_t     recv_key[PQC_TUNNEL_KEY_SIZE];
-    uint64_t    send_seq;           /* Next send sequence number */
-    uint64_t    recv_seq;           /* Expected next recv sequence */
-    uint32_t    epoch;              /* Key generation counter */
-    uint64_t    bytes_encrypted;    /* Bytes encrypted with this key */
-    uint64_t    frames_encrypted;   /* Frames encrypted with this key */
-} pqc_tunnel_key_state_t;
-
-/**
- * Tunnel statistics
- */
-typedef struct {
-    uint64_t    frames_sent;
-    uint64_t    frames_received;
-    uint64_t    bytes_plaintext_sent;
-    uint64_t    bytes_plaintext_received;
-    uint64_t    bytes_ciphertext_sent;
-    uint64_t    bytes_ciphertext_received;
-    uint64_t    rekeys_performed;
-    uint64_t    integrity_failures;
-    uint64_t    sequence_errors;
-    uint64_t    errors;
-} pqc_tunnel_stats_t;
-
-/**
- * Underlying transport vtable
- */
-typedef struct {
-    int  (*send)(void *ctx, const void *buf, size_t len);
-    int  (*recv)(void *ctx, void *buf, size_t len);
-    void (*close)(void *ctx);
-    void *ctx;
-} pqc_tunnel_transport_t;
-
-/**
- * PQC tunnel context
- */
-typedef struct {
-    /* ML-KEM state for key establishment */
-    mlkem_variant_t         mlkem_variant;
-    uint8_t                 mlkem_pk[MLKEM_MAX_PUBLIC_KEY_SIZE];
-    uint8_t                 mlkem_sk[MLKEM_MAX_SECRET_KEY_SIZE];
-    uint32_t                mlkem_pk_size;
-    uint32_t                mlkem_sk_size;
-    uint8_t                 shared_secret[MLKEM_SHARED_SECRET_SIZE];
-
-    /* Key state */
-    pqc_tunnel_key_state_t  keys;
-
-    /* Underlying transport */
-    pqc_tunnel_transport_t  transport;
-
-    /* Encryption/decryption buffers */
-    uint8_t                 *send_buf;
-    uint8_t                 *recv_buf;
-    uint32_t                buf_size;
-
-    /* State */
-    bool                    is_initiator;
-    bool                    established;
-    bool                    initialized;
-
-    /* Statistics */
-    pqc_tunnel_stats_t      stats;
-} pqc_tunnel_ctx_t;
 
 /* ===========================================================================
  * Forward Declarations

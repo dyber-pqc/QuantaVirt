@@ -677,3 +677,165 @@ fn demo_vm_info(name: &str) -> VmInfo {
         }],
     }
 }
+
+// ---------------------------------------------------------------------------
+// Unit tests
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // -- parse_memory_size tests --
+
+    #[test]
+    fn parse_memory_gigabytes_upper() {
+        assert_eq!(parse_memory_size("2G").unwrap(), 2048);
+    }
+
+    #[test]
+    fn parse_memory_gigabytes_lower() {
+        assert_eq!(parse_memory_size("4g").unwrap(), 4096);
+    }
+
+    #[test]
+    fn parse_memory_gigabytes_suffix() {
+        assert_eq!(parse_memory_size("1GB").unwrap(), 1024);
+    }
+
+    #[test]
+    fn parse_memory_gigabytes_suffix_lower() {
+        assert_eq!(parse_memory_size("8gb").unwrap(), 8192);
+    }
+
+    #[test]
+    fn parse_memory_megabytes_upper() {
+        assert_eq!(parse_memory_size("512M").unwrap(), 512);
+    }
+
+    #[test]
+    fn parse_memory_megabytes_lower() {
+        assert_eq!(parse_memory_size("1024m").unwrap(), 1024);
+    }
+
+    #[test]
+    fn parse_memory_megabytes_suffix() {
+        assert_eq!(parse_memory_size("256MB").unwrap(), 256);
+    }
+
+    #[test]
+    fn parse_memory_megabytes_suffix_lower() {
+        assert_eq!(parse_memory_size("128mb").unwrap(), 128);
+    }
+
+    #[test]
+    fn parse_memory_bare_number() {
+        // No suffix => megabytes
+        assert_eq!(parse_memory_size("4096").unwrap(), 4096);
+    }
+
+    #[test]
+    fn parse_memory_with_whitespace() {
+        assert_eq!(parse_memory_size("  2G  ").unwrap(), 2048);
+    }
+
+    #[test]
+    fn parse_memory_empty_fails() {
+        assert!(parse_memory_size("").is_err());
+    }
+
+    #[test]
+    fn parse_memory_garbage_fails() {
+        assert!(parse_memory_size("abcG").is_err());
+    }
+
+    // -- format_duration tests --
+
+    #[test]
+    fn format_duration_seconds_only() {
+        assert_eq!(format_duration(42), "42s");
+    }
+
+    #[test]
+    fn format_duration_minutes_seconds() {
+        assert_eq!(format_duration(90), "1m 30s");
+    }
+
+    #[test]
+    fn format_duration_hours_minutes_seconds() {
+        assert_eq!(format_duration(3661), "1h 1m 1s");
+    }
+
+    #[test]
+    fn format_duration_days() {
+        assert_eq!(format_duration(86400 + 3661), "1d 1h 1m 1s");
+    }
+
+    #[test]
+    fn format_duration_zero() {
+        assert_eq!(format_duration(0), "0s");
+    }
+
+    #[test]
+    fn format_duration_exactly_one_hour() {
+        assert_eq!(format_duration(3600), "1h 0m 0s");
+    }
+
+    #[test]
+    fn format_duration_exactly_one_day() {
+        assert_eq!(format_duration(86400), "1d 0h 0m 0s");
+    }
+
+    // -- VmSummary serialization --
+
+    #[test]
+    fn vm_summary_json_round_trip() {
+        let vm = VmSummary {
+            id: "test-id".into(),
+            name: "test-vm".into(),
+            state: "running".into(),
+            cpus: 4,
+            memory: "4096 MB".into(),
+        };
+        let json = serde_json::to_string(&vm).unwrap();
+        let decoded: VmSummary = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded.id, "test-id");
+        assert_eq!(decoded.name, "test-vm");
+        assert_eq!(decoded.cpus, 4);
+    }
+
+    // -- VmCreateRequest serialization --
+
+    #[test]
+    fn vm_create_request_serializes() {
+        let req = VmCreateRequest {
+            name: "web-01".into(),
+            cpus: 2,
+            memory_mb: 1024,
+            disk_path: "/disks/web.qcow2".into(),
+        };
+        let json = serde_json::to_string(&req).unwrap();
+        assert!(json.contains("\"name\":\"web-01\""));
+        assert!(json.contains("\"cpus\":2"));
+        assert!(json.contains("\"memory_mb\":1024"));
+    }
+
+    // -- Demo data sanity --
+
+    #[test]
+    fn demo_vm_list_has_entries() {
+        let list = demo_vm_list();
+        assert_eq!(list.len(), 3);
+        assert_eq!(list[0].name, "web-server-01");
+    }
+
+    #[test]
+    fn demo_vm_info_populated() {
+        let info = demo_vm_info("test-vm");
+        assert_eq!(info.name, "test-vm");
+        assert_eq!(info.cpus, 4);
+        assert!(!info.disks.is_empty());
+        assert!(!info.nics.is_empty());
+        assert!(!info.snapshots.is_empty());
+    }
+}

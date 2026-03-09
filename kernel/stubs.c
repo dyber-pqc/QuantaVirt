@@ -300,6 +300,27 @@ int snprintf(char *buf, size_t size, const char *fmt, ...)
     return ret;
 }
 
+/* Fortified variants — GCC _FORTIFY_SOURCE redirects here */
+int __snprintf_chk(char *str, size_t maxlen, int flag, size_t slen,
+                   const char *format, ...)
+{
+    (void)flag;
+    (void)slen;
+    va_list ap;
+    va_start(ap, format);
+    int ret = vsnprintf(str, maxlen, format, ap);
+    va_end(ap);
+    return ret;
+}
+
+int __vsnprintf_chk(char *str, size_t maxlen, int flag, size_t slen,
+                    const char *format, va_list ap)
+{
+    (void)flag;
+    (void)slen;
+    return vsnprintf(str, maxlen, format, ap);
+}
+
 int sprintf(char *buf, const char *fmt, ...)
 {
     va_list ap;
@@ -738,6 +759,15 @@ typedef long time_t;
 time_t time(time_t *tloc)
 {
     if (tloc) *tloc = 0;
+    return 0;
+}
+
+struct timespec { long tv_sec; long tv_nsec; };
+
+int nanosleep(const struct timespec *req, struct timespec *rem)
+{
+    (void)req;
+    (void)rem;
     return 0;
 }
 

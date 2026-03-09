@@ -115,3 +115,51 @@ pub fn print_success(msg: &str) {
 pub fn print_error(msg: &str) {
     eprintln!("{} {}", "ERROR".red().bold(), msg);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn api_response_success() {
+        let resp: ApiResponse<String> = ApiResponse {
+            success: true,
+            data: Some("hello".into()),
+            error: None,
+        };
+        let json = serde_json::to_string(&resp).unwrap();
+        assert!(json.contains("\"success\":true"));
+        assert!(json.contains("\"data\":\"hello\""));
+    }
+
+    #[test]
+    fn api_response_error() {
+        let resp: ApiResponse<String> = ApiResponse {
+            success: false,
+            data: None,
+            error: Some("not found".into()),
+        };
+        let json = serde_json::to_string(&resp).unwrap();
+        assert!(json.contains("\"success\":false"));
+        assert!(json.contains("\"error\":\"not found\""));
+    }
+
+    #[test]
+    fn api_response_round_trip() {
+        let original: ApiResponse<Vec<u32>> = ApiResponse {
+            success: true,
+            data: Some(vec![1, 2, 3]),
+            error: None,
+        };
+        let json = serde_json::to_string(&original).unwrap();
+        let decoded: ApiResponse<Vec<u32>> = serde_json::from_str(&json).unwrap();
+        assert!(decoded.success);
+        assert_eq!(decoded.data.unwrap(), vec![1, 2, 3]);
+    }
+
+    #[test]
+    fn api_client_constructs() {
+        let client = ApiClient::new("http://localhost:8080");
+        assert_eq!(client.base_url, "http://localhost:8080");
+    }
+}

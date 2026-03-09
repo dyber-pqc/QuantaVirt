@@ -259,12 +259,14 @@ static inline uint32_t qcow2_cluster_offset(qcow2_backend_t *q,
  * ===========================================================================
  */
 
-static int qcow2_l2_load(qcow2_backend_t *q, uint64_t l2_offset,
-                         uint64_t **table) {
-    /* Search cache */
+static int qcow2_l2_load(qcow2_backend_t *q, uint32_t l1_idx,
+                         uint64_t l2_offset, uint64_t **table) {
+    /* Search cache — compare stripped L1 entry against requested offset */
     for (int i = 0; i < L2_CACHE_SIZE; i++) {
         if (q->l2_cache[i].table &&
-            q->l1_table[q->l2_cache[i].l1_index] == l2_offset) {
+            q->l2_cache[i].l1_index == l1_idx &&
+            (q->l1_table[q->l2_cache[i].l1_index] & ~QCOW2_OFLAG_COPIED)
+                == l2_offset) {
             q->l2_cache[i].ref++;
             *table = q->l2_cache[i].table;
             return 0;
@@ -277,7 +279,7 @@ static int qcow2_l2_load(qcow2_backend_t *q, uint64_t l2_offset,
 
     /* Flush if dirty */
     if (entry->dirty && entry->table) {
-        uint64_t offset = q->l1_table[entry->l1_index];
+        uint64_t offset = q->l1_table[entry->l1_index] & ~QCOW2_OFLAG_COPIED;
         if (offset) {
             for (uint32_t i = 0; i < q->l2_size; i++) {
                 entry->table[i] = cpu_to_be64(entry->table[i]);
@@ -304,6 +306,7 @@ static int qcow2_l2_load(qcow2_backend_t *q, uint64_t l2_offset,
         entry->table[i] = be64_to_cpu(entry->table[i]);
     }
 
+    entry->l1_index = l1_idx;
     entry->ref = 1;
     q->l2_cache_lru = (idx + 1) % L2_CACHE_SIZE;
 
@@ -371,7 +374,7 @@ static int qcow2_get_cluster_offset(qcow2_backend_t *q, uint64_t offset,
 
     /* Load L2 table */
     uint64_t *l2_table;
-    int ret = qcow2_l2_load(q, l2_offset & ~QCOW2_OFLAG_COPIED, &l2_table);
+    int ret = qcow2_l2_load(q, l1_idx, l2_offset & ~QCOW2_OFLAG_COPIED, &l2_table);
     if (ret < 0)
         return ret;
 

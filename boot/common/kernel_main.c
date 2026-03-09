@@ -34,6 +34,9 @@
 #include <boot/guest_smp.h>
 #include <boot/pqc_boot_verify.h>
 #include <boot/pqc_keystore_test.h>
+#include <boot/dirty_tracking_test.h>
+#include <boot/pqc_tunnel_test.h>
+#include <boot/metrics_test.h>
 #include <quantavirt/types.h>
 
 #ifndef QUANTAVIRT_VERSION
@@ -1555,6 +1558,39 @@ void kernel_main(uint32_t magic, void *mbi)
                 kprintf("\n[KEYSTORE] All keystore tests PASSED!\n");
             } else {
                 kprintf("\n[KEYSTORE] %d keystore test(s) FAILED!\n", ks_failures);
+            }
+        }
+
+        /* Dirty Page Tracking Tests */
+        {
+            int dt_failures = dirty_tracking_test();
+            if (dt_failures == 0) {
+                kprintf("[DIRTY_TRACKING] All dirty tracking tests PASSED!\n");
+            } else {
+                kprintf("[DIRTY_TRACKING] %d dirty tracking test(s) FAILED!\n",
+                        dt_failures);
+            }
+        }
+
+        /* PQC Tunnel Tests */
+        {
+            int pt_failures = pqc_tunnel_test();
+            if (pt_failures == 0) {
+                kprintf("[PQC_TUNNEL] All PQC tunnel tests PASSED!\n");
+            } else {
+                kprintf("[PQC_TUNNEL] %d PQC tunnel test(s) FAILED!\n",
+                        pt_failures);
+            }
+        }
+
+        /* Health/Metrics Tests */
+        {
+            int mh_failures = metrics_health_test();
+            if (mh_failures == 0) {
+                kprintf("[METRICS] All health/metrics tests PASSED!\n");
+            } else {
+                kprintf("[METRICS] %d health/metrics test(s) FAILED!\n",
+                        mh_failures);
             }
         }
 

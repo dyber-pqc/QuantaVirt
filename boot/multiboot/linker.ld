@@ -130,7 +130,7 @@ SECTIONS
     .boot_stack ALIGN(4K) (NOLOAD) :
     {
         __stack_bottom = .;
-        . += 256K;  /* 256KB boot stack — ML-DSA-65 sign needs ~150KB */
+        . += 512K;  /* 512KB boot stack — ML-KEM-1024 keygen+encaps needs ~300KB */
         __stack_top = .;
     }
     

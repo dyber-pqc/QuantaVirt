@@ -19,6 +19,7 @@ target_include_directories(quantavirt_boot PUBLIC
 target_include_directories(quantavirt_boot PRIVATE
     ${CMAKE_SOURCE_DIR}/hypervisor/include
     ${CMAKE_SOURCE_DIR}/pqc/include
+    ${CMAKE_SOURCE_DIR}/migration
 )
 
 target_compile_options(quantavirt_boot PRIVATE
