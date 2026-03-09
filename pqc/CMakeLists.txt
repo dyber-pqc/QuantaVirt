@@ -11,6 +11,13 @@ file(GLOB_RECURSE PQC_SOURCES
 
 add_library(quantavirt_pqc STATIC ${PQC_SOURCES})
 
+# Disable _FORTIFY_SOURCE for bare-metal builds — the fortified libc
+# functions (__memcpy_chk, __printf_chk, etc.) are not available in
+# the kernel environment and cause linker/runtime issues.
+if(QUANTAVIRT_KERNEL)
+    target_compile_options(quantavirt_pqc PRIVATE -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0)
+endif()
+
 target_include_directories(quantavirt_pqc PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )

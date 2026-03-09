@@ -1258,6 +1258,273 @@ void device_get_virtio_init_test_guest(const uint8_t **code_out, size_t *size_ou
     *size_out = sizeof(virtio_init_test_guest_code);
 }
 
+/**
+ * VirtIO balloon init test guest bytecode
+ *
+ * Performs VirtIO init dance on balloon device at 0xF000 (PCI slot 4):
+ *   Reset → ACKNOWLEDGE → DRIVER → feature negotiation →
+ *   FEATURES_OK → verify → DRIVER_OK → read config (num_pages == 0)
+ *
+ * Success: outputs 'B', Failure: outputs 'F'
+ */
+static const uint8_t balloon_init_test_guest_code[] = {
+    /* Step 1: Reset device — write 0 to status */
+    0xBA, 0x14, 0xF0,                      /* mov dx, 0xF014  (device_status) */
+    0xB0, 0x00,                             /* mov al, 0 */
+    0xEE,                                   /* out dx, al */
+
+    /* Step 2: ACKNOWLEDGE */
+    0xB0, 0x01,                             /* mov al, 1 */
+    0xEE,                                   /* out dx, al */
+
+    /* Step 3: DRIVER */
+    0xB0, 0x03,                             /* mov al, 3 (ACKNOWLEDGE | DRIVER) */
+    0xEE,                                   /* out dx, al */
+
+    /* Step 4: Read device features (select page 0) */
+    0xBA, 0x00, 0xF0,                      /* mov dx, 0xF000  (feature_select) */
+    0x66, 0x33, 0xC0,                      /* xor eax, eax */
+    0x66, 0xEF,                             /* out dx, eax */
+    0xBA, 0x04, 0xF0,                      /* mov dx, 0xF004  (device_feature) */
+    0x66, 0xED,                             /* in eax, dx */
+
+    /* Step 5: Write driver features (accept none for minimal test) */
+    0xBA, 0x08, 0xF0,                      /* mov dx, 0xF008  (driver_feature_select) */
+    0x66, 0x33, 0xC0,                      /* xor eax, eax */
+    0x66, 0xEF,                             /* out dx, eax */
+    0xBA, 0x0C, 0xF0,                      /* mov dx, 0xF00C  (driver_feature) */
+    0x66, 0x33, 0xC0,                      /* xor eax, eax */
+    0x66, 0xEF,                             /* out dx, eax */
+
+    /* Step 6: Write FEATURES_OK */
+    0xBA, 0x14, 0xF0,                      /* mov dx, 0xF014  (device_status) */
+    0xB0, 0x0B,                             /* mov al, 0x0B  (ACK|DRIVER|FEATURES_OK) */
+    0xEE,                                   /* out dx, al */
+
+    /* Step 7: Read status back, verify FEATURES_OK still set */
+    0xEC,                                   /* in al, dx */
+    0xA8, 0x08,                             /* test al, 0x08 */
+    0x74, 0x13,                             /* jz fail (+19 bytes) */
+
+    /* Step 8: Write DRIVER_OK */
+    0xB0, 0x0F,                             /* mov al, 0x0F  (ACK|DRIVER|FEATURES_OK|DRIVER_OK) */
+    0xEE,                                   /* out dx, al */
+
+    /* Step 9: Read num_pages from device config (BAR3 @ 0xF200) */
+    0xBA, 0x00, 0xF2,                      /* mov dx, 0xF200  (num_pages) */
+    0x66, 0xED,                             /* in eax, dx */
+    0x66, 0x85, 0xC0,                      /* test eax, eax */
+    0x75, 0x06,                             /* jnz fail (+6 bytes) */
+
+    /* Output 'B' for success (Balloon) */
+    0xB0, 0x42,                             /* mov al, 'B' */
+    0xE6, 0xE9,                             /* out 0xE9, al */
+    0xFA,                                   /* cli */
+    0xF4,                                   /* hlt */
+
+    /* fail: */
+    0xB0, 0x46,                             /* mov al, 'F' */
+    0xE6, 0xE9,                             /* out 0xE9, al */
+    0xFA,                                   /* cli */
+    0xF4,                                   /* hlt */
+};
+
+void device_get_balloon_init_test_guest(const uint8_t **code_out, size_t *size_out)
+{
+    *code_out = balloon_init_test_guest_code;
+    *size_out = sizeof(balloon_init_test_guest_code);
+}
+
+/**
+ * VirtIO-net loopback test guest bytecode
+ *
+ * Performs VirtIO init dance on net device at BAR0=0xE000 (PCI slot 3),
+ * sets up RX queue 0 (desc=0x8000, avail=0x8100, used=0x8200) and
+ * TX queue 1 (desc=0x8300, avail=0x8400, used=0x8500), kicks TX queue.
+ *
+ * The C test function pre-populates descriptor rings at 0x8000-0x8FFF
+ * with a TX packet containing "LOOP" payload. Loopback should echo it
+ * into the RX queue.
+ *
+ * Verification: RX used idx at 0x8202 must be 1,
+ *               RX payload at 0x870C must be 'L'.
+ *
+ * Success: outputs 'L', Failure: outputs 'F'
+ */
+static const uint8_t net_loopback_test_guest_code[] = {
+    /* ========== VirtIO Init Dance (BAR0 = 0xE000) ========== */
+    /* Step 1: Reset — write 0 to device_status (offset 0x14) */
+    0xBA, 0x14, 0xE0,                      /* mov dx, 0xE014 */
+    0xB0, 0x00,                             /* mov al, 0 */
+    0xEE,                                   /* out dx, al */
+
+    /* Step 2: ACKNOWLEDGE */
+    0xB0, 0x01,                             /* mov al, 1 */
+    0xEE,                                   /* out dx, al */
+
+    /* Step 3: DRIVER */
+    0xB0, 0x03,                             /* mov al, 3 */
+    0xEE,                                   /* out dx, al */
+
+    /* Step 4: Read device features (select page 0) */
+    0xBA, 0x00, 0xE0,                      /* mov dx, 0xE000 */
+    0x66, 0x33, 0xC0,                      /* xor eax, eax */
+    0x66, 0xEF,                             /* out dx, eax */
+    0xBA, 0x04, 0xE0,                      /* mov dx, 0xE004 */
+    0x66, 0xED,                             /* in eax, dx */
+
+    /* Step 5: Write driver features (accept none) */
+    0xBA, 0x08, 0xE0,                      /* mov dx, 0xE008 */
+    0x66, 0x33, 0xC0,                      /* xor eax, eax */
+    0x66, 0xEF,                             /* out dx, eax */
+    0xBA, 0x0C, 0xE0,                      /* mov dx, 0xE00C */
+    0x66, 0x33, 0xC0,                      /* xor eax, eax */
+    0x66, 0xEF,                             /* out dx, eax */
+
+    /* Step 6: Write FEATURES_OK (0x0B = ACK|DRIVER|FEATURES_OK) */
+    0xBA, 0x14, 0xE0,                      /* mov dx, 0xE014 */
+    0xB0, 0x0B,                             /* mov al, 0x0B */
+    0xEE,                                   /* out dx, al */
+
+    /* Step 7: Read status back, verify FEATURES_OK still set */
+    0xEC,                                   /* in al, dx */
+    0xA8, 0x08,                             /* test al, 0x08 */
+    0x0F, 0x84, 0xBE, 0x00,                /* jz fail (near jump) */
+
+    /* Step 8: Write DRIVER_OK (0x0F) */
+    0xB0, 0x0F,                             /* mov al, 0x0F */
+    0xEE,                                   /* out dx, al */
+
+    /* ========== Setup RX Queue 0 ========== */
+    /* queue_select = 0 */
+    0xBA, 0x16, 0xE0,                      /* mov dx, 0xE016 */
+    0x33, 0xC0,                             /* xor ax, ax */
+    0xEF,                                   /* out dx, ax */
+
+    /* queue_size = 16 */
+    0xBA, 0x18, 0xE0,                      /* mov dx, 0xE018 */
+    0xB8, 0x10, 0x00,                      /* mov ax, 16 */
+    0xEF,                                   /* out dx, ax */
+
+    /* queue_desc_lo = 0x8000 */
+    0xBA, 0x20, 0xE0,                      /* mov dx, 0xE020 */
+    0x66, 0xB8, 0x00, 0x80, 0x00, 0x00,   /* mov eax, 0x8000 */
+    0x66, 0xEF,                             /* out dx, eax */
+
+    /* queue_desc_hi = 0 */
+    0xBA, 0x24, 0xE0,                      /* mov dx, 0xE024 */
+    0x66, 0x33, 0xC0,                      /* xor eax, eax */
+    0x66, 0xEF,                             /* out dx, eax */
+
+    /* queue_avail_lo = 0x8100 */
+    0xBA, 0x28, 0xE0,                      /* mov dx, 0xE028 */
+    0x66, 0xB8, 0x00, 0x81, 0x00, 0x00,   /* mov eax, 0x8100 */
+    0x66, 0xEF,                             /* out dx, eax */
+
+    /* queue_avail_hi = 0 */
+    0xBA, 0x2C, 0xE0,                      /* mov dx, 0xE02C */
+    0x66, 0x33, 0xC0,                      /* xor eax, eax */
+    0x66, 0xEF,                             /* out dx, eax */
+
+    /* queue_used_lo = 0x8200 */
+    0xBA, 0x30, 0xE0,                      /* mov dx, 0xE030 */
+    0x66, 0xB8, 0x00, 0x82, 0x00, 0x00,   /* mov eax, 0x8200 */
+    0x66, 0xEF,                             /* out dx, eax */
+
+    /* queue_used_hi = 0 */
+    0xBA, 0x34, 0xE0,                      /* mov dx, 0xE034 */
+    0x66, 0x33, 0xC0,                      /* xor eax, eax */
+    0x66, 0xEF,                             /* out dx, eax */
+
+    /* queue_enable = 1 */
+    0xBA, 0x1C, 0xE0,                      /* mov dx, 0xE01C */
+    0xB8, 0x01, 0x00,                      /* mov ax, 1 */
+    0xEF,                                   /* out dx, ax */
+
+    /* ========== Setup TX Queue 1 ========== */
+    /* queue_select = 1 */
+    0xBA, 0x16, 0xE0,                      /* mov dx, 0xE016 */
+    0xB8, 0x01, 0x00,                      /* mov ax, 1 */
+    0xEF,                                   /* out dx, ax */
+
+    /* queue_size = 16 */
+    0xBA, 0x18, 0xE0,                      /* mov dx, 0xE018 */
+    0xB8, 0x10, 0x00,                      /* mov ax, 16 */
+    0xEF,                                   /* out dx, ax */
+
+    /* queue_desc_lo = 0x8300 */
+    0xBA, 0x20, 0xE0,                      /* mov dx, 0xE020 */
+    0x66, 0xB8, 0x00, 0x83, 0x00, 0x00,   /* mov eax, 0x8300 */
+    0x66, 0xEF,                             /* out dx, eax */
+
+    /* queue_desc_hi = 0 */
+    0xBA, 0x24, 0xE0,                      /* mov dx, 0xE024 */
+    0x66, 0x33, 0xC0,                      /* xor eax, eax */
+    0x66, 0xEF,                             /* out dx, eax */
+
+    /* queue_avail_lo = 0x8400 */
+    0xBA, 0x28, 0xE0,                      /* mov dx, 0xE028 */
+    0x66, 0xB8, 0x00, 0x84, 0x00, 0x00,   /* mov eax, 0x8400 */
+    0x66, 0xEF,                             /* out dx, eax */
+
+    /* queue_avail_hi = 0 */
+    0xBA, 0x2C, 0xE0,                      /* mov dx, 0xE02C */
+    0x66, 0x33, 0xC0,                      /* xor eax, eax */
+    0x66, 0xEF,                             /* out dx, eax */
+
+    /* queue_used_lo = 0x8500 */
+    0xBA, 0x30, 0xE0,                      /* mov dx, 0xE030 */
+    0x66, 0xB8, 0x00, 0x85, 0x00, 0x00,   /* mov eax, 0x8500 */
+    0x66, 0xEF,                             /* out dx, eax */
+
+    /* queue_used_hi = 0 */
+    0xBA, 0x34, 0xE0,                      /* mov dx, 0xE034 */
+    0x66, 0x33, 0xC0,                      /* xor eax, eax */
+    0x66, 0xEF,                             /* out dx, eax */
+
+    /* queue_enable = 1 */
+    0xBA, 0x1C, 0xE0,                      /* mov dx, 0xE01C */
+    0xB8, 0x01, 0x00,                      /* mov ax, 1 */
+    0xEF,                                   /* out dx, ax */
+
+    /* ========== Kick TX Queue ========== */
+    /* Notify BAR2 offset = queue_idx * 4 = 0xE104 for TX (queue 1) */
+    0xBA, 0x04, 0xE1,                      /* mov dx, 0xE104 */
+    0xB8, 0x01, 0x00,                      /* mov ax, 1 */
+    0xEF,                                   /* out dx, ax */
+
+    /* ========== Verify RX Loopback ========== */
+    /* Read RX used ring idx at 0x8202, must be 1 */
+    0xBE, 0x02, 0x82,                      /* mov si, 0x8202 */
+    0x8B, 0x04,                             /* mov ax, [si] */
+    0x3D, 0x01, 0x00,                      /* cmp ax, 1 */
+    0x75, 0x0F,                             /* jne fail */
+
+    /* Read RX payload at 0x870C (after 12-byte VirtIO-net hdr) */
+    0xBE, 0x0C, 0x87,                      /* mov si, 0x870C */
+    0x8A, 0x04,                             /* mov al, [si] */
+    0x3C, 0x4C,                             /* cmp al, 'L' (0x4C) */
+    0x75, 0x06,                             /* jne fail */
+
+    /* ========== Success ========== */
+    0xB0, 0x4C,                             /* mov al, 'L' */
+    0xE6, 0xE9,                             /* out 0xE9, al */
+    0xFA,                                   /* cli */
+    0xF4,                                   /* hlt */
+
+    /* ========== Fail ========== */
+    0xB0, 0x46,                             /* mov al, 'F' */
+    0xE6, 0xE9,                             /* out 0xE9, al */
+    0xFA,                                   /* cli */
+    0xF4,                                   /* hlt */
+};
+
+void device_get_net_loopback_test_guest(const uint8_t **code_out, size_t *size_out)
+{
+    *code_out = net_loopback_test_guest_code;
+    *size_out = sizeof(net_loopback_test_guest_code);
+}
+
 pci_host_t *device_get_pci_host(void)
 {
     return g_pci_host;

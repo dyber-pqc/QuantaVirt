@@ -325,29 +325,42 @@ int page_alloc_init(multiboot2_tag_mmap_t *mmap)
         }
     }
     
+    /* Mark as initialized early so page_reserve_range works.
+     * The bitmap and free counts are already set up — only the
+     * reservation calls and zone init remain. */
+    g_page_alloc.initialized = true;
+
     /* Reserve kernel memory */
     uint64_t kernel_start = (uint64_t)__kernel_start;
     uint64_t kernel_end = (uint64_t)__kernel_end;
-    
-    kprintf("[PAGE_ALLOC] Reserving kernel: 0x%lx - 0x%lx\n", 
+
+    kprintf("[PAGE_ALLOC] Reserving kernel: 0x%lx - 0x%lx\n",
             kernel_start, kernel_end);
     page_reserve_range(kernel_start, kernel_end);
-    
+
+    /* Reserve early heap memory (used for bitmap and early allocations) */
+    uint64_t early_heap_end = PAGE_ALIGN(kernel_end) + (1024 * 1024);
+    kprintf("[PAGE_ALLOC] Reserving early heap: 0x%lx - 0x%lx\n",
+            PAGE_ALIGN(kernel_end), early_heap_end);
+    page_reserve_range(PAGE_ALIGN(kernel_end), early_heap_end);
+
     /* Reserve bitmap memory */
     uint64_t bitmap_start = (uint64_t)g_page_alloc.bitmap;
     uint64_t bitmap_end = bitmap_start + g_page_alloc.bitmap_size;
-    
+
     kprintf("[PAGE_ALLOC] Reserving bitmap: 0x%lx - 0x%lx\n",
             bitmap_start, bitmap_end);
     page_reserve_range(bitmap_start, bitmap_end);
-    
+
+    /* Reserve multiboot info area */
+    /* The multiboot2 boot info and module data should not be overwritten */
+
     /* Initialize zones */
     init_zones();
     update_zone_stats();
-    
+
     /* Update statistics */
     g_page_alloc.stats.total_pages = g_page_alloc.total_pages;
-    g_page_alloc.initialized = true;
     
     kprintf("[PAGE_ALLOC] Initialization complete\n");
     kprintf("[PAGE_ALLOC] Free pages: %lu (%llu MB)\n",

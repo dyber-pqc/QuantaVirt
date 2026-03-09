@@ -90,6 +90,41 @@ int device_get_pending_irq(void);
 void device_get_virtio_init_test_guest(const uint8_t **code_out, size_t *size_out);
 
 /**
+ * Get VirtIO balloon init test guest bytecode.
+ *
+ * x86 real-mode code that performs VirtIO init dance on the balloon
+ * device at PCI slot 4 (BAR0 = 0xF000, BAR3 = 0xF200):
+ *   Reset → ACKNOWLEDGE → DRIVER → FEATURES_OK → DRIVER_OK
+ *   Then reads device config (num_pages) and verifies it is 0.
+ *
+ * Success: outputs 'B' via port 0xE9
+ * Failure: outputs 'F' via port 0xE9
+ *
+ * @param code_out  Pointer to receive bytecode pointer
+ * @param size_out  Pointer to receive bytecode size
+ */
+void device_get_balloon_init_test_guest(const uint8_t **code_out, size_t *size_out);
+
+/**
+ * Get VirtIO-net loopback test guest bytecode.
+ *
+ * x86 real-mode code that performs VirtIO init dance on the net device
+ * at PCI slot 3 (BAR0=0xE000), sets up RX queue 0 and TX queue 1
+ * with pre-populated descriptor rings at 0x8000-0x8FFF, kicks TX,
+ * then verifies that loopback echoed the packet into RX.
+ *
+ * The C test function must pre-populate descriptor rings before
+ * running this guest code.
+ *
+ * Success: outputs 'L' via port 0xE9
+ * Failure: outputs 'F' via port 0xE9
+ *
+ * @param code_out  Pointer to receive bytecode pointer
+ * @param size_out  Pointer to receive bytecode size
+ */
+void device_get_net_loopback_test_guest(const uint8_t **code_out, size_t *size_out);
+
+/**
  * Get the PCI host bridge.
  * Used by VirtIO-blk/net to register PCI devices on the bus.
  *

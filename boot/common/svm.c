@@ -230,6 +230,9 @@ void svm_vmcb_init(svm_vcpu_t *vcpu)
     /* Set guest ASID */
     vmcb->control.guest_asid = vcpu->asid;
 
+    /* Flush TLB on first VMRUN to avoid stale ASID entries */
+    vmcb->control.tlb_control = 1;  /* Flush entire TLB */
+
     /* Set up state save area for real mode */
     /* CS segment */
     vmcb->state.cs.selector = 0;

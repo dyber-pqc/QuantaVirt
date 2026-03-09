@@ -167,38 +167,21 @@ static vmexit_result_t run_guest_loop(svm_vcpu_t *vcpu, int max_exits)
     vmexit_result_t result;
     int exit_count = 0;
     
-    kprintf("\n--- Starting Guest Execution ---\n");
-    kprintf("Initial RIP: 0x%llx, RSP: 0x%llx\n",
-            (unsigned long long)vcpu->vmcb->state.rip,
-            (unsigned long long)vcpu->vmcb->state.rsp);
-    
     do {
         /* Enter guest */
         uint64_t exit_code = svm_vmrun(vcpu);
+        (void)exit_code;
         exit_count++;
-        
-        kprintf("[Exit %d] Code: 0x%llx (%s)\n",
-                exit_count,
-                (unsigned long long)exit_code,
-                svm_exit_code_name(exit_code));
-        
+
         /* Handle the exit */
         result = svm_handle_exit(vcpu);
-        
+
         if (exit_count >= max_exits) {
-            kprintf("Maximum exit count reached (%d)\n", max_exits);
             result = VMEXIT_ERROR;
             break;
         }
-        
+
     } while (result == VMEXIT_CONTINUE);
-    
-    kprintf("--- Guest Stopped: %s (after %d exits) ---\n\n",
-            (result == VMEXIT_HALT) ? "HLT" :
-            (result == VMEXIT_SHUTDOWN) ? "SHUTDOWN" :
-            (result == VMEXIT_HYPERCALL_EXIT) ? "HYPERCALL_EXIT" :
-            (result == VMEXIT_ERROR) ? "ERROR" : "UNKNOWN",
-            exit_count);
     
     return result;
 }
@@ -585,6 +568,153 @@ int svm_test_virtio_init(void)
 }
 
 /**
+ * Test 10: VirtIO balloon initialization
+ * Guest performs VirtIO init dance on balloon device (PCI slot 4, BAR0=0xF000):
+ *   Reset → ACKNOWLEDGE → DRIVER → FEATURES_OK → DRIVER_OK
+ *   Then reads device config (num_pages) and verifies it is 0.
+ * Expected debug output: 'B' (Balloon init success)
+ */
+int svm_test_balloon_init(void)
+{
+    kprintf("\n========================================\n");
+    kprintf(" SVM Test 10: VirtIO Balloon Init\n");
+    kprintf("========================================\n");
+
+    const uint8_t *code;
+    size_t code_size;
+    device_get_balloon_init_test_guest(&code, &code_size);
+
+    svm_vcpu_t *vcpu = svm_vcpu_create();
+    if (!vcpu) {
+        kprintf("FAILED: Could not create vCPU\n");
+        return -1;
+    }
+
+    svm_vmcb_init(vcpu);
+    load_guest_code(vcpu, code, code_size);
+
+    vmexit_result_t result = run_guest_loop(vcpu, 50);
+
+    bool passed = (result == VMEXIT_HALT);
+    kprintf("Test 10 %s: VirtIO balloon init %s\n",
+            passed ? "PASSED" : "FAILED",
+            passed ? "completed" : "failed");
+
+    svm_vcpu_destroy(vcpu);
+    return passed ? 0 : -1;
+}
+
+/**
+ * Test 11: VirtIO-net loopback
+ * Pre-populates VirtIO descriptor rings at 0x8000-0x8FFF with a TX packet
+ * containing "LOOP" payload. Guest bytecode performs VirtIO init, sets up
+ * RX/TX queues, kicks TX. Loopback echoes TX→RX. Guest verifies RX.
+ * Expected debug output: 'L' (Loopback success)
+ */
+int svm_test_net_loopback(void)
+{
+    kprintf("\n========================================\n");
+    kprintf(" SVM Test 11: VirtIO-net Loopback\n");
+    kprintf("========================================\n");
+
+    /* ======== Pre-populate descriptor rings at 0x8000-0x8FFF ======== */
+
+    /* Zero the entire ring region first */
+    memset((void *)0x8000, 0, 0x1000);
+
+    /* --- RX descriptor table at 0x8000 --- */
+    /* desc[0]: addr=0x8700, len=256, flags=WRITE(2), next=0 */
+    uint64_t rx_desc_addr = 0x8700;
+    uint32_t rx_desc_len  = 256;
+    uint16_t rx_desc_flags = 2;  /* VIRTQ_DESC_F_WRITE */
+    uint16_t rx_desc_next = 0;
+    memcpy((void *)0x8000, &rx_desc_addr, 8);
+    memcpy((void *)0x8008, &rx_desc_len, 4);
+    memcpy((void *)0x800C, &rx_desc_flags, 2);
+    memcpy((void *)0x800E, &rx_desc_next, 2);
+
+    /* --- RX available ring at 0x8100 --- */
+    /* flags=0, idx=1, ring[0]=0 */
+    uint16_t rx_avail_flags = 0;
+    uint16_t rx_avail_idx = 1;
+    uint16_t rx_avail_ring0 = 0;
+    memcpy((void *)0x8100, &rx_avail_flags, 2);
+    memcpy((void *)0x8102, &rx_avail_idx, 2);
+    memcpy((void *)0x8104, &rx_avail_ring0, 2);
+
+    /* RX used ring at 0x8200 — flags=0, idx=0 (pre-zeroed) */
+
+    /* --- TX descriptor table at 0x8300 --- */
+    /* desc[0]: addr=0x8600, len=16 (12 hdr + 4 payload), flags=0, next=0 */
+    uint64_t tx_desc_addr = 0x8600;
+    uint32_t tx_desc_len  = 16;
+    uint16_t tx_desc_flags = 0;  /* no NEXT */
+    uint16_t tx_desc_next = 0;
+    memcpy((void *)0x8300, &tx_desc_addr, 8);
+    memcpy((void *)0x8308, &tx_desc_len, 4);
+    memcpy((void *)0x830C, &tx_desc_flags, 2);
+    memcpy((void *)0x830E, &tx_desc_next, 2);
+
+    /* --- TX available ring at 0x8400 --- */
+    /* flags=0, idx=1, ring[0]=0 */
+    uint16_t tx_avail_flags = 0;
+    uint16_t tx_avail_idx = 1;
+    uint16_t tx_avail_ring0 = 0;
+    memcpy((void *)0x8400, &tx_avail_flags, 2);
+    memcpy((void *)0x8402, &tx_avail_idx, 2);
+    memcpy((void *)0x8404, &tx_avail_ring0, 2);
+
+    /* TX used ring at 0x8500 — flags=0, idx=0 (pre-zeroed) */
+
+    /* --- TX packet data at 0x8600 --- */
+    /* 12-byte virtio-net header (all zeros) + 4-byte "LOOP" payload */
+    memset((void *)0x8600, 0, 12);          /* virtio-net header */
+    memcpy((void *)0x860C, "LOOP", 4);      /* payload */
+
+    /* RX buffer at 0x8700 — 256 bytes zeroed (pre-zeroed above) */
+
+    /* ======== Get guest bytecode and run ======== */
+    const uint8_t *code;
+    size_t code_size;
+    device_get_net_loopback_test_guest(&code, &code_size);
+
+    svm_vcpu_t *vcpu = svm_vcpu_create();
+    if (!vcpu) {
+        kprintf("FAILED: Could not create vCPU\n");
+        return -1;
+    }
+
+    svm_vmcb_init(vcpu);
+    load_guest_code(vcpu, code, code_size);
+
+    vmexit_result_t result = run_guest_loop(vcpu, 200);
+
+    /* Verify loopback by checking RX ring from host side */
+    uint16_t rx_used_idx;
+    memcpy(&rx_used_idx, (void *)0x8202, 2);
+    uint8_t payload_byte = *(uint8_t *)0x870C;
+
+    bool passed = (result == VMEXIT_HALT) &&
+                  (rx_used_idx == 1) &&
+                  (payload_byte == 'L');
+
+    if (!passed) {
+        kprintf("  Loopback verification:\n");
+        kprintf("    VMEXIT: %s (expected HALT)\n",
+                (result == VMEXIT_HALT) ? "HALT" : "OTHER");
+        kprintf("    RX used idx: %u (expected 1)\n", rx_used_idx);
+        kprintf("    Payload byte: 0x%02x (expected 0x4C='L')\n", payload_byte);
+    }
+
+    kprintf("Test 11 %s: VirtIO-net loopback %s\n",
+            passed ? "PASSED" : "FAILED",
+            passed ? "completed" : "failed");
+
+    svm_vcpu_destroy(vcpu);
+    return passed ? 0 : -1;
+}
+
+/**
  * Run all SVM guest tests
  */
 int svm_run_guest_tests(void)
@@ -615,6 +745,8 @@ int svm_run_guest_tests(void)
     if (svm_test_mmio_decode() != 0) failures++;
     if (svm_test_irq_injection() != 0) failures++;
     if (svm_test_virtio_init() != 0) failures++;
+    if (svm_test_balloon_init() != 0) failures++;
+    if (svm_test_net_loopback() != 0) failures++;
 
     /* Summary */
     kprintf("\n");

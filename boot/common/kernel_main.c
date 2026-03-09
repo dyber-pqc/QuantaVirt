@@ -30,8 +30,10 @@
 #include <boot/vmexit.h>
 #include <boot/guest_virtio_blk.h>
 #include <boot/guest_virtio_net.h>
+#include <boot/guest_virtio_balloon.h>
 #include <boot/guest_smp.h>
 #include <boot/pqc_boot_verify.h>
+#include <boot/pqc_keystore_test.h>
 #include <quantavirt/types.h>
 
 #ifndef QUANTAVIRT_VERSION
@@ -1472,6 +1474,12 @@ void kernel_main(uint32_t magic, void *mbi)
             kprintf("[DEVICE] Warning: device init failed (ret=%d)\n", ret);
         }
 
+        /* Initialize VirtIO-balloon (memory management) */
+        ret = guest_virtio_balloon_init();
+        if (ret != 0) {
+            kprintf("[VBAL] Warning: balloon init failed (ret=%d)\n", ret);
+        }
+
         /* Initialize debug monitor on COM2 */
         {
             extern void debug_monitor_init(void);
@@ -1492,9 +1500,15 @@ void kernel_main(uint32_t magic, void *mbi)
         if (cpu_has_svm()) {
             ret = init_svm_subsystem();
             if (ret == 0) {
+                /* Initialize VirtIO-net (loopback mode for testing) */
+                ret = guest_virtio_net_init(NULL);
+                if (ret != 0) {
+                    kprintf("[VNET] Warning: net init failed (ret=%d)\n", ret);
+                }
+
                 /* Run SVM test */
                 test_svm();
-                
+
                 /* Run guest execution tests */
                 kprintf("\n=== Running SVM Guest Execution Tests ===\n");
                 int guest_failures = svm_run_guest_tests();
@@ -1532,6 +1546,16 @@ void kernel_main(uint32_t magic, void *mbi)
         {
             extern int pqc_migration_test(void);
             pqc_migration_test();
+        }
+
+        /* PQC Keystore End-to-End Tests */
+        {
+            int ks_failures = pqc_keystore_test();
+            if (ks_failures == 0) {
+                kprintf("\n[KEYSTORE] All keystore tests PASSED!\n");
+            } else {
+                kprintf("\n[KEYSTORE] %d keystore test(s) FAILED!\n", ks_failures);
+            }
         }
 
         /* ---------------------------------------------------------------
@@ -1599,8 +1623,7 @@ void kernel_main(uint32_t magic, void *mbi)
                                                       g_disk_module.size);
                             }
 
-                            /* Initialize VirtIO-net (sink mode) */
-                            guest_virtio_net_init(NULL);
+                            /* VirtIO-net already initialized above */
 
                             /* Configure vCPU for 32-bit protected mode entry */
                             svm_vmcb_setup_protected_mode(vcpu,

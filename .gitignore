@@ -10,6 +10,5 @@ target/
 .claude/
 release-v1.0.0.9.md
 keys/boot_sk.bin
-build-kernel/
 *.log
 *.deb

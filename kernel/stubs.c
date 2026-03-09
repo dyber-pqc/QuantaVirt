@@ -357,6 +357,34 @@ void free(void *ptr)
 
 /* boot/common/memory.c provides: memcpy, memset, memcmp, memmove */
 
+/* Fortified libc stubs (_FORTIFY_SOURCE wrappers) — delegate to real functions */
+extern void *memcpy(void *dest, const void *src, size_t n);
+extern void *memset(void *s, int c, size_t n);
+extern int kprintf(const char *fmt, ...);
+
+void *__memcpy_chk(void *dest, const void *src, size_t len,
+                   size_t dest_len)
+{
+    (void)dest_len;
+    return memcpy(dest, src, len);
+}
+
+void *__memset_chk(void *s, int c, size_t n, size_t s_len)
+{
+    (void)s_len;
+    return memset(s, c, n);
+}
+
+int __printf_chk(int flag, const char *fmt, ...)
+{
+    (void)flag;
+    va_list args;
+    va_start(args, fmt);
+    int ret = vprintf(fmt, args);
+    va_end(args);
+    return ret;
+}
+
 /* strdup - allocate and copy string */
 char *strdup(const char *s)
 {

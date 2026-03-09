@@ -7,18 +7,22 @@
  * Uses HKDF with SHA3/SHAKE for post-quantum secure key derivation.
  */
 
+/* Disable _FORTIFY_SOURCE before system headers — the fortified libc
+ * functions (__memcpy_chk, __printf_chk, etc.) are unavailable in the
+ * bare-metal kernel environment. */
+#ifdef _FORTIFY_SOURCE
+#undef _FORTIFY_SOURCE
+#endif
+#define _FORTIFY_SOURCE 0
+
 #include "keystore.h"
 #include "../crypto/sha3.h"
 #include "../include/pqc/crypto.h"
 
 #include <string.h>
-#include <stdlib.h>
 #include <stdio.h>
 
-/* Forward declarations for convenience wrappers not in sha3.h */
-extern void sha3_256_hash(const uint8_t *input, size_t len, uint8_t output[32]);
-extern void shake256_xof(const uint8_t *input, size_t input_len,
-                          uint8_t *output, size_t output_len);
+/* SHA3 functions are declared in ../crypto/sha3.h included above */
 
 /*============================================================================
  * Constants
@@ -28,6 +32,13 @@ extern void shake256_xof(const uint8_t *input, size_t input_len,
 #define SHAKE256_RATE      136      /* SHAKE256 rate in bytes */
 #define MAX_DERIVED_KEY    64       /* Maximum derived key size */
 #define MAX_CONTEXT_SIZE   256      /* Maximum context string size */
+
+/* Maximum buffer sizes for stack-allocated HKDF operations.
+ * These avoid heap allocation (malloc) in bare-metal kernel context
+ * where the heap may not be fully initialized. */
+#define HKDF_EXTRACT_BUF   96      /* salt(32) + ikm(64) */
+#define HKDF_EXPAND_BUF   322      /* prk(32) + t(32) + info(256) + counter(1) + margin */
+#define SHAKE_INPUT_BUF    320      /* master(64) + context(256) */
 
 /*============================================================================
  * Key Derivation Context
@@ -70,24 +81,24 @@ static void hkdf_extract_sha3(
         salt = zero_salt;
         salt_len = sizeof(zero_salt);
     }
-    
+
     /* PRK = HMAC-SHA3-256(salt, IKM) */
     /* Simplified: concatenate salt || ikm and hash */
-    /* In production, use proper HMAC construction */
-    
-    uint8_t *concat = malloc(salt_len + ikm_len);
-    if (!concat) {
+    /* Stack buffer — avoids malloc in bare-metal kernel context */
+    uint8_t concat[HKDF_EXTRACT_BUF];
+    size_t total = salt_len + ikm_len;
+
+    if (total > sizeof(concat)) {
         /* Fallback: just hash IKM */
-        sha3_256_hash(ikm, ikm_len, prk);
+        sha3_256(ikm, ikm_len, prk);
         return;
     }
-    
+
     memcpy(concat, salt, salt_len);
     memcpy(concat + salt_len, ikm, ikm_len);
-    sha3_256_hash(concat, salt_len + ikm_len, prk);
-    
-    memset(concat, 0, salt_len + ikm_len);
-    free(concat);
+    sha3_256(concat, total, prk);
+
+    memset(concat, 0, total);
 }
 
 /**
@@ -111,21 +122,25 @@ static void hkdf_expand_sha3(
     /* N = ceil(L/HashLen) */
     size_t hash_len = 32;  /* SHA3-256 */
     size_t n = (okm_len + hash_len - 1) / hash_len;
-    
+
     uint8_t t[32] = {0};
     size_t t_len = 0;
     size_t pos = 0;
-    
+
+    /* Stack buffer — avoids malloc in bare-metal kernel context */
+    uint8_t concat[HKDF_EXPAND_BUF];
+
     for (size_t i = 1; i <= n && pos < okm_len; i++) {
         /* T(i) = HMAC(PRK, T(i-1) || info || i) */
         size_t concat_len = t_len + info_len + 1;
-        uint8_t *concat = malloc(prk_len + concat_len);
-        if (!concat) {
-            /* Fallback */
+        size_t total = prk_len + concat_len;
+
+        if (total > sizeof(concat)) {
+            /* Should never happen with bounded inputs */
             memset(okm, 0, okm_len);
             return;
         }
-        
+
         /* Simplified HMAC: hash(prk || T(i-1) || info || i) */
         memcpy(concat, prk, prk_len);
         if (t_len > 0)
@@ -133,19 +148,18 @@ static void hkdf_expand_sha3(
         if (info_len > 0)
             memcpy(concat + prk_len + t_len, info, info_len);
         concat[prk_len + t_len + info_len] = (uint8_t)i;
-        
-        sha3_256_hash(concat, prk_len + concat_len, t);
+
+        sha3_256(concat, total, t);
         t_len = hash_len;
-        
+
         /* Copy to output */
         size_t copy_len = hash_len;
         if (pos + copy_len > okm_len)
             copy_len = okm_len - pos;
         memcpy(okm + pos, t, copy_len);
         pos += copy_len;
-        
-        memset(concat, 0, prk_len + concat_len);
-        free(concat);
+
+        memset(concat, 0, total);
     }
 }
 
@@ -216,23 +230,24 @@ int pqc_derive_key_shake256(
 {
     if (!master_key || master_len == 0 || !derived_key)
         return -1;
-    
+
     /* Concatenate master_key || context and squeeze through SHAKE256 */
     size_t input_len = master_len + context_len;
-    uint8_t *input = malloc(input_len);
-    if (!input)
+
+    /* Stack buffer — avoids malloc in bare-metal kernel context */
+    uint8_t input[SHAKE_INPUT_BUF];
+    if (input_len > sizeof(input))
         return -3;
-    
+
     memcpy(input, master_key, master_len);
     if (context && context_len > 0)
         memcpy(input + master_len, context, context_len);
-    
+
     /* Use SHAKE256 for arbitrary-length output */
-    shake256_xof(input, input_len, derived_key, derived_len);
-    
+    shake256(input, input_len, derived_key, derived_len);
+
     memset(input, 0, input_len);
-    free(input);
-    
+
     return 0;
 }
 

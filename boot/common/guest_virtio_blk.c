@@ -362,16 +362,16 @@ static void vblk_bar0_write(void *opaque, uint16_t offset, uint32_t val, int siz
 {
     virtio_pci_common_write((virtio_pci_t *)opaque, offset, val, size);
 
-    /* Snoop queue configuration writes to track addresses */
+    /* Snoop queue configuration writes (VirtIO PCI common config offsets) */
     switch (offset) {
-    case 0x30: g_vblk_desc_addr = (g_vblk_desc_addr & 0xFFFFFFFF00000000ULL) | val; break;
-    case 0x34: g_vblk_desc_addr = (g_vblk_desc_addr & 0x00000000FFFFFFFFULL) | ((uint64_t)val << 32); break;
-    case 0x38: g_vblk_avail_addr = (g_vblk_avail_addr & 0xFFFFFFFF00000000ULL) | val; break;
-    case 0x3C: g_vblk_avail_addr = (g_vblk_avail_addr & 0x00000000FFFFFFFFULL) | ((uint64_t)val << 32); break;
-    case 0x40: g_vblk_used_addr = (g_vblk_used_addr & 0xFFFFFFFF00000000ULL) | val; break;
-    case 0x44: g_vblk_used_addr = (g_vblk_used_addr & 0x00000000FFFFFFFFULL) | ((uint64_t)val << 32); break;
-    case 0x2E: g_vblk_queue_size = (uint16_t)val; break;
-    case 0x46:
+    case 0x20: g_vblk_desc_addr = (g_vblk_desc_addr & 0xFFFFFFFF00000000ULL) | val; break;
+    case 0x24: g_vblk_desc_addr = (g_vblk_desc_addr & 0x00000000FFFFFFFFULL) | ((uint64_t)val << 32); break;
+    case 0x28: g_vblk_avail_addr = (g_vblk_avail_addr & 0xFFFFFFFF00000000ULL) | val; break;
+    case 0x2C: g_vblk_avail_addr = (g_vblk_avail_addr & 0x00000000FFFFFFFFULL) | ((uint64_t)val << 32); break;
+    case 0x30: g_vblk_used_addr = (g_vblk_used_addr & 0xFFFFFFFF00000000ULL) | val; break;
+    case 0x34: g_vblk_used_addr = (g_vblk_used_addr & 0x00000000FFFFFFFFULL) | ((uint64_t)val << 32); break;
+    case 0x18: g_vblk_queue_size = (uint16_t)val; break;
+    case 0x1C:
         if (val & 1) {
             g_vblk_queue_ready = true;
             g_vblk_last_avail_idx = 0;

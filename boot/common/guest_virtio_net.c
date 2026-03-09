@@ -5,9 +5,9 @@
  * SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
  * ===========================================================================
  * Minimal VirtIO-net device for guest Linux networking.
- * Operates in sink mode: TX packets are counted but discarded,
- * no RX traffic is generated. Provides a valid network device
- * so Linux guest can bring up an interface and attempt connections.
+ * Supports loopback mode: TX packets are echoed back to RX queue.
+ * Provides a valid network device for guest Linux networking
+ * and loopback testing of the VirtIO-net data path.
  *
  * Follows the VirtIO console/blk pattern (PIO BARs + PCI).
  * ===========================================================================
@@ -96,9 +96,20 @@ typedef struct {
     uint16_t tx_last_avail_idx;
     bool     tx_queue_ready;
 
+    /* RX queue tracking (set via config snooping) */
+    uint64_t rx_desc_addr;
+    uint64_t rx_avail_addr;
+    uint64_t rx_used_addr;
+    uint16_t rx_queue_size;
+    uint16_t rx_last_avail_idx;
+    bool     rx_queue_ready;
+    bool     loopback_enabled;
+
     /* Stats */
     uint64_t tx_packets;
     uint64_t tx_bytes;
+    uint64_t rx_packets;
+    uint64_t rx_bytes;
 } guest_vnet_t;
 
 static guest_vnet_t g_vnet;
@@ -135,8 +146,8 @@ static void vnet_queue_notify(void *opaque, uint16_t queue_idx)
 {
     guest_vnet_t *vnet = (guest_vnet_t *)opaque;
 
-    /* Queue 0 = RX (we don't inject packets, skip)
-     * Queue 1 = TX (sink: consume and discard) */
+    /* Queue 0 = RX (nothing to do on RX notify)
+     * Queue 1 = TX (loopback or sink) */
     if (queue_idx != 1)
         return;
 
@@ -161,12 +172,20 @@ static void vnet_queue_notify(void *opaque, uint16_t queue_idx)
         uint16_t desc_idx;
         vnet_mem_read(avail_addr + 4 + ring_idx * 2, &desc_idx, 2);
 
-        /* Walk the descriptor chain to count total bytes */
+        /* Walk the descriptor chain, collect packet into local buffer */
+        uint8_t pkt_buf[2048];
         uint32_t total_len = 0;
         uint16_t cur_idx = desc_idx;
         for (int i = 0; i < 16; i++) {  /* Safety limit */
             vnet_vring_desc_t desc;
             vnet_mem_read(desc_addr + cur_idx * sizeof(desc), &desc, sizeof(desc));
+
+            uint32_t copy_len = desc.len;
+            if (total_len + copy_len > sizeof(pkt_buf))
+                copy_len = sizeof(pkt_buf) - total_len;
+            if (copy_len > 0)
+                vnet_mem_read(desc.addr, pkt_buf + total_len, copy_len);
+
             total_len += desc.len;
             if (!(desc.flags & VIRTQ_DESC_F_NEXT))
                 break;
@@ -176,7 +195,53 @@ static void vnet_queue_notify(void *opaque, uint16_t queue_idx)
         vnet->tx_packets++;
         vnet->tx_bytes += total_len;
 
-        /* Add to used ring */
+        /* Loopback: inject TX packet into RX queue */
+        if (vnet->loopback_enabled && vnet->rx_queue_ready &&
+            vnet->rx_desc_addr && vnet->rx_avail_addr &&
+            vnet->rx_used_addr && vnet->rx_queue_size > 0) {
+
+            uint16_t rx_avail_idx;
+            vnet_mem_read(vnet->rx_avail_addr + 2, &rx_avail_idx, 2);
+
+            /* Check if guest has posted an available RX buffer */
+            if (vnet->rx_last_avail_idx != rx_avail_idx) {
+                uint16_t rx_ring_idx = vnet->rx_last_avail_idx % vnet->rx_queue_size;
+                uint16_t rx_desc_idx;
+                vnet_mem_read(vnet->rx_avail_addr + 4 + rx_ring_idx * 2,
+                              &rx_desc_idx, 2);
+
+                /* Read RX descriptor for buffer address/size */
+                vnet_vring_desc_t rx_desc;
+                vnet_mem_read(vnet->rx_desc_addr + rx_desc_idx * sizeof(rx_desc),
+                              &rx_desc, sizeof(rx_desc));
+
+                /* Copy TX packet into RX buffer */
+                uint32_t inject_len = total_len;
+                if (inject_len > rx_desc.len)
+                    inject_len = rx_desc.len;
+                if (inject_len > sizeof(pkt_buf))
+                    inject_len = sizeof(pkt_buf);
+                vnet_mem_write(rx_desc.addr, pkt_buf, inject_len);
+
+                /* Update RX used ring */
+                uint16_t rx_used_idx;
+                vnet_mem_read(vnet->rx_used_addr + 2, &rx_used_idx, 2);
+                uint16_t rx_used_ring = rx_used_idx % vnet->rx_queue_size;
+
+                uint32_t rx_elem[2] = { rx_desc_idx, inject_len };
+                vnet_mem_write(vnet->rx_used_addr + 4 + rx_used_ring * 8,
+                               rx_elem, 8);
+
+                rx_used_idx++;
+                vnet_mem_write(vnet->rx_used_addr + 2, &rx_used_idx, 2);
+
+                vnet->rx_last_avail_idx++;
+                vnet->rx_packets++;
+                vnet->rx_bytes += inject_len;
+            }
+        }
+
+        /* Add to TX used ring */
         uint16_t used_idx;
         vnet_mem_read(used_addr + 2, &used_idx, 2);
         uint16_t used_ring_idx = used_idx % queue_size;
@@ -242,6 +307,8 @@ static void vnet_status_changed(void *opaque, uint8_t status)
         /* Reset */
         vnet->tx_queue_ready = false;
         vnet->tx_last_avail_idx = 0;
+        vnet->rx_queue_ready = false;
+        vnet->rx_last_avail_idx = 0;
     }
 }
 
@@ -273,43 +340,62 @@ static void vnet_bar0_write(void *opaque, uint16_t offset, uint32_t val, int siz
 {
     virtio_pci_common_write((virtio_pci_t *)opaque, offset, val, size);
 
-    /* Snoop queue configuration writes */
+    /* Snoop queue configuration writes (VirtIO PCI common config offsets) */
     switch (offset) {
-    case 0x2C: /* queue_select */
+    case 0x16: /* queue_select */
         g_vnet_queue_sel = (uint16_t)val;
         break;
-    case 0x30: /* queue_desc_lo */
-        if (g_vnet_queue_sel == 1) /* TX queue */
+    case 0x20: /* queue_desc_lo */
+        if (g_vnet_queue_sel == 0) /* RX queue */
+            g_vnet.rx_desc_addr = (g_vnet.rx_desc_addr & 0xFFFFFFFF00000000ULL) | val;
+        else if (g_vnet_queue_sel == 1) /* TX queue */
             g_vnet.tx_desc_addr = (g_vnet.tx_desc_addr & 0xFFFFFFFF00000000ULL) | val;
         break;
-    case 0x34: /* queue_desc_hi */
-        if (g_vnet_queue_sel == 1)
+    case 0x24: /* queue_desc_hi */
+        if (g_vnet_queue_sel == 0)
+            g_vnet.rx_desc_addr = (g_vnet.rx_desc_addr & 0x00000000FFFFFFFFULL) | ((uint64_t)val << 32);
+        else if (g_vnet_queue_sel == 1)
             g_vnet.tx_desc_addr = (g_vnet.tx_desc_addr & 0x00000000FFFFFFFFULL) | ((uint64_t)val << 32);
         break;
-    case 0x38: /* queue_avail_lo */
-        if (g_vnet_queue_sel == 1)
+    case 0x28: /* queue_avail_lo */
+        if (g_vnet_queue_sel == 0)
+            g_vnet.rx_avail_addr = (g_vnet.rx_avail_addr & 0xFFFFFFFF00000000ULL) | val;
+        else if (g_vnet_queue_sel == 1)
             g_vnet.tx_avail_addr = (g_vnet.tx_avail_addr & 0xFFFFFFFF00000000ULL) | val;
         break;
-    case 0x3C: /* queue_avail_hi */
-        if (g_vnet_queue_sel == 1)
+    case 0x2C: /* queue_avail_hi */
+        if (g_vnet_queue_sel == 0)
+            g_vnet.rx_avail_addr = (g_vnet.rx_avail_addr & 0x00000000FFFFFFFFULL) | ((uint64_t)val << 32);
+        else if (g_vnet_queue_sel == 1)
             g_vnet.tx_avail_addr = (g_vnet.tx_avail_addr & 0x00000000FFFFFFFFULL) | ((uint64_t)val << 32);
         break;
-    case 0x40: /* queue_used_lo */
-        if (g_vnet_queue_sel == 1)
+    case 0x30: /* queue_used_lo */
+        if (g_vnet_queue_sel == 0)
+            g_vnet.rx_used_addr = (g_vnet.rx_used_addr & 0xFFFFFFFF00000000ULL) | val;
+        else if (g_vnet_queue_sel == 1)
             g_vnet.tx_used_addr = (g_vnet.tx_used_addr & 0xFFFFFFFF00000000ULL) | val;
         break;
-    case 0x44: /* queue_used_hi */
-        if (g_vnet_queue_sel == 1)
+    case 0x34: /* queue_used_hi */
+        if (g_vnet_queue_sel == 0)
+            g_vnet.rx_used_addr = (g_vnet.rx_used_addr & 0x00000000FFFFFFFFULL) | ((uint64_t)val << 32);
+        else if (g_vnet_queue_sel == 1)
             g_vnet.tx_used_addr = (g_vnet.tx_used_addr & 0x00000000FFFFFFFFULL) | ((uint64_t)val << 32);
         break;
-    case 0x2E: /* queue_size */
-        if (g_vnet_queue_sel == 1)
+    case 0x18: /* queue_size */
+        if (g_vnet_queue_sel == 0)
+            g_vnet.rx_queue_size = (uint16_t)val;
+        else if (g_vnet_queue_sel == 1)
             g_vnet.tx_queue_size = (uint16_t)val;
         break;
-    case 0x46: /* queue_enable */
-        if (g_vnet_queue_sel == 1 && (val & 1)) {
-            g_vnet.tx_queue_ready = true;
-            g_vnet.tx_last_avail_idx = 0;
+    case 0x1C: /* queue_enable */
+        if (val & 1) {
+            if (g_vnet_queue_sel == 0) {
+                g_vnet.rx_queue_ready = true;
+                g_vnet.rx_last_avail_idx = 0;
+            } else if (g_vnet_queue_sel == 1) {
+                g_vnet.tx_queue_ready = true;
+                g_vnet.tx_last_avail_idx = 0;
+            }
         }
         break;
     }
@@ -397,6 +483,7 @@ int guest_virtio_net_init(const uint8_t *mac)
     /* Initialize state */
     memset(&g_vnet, 0, sizeof(g_vnet));
     g_vnet_queue_sel = 0;
+    g_vnet.loopback_enabled = true;
 
     /* Set MAC address */
     if (mac) {
@@ -429,7 +516,7 @@ int guest_virtio_net_init(const uint8_t *mac)
         return -1;
     }
 
-    virtio_pci_set_irq_callback(g_vnet.virtio_pci, vnet_irq_noop, NULL);
+    /* Set BAR addresses */
     virtio_pci_set_bar_addr(g_vnet.virtio_pci, 0, VNET_BAR0_BASE);
     virtio_pci_set_bar_addr(g_vnet.virtio_pci, 1, VNET_BAR1_BASE);
     virtio_pci_set_bar_addr(g_vnet.virtio_pci, 2, VNET_BAR2_BASE);
@@ -517,7 +604,7 @@ int guest_virtio_net_init(const uint8_t *mac)
     }
 
     kprintf("[VNET] VirtIO-net at PCI slot 3 (vendor=0x1AF4 device=0x1041)\n");
-    kprintf("[VNET] MAC: %02x:%02x:%02x:%02x:%02x:%02x (sink mode)\n",
+    kprintf("[VNET] MAC: %02x:%02x:%02x:%02x:%02x:%02x (loopback mode)\n",
             g_vnet.mac[0], g_vnet.mac[1], g_vnet.mac[2],
             g_vnet.mac[3], g_vnet.mac[4], g_vnet.mac[5]);
     kprintf("[VNET]   BAR0: I/O 0x%x  BAR1: I/O 0x%x  "

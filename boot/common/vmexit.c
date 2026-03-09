@@ -507,26 +507,79 @@ vmexit_result_t handle_exit_cpuid(svm_vcpu_t *vcpu)
 }
 
 /**
+ * Decode I/O instruction length from guest memory.
+ *
+ * When NRIP_SAVE is not available (e.g., QEMU emulated SVM),
+ * exit_info_2 is undefined, so we must decode the instruction
+ * at guest RIP to determine the correct length to advance.
+ *
+ * Handles: IN/OUT with immediate port (E4-E7, 2+ bytes),
+ *          IN/OUT with DX port (EC-EF, 1+ bytes),
+ *          INS/OUTS string I/O (6C-6F, 1+ bytes),
+ *          and 0x66/0x67/REP/segment prefixes.
+ */
+static uint32_t decode_io_insn_len(uint64_t rip, uint64_t cs_base)
+{
+    uint8_t *insn = (uint8_t *)(uintptr_t)(cs_base + rip);
+    uint32_t len = 0;
+
+    /* Skip instruction prefixes */
+    for (;;) {
+        uint8_t b = insn[len];
+        if (b == 0x66 || b == 0x67 ||       /* operand/address size */
+            b == 0xF3 || b == 0xF2 ||       /* REP/REPNE */
+            b == 0xF0 ||                     /* LOCK */
+            b == 0x26 || b == 0x2E ||       /* ES/CS segment */
+            b == 0x36 || b == 0x3E ||       /* SS/DS segment */
+            b == 0x64 || b == 0x65) {       /* FS/GS segment */
+            len++;
+            if (len >= 15) return 1;        /* safety limit */
+        } else {
+            break;
+        }
+    }
+
+    /* Opcode byte */
+    uint8_t opcode = insn[len++];
+
+    switch (opcode) {
+    case 0xE4: case 0xE5:  /* IN AL/AX/EAX, imm8 */
+    case 0xE6: case 0xE7:  /* OUT imm8, AL/AX/EAX */
+        len++;             /* immediate port byte */
+        break;
+    case 0xEC: case 0xED:  /* IN AL/AX/EAX, DX */
+    case 0xEE: case 0xEF:  /* OUT DX, AL/AX/EAX */
+    case 0x6C: case 0x6D:  /* INSB/INSW/INSD */
+    case 0x6E: case 0x6F:  /* OUTSB/OUTSW/OUTSD */
+        break;             /* no immediate */
+    default:
+        break;
+    }
+
+    return len;
+}
+
+/**
  * Handle I/O instruction exit
  */
 vmexit_result_t handle_exit_ioio(svm_vcpu_t *vcpu)
 {
     vmcb_t *vmcb = vcpu->vmcb;
     exit_stats.ioio_exits++;
-    
+
     /* Parse EXITINFO1 for I/O details */
     uint64_t exitinfo1 = vmcb->control.exit_info_1;
-    
+
     bool is_in     = (exitinfo1 & SVM_IOIO_TYPE_IN) != 0;
     bool is_string = (exitinfo1 & SVM_IOIO_STR) != 0;
     bool is_rep    = (exitinfo1 & SVM_IOIO_REP) != 0;
-    
+
     uint8_t size = 1;  /* Default to byte */
     if (exitinfo1 & SVM_IOIO_SIZE_16) size = 2;
     if (exitinfo1 & SVM_IOIO_SIZE_32) size = 4;
-    
+
     uint16_t port = (uint16_t)((exitinfo1 >> 16) & 0xFFFF);
-    
+
     if (!vcpu->linux_guest) {
         kprintf("  [EXIT] %s port=0x%x size=%d%s%s\n",
                 is_in ? "IN" : "OUT",
@@ -545,16 +598,12 @@ vmexit_result_t handle_exit_ioio(svm_vcpu_t *vcpu)
         uint32_t value = (uint32_t)(vmcb->state.rax & mask);
         pio_write(NULL, port, value, size);
     }
-    
-    /* Advance past I/O instruction */
-    /* String I/O has variable length, use NRIP or decode */
-    if (is_string) {
-        vmexit_advance_rip(vcpu, 1);  /* INS/OUTS are 1 byte */
-    } else {
-        /* IN AL, imm8 = 2 bytes; IN AL, DX = 1 byte */
-        /* For simplicity, check if immediate port was used */
-        vmexit_advance_rip(vcpu, (vmcb->control.exit_info_2 != 0) ? 2 : 1);
-    }
+
+    /* Advance past I/O instruction by decoding its length from guest memory.
+     * We cannot use exit_info_2 because NRIP_SAVE is not available on
+     * QEMU emulated SVM, and exit_info_2 is undefined without it. */
+    vmexit_advance_rip(vcpu, decode_io_insn_len(vmcb->state.rip,
+                                                 vmcb->state.cs.base));
 
     /* Check if PIO handler requested an interrupt injection */
     int pending_vec = device_get_pending_irq();
