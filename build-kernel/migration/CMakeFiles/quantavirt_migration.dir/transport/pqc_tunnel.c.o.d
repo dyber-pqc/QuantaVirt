@@ -8,4 +8,5 @@ migration/CMakeFiles/quantavirt_migration.dir/transport/pqc_tunnel.c.o: \
  /mnt/h/quantavirt-main/hypervisor/include/quantavirt/mm.h \
  /mnt/h/quantavirt-main/hypervisor/include/quantavirt/log.h \
  /mnt/h/quantavirt-main/pqc/include/pqc/crypto.h \
- /mnt/h/quantavirt-main/pqc/include/pqc/mlkem.h
+ /mnt/h/quantavirt-main/pqc/include/pqc/mlkem.h \
+ /mnt/h/quantavirt-main/migration/transport/pqc_tunnel.h

@@ -35,6 +35,13 @@ boot/CMakeFiles/quantavirt_boot.dir/common/cpu.c.o: /mnt/h/quantavirt-main/boot/
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h \
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
 
+boot/CMakeFiles/quantavirt_boot.dir/common/crypto_api.c.o: /mnt/h/quantavirt-main/boot/common/crypto_api.c \
+  /mnt/h/quantavirt-main/boot/include/boot/types.h \
+  /mnt/h/quantavirt-main/pqc/include/pqc/crypto.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
+
 boot/CMakeFiles/quantavirt_boot.dir/common/debug_monitor.c.o: /mnt/h/quantavirt-main/boot/common/debug_monitor.c \
   /mnt/h/quantavirt-main/boot/include/boot/cpu.h \
   /mnt/h/quantavirt-main/boot/include/boot/debug_monitor.h \
@@ -56,6 +63,32 @@ boot/CMakeFiles/quantavirt_boot.dir/common/device_init.c.o: /mnt/h/quantavirt-ma
   /mnt/h/quantavirt-main/hypervisor/include/quantavirt/pci.h \
   /mnt/h/quantavirt-main/hypervisor/include/quantavirt/types.h \
   /mnt/h/quantavirt-main/hypervisor/include/quantavirt/virtio.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
+
+boot/CMakeFiles/quantavirt_boot.dir/common/dirty_tracking_test.c.o: /mnt/h/quantavirt-main/boot/common/dirty_tracking_test.c \
+  /mnt/h/quantavirt-main/boot/include/boot/dirty_tracking_test.h \
+  /mnt/h/quantavirt-main/boot/include/boot/print.h \
+  /mnt/h/quantavirt-main/boot/include/boot/types.h \
+  /mnt/h/quantavirt-main/hypervisor/include/quantavirt/types.h \
+  /mnt/h/quantavirt-main/migration/dirty_tracking.h \
+  /usr/include/features-time64.h \
+  /usr/include/features.h \
+  /usr/include/stdc-predef.h \
+  /usr/include/string.h \
+  /usr/include/strings.h \
+  /usr/include/x86_64-linux-gnu/bits/libc-header-start.h \
+  /usr/include/x86_64-linux-gnu/bits/long-double.h \
+  /usr/include/x86_64-linux-gnu/bits/string_fortified.h \
+  /usr/include/x86_64-linux-gnu/bits/strings_fortified.h \
+  /usr/include/x86_64-linux-gnu/bits/timesize.h \
+  /usr/include/x86_64-linux-gnu/bits/types/__locale_t.h \
+  /usr/include/x86_64-linux-gnu/bits/types/locale_t.h \
+  /usr/include/x86_64-linux-gnu/bits/wordsize.h \
+  /usr/include/x86_64-linux-gnu/gnu/stubs-64.h \
+  /usr/include/x86_64-linux-gnu/gnu/stubs.h \
+  /usr/include/x86_64-linux-gnu/sys/cdefs.h \
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h \
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h \
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
@@ -113,6 +146,18 @@ boot/CMakeFiles/quantavirt_boot.dir/common/guest_uart.c.o: /mnt/h/quantavirt-mai
   /mnt/h/quantavirt-main/boot/include/boot/print.h \
   /mnt/h/quantavirt-main/boot/include/boot/string.h \
   /mnt/h/quantavirt-main/boot/include/boot/types.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
+
+boot/CMakeFiles/quantavirt_boot.dir/common/guest_virtio_balloon.c.o: /mnt/h/quantavirt-main/boot/common/guest_virtio_balloon.c \
+  /mnt/h/quantavirt-main/boot/include/boot/guest_virtio_balloon.h \
+  /mnt/h/quantavirt-main/boot/include/boot/memory.h \
+  /mnt/h/quantavirt-main/boot/include/boot/print.h \
+  /mnt/h/quantavirt-main/boot/include/boot/types.h \
+  /mnt/h/quantavirt-main/hypervisor/include/quantavirt/pci.h \
+  /mnt/h/quantavirt-main/hypervisor/include/quantavirt/types.h \
+  /mnt/h/quantavirt-main/hypervisor/include/quantavirt/virtio.h \
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h \
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h \
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
@@ -183,8 +228,10 @@ boot/CMakeFiles/quantavirt_boot.dir/common/kernel_main.c.o: /mnt/h/quantavirt-ma
   /mnt/h/quantavirt-main/boot/include/boot/acpi.h \
   /mnt/h/quantavirt-main/boot/include/boot/cpu.h \
   /mnt/h/quantavirt-main/boot/include/boot/device_init.h \
+  /mnt/h/quantavirt-main/boot/include/boot/dirty_tracking_test.h \
   /mnt/h/quantavirt-main/boot/include/boot/guest_smp.h \
   /mnt/h/quantavirt-main/boot/include/boot/guest_test.h \
+  /mnt/h/quantavirt-main/boot/include/boot/guest_virtio_balloon.h \
   /mnt/h/quantavirt-main/boot/include/boot/guest_virtio_blk.h \
   /mnt/h/quantavirt-main/boot/include/boot/guest_virtio_net.h \
   /mnt/h/quantavirt-main/boot/include/boot/heap.h \
@@ -193,11 +240,14 @@ boot/CMakeFiles/quantavirt_boot.dir/common/kernel_main.c.o: /mnt/h/quantavirt-ma
   /mnt/h/quantavirt-main/boot/include/boot/lapic.h \
   /mnt/h/quantavirt-main/boot/include/boot/linux_boot.h \
   /mnt/h/quantavirt-main/boot/include/boot/memory.h \
+  /mnt/h/quantavirt-main/boot/include/boot/metrics_test.h \
   /mnt/h/quantavirt-main/boot/include/boot/multiboot2.h \
   /mnt/h/quantavirt-main/boot/include/boot/npt.h \
   /mnt/h/quantavirt-main/boot/include/boot/page_alloc.h \
   /mnt/h/quantavirt-main/boot/include/boot/pit.h \
   /mnt/h/quantavirt-main/boot/include/boot/pqc_boot_verify.h \
+  /mnt/h/quantavirt-main/boot/include/boot/pqc_keystore_test.h \
+  /mnt/h/quantavirt-main/boot/include/boot/pqc_tunnel_test.h \
   /mnt/h/quantavirt-main/boot/include/boot/print.h \
   /mnt/h/quantavirt-main/boot/include/boot/slab.h \
   /mnt/h/quantavirt-main/boot/include/boot/svm.h \
@@ -231,6 +281,44 @@ boot/CMakeFiles/quantavirt_boot.dir/common/linux_boot.c.o: /mnt/h/quantavirt-mai
 boot/CMakeFiles/quantavirt_boot.dir/common/memory.c.o: /mnt/h/quantavirt-main/boot/common/memory.c \
   /mnt/h/quantavirt-main/boot/include/boot/memory.h \
   /mnt/h/quantavirt-main/boot/include/boot/types.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
+
+boot/CMakeFiles/quantavirt_boot.dir/common/metrics_health_test.c.o: /mnt/h/quantavirt-main/boot/common/metrics_health_test.c \
+  /mnt/h/quantavirt-main/boot/include/boot/metrics_test.h \
+  /mnt/h/quantavirt-main/boot/include/boot/print.h \
+  /mnt/h/quantavirt-main/boot/include/boot/types.h \
+  /usr/include/features-time64.h \
+  /usr/include/features.h \
+  /usr/include/stdc-predef.h \
+  /usr/include/string.h \
+  /usr/include/strings.h \
+  /usr/include/time.h \
+  /usr/include/x86_64-linux-gnu/bits/endian.h \
+  /usr/include/x86_64-linux-gnu/bits/endianness.h \
+  /usr/include/x86_64-linux-gnu/bits/libc-header-start.h \
+  /usr/include/x86_64-linux-gnu/bits/long-double.h \
+  /usr/include/x86_64-linux-gnu/bits/string_fortified.h \
+  /usr/include/x86_64-linux-gnu/bits/strings_fortified.h \
+  /usr/include/x86_64-linux-gnu/bits/time.h \
+  /usr/include/x86_64-linux-gnu/bits/time64.h \
+  /usr/include/x86_64-linux-gnu/bits/timesize.h \
+  /usr/include/x86_64-linux-gnu/bits/types.h \
+  /usr/include/x86_64-linux-gnu/bits/types/__locale_t.h \
+  /usr/include/x86_64-linux-gnu/bits/types/clock_t.h \
+  /usr/include/x86_64-linux-gnu/bits/types/clockid_t.h \
+  /usr/include/x86_64-linux-gnu/bits/types/locale_t.h \
+  /usr/include/x86_64-linux-gnu/bits/types/struct_itimerspec.h \
+  /usr/include/x86_64-linux-gnu/bits/types/struct_timespec.h \
+  /usr/include/x86_64-linux-gnu/bits/types/struct_tm.h \
+  /usr/include/x86_64-linux-gnu/bits/types/time_t.h \
+  /usr/include/x86_64-linux-gnu/bits/types/timer_t.h \
+  /usr/include/x86_64-linux-gnu/bits/typesizes.h \
+  /usr/include/x86_64-linux-gnu/bits/wordsize.h \
+  /usr/include/x86_64-linux-gnu/gnu/stubs-64.h \
+  /usr/include/x86_64-linux-gnu/gnu/stubs.h \
+  /usr/include/x86_64-linux-gnu/sys/cdefs.h \
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h \
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h \
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
@@ -288,12 +376,63 @@ boot/CMakeFiles/quantavirt_boot.dir/common/pqc_boot_verify.c.o: /mnt/h/quantavir
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h \
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
 
+boot/CMakeFiles/quantavirt_boot.dir/common/pqc_keystore_test.c.o: /mnt/h/quantavirt-main/boot/common/pqc_keystore_test.c \
+  /mnt/h/quantavirt-main/boot/include/boot/pqc_keystore_test.h \
+  /mnt/h/quantavirt-main/boot/include/boot/print.h \
+  /mnt/h/quantavirt-main/boot/include/boot/types.h \
+  /usr/include/features-time64.h \
+  /usr/include/features.h \
+  /usr/include/stdc-predef.h \
+  /usr/include/string.h \
+  /usr/include/strings.h \
+  /usr/include/x86_64-linux-gnu/bits/libc-header-start.h \
+  /usr/include/x86_64-linux-gnu/bits/long-double.h \
+  /usr/include/x86_64-linux-gnu/bits/string_fortified.h \
+  /usr/include/x86_64-linux-gnu/bits/strings_fortified.h \
+  /usr/include/x86_64-linux-gnu/bits/timesize.h \
+  /usr/include/x86_64-linux-gnu/bits/types/__locale_t.h \
+  /usr/include/x86_64-linux-gnu/bits/types/locale_t.h \
+  /usr/include/x86_64-linux-gnu/bits/wordsize.h \
+  /usr/include/x86_64-linux-gnu/gnu/stubs-64.h \
+  /usr/include/x86_64-linux-gnu/gnu/stubs.h \
+  /usr/include/x86_64-linux-gnu/sys/cdefs.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
+
 boot/CMakeFiles/quantavirt_boot.dir/common/pqc_migration.c.o: /mnt/h/quantavirt-main/boot/common/pqc_migration.c \
   /mnt/h/quantavirt-main/boot/include/boot/cpu.h \
   /mnt/h/quantavirt-main/boot/include/boot/string.h \
   /mnt/h/quantavirt-main/boot/include/boot/svm.h \
   /mnt/h/quantavirt-main/boot/include/boot/types.h \
   /mnt/h/quantavirt-main/pqc/include/pqc/sha3.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
+
+boot/CMakeFiles/quantavirt_boot.dir/common/pqc_tunnel_test.c.o: /mnt/h/quantavirt-main/boot/common/pqc_tunnel_test.c \
+  /mnt/h/quantavirt-main/boot/include/boot/pqc_tunnel_test.h \
+  /mnt/h/quantavirt-main/boot/include/boot/print.h \
+  /mnt/h/quantavirt-main/boot/include/boot/types.h \
+  /mnt/h/quantavirt-main/hypervisor/include/quantavirt/types.h \
+  /mnt/h/quantavirt-main/migration/transport/pqc_tunnel.h \
+  /mnt/h/quantavirt-main/pqc/include/pqc/mlkem.h \
+  /usr/include/features-time64.h \
+  /usr/include/features.h \
+  /usr/include/stdc-predef.h \
+  /usr/include/string.h \
+  /usr/include/strings.h \
+  /usr/include/x86_64-linux-gnu/bits/libc-header-start.h \
+  /usr/include/x86_64-linux-gnu/bits/long-double.h \
+  /usr/include/x86_64-linux-gnu/bits/string_fortified.h \
+  /usr/include/x86_64-linux-gnu/bits/strings_fortified.h \
+  /usr/include/x86_64-linux-gnu/bits/timesize.h \
+  /usr/include/x86_64-linux-gnu/bits/types/__locale_t.h \
+  /usr/include/x86_64-linux-gnu/bits/types/locale_t.h \
+  /usr/include/x86_64-linux-gnu/bits/wordsize.h \
+  /usr/include/x86_64-linux-gnu/gnu/stubs-64.h \
+  /usr/include/x86_64-linux-gnu/gnu/stubs.h \
+  /usr/include/x86_64-linux-gnu/sys/cdefs.h \
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h \
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h \
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
@@ -413,19 +552,19 @@ boot/CMakeFiles/quantavirt_boot.dir/uefi/runtime_services.c.o: /mnt/h/quantavirt
 boot/CMakeFiles/quantavirt_boot.dir/uefi/secure_boot.c.o: /mnt/h/quantavirt-main/boot/uefi/secure_boot.c
 
 
-/mnt/h/quantavirt-main/boot/uefi/boot_services.c:
-
 /mnt/h/quantavirt-main/boot/include/boot/vmx.h:
 
 /mnt/h/quantavirt-main/boot/common/vmx_guest_test.c:
 
-/mnt/h/quantavirt-main/boot/common/vmexit.c:
-
-/mnt/h/quantavirt-main/boot/common/tss.c:
-
 /mnt/h/quantavirt-main/boot/common/string.c:
 
 /mnt/h/quantavirt-main/boot/common/slab.c:
+
+/mnt/h/quantavirt-main/pqc/include/pqc/mlkem.h:
+
+/mnt/h/quantavirt-main/boot/common/pqc_tunnel_test.c:
+
+/mnt/h/quantavirt-main/boot/common/pqc_keystore_test.c:
 
 /mnt/h/quantavirt-main/boot/common/pqc_boot_verify.c:
 
@@ -437,23 +576,81 @@ boot/CMakeFiles/quantavirt_boot.dir/uefi/secure_boot.c.o: /mnt/h/quantavirt-main
 
 /mnt/h/quantavirt-main/boot/common/multiboot2.c:
 
+/usr/include/x86_64-linux-gnu/bits/typesizes.h:
+
+/usr/include/x86_64-linux-gnu/bits/types/struct_itimerspec.h:
+
+/usr/include/x86_64-linux-gnu/bits/types.h:
+
+/usr/include/x86_64-linux-gnu/bits/time64.h:
+
+/usr/include/x86_64-linux-gnu/bits/endianness.h:
+
+/mnt/h/quantavirt-main/boot/common/metrics_health_test.c:
+
+/usr/include/x86_64-linux-gnu/bits/types/clockid_t.h:
+
+/mnt/h/quantavirt-main/boot/common/memory.c:
+
+/mnt/h/quantavirt-main/boot/common/linux_boot.c:
+
+/mnt/h/quantavirt-main/boot/common/npt.c:
+
+/mnt/h/quantavirt-main/boot/common/lapic.c:
+
+/mnt/h/quantavirt-main/boot/include/boot/tss.h:
+
+/mnt/h/quantavirt-main/boot/include/boot/gdt.h:
+
+/mnt/h/quantavirt-main/boot/common/print.c:
+
+/mnt/h/quantavirt-main/boot/include/boot/pit.h:
+
+/usr/include/x86_64-linux-gnu/bits/time.h:
+
+/mnt/h/quantavirt-main/boot/include/boot/linux_boot.h:
+
+/mnt/h/quantavirt-main/boot/include/boot/guest_test.h:
+
+/mnt/h/quantavirt-main/boot/common/kernel_main.c:
+
+/mnt/h/quantavirt-main/boot/include/boot/mm.h:
+
+/mnt/h/quantavirt-main/boot/include/boot/ioapic.h:
+
+/mnt/h/quantavirt-main/boot/uefi/secure_boot.c:
+
+/mnt/h/quantavirt-main/boot/common/ioapic.c:
+
+/mnt/h/quantavirt-main/boot/include/boot/insn_decode.h:
+
+/mnt/h/quantavirt-main/boot/uefi/graphics.c:
+
+/mnt/h/quantavirt-main/boot/common/insn_decode.c:
+
+/mnt/h/quantavirt-main/boot/multiboot/info_parser.c:
+
+/mnt/h/quantavirt-main/boot/common/idt.c:
+
+/usr/include/x86_64-linux-gnu/bits/types/clock_t.h:
+
+/mnt/h/quantavirt-main/boot/common/guest_virtio_net.c:
+
 /mnt/h/quantavirt-main/boot/common/svm.c:
 
 /mnt/h/quantavirt-main/hypervisor/include/quantavirt/types.h:
 
-/mnt/h/quantavirt-main/boot/common/guest_pit.c:
+/mnt/h/quantavirt-main/boot/common/vmexit.c:
 
-/mnt/h/quantavirt-main/boot/common/device_init.c:
+/mnt/h/quantavirt-main/boot/include/boot/pqc_keystore_test.h:
+
+/usr/include/x86_64-linux-gnu/bits/timesize.h:
 
 /mnt/h/quantavirt-main/boot/include/boot/vmexit.h:
 
 /mnt/h/quantavirt-main/hypervisor/include/quantavirt/virtio.h:
 
 /mnt/h/quantavirt-main/boot/common/guest_uart.c:
-
-/mnt/h/quantavirt-main/boot/common/guest_virtio_net.c:
-
-/mnt/h/quantavirt-main/boot/common/guest_pic.c:
 
 /mnt/h/quantavirt-main/boot/common/pqc_migration.c:
 
@@ -463,13 +660,43 @@ boot/CMakeFiles/quantavirt_boot.dir/uefi/secure_boot.c.o: /mnt/h/quantavirt-main
 
 /mnt/h/quantavirt-main/boot/include/boot/page_alloc.h:
 
-/mnt/h/quantavirt-main/boot/common/linux_boot.c:
+/usr/include/time.h:
+
+/mnt/h/quantavirt-main/boot/common/crypto_api.c:
+
+/usr/include/x86_64-linux-gnu/bits/types/struct_tm.h:
+
+/mnt/h/quantavirt-main/boot/include/boot/string.h:
+
+/mnt/h/quantavirt-main/migration/transport/pqc_tunnel.h:
+
+/mnt/h/quantavirt-main/boot/include/boot/heap.h:
+
+/usr/include/strings.h:
 
 /mnt/h/quantavirt-main/boot/common/cpu.c:
+
+/mnt/h/quantavirt-main/boot/include/boot/lapic.h:
+
+/mnt/h/quantavirt-main/boot/include/boot/npt.h:
+
+/mnt/h/quantavirt-main/pqc/include/pqc/crypto.h:
+
+/usr/include/x86_64-linux-gnu/bits/types/timer_t.h:
 
 /mnt/h/quantavirt-main/pqc/include/pqc/sha3.h:
 
 /mnt/h/quantavirt-main/boot/include/boot/multiboot2.h:
+
+/mnt/h/quantavirt-main/boot/uefi/boot_services.c:
+
+/mnt/h/quantavirt-main/boot/common/dirty_tracking_test.c:
+
+/usr/include/features.h:
+
+/usr/include/x86_64-linux-gnu/gnu/stubs.h:
+
+/mnt/h/quantavirt-main/boot/include/boot/guest_virtio_balloon.h:
 
 /mnt/h/quantavirt-main/boot/common/boot_pk_embed.h:
 
@@ -477,33 +704,29 @@ boot/CMakeFiles/quantavirt_boot.dir/uefi/secure_boot.c.o: /mnt/h/quantavirt-main
 
 /mnt/h/quantavirt-main/boot/common/acpi.c:
 
-/mnt/h/quantavirt-main/boot/include/boot/insn_decode.h:
-
-/mnt/h/quantavirt-main/boot/include/boot/mm.h:
-
-/mnt/h/quantavirt-main/boot/include/boot/ioapic.h:
-
-/mnt/h/quantavirt-main/boot/include/boot/string.h:
-
-/mnt/h/quantavirt-main/boot/include/boot/guest_test.h:
-
 /mnt/h/quantavirt-main/hypervisor/include/quantavirt/pci.h:
 
 /mnt/h/quantavirt-main/boot/include/boot/acpi.h:
 
-/mnt/h/quantavirt-main/boot/multiboot/info_parser.c:
-
-/mnt/h/quantavirt-main/boot/common/idt.c:
-
-/mnt/h/quantavirt-main/boot/uefi/main.c:
-
-/mnt/h/quantavirt-main/boot/common/pit.c:
-
-/mnt/h/quantavirt-main/boot/common/guest_acpi.c:
+/usr/include/stdc-predef.h:
 
 /mnt/h/quantavirt-main/boot/include/boot/device_init.h:
 
+/mnt/h/quantavirt-main/boot/include/boot/slab.h:
+
+/usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h:
+
+/mnt/h/quantavirt-main/boot/include/boot/memory.h:
+
 /mnt/h/quantavirt-main/boot/common/boot_attestation.c:
+
+/mnt/h/quantavirt-main/boot/uefi/runtime_services.c:
+
+/mnt/h/quantavirt-main/boot/include/boot/idt.h:
+
+/usr/include/x86_64-linux-gnu/bits/strings_fortified.h:
+
+/usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h:
 
 /mnt/h/quantavirt-main/boot/include/boot/debug_monitor.h:
 
@@ -511,68 +734,74 @@ boot/CMakeFiles/quantavirt_boot.dir/uefi/secure_boot.c.o: /mnt/h/quantavirt-main
 
 /mnt/h/quantavirt-main/boot/include/boot/boot_attestation.h:
 
-/mnt/h/quantavirt-main/boot/common/memory.c:
-
 /mnt/h/quantavirt-main/boot/include/boot/boot.h:
 
-/mnt/h/quantavirt-main/boot/include/boot/linux_boot.h:
-
 /mnt/h/quantavirt-main/boot/include/boot/cpu.h:
+
+/usr/include/x86_64-linux-gnu/bits/types/struct_timespec.h:
+
+/mnt/h/quantavirt-main/boot/include/boot/dirty_tracking_test.h:
+
+/mnt/h/quantavirt-main/migration/dirty_tracking.h:
+
+/usr/include/features-time64.h:
+
+/usr/include/x86_64-linux-gnu/bits/endian.h:
+
+/mnt/h/quantavirt-main/boot/include/boot/pqc_boot_verify.h:
+
+/usr/include/string.h:
+
+/usr/include/x86_64-linux-gnu/gnu/stubs-64.h:
+
+/usr/include/x86_64-linux-gnu/bits/libc-header-start.h:
+
+/mnt/h/quantavirt-main/boot/common/guest_pic.c:
+
+/mnt/h/quantavirt-main/boot/common/heap.c:
+
+/usr/include/x86_64-linux-gnu/bits/long-double.h:
+
+/mnt/h/quantavirt-main/boot/include/boot/metrics_test.h:
+
+/usr/include/x86_64-linux-gnu/bits/types/__locale_t.h:
+
+/usr/include/x86_64-linux-gnu/bits/types/locale_t.h:
+
+/mnt/h/quantavirt-main/boot/include/boot/guest_virtio_net.h:
+
+/usr/include/x86_64-linux-gnu/bits/wordsize.h:
+
+/usr/include/x86_64-linux-gnu/sys/cdefs.h:
+
+/mnt/h/quantavirt-main/boot/uefi/main.c:
+
+/mnt/h/quantavirt-main/boot/common/pit.c:
+
+/usr/include/x86_64-linux-gnu/bits/types/time_t.h:
+
+/mnt/h/quantavirt-main/boot/common/guest_acpi.c:
+
+/mnt/h/quantavirt-main/boot/common/device_init.c:
+
+/mnt/h/quantavirt-main/boot/common/guest_pit.c:
 
 /mnt/h/quantavirt-main/boot/include/boot/print.h:
 
 /mnt/h/quantavirt-main/boot/common/guest_smp.c:
 
-/mnt/h/quantavirt-main/boot/uefi/secure_boot.c:
-
-/mnt/h/quantavirt-main/boot/common/ioapic.c:
+/mnt/h/quantavirt-main/boot/include/boot/pqc_tunnel_test.h:
 
 /mnt/h/quantavirt-main/boot/include/boot/guest_smp.h:
 
+/usr/include/x86_64-linux-gnu/bits/string_fortified.h:
+
 /mnt/h/quantavirt-main/boot/common/guest_test.c:
+
+/mnt/h/quantavirt-main/boot/common/tss.c:
+
+/mnt/h/quantavirt-main/boot/common/guest_virtio_balloon.c:
 
 /mnt/h/quantavirt-main/boot/common/guest_virtio_blk.c:
 
 /mnt/h/quantavirt-main/boot/include/boot/guest_virtio_blk.h:
-
-/mnt/h/quantavirt-main/boot/include/boot/guest_virtio_net.h:
-
-/usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h:
-
-/mnt/h/quantavirt-main/boot/include/boot/memory.h:
-
-/mnt/h/quantavirt-main/boot/include/boot/slab.h:
-
-/mnt/h/quantavirt-main/boot/common/heap.c:
-
-/mnt/h/quantavirt-main/boot/include/boot/npt.h:
-
-/mnt/h/quantavirt-main/boot/include/boot/lapic.h:
-
-/mnt/h/quantavirt-main/boot/include/boot/heap.h:
-
-/mnt/h/quantavirt-main/boot/include/boot/tss.h:
-
-/mnt/h/quantavirt-main/boot/uefi/runtime_services.c:
-
-/usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h:
-
-/mnt/h/quantavirt-main/boot/include/boot/idt.h:
-
-/mnt/h/quantavirt-main/boot/uefi/graphics.c:
-
-/mnt/h/quantavirt-main/boot/common/insn_decode.c:
-
-/mnt/h/quantavirt-main/boot/common/kernel_main.c:
-
-/mnt/h/quantavirt-main/boot/include/boot/gdt.h:
-
-/mnt/h/quantavirt-main/boot/common/print.c:
-
-/mnt/h/quantavirt-main/boot/include/boot/pit.h:
-
-/mnt/h/quantavirt-main/boot/include/boot/pqc_boot_verify.h:
-
-/mnt/h/quantavirt-main/boot/common/lapic.c:
-
-/mnt/h/quantavirt-main/boot/common/npt.c:

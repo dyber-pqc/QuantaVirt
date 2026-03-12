@@ -73,6 +73,11 @@ enum Commands {
         #[command(subcommand)]
         action: commands::system::SystemCommands,
     },
+    /// QuantaCenter cluster management (multi-host)
+    Cluster {
+        #[command(subcommand)]
+        action: commands::cluster::ClusterCommands,
+    },
 }
 
 #[tokio::main]
@@ -101,5 +106,6 @@ async fn main() -> Result<()> {
         Commands::Storage { action } => commands::storage::handle(action, &ctx).await,
         Commands::Network { action } => commands::network::handle(action, &ctx).await,
         Commands::System { action } => commands::system::handle(action, &ctx).await,
+        Commands::Cluster { action } => commands::cluster::handle(action, &ctx).await,
     }
 }

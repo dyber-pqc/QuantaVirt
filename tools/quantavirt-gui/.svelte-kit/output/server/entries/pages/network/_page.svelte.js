@@ -1,0 +1,1 @@
+import{c as t}from"../../../chunks/ssr.js";const r=t((e,s,a,l)=>'<div class="space-y-6"><h1 class="text-2xl font-bold text-white" data-svelte-h="svelte-1nlven9">Network</h1> <div class="text-gray-400" data-svelte-h="svelte-16tss7f">Loading...</div></div>');export{r as default};

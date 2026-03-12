@@ -7,6 +7,13 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
+    proxy: {
+      '/api': {
+        target: 'https://localhost:8443',
+        changeOrigin: true,
+        secure: false,  // accept QuantaCenter's self-signed cert
+      },
+    },
   },
   envPrefix: ['VITE_', 'TAURI_'],
   build: {

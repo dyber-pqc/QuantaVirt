@@ -25,6 +25,11 @@ boot/CMakeFiles/quantavirt_boot.dir/common/kernel_main.c.o: \
  /mnt/h/quantavirt-main/boot/include/boot/vmexit.h \
  /mnt/h/quantavirt-main/boot/include/boot/guest_virtio_blk.h \
  /mnt/h/quantavirt-main/boot/include/boot/guest_virtio_net.h \
+ /mnt/h/quantavirt-main/boot/include/boot/guest_virtio_balloon.h \
  /mnt/h/quantavirt-main/boot/include/boot/guest_smp.h \
  /mnt/h/quantavirt-main/boot/include/boot/pqc_boot_verify.h \
+ /mnt/h/quantavirt-main/boot/include/boot/pqc_keystore_test.h \
+ /mnt/h/quantavirt-main/boot/include/boot/dirty_tracking_test.h \
+ /mnt/h/quantavirt-main/boot/include/boot/pqc_tunnel_test.h \
+ /mnt/h/quantavirt-main/boot/include/boot/metrics_test.h \
  /mnt/h/quantavirt-main/hypervisor/include/quantavirt/types.h

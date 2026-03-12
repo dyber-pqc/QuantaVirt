@@ -1,101 +1,92 @@
-﻿//! Tauri command handlers for QuantaVirt GUI
+// ===========================================================================
+// QuantaCenter Tauri IPC Command Proxies
+// File: tools/quantavirt-gui/src-tauri/src/commands.rs
+// Copyright (c) 2024 Dyber, Inc.
+// SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
+// ===========================================================================
+//
+// All commands proxy HTTP requests to QuantaCenter daemon.
 
-use serde::{Deserialize, Serialize};
 use tauri::command;
 
-#[derive(Debug, Serialize, Deserialize)]
-pub struct VmInfo {
-    pub id: String,
-    pub name: String,
-    pub state: String,
-    pub vcpus: u32,
-    pub memory_mb: u64,
-}
+static BASE_URL: &str = "http://localhost:8443";
 
-#[derive(Debug, Serialize, Deserialize)]
-pub struct CryptoStatus {
-    pub quac100_present: bool,
-    pub quac100_status: String,
-    pub algorithms: Vec<String>,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-pub struct SystemInfo {
-    pub version: String,
-    pub arch: String,
-    pub total_memory: u64,
-    pub total_cpus: u32,
+fn client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .danger_accept_invalid_certs(true) // Self-signed PQC-TLS certs
+        .build()
+        .unwrap_or_default()
 }
 
 #[command]
-pub async fn list_vms() -> Result<Vec<VmInfo>, String> {
-    // TODO: Implement actual API call
-    Ok(vec![
-        VmInfo {
-            id: "vm-001".into(),
-            name: "Test VM".into(),
-            state: "running".into(),
-            vcpus: 4,
-            memory_mb: 8192,
-        }
-    ])
+pub async fn api_get(path: String) -> Result<serde_json::Value, String> {
+    let url = format!("{}{}", BASE_URL, path);
+    let resp = client()
+        .get(&url)
+        .send()
+        .await
+        .map_err(|e| format!("Request failed: {}", e))?;
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!("HTTP {}: {}", status, body));
+    }
+    resp.json::<serde_json::Value>()
+        .await
+        .map_err(|e| format!("Parse error: {}", e))
 }
 
 #[command]
-pub async fn get_vm(id: String) -> Result<VmInfo, String> {
-    Ok(VmInfo {
-        id,
-        name: "Test VM".into(),
-        state: "running".into(),
-        vcpus: 4,
-        memory_mb: 8192,
-    })
+pub async fn api_post(path: String, body: Option<String>) -> Result<serde_json::Value, String> {
+    let url = format!("{}{}", BASE_URL, path);
+    let mut req = client().post(&url);
+    if let Some(b) = body {
+        req = req.header("Content-Type", "application/json").body(b);
+    }
+    let resp = req.send().await.map_err(|e| format!("Request failed: {}", e))?;
+    let status = resp.status();
+    if !status.is_success() {
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!("HTTP {}: {}", status, body));
+    }
+    if status == reqwest::StatusCode::NO_CONTENT {
+        return Ok(serde_json::Value::Null);
+    }
+    resp.json::<serde_json::Value>()
+        .await
+        .map_err(|e| format!("Parse error: {}", e))
 }
 
 #[command]
-pub async fn start_vm(id: String) -> Result<(), String> {
-    println!("Starting VM: {}", id);
-    Ok(())
+pub async fn api_put(path: String, body: Option<String>) -> Result<serde_json::Value, String> {
+    let url = format!("{}{}", BASE_URL, path);
+    let mut req = client().put(&url);
+    if let Some(b) = body {
+        req = req.header("Content-Type", "application/json").body(b);
+    }
+    let resp = req.send().await.map_err(|e| format!("Request failed: {}", e))?;
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!("HTTP {}: {}", status, body));
+    }
+    resp.json::<serde_json::Value>()
+        .await
+        .map_err(|e| format!("Parse error: {}", e))
 }
 
 #[command]
-pub async fn stop_vm(id: String) -> Result<(), String> {
-    println!("Stopping VM: {}", id);
-    Ok(())
-}
-
-#[command]
-pub async fn create_vm(name: String, vcpus: u32, memory_mb: u64) -> Result<VmInfo, String> {
-    Ok(VmInfo {
-        id: uuid::Uuid::new_v4().to_string(),
-        name,
-        state: "stopped".into(),
-        vcpus,
-        memory_mb,
-    })
-}
-
-#[command]
-pub async fn delete_vm(id: String) -> Result<(), String> {
-    println!("Deleting VM: {}", id);
-    Ok(())
-}
-
-#[command]
-pub async fn get_crypto_status() -> Result<CryptoStatus, String> {
-    Ok(CryptoStatus {
-        quac100_present: true,
-        quac100_status: "operational".into(),
-        algorithms: vec!["ML-KEM-768".into(), "ML-DSA-65".into(), "SLH-DSA-128f".into()],
-    })
-}
-
-#[command]
-pub async fn get_system_info() -> Result<SystemInfo, String> {
-    Ok(SystemInfo {
-        version: env!("CARGO_PKG_VERSION").into(),
-        arch: std::env::consts::ARCH.into(),
-        total_memory: 64 * 1024, // MB
-        total_cpus: 16,
-    })
+pub async fn api_delete(path: String) -> Result<serde_json::Value, String> {
+    let url = format!("{}{}", BASE_URL, path);
+    let resp = client()
+        .delete(&url)
+        .send()
+        .await
+        .map_err(|e| format!("Request failed: {}", e))?;
+    if !resp.status().is_success() && resp.status() != reqwest::StatusCode::NO_CONTENT {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!("HTTP {}: {}", status, body));
+    }
+    Ok(serde_json::Value::Null)
 }

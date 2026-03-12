@@ -202,6 +202,30 @@ common/cpu.c.s:
 	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/cpu.c.s
 .PHONY : common/cpu.c.s
 
+common/crypto_api.o: common/crypto_api.c.o
+.PHONY : common/crypto_api.o
+
+# target to build an object file
+common/crypto_api.c.o:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/crypto_api.c.o
+.PHONY : common/crypto_api.c.o
+
+common/crypto_api.i: common/crypto_api.c.i
+.PHONY : common/crypto_api.i
+
+# target to preprocess a source file
+common/crypto_api.c.i:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/crypto_api.c.i
+.PHONY : common/crypto_api.c.i
+
+common/crypto_api.s: common/crypto_api.c.s
+.PHONY : common/crypto_api.s
+
+# target to generate assembly for a file
+common/crypto_api.c.s:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/crypto_api.c.s
+.PHONY : common/crypto_api.c.s
+
 common/debug_monitor.o: common/debug_monitor.c.o
 .PHONY : common/debug_monitor.o
 
@@ -249,6 +273,30 @@ common/device_init.s: common/device_init.c.s
 common/device_init.c.s:
 	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/device_init.c.s
 .PHONY : common/device_init.c.s
+
+common/dirty_tracking_test.o: common/dirty_tracking_test.c.o
+.PHONY : common/dirty_tracking_test.o
+
+# target to build an object file
+common/dirty_tracking_test.c.o:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/dirty_tracking_test.c.o
+.PHONY : common/dirty_tracking_test.c.o
+
+common/dirty_tracking_test.i: common/dirty_tracking_test.c.i
+.PHONY : common/dirty_tracking_test.i
+
+# target to preprocess a source file
+common/dirty_tracking_test.c.i:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/dirty_tracking_test.c.i
+.PHONY : common/dirty_tracking_test.c.i
+
+common/dirty_tracking_test.s: common/dirty_tracking_test.c.s
+.PHONY : common/dirty_tracking_test.s
+
+# target to generate assembly for a file
+common/dirty_tracking_test.c.s:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/dirty_tracking_test.c.s
+.PHONY : common/dirty_tracking_test.c.s
 
 common/guest_acpi.o: common/guest_acpi.c.o
 .PHONY : common/guest_acpi.o
@@ -393,6 +441,30 @@ common/guest_uart.s: common/guest_uart.c.s
 common/guest_uart.c.s:
 	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/guest_uart.c.s
 .PHONY : common/guest_uart.c.s
+
+common/guest_virtio_balloon.o: common/guest_virtio_balloon.c.o
+.PHONY : common/guest_virtio_balloon.o
+
+# target to build an object file
+common/guest_virtio_balloon.c.o:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/guest_virtio_balloon.c.o
+.PHONY : common/guest_virtio_balloon.c.o
+
+common/guest_virtio_balloon.i: common/guest_virtio_balloon.c.i
+.PHONY : common/guest_virtio_balloon.i
+
+# target to preprocess a source file
+common/guest_virtio_balloon.c.i:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/guest_virtio_balloon.c.i
+.PHONY : common/guest_virtio_balloon.c.i
+
+common/guest_virtio_balloon.s: common/guest_virtio_balloon.c.s
+.PHONY : common/guest_virtio_balloon.s
+
+# target to generate assembly for a file
+common/guest_virtio_balloon.c.s:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/guest_virtio_balloon.c.s
+.PHONY : common/guest_virtio_balloon.c.s
 
 common/guest_virtio_blk.o: common/guest_virtio_blk.c.o
 .PHONY : common/guest_virtio_blk.o
@@ -634,6 +706,30 @@ common/memory.c.s:
 	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/memory.c.s
 .PHONY : common/memory.c.s
 
+common/metrics_health_test.o: common/metrics_health_test.c.o
+.PHONY : common/metrics_health_test.o
+
+# target to build an object file
+common/metrics_health_test.c.o:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/metrics_health_test.c.o
+.PHONY : common/metrics_health_test.c.o
+
+common/metrics_health_test.i: common/metrics_health_test.c.i
+.PHONY : common/metrics_health_test.i
+
+# target to preprocess a source file
+common/metrics_health_test.c.i:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/metrics_health_test.c.i
+.PHONY : common/metrics_health_test.c.i
+
+common/metrics_health_test.s: common/metrics_health_test.c.s
+.PHONY : common/metrics_health_test.s
+
+# target to generate assembly for a file
+common/metrics_health_test.c.s:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/metrics_health_test.c.s
+.PHONY : common/metrics_health_test.c.s
+
 common/multiboot2.o: common/multiboot2.c.o
 .PHONY : common/multiboot2.o
 
@@ -754,6 +850,30 @@ common/pqc_boot_verify.c.s:
 	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/pqc_boot_verify.c.s
 .PHONY : common/pqc_boot_verify.c.s
 
+common/pqc_keystore_test.o: common/pqc_keystore_test.c.o
+.PHONY : common/pqc_keystore_test.o
+
+# target to build an object file
+common/pqc_keystore_test.c.o:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/pqc_keystore_test.c.o
+.PHONY : common/pqc_keystore_test.c.o
+
+common/pqc_keystore_test.i: common/pqc_keystore_test.c.i
+.PHONY : common/pqc_keystore_test.i
+
+# target to preprocess a source file
+common/pqc_keystore_test.c.i:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/pqc_keystore_test.c.i
+.PHONY : common/pqc_keystore_test.c.i
+
+common/pqc_keystore_test.s: common/pqc_keystore_test.c.s
+.PHONY : common/pqc_keystore_test.s
+
+# target to generate assembly for a file
+common/pqc_keystore_test.c.s:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/pqc_keystore_test.c.s
+.PHONY : common/pqc_keystore_test.c.s
+
 common/pqc_migration.o: common/pqc_migration.c.o
 .PHONY : common/pqc_migration.o
 
@@ -777,6 +897,30 @@ common/pqc_migration.s: common/pqc_migration.c.s
 common/pqc_migration.c.s:
 	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/pqc_migration.c.s
 .PHONY : common/pqc_migration.c.s
+
+common/pqc_tunnel_test.o: common/pqc_tunnel_test.c.o
+.PHONY : common/pqc_tunnel_test.o
+
+# target to build an object file
+common/pqc_tunnel_test.c.o:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/pqc_tunnel_test.c.o
+.PHONY : common/pqc_tunnel_test.c.o
+
+common/pqc_tunnel_test.i: common/pqc_tunnel_test.c.i
+.PHONY : common/pqc_tunnel_test.i
+
+# target to preprocess a source file
+common/pqc_tunnel_test.c.i:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/pqc_tunnel_test.c.i
+.PHONY : common/pqc_tunnel_test.c.i
+
+common/pqc_tunnel_test.s: common/pqc_tunnel_test.c.s
+.PHONY : common/pqc_tunnel_test.s
+
+# target to generate assembly for a file
+common/pqc_tunnel_test.c.s:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f boot/CMakeFiles/quantavirt_boot.dir/build.make boot/CMakeFiles/quantavirt_boot.dir/common/pqc_tunnel_test.c.s
+.PHONY : common/pqc_tunnel_test.c.s
 
 common/print.o: common/print.c.o
 .PHONY : common/print.o
@@ -1156,12 +1300,18 @@ help:
 	@echo "... common/cpu.o"
 	@echo "... common/cpu.i"
 	@echo "... common/cpu.s"
+	@echo "... common/crypto_api.o"
+	@echo "... common/crypto_api.i"
+	@echo "... common/crypto_api.s"
 	@echo "... common/debug_monitor.o"
 	@echo "... common/debug_monitor.i"
 	@echo "... common/debug_monitor.s"
 	@echo "... common/device_init.o"
 	@echo "... common/device_init.i"
 	@echo "... common/device_init.s"
+	@echo "... common/dirty_tracking_test.o"
+	@echo "... common/dirty_tracking_test.i"
+	@echo "... common/dirty_tracking_test.s"
 	@echo "... common/guest_acpi.o"
 	@echo "... common/guest_acpi.i"
 	@echo "... common/guest_acpi.s"
@@ -1180,6 +1330,9 @@ help:
 	@echo "... common/guest_uart.o"
 	@echo "... common/guest_uart.i"
 	@echo "... common/guest_uart.s"
+	@echo "... common/guest_virtio_balloon.o"
+	@echo "... common/guest_virtio_balloon.i"
+	@echo "... common/guest_virtio_balloon.s"
 	@echo "... common/guest_virtio_blk.o"
 	@echo "... common/guest_virtio_blk.i"
 	@echo "... common/guest_virtio_blk.s"
@@ -1210,6 +1363,9 @@ help:
 	@echo "... common/memory.o"
 	@echo "... common/memory.i"
 	@echo "... common/memory.s"
+	@echo "... common/metrics_health_test.o"
+	@echo "... common/metrics_health_test.i"
+	@echo "... common/metrics_health_test.s"
 	@echo "... common/multiboot2.o"
 	@echo "... common/multiboot2.i"
 	@echo "... common/multiboot2.s"
@@ -1225,9 +1381,15 @@ help:
 	@echo "... common/pqc_boot_verify.o"
 	@echo "... common/pqc_boot_verify.i"
 	@echo "... common/pqc_boot_verify.s"
+	@echo "... common/pqc_keystore_test.o"
+	@echo "... common/pqc_keystore_test.i"
+	@echo "... common/pqc_keystore_test.s"
 	@echo "... common/pqc_migration.o"
 	@echo "... common/pqc_migration.i"
 	@echo "... common/pqc_migration.s"
+	@echo "... common/pqc_tunnel_test.o"
+	@echo "... common/pqc_tunnel_test.i"
+	@echo "... common/pqc_tunnel_test.s"
 	@echo "... common/print.o"
 	@echo "... common/print.i"
 	@echo "... common/print.s"

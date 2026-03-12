@@ -38,6 +38,14 @@ boot/CMakeFiles/quantavirt_boot.dir/common/cpu.c.o
  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h
  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
 
+boot/CMakeFiles/quantavirt_boot.dir/common/crypto_api.c.o
+ /mnt/h/quantavirt-main/boot/common/crypto_api.c
+ /mnt/h/quantavirt-main/boot/include/boot/types.h
+ /mnt/h/quantavirt-main/pqc/include/pqc/crypto.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
+
 boot/CMakeFiles/quantavirt_boot.dir/common/debug_monitor.c.o
  /mnt/h/quantavirt-main/boot/common/debug_monitor.c
  /mnt/h/quantavirt-main/boot/include/boot/cpu.h
@@ -61,6 +69,33 @@ boot/CMakeFiles/quantavirt_boot.dir/common/device_init.c.o
  /mnt/h/quantavirt-main/hypervisor/include/quantavirt/pci.h
  /mnt/h/quantavirt-main/hypervisor/include/quantavirt/types.h
  /mnt/h/quantavirt-main/hypervisor/include/quantavirt/virtio.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
+
+boot/CMakeFiles/quantavirt_boot.dir/common/dirty_tracking_test.c.o
+ /mnt/h/quantavirt-main/boot/common/dirty_tracking_test.c
+ /mnt/h/quantavirt-main/boot/include/boot/dirty_tracking_test.h
+ /mnt/h/quantavirt-main/boot/include/boot/print.h
+ /mnt/h/quantavirt-main/boot/include/boot/types.h
+ /mnt/h/quantavirt-main/hypervisor/include/quantavirt/types.h
+ /mnt/h/quantavirt-main/migration/dirty_tracking.h
+ /usr/include/features-time64.h
+ /usr/include/features.h
+ /usr/include/stdc-predef.h
+ /usr/include/string.h
+ /usr/include/strings.h
+ /usr/include/x86_64-linux-gnu/bits/libc-header-start.h
+ /usr/include/x86_64-linux-gnu/bits/long-double.h
+ /usr/include/x86_64-linux-gnu/bits/string_fortified.h
+ /usr/include/x86_64-linux-gnu/bits/strings_fortified.h
+ /usr/include/x86_64-linux-gnu/bits/timesize.h
+ /usr/include/x86_64-linux-gnu/bits/types/__locale_t.h
+ /usr/include/x86_64-linux-gnu/bits/types/locale_t.h
+ /usr/include/x86_64-linux-gnu/bits/wordsize.h
+ /usr/include/x86_64-linux-gnu/gnu/stubs-64.h
+ /usr/include/x86_64-linux-gnu/gnu/stubs.h
+ /usr/include/x86_64-linux-gnu/sys/cdefs.h
  /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h
  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h
  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
@@ -124,6 +159,19 @@ boot/CMakeFiles/quantavirt_boot.dir/common/guest_uart.c.o
  /mnt/h/quantavirt-main/boot/include/boot/print.h
  /mnt/h/quantavirt-main/boot/include/boot/string.h
  /mnt/h/quantavirt-main/boot/include/boot/types.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
+
+boot/CMakeFiles/quantavirt_boot.dir/common/guest_virtio_balloon.c.o
+ /mnt/h/quantavirt-main/boot/common/guest_virtio_balloon.c
+ /mnt/h/quantavirt-main/boot/include/boot/guest_virtio_balloon.h
+ /mnt/h/quantavirt-main/boot/include/boot/memory.h
+ /mnt/h/quantavirt-main/boot/include/boot/print.h
+ /mnt/h/quantavirt-main/boot/include/boot/types.h
+ /mnt/h/quantavirt-main/hypervisor/include/quantavirt/pci.h
+ /mnt/h/quantavirt-main/hypervisor/include/quantavirt/types.h
+ /mnt/h/quantavirt-main/hypervisor/include/quantavirt/virtio.h
  /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h
  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h
  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
@@ -201,8 +249,10 @@ boot/CMakeFiles/quantavirt_boot.dir/common/kernel_main.c.o
  /mnt/h/quantavirt-main/boot/include/boot/acpi.h
  /mnt/h/quantavirt-main/boot/include/boot/cpu.h
  /mnt/h/quantavirt-main/boot/include/boot/device_init.h
+ /mnt/h/quantavirt-main/boot/include/boot/dirty_tracking_test.h
  /mnt/h/quantavirt-main/boot/include/boot/guest_smp.h
  /mnt/h/quantavirt-main/boot/include/boot/guest_test.h
+ /mnt/h/quantavirt-main/boot/include/boot/guest_virtio_balloon.h
  /mnt/h/quantavirt-main/boot/include/boot/guest_virtio_blk.h
  /mnt/h/quantavirt-main/boot/include/boot/guest_virtio_net.h
  /mnt/h/quantavirt-main/boot/include/boot/heap.h
@@ -211,11 +261,14 @@ boot/CMakeFiles/quantavirt_boot.dir/common/kernel_main.c.o
  /mnt/h/quantavirt-main/boot/include/boot/lapic.h
  /mnt/h/quantavirt-main/boot/include/boot/linux_boot.h
  /mnt/h/quantavirt-main/boot/include/boot/memory.h
+ /mnt/h/quantavirt-main/boot/include/boot/metrics_test.h
  /mnt/h/quantavirt-main/boot/include/boot/multiboot2.h
  /mnt/h/quantavirt-main/boot/include/boot/npt.h
  /mnt/h/quantavirt-main/boot/include/boot/page_alloc.h
  /mnt/h/quantavirt-main/boot/include/boot/pit.h
  /mnt/h/quantavirt-main/boot/include/boot/pqc_boot_verify.h
+ /mnt/h/quantavirt-main/boot/include/boot/pqc_keystore_test.h
+ /mnt/h/quantavirt-main/boot/include/boot/pqc_tunnel_test.h
  /mnt/h/quantavirt-main/boot/include/boot/print.h
  /mnt/h/quantavirt-main/boot/include/boot/slab.h
  /mnt/h/quantavirt-main/boot/include/boot/svm.h
@@ -252,6 +305,45 @@ boot/CMakeFiles/quantavirt_boot.dir/common/memory.c.o
  /mnt/h/quantavirt-main/boot/common/memory.c
  /mnt/h/quantavirt-main/boot/include/boot/memory.h
  /mnt/h/quantavirt-main/boot/include/boot/types.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
+
+boot/CMakeFiles/quantavirt_boot.dir/common/metrics_health_test.c.o
+ /mnt/h/quantavirt-main/boot/common/metrics_health_test.c
+ /mnt/h/quantavirt-main/boot/include/boot/metrics_test.h
+ /mnt/h/quantavirt-main/boot/include/boot/print.h
+ /mnt/h/quantavirt-main/boot/include/boot/types.h
+ /usr/include/features-time64.h
+ /usr/include/features.h
+ /usr/include/stdc-predef.h
+ /usr/include/string.h
+ /usr/include/strings.h
+ /usr/include/time.h
+ /usr/include/x86_64-linux-gnu/bits/endian.h
+ /usr/include/x86_64-linux-gnu/bits/endianness.h
+ /usr/include/x86_64-linux-gnu/bits/libc-header-start.h
+ /usr/include/x86_64-linux-gnu/bits/long-double.h
+ /usr/include/x86_64-linux-gnu/bits/string_fortified.h
+ /usr/include/x86_64-linux-gnu/bits/strings_fortified.h
+ /usr/include/x86_64-linux-gnu/bits/time.h
+ /usr/include/x86_64-linux-gnu/bits/time64.h
+ /usr/include/x86_64-linux-gnu/bits/timesize.h
+ /usr/include/x86_64-linux-gnu/bits/types.h
+ /usr/include/x86_64-linux-gnu/bits/types/__locale_t.h
+ /usr/include/x86_64-linux-gnu/bits/types/clock_t.h
+ /usr/include/x86_64-linux-gnu/bits/types/clockid_t.h
+ /usr/include/x86_64-linux-gnu/bits/types/locale_t.h
+ /usr/include/x86_64-linux-gnu/bits/types/struct_itimerspec.h
+ /usr/include/x86_64-linux-gnu/bits/types/struct_timespec.h
+ /usr/include/x86_64-linux-gnu/bits/types/struct_tm.h
+ /usr/include/x86_64-linux-gnu/bits/types/time_t.h
+ /usr/include/x86_64-linux-gnu/bits/types/timer_t.h
+ /usr/include/x86_64-linux-gnu/bits/typesizes.h
+ /usr/include/x86_64-linux-gnu/bits/wordsize.h
+ /usr/include/x86_64-linux-gnu/gnu/stubs-64.h
+ /usr/include/x86_64-linux-gnu/gnu/stubs.h
+ /usr/include/x86_64-linux-gnu/sys/cdefs.h
  /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h
  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h
  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
@@ -314,6 +406,31 @@ boot/CMakeFiles/quantavirt_boot.dir/common/pqc_boot_verify.c.o
  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h
  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
 
+boot/CMakeFiles/quantavirt_boot.dir/common/pqc_keystore_test.c.o
+ /mnt/h/quantavirt-main/boot/common/pqc_keystore_test.c
+ /mnt/h/quantavirt-main/boot/include/boot/pqc_keystore_test.h
+ /mnt/h/quantavirt-main/boot/include/boot/print.h
+ /mnt/h/quantavirt-main/boot/include/boot/types.h
+ /usr/include/features-time64.h
+ /usr/include/features.h
+ /usr/include/stdc-predef.h
+ /usr/include/string.h
+ /usr/include/strings.h
+ /usr/include/x86_64-linux-gnu/bits/libc-header-start.h
+ /usr/include/x86_64-linux-gnu/bits/long-double.h
+ /usr/include/x86_64-linux-gnu/bits/string_fortified.h
+ /usr/include/x86_64-linux-gnu/bits/strings_fortified.h
+ /usr/include/x86_64-linux-gnu/bits/timesize.h
+ /usr/include/x86_64-linux-gnu/bits/types/__locale_t.h
+ /usr/include/x86_64-linux-gnu/bits/types/locale_t.h
+ /usr/include/x86_64-linux-gnu/bits/wordsize.h
+ /usr/include/x86_64-linux-gnu/gnu/stubs-64.h
+ /usr/include/x86_64-linux-gnu/gnu/stubs.h
+ /usr/include/x86_64-linux-gnu/sys/cdefs.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
+
 boot/CMakeFiles/quantavirt_boot.dir/common/pqc_migration.c.o
  /mnt/h/quantavirt-main/boot/common/pqc_migration.c
  /mnt/h/quantavirt-main/boot/include/boot/cpu.h
@@ -321,6 +438,34 @@ boot/CMakeFiles/quantavirt_boot.dir/common/pqc_migration.c.o
  /mnt/h/quantavirt-main/boot/include/boot/svm.h
  /mnt/h/quantavirt-main/boot/include/boot/types.h
  /mnt/h/quantavirt-main/pqc/include/pqc/sha3.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
+
+boot/CMakeFiles/quantavirt_boot.dir/common/pqc_tunnel_test.c.o
+ /mnt/h/quantavirt-main/boot/common/pqc_tunnel_test.c
+ /mnt/h/quantavirt-main/boot/include/boot/pqc_tunnel_test.h
+ /mnt/h/quantavirt-main/boot/include/boot/print.h
+ /mnt/h/quantavirt-main/boot/include/boot/types.h
+ /mnt/h/quantavirt-main/hypervisor/include/quantavirt/types.h
+ /mnt/h/quantavirt-main/migration/transport/pqc_tunnel.h
+ /mnt/h/quantavirt-main/pqc/include/pqc/mlkem.h
+ /usr/include/features-time64.h
+ /usr/include/features.h
+ /usr/include/stdc-predef.h
+ /usr/include/string.h
+ /usr/include/strings.h
+ /usr/include/x86_64-linux-gnu/bits/libc-header-start.h
+ /usr/include/x86_64-linux-gnu/bits/long-double.h
+ /usr/include/x86_64-linux-gnu/bits/string_fortified.h
+ /usr/include/x86_64-linux-gnu/bits/strings_fortified.h
+ /usr/include/x86_64-linux-gnu/bits/timesize.h
+ /usr/include/x86_64-linux-gnu/bits/types/__locale_t.h
+ /usr/include/x86_64-linux-gnu/bits/types/locale_t.h
+ /usr/include/x86_64-linux-gnu/bits/wordsize.h
+ /usr/include/x86_64-linux-gnu/gnu/stubs-64.h
+ /usr/include/x86_64-linux-gnu/gnu/stubs.h
+ /usr/include/x86_64-linux-gnu/sys/cdefs.h
  /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h
  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h
  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h

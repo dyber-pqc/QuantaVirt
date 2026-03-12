@@ -1,0 +1,155 @@
+// ===========================================================================
+// QuantaCenter Configuration
+// File: tools/quantacenter/src/config.rs
+// Copyright (c) 2024 Dyber, Inc.
+// SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
+// ===========================================================================
+
+use serde::Deserialize;
+use std::path::PathBuf;
+
+#[derive(Debug, Deserialize, Clone)]
+pub struct Config {
+    #[serde(default = "default_server")]
+    pub server: ServerConfig,
+    #[serde(default = "default_tls")]
+    pub tls: TlsConfig,
+    #[serde(default = "default_database")]
+    pub database: DatabaseConfig,
+    #[serde(default)]
+    pub auth: AuthConfig,
+    #[serde(default = "default_poller")]
+    pub poller: PollerConfig,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+pub struct ServerConfig {
+    #[serde(default = "default_host")]
+    pub host: String,
+    #[serde(default = "default_port")]
+    pub port: u16,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+pub struct TlsConfig {
+    #[serde(default = "default_tls_enabled")]
+    pub enabled: bool,
+    pub cert_path: Option<PathBuf>,
+    pub key_path: Option<PathBuf>,
+    #[serde(default = "default_auto_cert")]
+    pub auto_generate: bool,
+    #[serde(default = "default_cert_dir")]
+    pub cert_dir: PathBuf,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+pub struct DatabaseConfig {
+    #[serde(default = "default_db_path")]
+    pub path: PathBuf,
+}
+
+#[derive(Debug, Deserialize, Clone, Default)]
+pub struct AuthConfig {
+    pub jwt_secret: Option<String>,
+    #[serde(default = "default_token_expiry")]
+    pub token_expiry_hours: u64,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+pub struct PollerConfig {
+    #[serde(default = "default_poll_interval")]
+    pub interval_secs: u64,
+    #[serde(default = "default_timeout")]
+    pub timeout_secs: u64,
+    #[serde(default = "default_offline_threshold")]
+    pub offline_after_missed: u32,
+}
+
+fn default_server() -> ServerConfig {
+    ServerConfig {
+        host: default_host(),
+        port: default_port(),
+    }
+}
+
+fn default_host() -> String {
+    "0.0.0.0".to_string()
+}
+
+fn default_port() -> u16 {
+    8443
+}
+
+fn default_tls() -> TlsConfig {
+    TlsConfig {
+        enabled: true,
+        cert_path: None,
+        key_path: None,
+        auto_generate: true,
+        cert_dir: default_cert_dir(),
+    }
+}
+
+fn default_tls_enabled() -> bool {
+    true
+}
+
+fn default_auto_cert() -> bool {
+    true
+}
+
+fn default_cert_dir() -> PathBuf {
+    PathBuf::from("./certs")
+}
+
+fn default_database() -> DatabaseConfig {
+    DatabaseConfig {
+        path: default_db_path(),
+    }
+}
+
+fn default_db_path() -> PathBuf {
+    PathBuf::from("quantacenter.db")
+}
+
+fn default_token_expiry() -> u64 {
+    24
+}
+
+fn default_poller() -> PollerConfig {
+    PollerConfig {
+        interval_secs: default_poll_interval(),
+        timeout_secs: default_timeout(),
+        offline_after_missed: default_offline_threshold(),
+    }
+}
+
+fn default_poll_interval() -> u64 {
+    30
+}
+
+fn default_timeout() -> u64 {
+    10
+}
+
+fn default_offline_threshold() -> u32 {
+    3
+}
+
+impl Config {
+    pub fn load(path: &std::path::Path) -> anyhow::Result<Self> {
+        let content = std::fs::read_to_string(path)?;
+        let config: Config = toml::from_str(&content)?;
+        Ok(config)
+    }
+
+    pub fn default_config() -> Self {
+        Config {
+            server: default_server(),
+            tls: default_tls(),
+            database: default_database(),
+            auth: AuthConfig::default(),
+            poller: default_poller(),
+        }
+    }
+}

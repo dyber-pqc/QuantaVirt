@@ -111,10 +111,24 @@ boot/CMakeFiles/quantavirt_boot.dir/common/cpu.c.s: cmake_force
 	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_boot.dir/common/cpu.c.s"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/boot/common/cpu.c -o CMakeFiles/quantavirt_boot.dir/common/cpu.c.s
 
+boot/CMakeFiles/quantavirt_boot.dir/common/crypto_api.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
+boot/CMakeFiles/quantavirt_boot.dir/common/crypto_api.c.o: /mnt/h/quantavirt-main/boot/common/crypto_api.c
+boot/CMakeFiles/quantavirt_boot.dir/common/crypto_api.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_4) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/crypto_api.c.o"
+	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/common/crypto_api.c.o -MF CMakeFiles/quantavirt_boot.dir/common/crypto_api.c.o.d -o CMakeFiles/quantavirt_boot.dir/common/crypto_api.c.o -c /mnt/h/quantavirt-main/boot/common/crypto_api.c
+
+boot/CMakeFiles/quantavirt_boot.dir/common/crypto_api.c.i: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Preprocessing C source to CMakeFiles/quantavirt_boot.dir/common/crypto_api.c.i"
+	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -E /mnt/h/quantavirt-main/boot/common/crypto_api.c > CMakeFiles/quantavirt_boot.dir/common/crypto_api.c.i
+
+boot/CMakeFiles/quantavirt_boot.dir/common/crypto_api.c.s: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_boot.dir/common/crypto_api.c.s"
+	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/boot/common/crypto_api.c -o CMakeFiles/quantavirt_boot.dir/common/crypto_api.c.s
+
 boot/CMakeFiles/quantavirt_boot.dir/common/debug_monitor.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/common/debug_monitor.c.o: /mnt/h/quantavirt-main/boot/common/debug_monitor.c
 boot/CMakeFiles/quantavirt_boot.dir/common/debug_monitor.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_4) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/debug_monitor.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_5) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/debug_monitor.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/common/debug_monitor.c.o -MF CMakeFiles/quantavirt_boot.dir/common/debug_monitor.c.o.d -o CMakeFiles/quantavirt_boot.dir/common/debug_monitor.c.o -c /mnt/h/quantavirt-main/boot/common/debug_monitor.c
 
 boot/CMakeFiles/quantavirt_boot.dir/common/debug_monitor.c.i: cmake_force
@@ -128,7 +142,7 @@ boot/CMakeFiles/quantavirt_boot.dir/common/debug_monitor.c.s: cmake_force
 boot/CMakeFiles/quantavirt_boot.dir/common/device_init.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/common/device_init.c.o: /mnt/h/quantavirt-main/boot/common/device_init.c
 boot/CMakeFiles/quantavirt_boot.dir/common/device_init.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_5) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/device_init.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_6) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/device_init.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/common/device_init.c.o -MF CMakeFiles/quantavirt_boot.dir/common/device_init.c.o.d -o CMakeFiles/quantavirt_boot.dir/common/device_init.c.o -c /mnt/h/quantavirt-main/boot/common/device_init.c
 
 boot/CMakeFiles/quantavirt_boot.dir/common/device_init.c.i: cmake_force
@@ -139,10 +153,24 @@ boot/CMakeFiles/quantavirt_boot.dir/common/device_init.c.s: cmake_force
 	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_boot.dir/common/device_init.c.s"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/boot/common/device_init.c -o CMakeFiles/quantavirt_boot.dir/common/device_init.c.s
 
+boot/CMakeFiles/quantavirt_boot.dir/common/dirty_tracking_test.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
+boot/CMakeFiles/quantavirt_boot.dir/common/dirty_tracking_test.c.o: /mnt/h/quantavirt-main/boot/common/dirty_tracking_test.c
+boot/CMakeFiles/quantavirt_boot.dir/common/dirty_tracking_test.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_7) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/dirty_tracking_test.c.o"
+	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/common/dirty_tracking_test.c.o -MF CMakeFiles/quantavirt_boot.dir/common/dirty_tracking_test.c.o.d -o CMakeFiles/quantavirt_boot.dir/common/dirty_tracking_test.c.o -c /mnt/h/quantavirt-main/boot/common/dirty_tracking_test.c
+
+boot/CMakeFiles/quantavirt_boot.dir/common/dirty_tracking_test.c.i: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Preprocessing C source to CMakeFiles/quantavirt_boot.dir/common/dirty_tracking_test.c.i"
+	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -E /mnt/h/quantavirt-main/boot/common/dirty_tracking_test.c > CMakeFiles/quantavirt_boot.dir/common/dirty_tracking_test.c.i
+
+boot/CMakeFiles/quantavirt_boot.dir/common/dirty_tracking_test.c.s: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_boot.dir/common/dirty_tracking_test.c.s"
+	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/boot/common/dirty_tracking_test.c -o CMakeFiles/quantavirt_boot.dir/common/dirty_tracking_test.c.s
+
 boot/CMakeFiles/quantavirt_boot.dir/common/guest_acpi.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/common/guest_acpi.c.o: /mnt/h/quantavirt-main/boot/common/guest_acpi.c
 boot/CMakeFiles/quantavirt_boot.dir/common/guest_acpi.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_6) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/guest_acpi.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_8) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/guest_acpi.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/common/guest_acpi.c.o -MF CMakeFiles/quantavirt_boot.dir/common/guest_acpi.c.o.d -o CMakeFiles/quantavirt_boot.dir/common/guest_acpi.c.o -c /mnt/h/quantavirt-main/boot/common/guest_acpi.c
 
 boot/CMakeFiles/quantavirt_boot.dir/common/guest_acpi.c.i: cmake_force
@@ -156,7 +184,7 @@ boot/CMakeFiles/quantavirt_boot.dir/common/guest_acpi.c.s: cmake_force
 boot/CMakeFiles/quantavirt_boot.dir/common/guest_pic.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/common/guest_pic.c.o: /mnt/h/quantavirt-main/boot/common/guest_pic.c
 boot/CMakeFiles/quantavirt_boot.dir/common/guest_pic.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_7) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/guest_pic.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_9) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/guest_pic.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/common/guest_pic.c.o -MF CMakeFiles/quantavirt_boot.dir/common/guest_pic.c.o.d -o CMakeFiles/quantavirt_boot.dir/common/guest_pic.c.o -c /mnt/h/quantavirt-main/boot/common/guest_pic.c
 
 boot/CMakeFiles/quantavirt_boot.dir/common/guest_pic.c.i: cmake_force
@@ -170,7 +198,7 @@ boot/CMakeFiles/quantavirt_boot.dir/common/guest_pic.c.s: cmake_force
 boot/CMakeFiles/quantavirt_boot.dir/common/guest_pit.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/common/guest_pit.c.o: /mnt/h/quantavirt-main/boot/common/guest_pit.c
 boot/CMakeFiles/quantavirt_boot.dir/common/guest_pit.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_8) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/guest_pit.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_10) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/guest_pit.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/common/guest_pit.c.o -MF CMakeFiles/quantavirt_boot.dir/common/guest_pit.c.o.d -o CMakeFiles/quantavirt_boot.dir/common/guest_pit.c.o -c /mnt/h/quantavirt-main/boot/common/guest_pit.c
 
 boot/CMakeFiles/quantavirt_boot.dir/common/guest_pit.c.i: cmake_force
@@ -184,7 +212,7 @@ boot/CMakeFiles/quantavirt_boot.dir/common/guest_pit.c.s: cmake_force
 boot/CMakeFiles/quantavirt_boot.dir/common/guest_smp.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/common/guest_smp.c.o: /mnt/h/quantavirt-main/boot/common/guest_smp.c
 boot/CMakeFiles/quantavirt_boot.dir/common/guest_smp.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_9) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/guest_smp.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_11) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/guest_smp.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/common/guest_smp.c.o -MF CMakeFiles/quantavirt_boot.dir/common/guest_smp.c.o.d -o CMakeFiles/quantavirt_boot.dir/common/guest_smp.c.o -c /mnt/h/quantavirt-main/boot/common/guest_smp.c
 
 boot/CMakeFiles/quantavirt_boot.dir/common/guest_smp.c.i: cmake_force
@@ -198,7 +226,7 @@ boot/CMakeFiles/quantavirt_boot.dir/common/guest_smp.c.s: cmake_force
 boot/CMakeFiles/quantavirt_boot.dir/common/guest_test.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/common/guest_test.c.o: /mnt/h/quantavirt-main/boot/common/guest_test.c
 boot/CMakeFiles/quantavirt_boot.dir/common/guest_test.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_10) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/guest_test.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_12) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/guest_test.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/common/guest_test.c.o -MF CMakeFiles/quantavirt_boot.dir/common/guest_test.c.o.d -o CMakeFiles/quantavirt_boot.dir/common/guest_test.c.o -c /mnt/h/quantavirt-main/boot/common/guest_test.c
 
 boot/CMakeFiles/quantavirt_boot.dir/common/guest_test.c.i: cmake_force
@@ -212,7 +240,7 @@ boot/CMakeFiles/quantavirt_boot.dir/common/guest_test.c.s: cmake_force
 boot/CMakeFiles/quantavirt_boot.dir/common/guest_uart.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/common/guest_uart.c.o: /mnt/h/quantavirt-main/boot/common/guest_uart.c
 boot/CMakeFiles/quantavirt_boot.dir/common/guest_uart.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_11) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/guest_uart.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_13) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/guest_uart.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/common/guest_uart.c.o -MF CMakeFiles/quantavirt_boot.dir/common/guest_uart.c.o.d -o CMakeFiles/quantavirt_boot.dir/common/guest_uart.c.o -c /mnt/h/quantavirt-main/boot/common/guest_uart.c
 
 boot/CMakeFiles/quantavirt_boot.dir/common/guest_uart.c.i: cmake_force
@@ -223,10 +251,24 @@ boot/CMakeFiles/quantavirt_boot.dir/common/guest_uart.c.s: cmake_force
 	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_boot.dir/common/guest_uart.c.s"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/boot/common/guest_uart.c -o CMakeFiles/quantavirt_boot.dir/common/guest_uart.c.s
 
+boot/CMakeFiles/quantavirt_boot.dir/common/guest_virtio_balloon.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
+boot/CMakeFiles/quantavirt_boot.dir/common/guest_virtio_balloon.c.o: /mnt/h/quantavirt-main/boot/common/guest_virtio_balloon.c
+boot/CMakeFiles/quantavirt_boot.dir/common/guest_virtio_balloon.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_14) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/guest_virtio_balloon.c.o"
+	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/common/guest_virtio_balloon.c.o -MF CMakeFiles/quantavirt_boot.dir/common/guest_virtio_balloon.c.o.d -o CMakeFiles/quantavirt_boot.dir/common/guest_virtio_balloon.c.o -c /mnt/h/quantavirt-main/boot/common/guest_virtio_balloon.c
+
+boot/CMakeFiles/quantavirt_boot.dir/common/guest_virtio_balloon.c.i: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Preprocessing C source to CMakeFiles/quantavirt_boot.dir/common/guest_virtio_balloon.c.i"
+	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -E /mnt/h/quantavirt-main/boot/common/guest_virtio_balloon.c > CMakeFiles/quantavirt_boot.dir/common/guest_virtio_balloon.c.i
+
+boot/CMakeFiles/quantavirt_boot.dir/common/guest_virtio_balloon.c.s: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_boot.dir/common/guest_virtio_balloon.c.s"
+	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/boot/common/guest_virtio_balloon.c -o CMakeFiles/quantavirt_boot.dir/common/guest_virtio_balloon.c.s
+
 boot/CMakeFiles/quantavirt_boot.dir/common/guest_virtio_blk.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/common/guest_virtio_blk.c.o: /mnt/h/quantavirt-main/boot/common/guest_virtio_blk.c
 boot/CMakeFiles/quantavirt_boot.dir/common/guest_virtio_blk.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_12) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/guest_virtio_blk.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_15) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/guest_virtio_blk.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/common/guest_virtio_blk.c.o -MF CMakeFiles/quantavirt_boot.dir/common/guest_virtio_blk.c.o.d -o CMakeFiles/quantavirt_boot.dir/common/guest_virtio_blk.c.o -c /mnt/h/quantavirt-main/boot/common/guest_virtio_blk.c
 
 boot/CMakeFiles/quantavirt_boot.dir/common/guest_virtio_blk.c.i: cmake_force
@@ -240,7 +282,7 @@ boot/CMakeFiles/quantavirt_boot.dir/common/guest_virtio_blk.c.s: cmake_force
 boot/CMakeFiles/quantavirt_boot.dir/common/guest_virtio_net.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/common/guest_virtio_net.c.o: /mnt/h/quantavirt-main/boot/common/guest_virtio_net.c
 boot/CMakeFiles/quantavirt_boot.dir/common/guest_virtio_net.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_13) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/guest_virtio_net.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_16) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/guest_virtio_net.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/common/guest_virtio_net.c.o -MF CMakeFiles/quantavirt_boot.dir/common/guest_virtio_net.c.o.d -o CMakeFiles/quantavirt_boot.dir/common/guest_virtio_net.c.o -c /mnt/h/quantavirt-main/boot/common/guest_virtio_net.c
 
 boot/CMakeFiles/quantavirt_boot.dir/common/guest_virtio_net.c.i: cmake_force
@@ -254,7 +296,7 @@ boot/CMakeFiles/quantavirt_boot.dir/common/guest_virtio_net.c.s: cmake_force
 boot/CMakeFiles/quantavirt_boot.dir/common/heap.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/common/heap.c.o: /mnt/h/quantavirt-main/boot/common/heap.c
 boot/CMakeFiles/quantavirt_boot.dir/common/heap.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_14) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/heap.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_17) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/heap.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/common/heap.c.o -MF CMakeFiles/quantavirt_boot.dir/common/heap.c.o.d -o CMakeFiles/quantavirt_boot.dir/common/heap.c.o -c /mnt/h/quantavirt-main/boot/common/heap.c
 
 boot/CMakeFiles/quantavirt_boot.dir/common/heap.c.i: cmake_force
@@ -268,7 +310,7 @@ boot/CMakeFiles/quantavirt_boot.dir/common/heap.c.s: cmake_force
 boot/CMakeFiles/quantavirt_boot.dir/common/idt.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/common/idt.c.o: /mnt/h/quantavirt-main/boot/common/idt.c
 boot/CMakeFiles/quantavirt_boot.dir/common/idt.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_15) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/idt.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_18) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/idt.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/common/idt.c.o -MF CMakeFiles/quantavirt_boot.dir/common/idt.c.o.d -o CMakeFiles/quantavirt_boot.dir/common/idt.c.o -c /mnt/h/quantavirt-main/boot/common/idt.c
 
 boot/CMakeFiles/quantavirt_boot.dir/common/idt.c.i: cmake_force
@@ -282,7 +324,7 @@ boot/CMakeFiles/quantavirt_boot.dir/common/idt.c.s: cmake_force
 boot/CMakeFiles/quantavirt_boot.dir/common/insn_decode.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/common/insn_decode.c.o: /mnt/h/quantavirt-main/boot/common/insn_decode.c
 boot/CMakeFiles/quantavirt_boot.dir/common/insn_decode.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_16) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/insn_decode.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_19) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/insn_decode.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/common/insn_decode.c.o -MF CMakeFiles/quantavirt_boot.dir/common/insn_decode.c.o.d -o CMakeFiles/quantavirt_boot.dir/common/insn_decode.c.o -c /mnt/h/quantavirt-main/boot/common/insn_decode.c
 
 boot/CMakeFiles/quantavirt_boot.dir/common/insn_decode.c.i: cmake_force
@@ -296,7 +338,7 @@ boot/CMakeFiles/quantavirt_boot.dir/common/insn_decode.c.s: cmake_force
 boot/CMakeFiles/quantavirt_boot.dir/common/ioapic.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/common/ioapic.c.o: /mnt/h/quantavirt-main/boot/common/ioapic.c
 boot/CMakeFiles/quantavirt_boot.dir/common/ioapic.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_17) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/ioapic.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_20) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/ioapic.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/common/ioapic.c.o -MF CMakeFiles/quantavirt_boot.dir/common/ioapic.c.o.d -o CMakeFiles/quantavirt_boot.dir/common/ioapic.c.o -c /mnt/h/quantavirt-main/boot/common/ioapic.c
 
 boot/CMakeFiles/quantavirt_boot.dir/common/ioapic.c.i: cmake_force
@@ -310,7 +352,7 @@ boot/CMakeFiles/quantavirt_boot.dir/common/ioapic.c.s: cmake_force
 boot/CMakeFiles/quantavirt_boot.dir/common/kernel_main.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/common/kernel_main.c.o: /mnt/h/quantavirt-main/boot/common/kernel_main.c
 boot/CMakeFiles/quantavirt_boot.dir/common/kernel_main.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_18) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/kernel_main.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_21) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/kernel_main.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/common/kernel_main.c.o -MF CMakeFiles/quantavirt_boot.dir/common/kernel_main.c.o.d -o CMakeFiles/quantavirt_boot.dir/common/kernel_main.c.o -c /mnt/h/quantavirt-main/boot/common/kernel_main.c
 
 boot/CMakeFiles/quantavirt_boot.dir/common/kernel_main.c.i: cmake_force
@@ -324,7 +366,7 @@ boot/CMakeFiles/quantavirt_boot.dir/common/kernel_main.c.s: cmake_force
 boot/CMakeFiles/quantavirt_boot.dir/common/lapic.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/common/lapic.c.o: /mnt/h/quantavirt-main/boot/common/lapic.c
 boot/CMakeFiles/quantavirt_boot.dir/common/lapic.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_19) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/lapic.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_22) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/lapic.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/common/lapic.c.o -MF CMakeFiles/quantavirt_boot.dir/common/lapic.c.o.d -o CMakeFiles/quantavirt_boot.dir/common/lapic.c.o -c /mnt/h/quantavirt-main/boot/common/lapic.c
 
 boot/CMakeFiles/quantavirt_boot.dir/common/lapic.c.i: cmake_force
@@ -338,7 +380,7 @@ boot/CMakeFiles/quantavirt_boot.dir/common/lapic.c.s: cmake_force
 boot/CMakeFiles/quantavirt_boot.dir/common/linux_boot.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/common/linux_boot.c.o: /mnt/h/quantavirt-main/boot/common/linux_boot.c
 boot/CMakeFiles/quantavirt_boot.dir/common/linux_boot.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_20) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/linux_boot.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_23) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/linux_boot.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/common/linux_boot.c.o -MF CMakeFiles/quantavirt_boot.dir/common/linux_boot.c.o.d -o CMakeFiles/quantavirt_boot.dir/common/linux_boot.c.o -c /mnt/h/quantavirt-main/boot/common/linux_boot.c
 
 boot/CMakeFiles/quantavirt_boot.dir/common/linux_boot.c.i: cmake_force
@@ -352,7 +394,7 @@ boot/CMakeFiles/quantavirt_boot.dir/common/linux_boot.c.s: cmake_force
 boot/CMakeFiles/quantavirt_boot.dir/common/memory.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/common/memory.c.o: /mnt/h/quantavirt-main/boot/common/memory.c
 boot/CMakeFiles/quantavirt_boot.dir/common/memory.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_21) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/memory.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_24) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/memory.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/common/memory.c.o -MF CMakeFiles/quantavirt_boot.dir/common/memory.c.o.d -o CMakeFiles/quantavirt_boot.dir/common/memory.c.o -c /mnt/h/quantavirt-main/boot/common/memory.c
 
 boot/CMakeFiles/quantavirt_boot.dir/common/memory.c.i: cmake_force
@@ -363,10 +405,24 @@ boot/CMakeFiles/quantavirt_boot.dir/common/memory.c.s: cmake_force
 	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_boot.dir/common/memory.c.s"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/boot/common/memory.c -o CMakeFiles/quantavirt_boot.dir/common/memory.c.s
 
+boot/CMakeFiles/quantavirt_boot.dir/common/metrics_health_test.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
+boot/CMakeFiles/quantavirt_boot.dir/common/metrics_health_test.c.o: /mnt/h/quantavirt-main/boot/common/metrics_health_test.c
+boot/CMakeFiles/quantavirt_boot.dir/common/metrics_health_test.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_25) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/metrics_health_test.c.o"
+	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/common/metrics_health_test.c.o -MF CMakeFiles/quantavirt_boot.dir/common/metrics_health_test.c.o.d -o CMakeFiles/quantavirt_boot.dir/common/metrics_health_test.c.o -c /mnt/h/quantavirt-main/boot/common/metrics_health_test.c
+
+boot/CMakeFiles/quantavirt_boot.dir/common/metrics_health_test.c.i: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Preprocessing C source to CMakeFiles/quantavirt_boot.dir/common/metrics_health_test.c.i"
+	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -E /mnt/h/quantavirt-main/boot/common/metrics_health_test.c > CMakeFiles/quantavirt_boot.dir/common/metrics_health_test.c.i
+
+boot/CMakeFiles/quantavirt_boot.dir/common/metrics_health_test.c.s: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_boot.dir/common/metrics_health_test.c.s"
+	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/boot/common/metrics_health_test.c -o CMakeFiles/quantavirt_boot.dir/common/metrics_health_test.c.s
+
 boot/CMakeFiles/quantavirt_boot.dir/common/multiboot2.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/common/multiboot2.c.o: /mnt/h/quantavirt-main/boot/common/multiboot2.c
 boot/CMakeFiles/quantavirt_boot.dir/common/multiboot2.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_22) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/multiboot2.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_26) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/multiboot2.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/common/multiboot2.c.o -MF CMakeFiles/quantavirt_boot.dir/common/multiboot2.c.o.d -o CMakeFiles/quantavirt_boot.dir/common/multiboot2.c.o -c /mnt/h/quantavirt-main/boot/common/multiboot2.c
 
 boot/CMakeFiles/quantavirt_boot.dir/common/multiboot2.c.i: cmake_force
@@ -380,7 +436,7 @@ boot/CMakeFiles/quantavirt_boot.dir/common/multiboot2.c.s: cmake_force
 boot/CMakeFiles/quantavirt_boot.dir/common/npt.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/common/npt.c.o: /mnt/h/quantavirt-main/boot/common/npt.c
 boot/CMakeFiles/quantavirt_boot.dir/common/npt.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_23) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/npt.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_27) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/npt.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/common/npt.c.o -MF CMakeFiles/quantavirt_boot.dir/common/npt.c.o.d -o CMakeFiles/quantavirt_boot.dir/common/npt.c.o -c /mnt/h/quantavirt-main/boot/common/npt.c
 
 boot/CMakeFiles/quantavirt_boot.dir/common/npt.c.i: cmake_force
@@ -394,7 +450,7 @@ boot/CMakeFiles/quantavirt_boot.dir/common/npt.c.s: cmake_force
 boot/CMakeFiles/quantavirt_boot.dir/common/page_alloc.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/common/page_alloc.c.o: /mnt/h/quantavirt-main/boot/common/page_alloc.c
 boot/CMakeFiles/quantavirt_boot.dir/common/page_alloc.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_24) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/page_alloc.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_28) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/page_alloc.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/common/page_alloc.c.o -MF CMakeFiles/quantavirt_boot.dir/common/page_alloc.c.o.d -o CMakeFiles/quantavirt_boot.dir/common/page_alloc.c.o -c /mnt/h/quantavirt-main/boot/common/page_alloc.c
 
 boot/CMakeFiles/quantavirt_boot.dir/common/page_alloc.c.i: cmake_force
@@ -408,7 +464,7 @@ boot/CMakeFiles/quantavirt_boot.dir/common/page_alloc.c.s: cmake_force
 boot/CMakeFiles/quantavirt_boot.dir/common/pit.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/common/pit.c.o: /mnt/h/quantavirt-main/boot/common/pit.c
 boot/CMakeFiles/quantavirt_boot.dir/common/pit.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_25) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/pit.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_29) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/pit.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/common/pit.c.o -MF CMakeFiles/quantavirt_boot.dir/common/pit.c.o.d -o CMakeFiles/quantavirt_boot.dir/common/pit.c.o -c /mnt/h/quantavirt-main/boot/common/pit.c
 
 boot/CMakeFiles/quantavirt_boot.dir/common/pit.c.i: cmake_force
@@ -422,7 +478,7 @@ boot/CMakeFiles/quantavirt_boot.dir/common/pit.c.s: cmake_force
 boot/CMakeFiles/quantavirt_boot.dir/common/pqc_boot_verify.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/common/pqc_boot_verify.c.o: /mnt/h/quantavirt-main/boot/common/pqc_boot_verify.c
 boot/CMakeFiles/quantavirt_boot.dir/common/pqc_boot_verify.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_26) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/pqc_boot_verify.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_30) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/pqc_boot_verify.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/common/pqc_boot_verify.c.o -MF CMakeFiles/quantavirt_boot.dir/common/pqc_boot_verify.c.o.d -o CMakeFiles/quantavirt_boot.dir/common/pqc_boot_verify.c.o -c /mnt/h/quantavirt-main/boot/common/pqc_boot_verify.c
 
 boot/CMakeFiles/quantavirt_boot.dir/common/pqc_boot_verify.c.i: cmake_force
@@ -433,10 +489,24 @@ boot/CMakeFiles/quantavirt_boot.dir/common/pqc_boot_verify.c.s: cmake_force
 	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_boot.dir/common/pqc_boot_verify.c.s"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/boot/common/pqc_boot_verify.c -o CMakeFiles/quantavirt_boot.dir/common/pqc_boot_verify.c.s
 
+boot/CMakeFiles/quantavirt_boot.dir/common/pqc_keystore_test.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
+boot/CMakeFiles/quantavirt_boot.dir/common/pqc_keystore_test.c.o: /mnt/h/quantavirt-main/boot/common/pqc_keystore_test.c
+boot/CMakeFiles/quantavirt_boot.dir/common/pqc_keystore_test.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_31) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/pqc_keystore_test.c.o"
+	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/common/pqc_keystore_test.c.o -MF CMakeFiles/quantavirt_boot.dir/common/pqc_keystore_test.c.o.d -o CMakeFiles/quantavirt_boot.dir/common/pqc_keystore_test.c.o -c /mnt/h/quantavirt-main/boot/common/pqc_keystore_test.c
+
+boot/CMakeFiles/quantavirt_boot.dir/common/pqc_keystore_test.c.i: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Preprocessing C source to CMakeFiles/quantavirt_boot.dir/common/pqc_keystore_test.c.i"
+	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -E /mnt/h/quantavirt-main/boot/common/pqc_keystore_test.c > CMakeFiles/quantavirt_boot.dir/common/pqc_keystore_test.c.i
+
+boot/CMakeFiles/quantavirt_boot.dir/common/pqc_keystore_test.c.s: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_boot.dir/common/pqc_keystore_test.c.s"
+	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/boot/common/pqc_keystore_test.c -o CMakeFiles/quantavirt_boot.dir/common/pqc_keystore_test.c.s
+
 boot/CMakeFiles/quantavirt_boot.dir/common/pqc_migration.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/common/pqc_migration.c.o: /mnt/h/quantavirt-main/boot/common/pqc_migration.c
 boot/CMakeFiles/quantavirt_boot.dir/common/pqc_migration.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_27) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/pqc_migration.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_32) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/pqc_migration.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/common/pqc_migration.c.o -MF CMakeFiles/quantavirt_boot.dir/common/pqc_migration.c.o.d -o CMakeFiles/quantavirt_boot.dir/common/pqc_migration.c.o -c /mnt/h/quantavirt-main/boot/common/pqc_migration.c
 
 boot/CMakeFiles/quantavirt_boot.dir/common/pqc_migration.c.i: cmake_force
@@ -447,10 +517,24 @@ boot/CMakeFiles/quantavirt_boot.dir/common/pqc_migration.c.s: cmake_force
 	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_boot.dir/common/pqc_migration.c.s"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/boot/common/pqc_migration.c -o CMakeFiles/quantavirt_boot.dir/common/pqc_migration.c.s
 
+boot/CMakeFiles/quantavirt_boot.dir/common/pqc_tunnel_test.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
+boot/CMakeFiles/quantavirt_boot.dir/common/pqc_tunnel_test.c.o: /mnt/h/quantavirt-main/boot/common/pqc_tunnel_test.c
+boot/CMakeFiles/quantavirt_boot.dir/common/pqc_tunnel_test.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_33) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/pqc_tunnel_test.c.o"
+	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/common/pqc_tunnel_test.c.o -MF CMakeFiles/quantavirt_boot.dir/common/pqc_tunnel_test.c.o.d -o CMakeFiles/quantavirt_boot.dir/common/pqc_tunnel_test.c.o -c /mnt/h/quantavirt-main/boot/common/pqc_tunnel_test.c
+
+boot/CMakeFiles/quantavirt_boot.dir/common/pqc_tunnel_test.c.i: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Preprocessing C source to CMakeFiles/quantavirt_boot.dir/common/pqc_tunnel_test.c.i"
+	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -E /mnt/h/quantavirt-main/boot/common/pqc_tunnel_test.c > CMakeFiles/quantavirt_boot.dir/common/pqc_tunnel_test.c.i
+
+boot/CMakeFiles/quantavirt_boot.dir/common/pqc_tunnel_test.c.s: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_boot.dir/common/pqc_tunnel_test.c.s"
+	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/boot/common/pqc_tunnel_test.c -o CMakeFiles/quantavirt_boot.dir/common/pqc_tunnel_test.c.s
+
 boot/CMakeFiles/quantavirt_boot.dir/common/print.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/common/print.c.o: /mnt/h/quantavirt-main/boot/common/print.c
 boot/CMakeFiles/quantavirt_boot.dir/common/print.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_28) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/print.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_34) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/print.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/common/print.c.o -MF CMakeFiles/quantavirt_boot.dir/common/print.c.o.d -o CMakeFiles/quantavirt_boot.dir/common/print.c.o -c /mnt/h/quantavirt-main/boot/common/print.c
 
 boot/CMakeFiles/quantavirt_boot.dir/common/print.c.i: cmake_force
@@ -464,7 +548,7 @@ boot/CMakeFiles/quantavirt_boot.dir/common/print.c.s: cmake_force
 boot/CMakeFiles/quantavirt_boot.dir/common/slab.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/common/slab.c.o: /mnt/h/quantavirt-main/boot/common/slab.c
 boot/CMakeFiles/quantavirt_boot.dir/common/slab.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_29) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/slab.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_35) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/slab.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/common/slab.c.o -MF CMakeFiles/quantavirt_boot.dir/common/slab.c.o.d -o CMakeFiles/quantavirt_boot.dir/common/slab.c.o -c /mnt/h/quantavirt-main/boot/common/slab.c
 
 boot/CMakeFiles/quantavirt_boot.dir/common/slab.c.i: cmake_force
@@ -478,7 +562,7 @@ boot/CMakeFiles/quantavirt_boot.dir/common/slab.c.s: cmake_force
 boot/CMakeFiles/quantavirt_boot.dir/common/string.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/common/string.c.o: /mnt/h/quantavirt-main/boot/common/string.c
 boot/CMakeFiles/quantavirt_boot.dir/common/string.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_30) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/string.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_36) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/string.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/common/string.c.o -MF CMakeFiles/quantavirt_boot.dir/common/string.c.o.d -o CMakeFiles/quantavirt_boot.dir/common/string.c.o -c /mnt/h/quantavirt-main/boot/common/string.c
 
 boot/CMakeFiles/quantavirt_boot.dir/common/string.c.i: cmake_force
@@ -492,7 +576,7 @@ boot/CMakeFiles/quantavirt_boot.dir/common/string.c.s: cmake_force
 boot/CMakeFiles/quantavirt_boot.dir/common/svm.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/common/svm.c.o: /mnt/h/quantavirt-main/boot/common/svm.c
 boot/CMakeFiles/quantavirt_boot.dir/common/svm.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_31) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/svm.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_37) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/svm.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/common/svm.c.o -MF CMakeFiles/quantavirt_boot.dir/common/svm.c.o.d -o CMakeFiles/quantavirt_boot.dir/common/svm.c.o -c /mnt/h/quantavirt-main/boot/common/svm.c
 
 boot/CMakeFiles/quantavirt_boot.dir/common/svm.c.i: cmake_force
@@ -506,7 +590,7 @@ boot/CMakeFiles/quantavirt_boot.dir/common/svm.c.s: cmake_force
 boot/CMakeFiles/quantavirt_boot.dir/common/tss.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/common/tss.c.o: /mnt/h/quantavirt-main/boot/common/tss.c
 boot/CMakeFiles/quantavirt_boot.dir/common/tss.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_32) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/tss.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_38) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/tss.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/common/tss.c.o -MF CMakeFiles/quantavirt_boot.dir/common/tss.c.o.d -o CMakeFiles/quantavirt_boot.dir/common/tss.c.o -c /mnt/h/quantavirt-main/boot/common/tss.c
 
 boot/CMakeFiles/quantavirt_boot.dir/common/tss.c.i: cmake_force
@@ -520,7 +604,7 @@ boot/CMakeFiles/quantavirt_boot.dir/common/tss.c.s: cmake_force
 boot/CMakeFiles/quantavirt_boot.dir/common/vmexit.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/common/vmexit.c.o: /mnt/h/quantavirt-main/boot/common/vmexit.c
 boot/CMakeFiles/quantavirt_boot.dir/common/vmexit.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_33) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/vmexit.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_39) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/vmexit.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/common/vmexit.c.o -MF CMakeFiles/quantavirt_boot.dir/common/vmexit.c.o.d -o CMakeFiles/quantavirt_boot.dir/common/vmexit.c.o -c /mnt/h/quantavirt-main/boot/common/vmexit.c
 
 boot/CMakeFiles/quantavirt_boot.dir/common/vmexit.c.i: cmake_force
@@ -534,7 +618,7 @@ boot/CMakeFiles/quantavirt_boot.dir/common/vmexit.c.s: cmake_force
 boot/CMakeFiles/quantavirt_boot.dir/common/vmx_guest_test.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/common/vmx_guest_test.c.o: /mnt/h/quantavirt-main/boot/common/vmx_guest_test.c
 boot/CMakeFiles/quantavirt_boot.dir/common/vmx_guest_test.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_34) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/vmx_guest_test.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_40) "Building C object boot/CMakeFiles/quantavirt_boot.dir/common/vmx_guest_test.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/common/vmx_guest_test.c.o -MF CMakeFiles/quantavirt_boot.dir/common/vmx_guest_test.c.o.d -o CMakeFiles/quantavirt_boot.dir/common/vmx_guest_test.c.o -c /mnt/h/quantavirt-main/boot/common/vmx_guest_test.c
 
 boot/CMakeFiles/quantavirt_boot.dir/common/vmx_guest_test.c.i: cmake_force
@@ -548,7 +632,7 @@ boot/CMakeFiles/quantavirt_boot.dir/common/vmx_guest_test.c.s: cmake_force
 boot/CMakeFiles/quantavirt_boot.dir/multiboot/info_parser.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/multiboot/info_parser.c.o: /mnt/h/quantavirt-main/boot/multiboot/info_parser.c
 boot/CMakeFiles/quantavirt_boot.dir/multiboot/info_parser.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_35) "Building C object boot/CMakeFiles/quantavirt_boot.dir/multiboot/info_parser.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_41) "Building C object boot/CMakeFiles/quantavirt_boot.dir/multiboot/info_parser.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/multiboot/info_parser.c.o -MF CMakeFiles/quantavirt_boot.dir/multiboot/info_parser.c.o.d -o CMakeFiles/quantavirt_boot.dir/multiboot/info_parser.c.o -c /mnt/h/quantavirt-main/boot/multiboot/info_parser.c
 
 boot/CMakeFiles/quantavirt_boot.dir/multiboot/info_parser.c.i: cmake_force
@@ -562,7 +646,7 @@ boot/CMakeFiles/quantavirt_boot.dir/multiboot/info_parser.c.s: cmake_force
 boot/CMakeFiles/quantavirt_boot.dir/uefi/boot_services.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/uefi/boot_services.c.o: /mnt/h/quantavirt-main/boot/uefi/boot_services.c
 boot/CMakeFiles/quantavirt_boot.dir/uefi/boot_services.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_36) "Building C object boot/CMakeFiles/quantavirt_boot.dir/uefi/boot_services.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_42) "Building C object boot/CMakeFiles/quantavirt_boot.dir/uefi/boot_services.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/uefi/boot_services.c.o -MF CMakeFiles/quantavirt_boot.dir/uefi/boot_services.c.o.d -o CMakeFiles/quantavirt_boot.dir/uefi/boot_services.c.o -c /mnt/h/quantavirt-main/boot/uefi/boot_services.c
 
 boot/CMakeFiles/quantavirt_boot.dir/uefi/boot_services.c.i: cmake_force
@@ -576,7 +660,7 @@ boot/CMakeFiles/quantavirt_boot.dir/uefi/boot_services.c.s: cmake_force
 boot/CMakeFiles/quantavirt_boot.dir/uefi/graphics.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/uefi/graphics.c.o: /mnt/h/quantavirt-main/boot/uefi/graphics.c
 boot/CMakeFiles/quantavirt_boot.dir/uefi/graphics.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_37) "Building C object boot/CMakeFiles/quantavirt_boot.dir/uefi/graphics.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_43) "Building C object boot/CMakeFiles/quantavirt_boot.dir/uefi/graphics.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/uefi/graphics.c.o -MF CMakeFiles/quantavirt_boot.dir/uefi/graphics.c.o.d -o CMakeFiles/quantavirt_boot.dir/uefi/graphics.c.o -c /mnt/h/quantavirt-main/boot/uefi/graphics.c
 
 boot/CMakeFiles/quantavirt_boot.dir/uefi/graphics.c.i: cmake_force
@@ -590,7 +674,7 @@ boot/CMakeFiles/quantavirt_boot.dir/uefi/graphics.c.s: cmake_force
 boot/CMakeFiles/quantavirt_boot.dir/uefi/main.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/uefi/main.c.o: /mnt/h/quantavirt-main/boot/uefi/main.c
 boot/CMakeFiles/quantavirt_boot.dir/uefi/main.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_38) "Building C object boot/CMakeFiles/quantavirt_boot.dir/uefi/main.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_44) "Building C object boot/CMakeFiles/quantavirt_boot.dir/uefi/main.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/uefi/main.c.o -MF CMakeFiles/quantavirt_boot.dir/uefi/main.c.o.d -o CMakeFiles/quantavirt_boot.dir/uefi/main.c.o -c /mnt/h/quantavirt-main/boot/uefi/main.c
 
 boot/CMakeFiles/quantavirt_boot.dir/uefi/main.c.i: cmake_force
@@ -604,7 +688,7 @@ boot/CMakeFiles/quantavirt_boot.dir/uefi/main.c.s: cmake_force
 boot/CMakeFiles/quantavirt_boot.dir/uefi/memory_map.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/uefi/memory_map.c.o: /mnt/h/quantavirt-main/boot/uefi/memory_map.c
 boot/CMakeFiles/quantavirt_boot.dir/uefi/memory_map.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_39) "Building C object boot/CMakeFiles/quantavirt_boot.dir/uefi/memory_map.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_45) "Building C object boot/CMakeFiles/quantavirt_boot.dir/uefi/memory_map.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/uefi/memory_map.c.o -MF CMakeFiles/quantavirt_boot.dir/uefi/memory_map.c.o.d -o CMakeFiles/quantavirt_boot.dir/uefi/memory_map.c.o -c /mnt/h/quantavirt-main/boot/uefi/memory_map.c
 
 boot/CMakeFiles/quantavirt_boot.dir/uefi/memory_map.c.i: cmake_force
@@ -618,7 +702,7 @@ boot/CMakeFiles/quantavirt_boot.dir/uefi/memory_map.c.s: cmake_force
 boot/CMakeFiles/quantavirt_boot.dir/uefi/pqc_verify.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/uefi/pqc_verify.c.o: /mnt/h/quantavirt-main/boot/uefi/pqc_verify.c
 boot/CMakeFiles/quantavirt_boot.dir/uefi/pqc_verify.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_40) "Building C object boot/CMakeFiles/quantavirt_boot.dir/uefi/pqc_verify.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_46) "Building C object boot/CMakeFiles/quantavirt_boot.dir/uefi/pqc_verify.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/uefi/pqc_verify.c.o -MF CMakeFiles/quantavirt_boot.dir/uefi/pqc_verify.c.o.d -o CMakeFiles/quantavirt_boot.dir/uefi/pqc_verify.c.o -c /mnt/h/quantavirt-main/boot/uefi/pqc_verify.c
 
 boot/CMakeFiles/quantavirt_boot.dir/uefi/pqc_verify.c.i: cmake_force
@@ -632,7 +716,7 @@ boot/CMakeFiles/quantavirt_boot.dir/uefi/pqc_verify.c.s: cmake_force
 boot/CMakeFiles/quantavirt_boot.dir/uefi/runtime_services.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/uefi/runtime_services.c.o: /mnt/h/quantavirt-main/boot/uefi/runtime_services.c
 boot/CMakeFiles/quantavirt_boot.dir/uefi/runtime_services.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_41) "Building C object boot/CMakeFiles/quantavirt_boot.dir/uefi/runtime_services.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_47) "Building C object boot/CMakeFiles/quantavirt_boot.dir/uefi/runtime_services.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/uefi/runtime_services.c.o -MF CMakeFiles/quantavirt_boot.dir/uefi/runtime_services.c.o.d -o CMakeFiles/quantavirt_boot.dir/uefi/runtime_services.c.o -c /mnt/h/quantavirt-main/boot/uefi/runtime_services.c
 
 boot/CMakeFiles/quantavirt_boot.dir/uefi/runtime_services.c.i: cmake_force
@@ -646,7 +730,7 @@ boot/CMakeFiles/quantavirt_boot.dir/uefi/runtime_services.c.s: cmake_force
 boot/CMakeFiles/quantavirt_boot.dir/uefi/secure_boot.c.o: boot/CMakeFiles/quantavirt_boot.dir/flags.make
 boot/CMakeFiles/quantavirt_boot.dir/uefi/secure_boot.c.o: /mnt/h/quantavirt-main/boot/uefi/secure_boot.c
 boot/CMakeFiles/quantavirt_boot.dir/uefi/secure_boot.c.o: boot/CMakeFiles/quantavirt_boot.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_42) "Building C object boot/CMakeFiles/quantavirt_boot.dir/uefi/secure_boot.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_48) "Building C object boot/CMakeFiles/quantavirt_boot.dir/uefi/secure_boot.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT boot/CMakeFiles/quantavirt_boot.dir/uefi/secure_boot.c.o -MF CMakeFiles/quantavirt_boot.dir/uefi/secure_boot.c.o.d -o CMakeFiles/quantavirt_boot.dir/uefi/secure_boot.c.o -c /mnt/h/quantavirt-main/boot/uefi/secure_boot.c
 
 boot/CMakeFiles/quantavirt_boot.dir/uefi/secure_boot.c.i: cmake_force
@@ -662,14 +746,17 @@ quantavirt_boot_OBJECTS = \
 "CMakeFiles/quantavirt_boot.dir/common/acpi.c.o" \
 "CMakeFiles/quantavirt_boot.dir/common/boot_attestation.c.o" \
 "CMakeFiles/quantavirt_boot.dir/common/cpu.c.o" \
+"CMakeFiles/quantavirt_boot.dir/common/crypto_api.c.o" \
 "CMakeFiles/quantavirt_boot.dir/common/debug_monitor.c.o" \
 "CMakeFiles/quantavirt_boot.dir/common/device_init.c.o" \
+"CMakeFiles/quantavirt_boot.dir/common/dirty_tracking_test.c.o" \
 "CMakeFiles/quantavirt_boot.dir/common/guest_acpi.c.o" \
 "CMakeFiles/quantavirt_boot.dir/common/guest_pic.c.o" \
 "CMakeFiles/quantavirt_boot.dir/common/guest_pit.c.o" \
 "CMakeFiles/quantavirt_boot.dir/common/guest_smp.c.o" \
 "CMakeFiles/quantavirt_boot.dir/common/guest_test.c.o" \
 "CMakeFiles/quantavirt_boot.dir/common/guest_uart.c.o" \
+"CMakeFiles/quantavirt_boot.dir/common/guest_virtio_balloon.c.o" \
 "CMakeFiles/quantavirt_boot.dir/common/guest_virtio_blk.c.o" \
 "CMakeFiles/quantavirt_boot.dir/common/guest_virtio_net.c.o" \
 "CMakeFiles/quantavirt_boot.dir/common/heap.c.o" \
@@ -680,12 +767,15 @@ quantavirt_boot_OBJECTS = \
 "CMakeFiles/quantavirt_boot.dir/common/lapic.c.o" \
 "CMakeFiles/quantavirt_boot.dir/common/linux_boot.c.o" \
 "CMakeFiles/quantavirt_boot.dir/common/memory.c.o" \
+"CMakeFiles/quantavirt_boot.dir/common/metrics_health_test.c.o" \
 "CMakeFiles/quantavirt_boot.dir/common/multiboot2.c.o" \
 "CMakeFiles/quantavirt_boot.dir/common/npt.c.o" \
 "CMakeFiles/quantavirt_boot.dir/common/page_alloc.c.o" \
 "CMakeFiles/quantavirt_boot.dir/common/pit.c.o" \
 "CMakeFiles/quantavirt_boot.dir/common/pqc_boot_verify.c.o" \
+"CMakeFiles/quantavirt_boot.dir/common/pqc_keystore_test.c.o" \
 "CMakeFiles/quantavirt_boot.dir/common/pqc_migration.c.o" \
+"CMakeFiles/quantavirt_boot.dir/common/pqc_tunnel_test.c.o" \
 "CMakeFiles/quantavirt_boot.dir/common/print.c.o" \
 "CMakeFiles/quantavirt_boot.dir/common/slab.c.o" \
 "CMakeFiles/quantavirt_boot.dir/common/string.c.o" \
@@ -708,14 +798,17 @@ quantavirt_boot_EXTERNAL_OBJECTS =
 boot/libquantavirt_boot.a: boot/CMakeFiles/quantavirt_boot.dir/common/acpi.c.o
 boot/libquantavirt_boot.a: boot/CMakeFiles/quantavirt_boot.dir/common/boot_attestation.c.o
 boot/libquantavirt_boot.a: boot/CMakeFiles/quantavirt_boot.dir/common/cpu.c.o
+boot/libquantavirt_boot.a: boot/CMakeFiles/quantavirt_boot.dir/common/crypto_api.c.o
 boot/libquantavirt_boot.a: boot/CMakeFiles/quantavirt_boot.dir/common/debug_monitor.c.o
 boot/libquantavirt_boot.a: boot/CMakeFiles/quantavirt_boot.dir/common/device_init.c.o
+boot/libquantavirt_boot.a: boot/CMakeFiles/quantavirt_boot.dir/common/dirty_tracking_test.c.o
 boot/libquantavirt_boot.a: boot/CMakeFiles/quantavirt_boot.dir/common/guest_acpi.c.o
 boot/libquantavirt_boot.a: boot/CMakeFiles/quantavirt_boot.dir/common/guest_pic.c.o
 boot/libquantavirt_boot.a: boot/CMakeFiles/quantavirt_boot.dir/common/guest_pit.c.o
 boot/libquantavirt_boot.a: boot/CMakeFiles/quantavirt_boot.dir/common/guest_smp.c.o
 boot/libquantavirt_boot.a: boot/CMakeFiles/quantavirt_boot.dir/common/guest_test.c.o
 boot/libquantavirt_boot.a: boot/CMakeFiles/quantavirt_boot.dir/common/guest_uart.c.o
+boot/libquantavirt_boot.a: boot/CMakeFiles/quantavirt_boot.dir/common/guest_virtio_balloon.c.o
 boot/libquantavirt_boot.a: boot/CMakeFiles/quantavirt_boot.dir/common/guest_virtio_blk.c.o
 boot/libquantavirt_boot.a: boot/CMakeFiles/quantavirt_boot.dir/common/guest_virtio_net.c.o
 boot/libquantavirt_boot.a: boot/CMakeFiles/quantavirt_boot.dir/common/heap.c.o
@@ -726,12 +819,15 @@ boot/libquantavirt_boot.a: boot/CMakeFiles/quantavirt_boot.dir/common/kernel_mai
 boot/libquantavirt_boot.a: boot/CMakeFiles/quantavirt_boot.dir/common/lapic.c.o
 boot/libquantavirt_boot.a: boot/CMakeFiles/quantavirt_boot.dir/common/linux_boot.c.o
 boot/libquantavirt_boot.a: boot/CMakeFiles/quantavirt_boot.dir/common/memory.c.o
+boot/libquantavirt_boot.a: boot/CMakeFiles/quantavirt_boot.dir/common/metrics_health_test.c.o
 boot/libquantavirt_boot.a: boot/CMakeFiles/quantavirt_boot.dir/common/multiboot2.c.o
 boot/libquantavirt_boot.a: boot/CMakeFiles/quantavirt_boot.dir/common/npt.c.o
 boot/libquantavirt_boot.a: boot/CMakeFiles/quantavirt_boot.dir/common/page_alloc.c.o
 boot/libquantavirt_boot.a: boot/CMakeFiles/quantavirt_boot.dir/common/pit.c.o
 boot/libquantavirt_boot.a: boot/CMakeFiles/quantavirt_boot.dir/common/pqc_boot_verify.c.o
+boot/libquantavirt_boot.a: boot/CMakeFiles/quantavirt_boot.dir/common/pqc_keystore_test.c.o
 boot/libquantavirt_boot.a: boot/CMakeFiles/quantavirt_boot.dir/common/pqc_migration.c.o
+boot/libquantavirt_boot.a: boot/CMakeFiles/quantavirt_boot.dir/common/pqc_tunnel_test.c.o
 boot/libquantavirt_boot.a: boot/CMakeFiles/quantavirt_boot.dir/common/print.c.o
 boot/libquantavirt_boot.a: boot/CMakeFiles/quantavirt_boot.dir/common/slab.c.o
 boot/libquantavirt_boot.a: boot/CMakeFiles/quantavirt_boot.dir/common/string.c.o
@@ -749,7 +845,7 @@ boot/libquantavirt_boot.a: boot/CMakeFiles/quantavirt_boot.dir/uefi/runtime_serv
 boot/libquantavirt_boot.a: boot/CMakeFiles/quantavirt_boot.dir/uefi/secure_boot.c.o
 boot/libquantavirt_boot.a: boot/CMakeFiles/quantavirt_boot.dir/build.make
 boot/libquantavirt_boot.a: boot/CMakeFiles/quantavirt_boot.dir/link.txt
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --bold --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_43) "Linking C static library libquantavirt_boot.a"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --bold --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_49) "Linking C static library libquantavirt_boot.a"
 	cd /mnt/h/quantavirt-main/build-kernel/boot && $(CMAKE_COMMAND) -P CMakeFiles/quantavirt_boot.dir/cmake_clean_target.cmake
 	cd /mnt/h/quantavirt-main/build-kernel/boot && $(CMAKE_COMMAND) -E cmake_link_script CMakeFiles/quantavirt_boot.dir/link.txt --verbose=$(VERBOSE)
 

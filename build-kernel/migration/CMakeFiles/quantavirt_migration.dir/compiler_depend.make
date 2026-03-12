@@ -15,6 +15,7 @@ migration/CMakeFiles/quantavirt_migration.dir/dirty_tracking.c.o: /mnt/h/quantav
   /mnt/h/quantavirt-main/hypervisor/include/quantavirt/log.h \
   /mnt/h/quantavirt-main/hypervisor/include/quantavirt/mm.h \
   /mnt/h/quantavirt-main/hypervisor/include/quantavirt/types.h \
+  /mnt/h/quantavirt-main/migration/dirty_tracking.h \
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h \
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h \
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
@@ -65,6 +66,7 @@ migration/CMakeFiles/quantavirt_migration.dir/transport/pqc_tunnel.c.o: /mnt/h/q
   /mnt/h/quantavirt-main/hypervisor/include/quantavirt/log.h \
   /mnt/h/quantavirt-main/hypervisor/include/quantavirt/mm.h \
   /mnt/h/quantavirt-main/hypervisor/include/quantavirt/types.h \
+  /mnt/h/quantavirt-main/migration/transport/pqc_tunnel.h \
   /mnt/h/quantavirt-main/pqc/include/pqc/crypto.h \
   /mnt/h/quantavirt-main/pqc/include/pqc/mlkem.h \
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h \
@@ -100,9 +102,13 @@ migration/CMakeFiles/quantavirt_migration.dir/transport/tcp.c.o: /mnt/h/quantavi
 
 /mnt/h/quantavirt-main/pqc/include/pqc/crypto.h:
 
+/mnt/h/quantavirt-main/migration/pqc_migration.c:
+
 /mnt/h/quantavirt-main/migration/compression.c:
 
 /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h:
+
+/mnt/h/quantavirt-main/migration/transport/pqc_tunnel.h:
 
 /mnt/h/quantavirt-main/hypervisor/include/quantavirt/errno.h:
 
@@ -124,10 +130,10 @@ migration/CMakeFiles/quantavirt_migration.dir/transport/tcp.c.o: /mnt/h/quantavi
 
 /mnt/h/quantavirt-main/migration/dirty_tracking.c:
 
-/mnt/h/quantavirt-main/migration/migration_core.c:
-
-/mnt/h/quantavirt-main/hypervisor/include/quantavirt/vm.h:
+/mnt/h/quantavirt-main/migration/dirty_tracking.h:
 
 /mnt/h/quantavirt-main/migration/postcopy.c:
 
-/mnt/h/quantavirt-main/migration/pqc_migration.c:
+/mnt/h/quantavirt-main/migration/migration_core.c:
+
+/mnt/h/quantavirt-main/hypervisor/include/quantavirt/vm.h:

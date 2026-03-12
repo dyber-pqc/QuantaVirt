@@ -4,7 +4,7 @@
 # compile C with /usr/bin/cc
 C_DEFINES = -DQUANTAVIRT_KERNEL -D__X86_64__
 
-C_INCLUDES = -I/mnt/h/quantavirt-main/boot/include -I/mnt/h/quantavirt-main/boot -I/mnt/h/quantavirt-main/hypervisor/include -I/mnt/h/quantavirt-main/pqc/include
+C_INCLUDES = -I/mnt/h/quantavirt-main/boot/include -I/mnt/h/quantavirt-main/boot -I/mnt/h/quantavirt-main/hypervisor/include -I/mnt/h/quantavirt-main/pqc/include -I/mnt/h/quantavirt-main/migration
 
 C_FLAGS = -O3 -DNDEBUG -std=gnu11 -Wall -Wextra -fno-strict-aliasing -fno-common -ffreestanding -fno-builtin -mno-red-zone -fno-pic -fno-pie -fno-stack-protector -Wno-builtin-declaration-mismatch -Wno-unused-function -Wno-unused-variable -Wno-unused-parameter -Wno-error
 
