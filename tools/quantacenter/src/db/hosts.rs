@@ -151,6 +151,16 @@ impl Database {
         Ok(())
     }
 
+    /// Update a host's address (e.g., when heartbeat reports a new IP).
+    pub fn update_host_address(&self, id: &str, address: &str) -> Result<()> {
+        let conn = self.conn();
+        conn.execute(
+            "UPDATE hosts SET address = ?1 WHERE id = ?2",
+            rusqlite::params![address, id],
+        )?;
+        Ok(())
+    }
+
     pub fn delete_host(&self, id: &str) -> Result<bool> {
         let conn = self.conn();
         let rows = conn.execute("DELETE FROM hosts WHERE id = ?1", [id])?;

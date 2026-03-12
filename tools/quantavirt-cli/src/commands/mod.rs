@@ -10,6 +10,11 @@ pub mod storage;
 pub mod network;
 pub mod system;
 pub mod cluster;
+pub mod ha;
+pub mod drs;
+pub mod images;
+pub mod stack;
+pub mod dr;
 
 use crate::OutputFormat;
 use colored::Colorize;

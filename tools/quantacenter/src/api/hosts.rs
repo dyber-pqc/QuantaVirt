@@ -19,6 +19,7 @@ use std::sync::Arc;
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/", post(register_host).get(list_hosts))
+        .route("/heartbeat", post(receive_heartbeat))
         .route("/:id", get(get_host).delete(deregister_host))
         .route("/:id/maintenance", put(toggle_maintenance))
 }
@@ -98,6 +99,107 @@ async fn deregister_host(
             }),
         )),
     }
+}
+
+/// Heartbeat payload from Host Agent (POST /api/v1/hosts/heartbeat).
+/// Auto-registers the host if not already known, or updates resources.
+#[derive(Debug, Deserialize)]
+pub struct HeartbeatRequest {
+    pub node_name: String,
+    pub address: String,
+    #[serde(default)]
+    pub vcpus_total: i64,
+    #[serde(default)]
+    pub vcpus_used: i64,
+    #[serde(default)]
+    pub memory_mb: i64,
+    #[serde(default)]
+    pub memory_used: i64,
+    #[serde(default)]
+    pub pqc_capable: bool,
+    #[serde(default)]
+    pub version: Option<String>,
+    #[serde(default)]
+    pub vms_running: i64,
+    #[serde(default)]
+    pub uptime_secs: u64,
+}
+
+#[derive(Serialize)]
+pub struct HeartbeatResponse {
+    pub status: String,
+    pub host_id: String,
+}
+
+async fn receive_heartbeat(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<HeartbeatRequest>,
+) -> Result<Json<HeartbeatResponse>, (StatusCode, Json<ErrorResponse>)> {
+    // Check if host already exists by name
+    let host_id = match state.db.get_host_by_name(&req.node_name) {
+        Ok(Some(host)) => {
+            // Update existing host resources
+            let _ = state.db.update_host_resources(
+                &host.id,
+                req.vcpus_total,
+                req.vcpus_used,
+                req.memory_mb,
+                req.memory_used,
+                req.pqc_capable,
+                req.version.as_deref(),
+            );
+            // Also update address in case it changed
+            let _ = state.db.update_host_address(&host.id, &req.address);
+            tracing::debug!("Heartbeat from {} ({})", req.node_name, host.id);
+            host.id
+        }
+        _ => {
+            // Auto-register new host from heartbeat
+            let id = uuid::Uuid::new_v4().to_string();
+            let create_req = CreateHost {
+                name: req.node_name.clone(),
+                address: req.address.clone(),
+                vcpus_total: Some(req.vcpus_total),
+                memory_mb: Some(req.memory_mb),
+                pqc_capable: Some(req.pqc_capable),
+            };
+            match state.db.insert_host(&id, &create_req) {
+                Ok(_host) => {
+                    // Immediately update full resource info
+                    let _ = state.db.update_host_resources(
+                        &id,
+                        req.vcpus_total,
+                        req.vcpus_used,
+                        req.memory_mb,
+                        req.memory_used,
+                        req.pqc_capable,
+                        req.version.as_deref(),
+                    );
+                    let _ = state.db.insert_event(
+                        "host",
+                        &id,
+                        "auto_registered",
+                        Some(&format!("via heartbeat from {}", req.address)),
+                    );
+                    tracing::info!("Host auto-registered via heartbeat: {} ({})", req.node_name, id);
+                    id
+                }
+                Err(e) => {
+                    return Err((
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        Json(ErrorResponse {
+                            error: format!("Failed to auto-register host: {}", e),
+                        }),
+                    ));
+                }
+            }
+        }
+    };
+
+    Ok(Json(HeartbeatResponse {
+        status: "ok".to_string(),
+        host_id,
+    }))
 }
 
 #[derive(Deserialize)]

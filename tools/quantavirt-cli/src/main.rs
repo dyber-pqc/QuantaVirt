@@ -78,6 +78,31 @@ enum Commands {
         #[command(subcommand)]
         action: commands::cluster::ClusterCommands,
     },
+    /// High Availability management
+    Ha {
+        #[command(subcommand)]
+        action: commands::ha::HaCommands,
+    },
+    /// Distributed Resource Scheduler (load balancing)
+    Drs {
+        #[command(subcommand)]
+        action: commands::drs::DrsCommands,
+    },
+    /// Image registry management
+    Image {
+        #[command(subcommand)]
+        action: commands::images::ImageCommands,
+    },
+    /// Infrastructure-as-Code stack management
+    Stack {
+        #[command(subcommand)]
+        action: commands::stack::StackCommands,
+    },
+    /// Disaster Recovery management
+    Dr {
+        #[command(subcommand)]
+        action: commands::dr::DrCommands,
+    },
 }
 
 #[tokio::main]
@@ -107,5 +132,10 @@ async fn main() -> Result<()> {
         Commands::Network { action } => commands::network::handle(action, &ctx).await,
         Commands::System { action } => commands::system::handle(action, &ctx).await,
         Commands::Cluster { action } => commands::cluster::handle(action, &ctx).await,
+        Commands::Ha { action } => commands::ha::handle(action, &ctx).await,
+        Commands::Drs { action } => commands::drs::handle(action, &ctx).await,
+        Commands::Image { action } => commands::images::handle(action, &ctx).await,
+        Commands::Stack { action } => commands::stack::handle(action, &ctx).await,
+        Commands::Dr { action } => commands::dr::handle(action, &ctx).await,
     }
 }

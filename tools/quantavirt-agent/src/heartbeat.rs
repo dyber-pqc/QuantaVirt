@@ -1,0 +1,202 @@
+// ===========================================================================
+// QuantaVirt Host Agent — Heartbeat Sender
+// File: tools/quantavirt-agent/src/heartbeat.rs
+// Copyright (c) 2024 Dyber, Inc.
+// SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
+// ===========================================================================
+//
+// Periodically sends heartbeat + resource metrics to QuantaCenter.
+// The heartbeat registers/updates this host in QuantaCenter's inventory
+// so the HA manager (3B.1) can detect host failures.
+
+use crate::state::AgentState;
+use crate::metrics;
+use serde::Serialize;
+use std::sync::Arc;
+use tokio::sync::watch;
+
+/// Heartbeat payload sent to QuantaCenter.
+#[derive(Debug, Serialize, Clone)]
+pub struct HeartbeatPayload {
+    pub node_name: String,
+    pub address: String,
+    pub vcpus_total: i64,
+    pub vcpus_used: i64,
+    pub memory_mb: i64,
+    pub memory_used: i64,
+    pub pqc_capable: bool,
+    pub version: String,
+    pub vms_running: i64,
+    pub uptime_secs: u64,
+}
+
+/// Start the background heartbeat sender task.
+pub fn start_heartbeat(
+    state: Arc<AgentState>,
+    mut shutdown: watch::Receiver<bool>,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let interval_secs = state.config.center.heartbeat_interval_secs;
+        let interval = tokio::time::Duration::from_secs(interval_secs);
+        let mut ticker = tokio::time::interval(interval);
+
+        // Skip the initial immediate tick — give the server time to start
+        ticker.tick().await;
+
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(10))
+            .danger_accept_invalid_certs(true) // QuantaCenter uses self-signed cert
+            .build()
+            .unwrap_or_default();
+
+        loop {
+            tokio::select! {
+                _ = ticker.tick() => {
+                    send_heartbeat(&state, &client).await;
+                }
+                _ = shutdown.changed() => {
+                    tracing::info!("Heartbeat sender shutting down");
+                    break;
+                }
+            }
+        }
+    })
+}
+
+/// Send a single heartbeat to QuantaCenter.
+async fn send_heartbeat(state: &AgentState, client: &reqwest::Client) {
+    let sys_info = metrics::collect_system_info_with_vms(
+        &state.config.system,
+        &state.vm_controller,
+    );
+
+    let payload = HeartbeatPayload {
+        node_name: state.node_name.clone(),
+        address: state.self_address.clone(),
+        vcpus_total: sys_info.vcpus_total,
+        vcpus_used: sys_info.vcpus_used,
+        memory_mb: sys_info.memory_mb,
+        memory_used: sys_info.memory_used,
+        pqc_capable: state.pqc_capable,
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        vms_running: sys_info.vms_running,
+        uptime_secs: state.started_at.elapsed().as_secs(),
+    };
+
+    let url = format!("{}/api/v1/hosts/heartbeat", state.config.center.url);
+
+    match client.post(&url).json(&payload).send().await {
+        Ok(resp) if resp.status().is_success() => {
+            tracing::debug!("Heartbeat sent to QuantaCenter ({})", resp.status());
+        }
+        Ok(resp) => {
+            tracing::warn!(
+                "Heartbeat rejected by QuantaCenter: {} {}",
+                resp.status(),
+                resp.text().await.unwrap_or_default()
+            );
+        }
+        Err(e) => {
+            tracing::warn!("Failed to send heartbeat to QuantaCenter: {}", e);
+        }
+    }
+}
+
+/// Build the self-address URL that QuantaCenter can use to reach this agent.
+pub fn build_self_address(config: &crate::config::Config) -> String {
+    let scheme = if config.tls.enabled { "https" } else { "http" };
+    let host = if config.server.host == "0.0.0.0" {
+        // Try to detect a routable IP; fall back to hostname
+        detect_local_ip().unwrap_or_else(|| {
+            std::env::var("HOSTNAME")
+                .or_else(|_| std::env::var("COMPUTERNAME"))
+                .unwrap_or_else(|_| "localhost".to_string())
+        })
+    } else {
+        config.server.host.clone()
+    };
+    format!("{}://{}:{}", scheme, host, config.server.port)
+}
+
+/// Try to detect a local non-loopback IP address.
+fn detect_local_ip() -> Option<String> {
+    // Simple approach: try to read hostname
+    // In production, would use getifaddrs() or similar
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_heartbeat_payload_serializes() {
+        let payload = HeartbeatPayload {
+            node_name: "node-01".to_string(),
+            address: "https://10.0.1.5:8080".to_string(),
+            vcpus_total: 16,
+            vcpus_used: 4,
+            memory_mb: 65536,
+            memory_used: 32000,
+            pqc_capable: true,
+            version: "0.1.0".to_string(),
+            vms_running: 5,
+            uptime_secs: 3600,
+        };
+        let json = serde_json::to_string(&payload).unwrap();
+        assert!(json.contains("\"node_name\":\"node-01\""));
+        assert!(json.contains("\"vcpus_total\":16"));
+        assert!(json.contains("\"pqc_capable\":true"));
+        assert!(json.contains("\"vms_running\":5"));
+    }
+
+    #[test]
+    fn test_build_self_address_tls() {
+        let config = crate::config::Config {
+            server: crate::config::ServerConfig {
+                host: "10.0.1.5".to_string(),
+                port: 8080,
+            },
+            tls: crate::config::TlsConfig {
+                enabled: true,
+                cert_path: None,
+                key_path: None,
+                auto_generate: true,
+                cert_dir: std::path::PathBuf::from("./certs"),
+            },
+            center: crate::config::CenterConfig {
+                url: "https://localhost:8443".to_string(),
+                heartbeat_interval_secs: 30,
+                node_name: None,
+            },
+            system: crate::config::SystemConfig::default(),
+        };
+        let addr = build_self_address(&config);
+        assert_eq!(addr, "https://10.0.1.5:8080");
+    }
+
+    #[test]
+    fn test_build_self_address_no_tls() {
+        let config = crate::config::Config {
+            server: crate::config::ServerConfig {
+                host: "192.168.1.10".to_string(),
+                port: 9090,
+            },
+            tls: crate::config::TlsConfig {
+                enabled: false,
+                cert_path: None,
+                key_path: None,
+                auto_generate: false,
+                cert_dir: std::path::PathBuf::from("./certs"),
+            },
+            center: crate::config::CenterConfig {
+                url: "https://center:8443".to_string(),
+                heartbeat_interval_secs: 30,
+                node_name: None,
+            },
+            system: crate::config::SystemConfig::default(),
+        };
+        let addr = build_self_address(&config);
+        assert_eq!(addr, "http://192.168.1.10:9090");
+    }
+}

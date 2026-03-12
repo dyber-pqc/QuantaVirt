@@ -14,9 +14,15 @@
 
 mod api;
 mod agent;
+mod automation;
 mod config;
 mod db;
+mod dr;
+mod drs;
+mod ha;
+mod metrics;
 mod migration;
+mod registry;
 mod scheduler;
 mod tls;
 
@@ -89,9 +95,12 @@ async fn main() -> Result<()> {
 
     let addr: SocketAddr = format!("{}:{}", cfg.server.host, cfg.server.port).parse()?;
 
-    // Start host poller
+    // Start background services
     let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
-    let _poller = agent::start_poller(database, cfg.poller.clone(), shutdown_rx);
+    let _poller = agent::start_poller(database.clone(), cfg.poller.clone(), shutdown_rx.clone());
+    let _ha_monitor = ha::start_ha_monitor(database.clone(), cfg.poller.clone(), shutdown_rx.clone());
+    let _metrics_collector = metrics::start_metrics_collector(database.clone(), cfg.poller.interval_secs, shutdown_rx.clone());
+    let _drs_engine = drs::start_drs_engine(database.clone(), shutdown_rx);
 
     if cfg.tls.enabled {
         // PQC-TLS mode

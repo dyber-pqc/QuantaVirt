@@ -9,6 +9,12 @@ pub mod hosts;
 pub mod vms;
 pub mod storage;
 pub mod events;
+pub mod ha;
+pub mod metrics;
+pub mod drs;
+pub mod registry;
+pub mod automation;
+pub mod dr;
 
 use anyhow::{Context, Result};
 use rusqlite::Connection;
@@ -52,10 +58,13 @@ impl Database {
 
     /// Run schema migrations.
     fn migrate(&self) -> Result<()> {
-        let sql = include_str!("../../migrations/001_initial.sql");
         let conn = self.conn.lock().unwrap();
-        conn.execute_batch(sql)
-            .context("Failed to run database migrations")?;
+        let sql_001 = include_str!("../../migrations/001_initial.sql");
+        conn.execute_batch(sql_001)
+            .context("Failed to run migration 001_initial")?;
+        let sql_002 = include_str!("../../migrations/002_phase3b.sql");
+        conn.execute_batch(sql_002)
+            .context("Failed to run migration 002_phase3b")?;
         Ok(())
     }
 

@@ -1,0 +1,48 @@
+[package]
+name = "quantavirt-agent"
+version.workspace = true
+edition.workspace = true
+description = "QuantaVirt Host Agent — per-node daemon for QuantaCenter orchestration"
+
+[[bin]]
+name = "quantavirt-agent"
+path = "src/main.rs"
+
+[dependencies]
+# Web framework
+axum = { version = "0.7", features = ["json"] }
+axum-server = { version = "0.7", features = ["tls-rustls"] }
+tower = "0.4"
+tower-http = { version = "0.5", features = ["cors", "trace"] }
+
+# PQC-TLS (aws-lc-rs provider includes ML-KEM-768 hybrid key exchange natively)
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12"] }
+aws-lc-rs = { version = "1", features = ["unstable"] }
+tokio-rustls = "0.26"
+rustls-pemfile = "2"
+rcgen = "0.13"
+
+# Async runtime
+tokio = { version = "1.35", features = ["full"] }
+
+# Serialization
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+# Config
+toml = "0.8"
+
+# HTTP client (for heartbeat to QuantaCenter)
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+
+# Utilities
+uuid = { version = "1.6", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4.4", features = ["derive", "env"] }
+tracing = "0.1"
+tracing-subscriber = "0.3"
+anyhow = "1.0"
+thiserror = "1.0"
+
+[dev-dependencies]
+tokio-test = "0.4"

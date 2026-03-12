@@ -1,0 +1,121 @@
+// ===========================================================================
+// QuantaVirt Host Agent — Health & System Info
+// File: tools/quantavirt-agent/src/health.rs
+// Copyright (c) 2024 Dyber, Inc.
+// SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
+// ===========================================================================
+//
+// Provides health endpoints consumed by the QuantaCenter poller.
+// The poller hits GET /api/v1/system/health and expects:
+//   { vcpus_total, vcpus_used, memory_mb, memory_used, pqc_capable, version }
+
+use axum::{extract::State, Json};
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+
+use crate::state::AgentState;
+use crate::metrics;
+
+/// Response returned on GET /health (simple liveness check).
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct HealthResponse {
+    pub status: String,
+    pub uptime_secs: u64,
+    pub version: String,
+    pub node_name: String,
+}
+
+/// Response returned on GET /api/v1/system/health (resource reporting).
+/// Must match QuantaCenter's `HostHealthResponse` struct in poller.rs.
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct SystemHealthResponse {
+    pub vcpus_total: i64,
+    pub vcpus_used: i64,
+    pub memory_mb: i64,
+    pub memory_used: i64,
+    pub pqc_capable: bool,
+    pub version: Option<String>,
+    pub vms_running: i64,
+}
+
+/// GET /health — Simple liveness probe.
+pub async fn health_check(State(state): State<Arc<AgentState>>) -> Json<HealthResponse> {
+    let uptime = state.started_at.elapsed().as_secs();
+    Json(HealthResponse {
+        status: "ok".to_string(),
+        uptime_secs: uptime,
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        node_name: state.node_name.clone(),
+    })
+}
+
+/// GET /api/v1/system/health — Resource report for QuantaCenter poller.
+/// Includes VM allocation data from the controller.
+pub async fn system_health(State(state): State<Arc<AgentState>>) -> Json<SystemHealthResponse> {
+    let sys = metrics::collect_system_info_with_vms(
+        &state.config.system,
+        &state.vm_controller,
+    );
+
+    Json(SystemHealthResponse {
+        vcpus_total: sys.vcpus_total,
+        vcpus_used: sys.vcpus_used,
+        memory_mb: sys.memory_mb,
+        memory_used: sys.memory_used,
+        pqc_capable: state.pqc_capable,
+        version: Some(env!("CARGO_PKG_VERSION").to_string()),
+        vms_running: sys.vms_running,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_system_health_serializes() {
+        let resp = SystemHealthResponse {
+            vcpus_total: 16,
+            vcpus_used: 4,
+            memory_mb: 65536,
+            memory_used: 16384,
+            pqc_capable: true,
+            version: Some("0.1.0".to_string()),
+            vms_running: 3,
+        };
+        let json = serde_json::to_string(&resp).unwrap();
+        assert!(json.contains("\"vcpus_total\":16"));
+        assert!(json.contains("\"pqc_capable\":true"));
+        assert!(json.contains("\"vms_running\":3"));
+    }
+
+    #[test]
+    fn test_system_health_deserializes() {
+        let json = r#"{
+            "vcpus_total": 8,
+            "vcpus_used": 2,
+            "memory_mb": 32768,
+            "memory_used": 8192,
+            "pqc_capable": false,
+            "version": "0.1.0",
+            "vms_running": 1
+        }"#;
+        let resp: SystemHealthResponse = serde_json::from_str(json).unwrap();
+        assert_eq!(resp.vcpus_total, 8);
+        assert_eq!(resp.memory_mb, 32768);
+        assert!(!resp.pqc_capable);
+    }
+
+    #[test]
+    fn test_health_response_serializes() {
+        let resp = HealthResponse {
+            status: "ok".to_string(),
+            uptime_secs: 120,
+            version: "0.1.0".to_string(),
+            node_name: "node-01".to_string(),
+        };
+        let json = serde_json::to_string(&resp).unwrap();
+        assert!(json.contains("\"status\":\"ok\""));
+        assert!(json.contains("\"node_name\":\"node-01\""));
+    }
+}

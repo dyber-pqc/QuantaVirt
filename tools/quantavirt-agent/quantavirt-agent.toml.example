@@ -1,0 +1,24 @@
+# QuantaVirt Host Agent Configuration
+# Copy to quantavirt-agent.toml and adjust as needed.
+
+[server]
+host = "0.0.0.0"
+port = 8080
+
+[tls]
+enabled = true
+auto_generate = true
+cert_dir = "./certs"
+# cert_path = "/path/to/agent.crt"
+# key_path  = "/path/to/agent.key"
+
+[center]
+url = "https://localhost:8443"
+heartbeat_interval_secs = 30
+# node_name auto-detected from hostname if omitted
+# node_name = "node-01"
+
+[system]
+# Paths for metric collection (Linux procfs)
+proc_path = "/proc"
+sys_path = "/sys"

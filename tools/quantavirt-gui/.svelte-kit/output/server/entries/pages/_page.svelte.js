@@ -1,1 +1,1 @@
-import{c as e}from"../../chunks/ssr.js";const i=e((t,s,a,d)=>'<div class="space-y-6"><div class="flex items-center justify-between"><h1 class="text-2xl font-bold text-white" data-svelte-h="svelte-89db23">Dashboard</h1> </div> <div class="text-gray-400" data-svelte-h="svelte-1dofifr">Loading cluster data...</div></div>');export{i as default};
+import{c as s}from"../../chunks/ssr.js";const $=s((r,t,e,o)=>"");export{$ as default};

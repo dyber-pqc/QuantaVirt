@@ -16,6 +16,10 @@
       "_ssr.js"
     ]
   },
+  "_client.js": {
+    "file": "chunks/client.js",
+    "name": "client"
+  },
   "_environment.js": {
     "file": "chunks/environment.js",
     "name": "environment"
@@ -23,6 +27,13 @@
   "_exports.js": {
     "file": "chunks/exports.js",
     "name": "exports"
+  },
+  "_index.js": {
+    "file": "chunks/index.js",
+    "name": "index",
+    "imports": [
+      "_ssr.js"
+    ]
   },
   "_internal.js": {
     "file": "chunks/internal.js",
@@ -48,16 +59,6 @@
     "file": "chunks/ssr2.js",
     "name": "ssr"
   },
-  "_stores.js": {
-    "file": "chunks/stores.js",
-    "name": "stores",
-    "imports": [
-      "_ssr.js",
-      "_exports.js",
-      "_utils.js",
-      "_ssr2.js"
-    ]
-  },
   "_utils.js": {
     "file": "chunks/utils.js",
     "name": "utils"
@@ -79,7 +80,9 @@
     "isEntry": true,
     "imports": [
       "_ssr.js",
-      "_stores.js"
+      "_exports.js",
+      "_utils.js",
+      "_ssr2.js"
     ]
   },
   "node_modules/@sveltejs/kit/src/runtime/server/index.js": {
@@ -92,7 +95,7 @@
       "_environment.js",
       "_exports.js",
       "_utils.js",
-      "_ssr.js",
+      "_index.js",
       "_internal.js"
     ]
   },
@@ -103,10 +106,11 @@
     "isEntry": true,
     "imports": [
       "_ssr.js",
-      "_stores.js"
+      "_index.js",
+      "_client.js"
     ],
     "css": [
-      "_app/immutable/assets/_layout.Bxyo-qmr.css"
+      "_app/immutable/assets/_layout.BqAKyWy7.css"
     ]
   },
   "src/routes/+page.svelte": {
@@ -162,7 +166,8 @@
     "src": "src/routes/settings/+page.svelte",
     "isEntry": true,
     "imports": [
-      "_ssr.js"
+      "_ssr.js",
+      "_client.js"
     ]
   },
   "src/routes/storage/+page.svelte": {

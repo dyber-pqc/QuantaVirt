@@ -226,3 +226,195 @@ export const getCryptoStatus = (): Promise<CryptoSummary> => apiGet('/api/v1/cry
 export const listMigrations = (): Promise<MigrationInfo[]> => apiGet('/api/v1/migrations');
 export const triggerMigration = (vmId: string, dstHostId: string): Promise<MigrationInfo> =>
   apiPost('/api/v1/migrations/trigger', { vm_id: vmId, dst_host_id: dstHostId });
+
+// --- HA (High Availability) ---
+
+export interface HaStatus {
+  enabled: boolean;
+  hosts_protected: number;
+  vms_protected: number;
+  hosts_faulted: number;
+}
+
+export interface HaEvent {
+  id: number;
+  timestamp: string;
+  event_type: string;
+  entity_id: string;
+  details: string;
+}
+
+export interface HaPolicy {
+  vm_id: string;
+  enabled: boolean;
+  priority: number;
+  restart_order: number;
+}
+
+export const getHaStatus = (): Promise<HaStatus> => apiGet('/api/v1/ha/status');
+export const getHaEvents = (): Promise<HaEvent[]> => apiGet('/api/v1/ha/events');
+export const getVmHaPolicy = (vmId: string): Promise<HaPolicy> => apiGet(`/api/v1/ha/vms/${vmId}`);
+export const setVmHa = (vmId: string, enabled: boolean, priority = 0): Promise<HaPolicy> =>
+  apiPut(`/api/v1/ha/vms/${vmId}`, { enabled, priority });
+export const simulateFailover = (hostId: string): Promise<unknown> =>
+  apiPost(`/api/v1/ha/simulate/${hostId}`);
+
+// --- Metrics & Alerts ---
+
+export interface MetricSample {
+  id: number;
+  timestamp: string;
+  host_id: string;
+  metric_name: string;
+  value: number;
+}
+
+export interface AlertRule {
+  id: string;
+  name: string;
+  metric_name: string;
+  operator: string;
+  threshold: number;
+  severity: string;
+  enabled: boolean;
+}
+
+export interface AlertEvent {
+  id: number;
+  rule_id: string;
+  host_id: string | null;
+  state: string;
+  fired_at: string;
+  value: number | null;
+}
+
+export const queryMetrics = (host: string, metric: string, range = '1h'): Promise<MetricSample[]> =>
+  apiGet(`/api/v1/metrics/query?host=${host}&metric=${metric}&range=${range}`);
+export const getHostMetricsSummary = (hostId: string): Promise<MetricSample[]> =>
+  apiGet(`/api/v1/metrics/hosts/${hostId}/summary`);
+export const listAlertRules = (): Promise<AlertRule[]> => apiGet('/api/v1/metrics/alerts');
+export const createAlertRule = (rule: Partial<AlertRule>): Promise<AlertRule> =>
+  apiPost('/api/v1/metrics/alerts', rule);
+export const deleteAlertRule = (id: string): Promise<void> => apiDel(`/api/v1/metrics/alerts/${id}`);
+export const getFiringAlerts = (): Promise<AlertEvent[]> => apiGet('/api/v1/metrics/alerts/firing');
+
+// --- DRS (Distributed Resource Scheduler) ---
+
+export interface DrsConfig {
+  mode: string;
+  threshold: number;
+  max_migrations_per_cycle: number;
+  interval_secs: number;
+  enabled: boolean;
+}
+
+export interface DrsRecommendation {
+  id: string;
+  vm_id: string;
+  src_host_id: string;
+  dst_host_id: string;
+  benefit: number;
+  state: string;
+  reason: string | null;
+}
+
+export const getDrsStatus = (): Promise<DrsConfig> => apiGet('/api/v1/drs/status');
+export const updateDrsConfig = (config: Partial<DrsConfig>): Promise<DrsConfig> =>
+  apiPost('/api/v1/drs/config', config);
+export const getDrsRecommendations = (): Promise<DrsRecommendation[]> =>
+  apiGet('/api/v1/drs/recommendations');
+export const approveDrsRecommendation = (id: string): Promise<void> =>
+  apiPost(`/api/v1/drs/approve/${id}`);
+export const runDrs = (): Promise<unknown> => apiPost('/api/v1/drs/run');
+
+// --- Image Registry ---
+
+export interface ImageInfo {
+  id: string;
+  name: string;
+  version: string;
+  image_type: string;
+  format: string;
+  size_bytes: number;
+  checksum: string | null;
+  tags: string;
+  description: string | null;
+  created_at: string;
+}
+
+export interface RegistrySummary {
+  total_images: number;
+  templates: number;
+  isos: number;
+  snapshots: number;
+  total_size_bytes: number;
+}
+
+export const listImages = (type?: string): Promise<ImageInfo[]> =>
+  apiGet(`/api/v1/images${type ? `?type=${type}` : ''}`);
+export const getImage = (id: string): Promise<ImageInfo> => apiGet(`/api/v1/images/${id}`);
+export const createImage = (data: Partial<ImageInfo>): Promise<ImageInfo> =>
+  apiPost('/api/v1/images', data);
+export const deleteImage = (id: string): Promise<void> => apiDel(`/api/v1/images/${id}`);
+export const getRegistrySummary = (): Promise<RegistrySummary> => apiGet('/api/v1/images/summary');
+
+// --- Stacks (IaC) ---
+
+export interface StackInfo {
+  id: string;
+  name: string;
+  state: string;
+  vm_count: number;
+  created_at: string;
+}
+
+export interface ApplyResult {
+  stack_name: string;
+  created: string[];
+  updated: string[];
+  unchanged: string[];
+  errors: string[];
+}
+
+export const listStacks = (): Promise<StackInfo[]> => apiGet('/api/v1/stacks');
+export const getStack = (name: string): Promise<StackInfo> => apiGet(`/api/v1/stacks/${name}`);
+export const applyStack = (definition: string): Promise<ApplyResult> =>
+  apiPost('/api/v1/stacks/apply', { definition });
+export const planStack = (definition: string): Promise<ApplyResult> =>
+  apiPost('/api/v1/stacks/plan', { definition });
+export const destroyStack = (name: string): Promise<string[]> => apiDel(`/api/v1/stacks/${name}`) as unknown as Promise<string[]>;
+
+// --- DR (Disaster Recovery) ---
+
+export interface DrStatus {
+  pairs_total: number;
+  pairs_active: number;
+  vms_protected: number;
+}
+
+export interface DrPair {
+  id: string;
+  remote_url: string;
+  state: string;
+  last_sync: string | null;
+  replication_lag_secs: number;
+}
+
+export interface FailoverResult {
+  mode: string;
+  vms_activated: number;
+  vms_failed: number;
+  message: string;
+}
+
+export const getDrStatus = (): Promise<DrStatus> => apiGet('/api/v1/dr/status');
+export const listDrPairs = (): Promise<DrPair[]> => apiGet('/api/v1/dr/pairs');
+export const createDrPair = (remoteUrl: string): Promise<DrPair> =>
+  apiPost('/api/v1/dr/pairs', { remote_url: remoteUrl });
+export const deleteDrPair = (id: string): Promise<void> => apiDel(`/api/v1/dr/pairs/${id}`);
+export const drFailover = (pairId: string, mode = 'planned'): Promise<FailoverResult> =>
+  apiPost(`/api/v1/dr/failover/${pairId}`, { mode });
+export const drFailback = (pairId: string): Promise<FailoverResult> =>
+  apiPost(`/api/v1/dr/failback/${pairId}`);
+export const drTestFailover = (pairId: string): Promise<FailoverResult> =>
+  apiPost(`/api/v1/dr/test/${pairId}`);

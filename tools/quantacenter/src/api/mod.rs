@@ -7,9 +7,15 @@
 
 pub mod auth;
 pub mod crypto;
+pub mod dr_api;
+pub mod drs_api;
+pub mod ha;
 pub mod hosts;
+pub mod images;
+pub mod metrics_api;
 pub mod migrations;
 pub mod networks;
+pub mod stacks;
 pub mod storage;
 pub mod system;
 pub mod vms;
@@ -40,4 +46,11 @@ fn api_routes() -> Router<Arc<AppState>> {
         .nest("/networks", networks::routes())
         .nest("/crypto", crypto::routes())
         .nest("/migrations", migrations::routes())
+        // Phase 3B enterprise features
+        .nest("/ha", ha::routes())
+        .nest("/metrics", metrics_api::routes())
+        .nest("/drs", drs_api::routes())
+        .nest("/images", images::routes())
+        .nest("/stacks", stacks::routes())
+        .nest("/dr", dr_api::routes())
 }

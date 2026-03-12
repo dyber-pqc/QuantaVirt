@@ -5,6 +5,7 @@ members = [
     "tools/quantavirt-gui/src-tauri",
     "tools/quantavirt-keytool",
     "tools/quantacenter",
+    "tools/quantavirt-agent",
     "pqc/rust-bindings",
 ]
 
