@@ -19,6 +19,12 @@ pub mod dr;
 pub mod san;
 pub mod sdn;
 pub mod guest;
+// Phase 4: Identity & Access
+pub mod users;
+pub mod audit;
+// Phase 5: Multi-Tenancy
+pub mod projects;
+pub mod quotas;
 
 use anyhow::{Context, Result};
 use rusqlite::Connection;
@@ -72,6 +78,29 @@ impl Database {
         let sql_003 = include_str!("../../migrations/003_phase3c.sql");
         conn.execute_batch(sql_003)
             .context("Failed to run migration 003_phase3c")?;
+        let sql_004 = include_str!("../../migrations/004_phase4.sql");
+        conn.execute_batch(sql_004)
+            .context("Failed to run migration 004_phase4")?;
+        let sql_005 = include_str!("../../migrations/005_phase4c.sql");
+        conn.execute_batch(sql_005)
+            .context("Failed to run migration 005_phase4c")?;
+        let sql_006 = include_str!("../../migrations/006_phase5.sql");
+        conn.execute_batch(sql_006)
+            .context("Failed to run migration 006_phase5")?;
+        // Safely add columns (ALTER TABLE is not idempotent in SQLite)
+        let _ = conn.execute("ALTER TABLE events ADD COLUMN user_id TEXT", []);
+        let _ = conn.execute("ALTER TABLE events ADD COLUMN source_ip TEXT", []);
+        // Phase 5: Add project_id to resource tables
+        let _ = conn.execute("ALTER TABLE vms ADD COLUMN project_id TEXT REFERENCES projects(id)", []);
+        let _ = conn.execute("ALTER TABLE disks ADD COLUMN project_id TEXT REFERENCES projects(id)", []);
+        let _ = conn.execute("ALTER TABLE stacks ADD COLUMN project_id TEXT REFERENCES projects(id)", []);
+        let _ = conn.execute("ALTER TABLE san_volumes ADD COLUMN project_id TEXT REFERENCES projects(id)", []);
+        let _ = conn.execute("ALTER TABLE sdn_networks ADD COLUMN project_id TEXT REFERENCES projects(id)", []);
+        let _ = conn.execute("ALTER TABLE images ADD COLUMN project_id TEXT REFERENCES projects(id)", []);
+        // Phase 5B: Resource Quotas
+        let sql_007 = include_str!("../../migrations/007_phase5b.sql");
+        conn.execute_batch(sql_007)
+            .context("Failed to run migration 007_phase5b")?;
         Ok(())
     }
 

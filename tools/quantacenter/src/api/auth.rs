@@ -1,33 +1,54 @@
 // ===========================================================================
-// QuantaCenter JWT Authentication
+// QuantaCenter JWT Authentication & Auth Endpoints
 // File: tools/quantacenter/src/api/auth.rs
 // Copyright (c) 2024 Dyber, Inc.
 // SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
+//
+// Phase 4A: Real JWT validation middleware, login/logout/refresh endpoints,
+// API key authentication, and RBAC role extraction.
 // ===========================================================================
 
+
+use super::AppState;
+use crate::db::users;
 use axum::{
-    extract::Request,
+    extract::{Request, State},
     http::{header, StatusCode},
     middleware::Next,
     response::Response,
-    Json,
+    routing::post,
+    Json, Router,
 };
 use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::sync::Arc;
+
+// ---------------------------------------------------------------------------
+// JWT Claims
+// ---------------------------------------------------------------------------
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Claims {
-    pub sub: String,   // subject (username or service)
-    pub role: String,  // admin, operator, viewer
-    pub exp: usize,    // expiry (unix timestamp)
-    pub iat: usize,    // issued at
+    pub sub: String,        // user ID (uuid)
+    pub username: String,   // display name
+    pub role: String,       // admin, operator, viewer
+    pub exp: usize,         // expiry (unix timestamp)
+    pub iat: usize,         // issued at
 }
 
 /// Generate a JWT token.
-pub fn generate_token(secret: &str, subject: &str, role: &str, expiry_hours: u64) -> String {
+pub fn generate_token(
+    secret: &str,
+    user_id: &str,
+    username: &str,
+    role: &str,
+    expiry_hours: u64,
+) -> String {
     let now = chrono::Utc::now().timestamp() as usize;
     let claims = Claims {
-        sub: subject.to_string(),
+        sub: user_id.to_string(),
+        username: username.to_string(),
         role: role.to_string(),
         iat: now,
         exp: now + (expiry_hours as usize * 3600),
@@ -51,24 +72,90 @@ pub fn validate_token(secret: &str, token: &str) -> Result<Claims, String> {
     .map_err(|e| format!("Invalid token: {}", e))
 }
 
-/// Axum middleware that validates JWT Bearer tokens.
-/// If no jwt_secret is configured, all requests pass through (dev mode).
+/// SHA-256 hash a string (for session token tracking).
+fn sha256_hex(input: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(input.as_bytes());
+    hex::encode(hasher.finalize())
+}
+
+// ---------------------------------------------------------------------------
+// Auth Middleware — validates JWT or API key on every request
+// ---------------------------------------------------------------------------
+
+/// Axum middleware that validates JWT Bearer tokens or API keys.
+/// If no jwt_secret is configured in AppState, all requests pass through (dev mode).
 pub async fn auth_middleware(
-    request: Request,
+    State(state): State<Arc<AppState>>,
+    mut request: Request,
     next: Next,
 ) -> Result<Response, (StatusCode, Json<serde_json::Value>)> {
-    // Extract jwt_secret from request extensions (set by AppState)
-    // For now, check the Authorization header
+    // If no jwt_secret is configured, allow all requests (dev mode)
+    let jwt_secret = match &state.auth_config.jwt_secret {
+        Some(secret) => secret.clone(),
+        None => {
+            // Dev mode — inject a default admin claim so handlers can read it
+            request.extensions_mut().insert(Claims {
+                sub: "dev-user".to_string(),
+                username: "dev".to_string(),
+                role: "admin".to_string(),
+                exp: usize::MAX,
+                iat: 0,
+            });
+            return Ok(next.run(request).await);
+        }
+    };
+
     let auth_header = request
         .headers()
         .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok());
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.to_string());
 
     match auth_header {
-        Some(header) if header.starts_with("Bearer ") => {
-            // Token present — in production, validate it here
-            // For MVP, accept any Bearer token
-            Ok(next.run(request).await)
+        Some(header_val) if header_val.starts_with("Bearer ") => {
+            let token = &header_val[7..];
+
+            // Try JWT first
+            match validate_token(&jwt_secret, token) {
+                Ok(claims) => {
+                    // Verify session is still valid (not logged out)
+                    let token_hash = sha256_hex(token);
+                    if !state.db.is_session_valid(&token_hash).unwrap_or(false) {
+                        return Err((
+                            StatusCode::UNAUTHORIZED,
+                            Json(serde_json::json!({
+                                "error": "Session has been invalidated (logged out)"
+                            })),
+                        ));
+                    }
+                    request.extensions_mut().insert(claims);
+                    Ok(next.run(request).await)
+                }
+                Err(_) => {
+                    // Try as API key
+                    match state.db.validate_api_key(token) {
+                        Ok(Some((user_id, _permissions, role))) => {
+                            let user = state.db.get_user(&user_id).ok();
+                            let username = user.map(|u| u.username).unwrap_or_default();
+                            request.extensions_mut().insert(Claims {
+                                sub: user_id,
+                                username,
+                                role,
+                                exp: usize::MAX,
+                                iat: 0,
+                            });
+                            Ok(next.run(request).await)
+                        }
+                        _ => Err((
+                            StatusCode::UNAUTHORIZED,
+                            Json(serde_json::json!({
+                                "error": "Invalid or expired token"
+                            })),
+                        )),
+                    }
+                }
+            }
         }
         Some(_) => Err((
             StatusCode::UNAUTHORIZED,
@@ -76,13 +163,291 @@ pub async fn auth_middleware(
                 "error": "Invalid authorization header format. Use: Bearer <token>"
             })),
         )),
-        None => {
-            // No auth header — allow in dev mode
-            // TODO: Enforce when jwt_secret is configured
-            Ok(next.run(request).await)
-        }
+        None => Err((
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({
+                "error": "Authentication required. Provide Bearer token in Authorization header."
+            })),
+        )),
     }
 }
+
+// ---------------------------------------------------------------------------
+// RBAC helper — used by route handlers to check minimum role
+// ---------------------------------------------------------------------------
+
+/// Role hierarchy: admin > operator > viewer
+fn role_level(role: &str) -> u8 {
+    match role {
+        "admin" => 3,
+        "operator" => 2,
+        "viewer" => 1,
+        _ => 0,
+    }
+}
+
+/// Check if the request has at least the required role.
+pub fn require_role(claims: &Claims, min_role: &str) -> Result<(), (StatusCode, Json<serde_json::Value>)> {
+    if role_level(&claims.role) >= role_level(min_role) {
+        Ok(())
+    } else {
+        Err((
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({
+                "error": format!("Insufficient permissions. Required role: {}", min_role)
+            })),
+        ))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Auth Endpoints (public — no middleware)
+// ---------------------------------------------------------------------------
+
+/// Auth routes (mounted OUTSIDE the auth middleware layer).
+pub fn public_routes() -> Router<Arc<AppState>> {
+    Router::new()
+        .route("/login", post(login))
+        .route("/refresh", post(refresh_token))
+}
+
+/// Auth routes requiring authentication.
+pub fn protected_routes() -> Router<Arc<AppState>> {
+    Router::new()
+        .route("/logout", post(logout))
+        .route("/whoami", axum::routing::get(whoami))
+}
+
+// ---------------------------------------------------------------------------
+// Login
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize)]
+pub struct LoginRequest {
+    pub username: String,
+    pub password: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct LoginResponse {
+    pub token: String,
+    pub token_type: String,
+    pub expires_in: u64,
+    pub user: users::User,
+}
+
+async fn login(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<LoginRequest>,
+) -> Result<Json<LoginResponse>, (StatusCode, Json<serde_json::Value>)> {
+    let jwt_secret = state.auth_config.jwt_secret.as_deref().unwrap_or("dev-secret");
+    let expiry_hours = state.auth_config.token_expiry_hours;
+
+    // Look up user and verify password
+    let (user_id, password_hash) = state
+        .db
+        .get_user_password_hash(&req.username)
+        .map_err(|_| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({"error": "Database error"})),
+            )
+        })?
+        .ok_or_else(|| {
+            (
+                StatusCode::UNAUTHORIZED,
+                Json(serde_json::json!({"error": "Invalid username or password"})),
+            )
+        })?;
+
+    let valid = users::verify_password(&req.password, &password_hash).map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"error": "Password verification error"})),
+        )
+    })?;
+
+    if !valid {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({"error": "Invalid username or password"})),
+        ));
+    }
+
+    // Get full user record
+    let user = state.db.get_user(&user_id).map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"error": "Failed to load user"})),
+        )
+    })?;
+
+    // Generate JWT
+    let token = generate_token(jwt_secret, &user.id, &user.username, &user.role, expiry_hours);
+
+    // Create session record
+    let session_id = uuid::Uuid::new_v4().to_string();
+    let token_hash = sha256_hex(&token);
+    let expires_at = chrono::Utc::now()
+        + chrono::Duration::hours(expiry_hours as i64);
+    let _ = state.db.insert_session(
+        &session_id,
+        &user.id,
+        &token_hash,
+        None,
+        None,
+        &expires_at.to_rfc3339(),
+    );
+
+    // Update last_login
+    let _ = state.db.touch_user_login(&user.id);
+
+    // Log event
+    let _ = state.db.insert_event("user", &user.id, "login", Some(&user.username));
+
+    Ok(Json(LoginResponse {
+        token,
+        token_type: "Bearer".to_string(),
+        expires_in: expiry_hours * 3600,
+        user,
+    }))
+}
+
+// ---------------------------------------------------------------------------
+// Refresh
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize)]
+pub struct RefreshRequest {
+    pub token: String,
+}
+
+async fn refresh_token(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<RefreshRequest>,
+) -> Result<Json<LoginResponse>, (StatusCode, Json<serde_json::Value>)> {
+    let jwt_secret = state.auth_config.jwt_secret.as_deref().unwrap_or("dev-secret");
+    let expiry_hours = state.auth_config.token_expiry_hours;
+
+    // Validate the old token (allow slightly expired for refresh window)
+    let mut validation = Validation::default();
+    validation.leeway = 300; // 5-minute grace period
+    let claims = decode::<Claims>(
+        &req.token,
+        &DecodingKey::from_secret(jwt_secret.as_bytes()),
+        &validation,
+    )
+    .map(|data| data.claims)
+    .map_err(|e| {
+        (
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({"error": format!("Invalid token: {}", e)})),
+        )
+    })?;
+
+    // Invalidate old session
+    let old_hash = sha256_hex(&req.token);
+    let _ = state.db.delete_session_by_token_hash(&old_hash);
+
+    // Get fresh user data
+    let user = state.db.get_user(&claims.sub).map_err(|_| {
+        (
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({"error": "User no longer exists"})),
+        )
+    })?;
+
+    if !user.enabled {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({"error": "User account is disabled"})),
+        ));
+    }
+
+    // Generate new token with fresh user data
+    let new_token = generate_token(jwt_secret, &user.id, &user.username, &user.role, expiry_hours);
+
+    // Create new session
+    let session_id = uuid::Uuid::new_v4().to_string();
+    let token_hash = sha256_hex(&new_token);
+    let expires_at = chrono::Utc::now()
+        + chrono::Duration::hours(expiry_hours as i64);
+    let _ = state.db.insert_session(
+        &session_id,
+        &user.id,
+        &token_hash,
+        None,
+        None,
+        &expires_at.to_rfc3339(),
+    );
+
+    Ok(Json(LoginResponse {
+        token: new_token,
+        token_type: "Bearer".to_string(),
+        expires_in: expiry_hours * 3600,
+        user,
+    }))
+}
+
+// ---------------------------------------------------------------------------
+// Logout
+// ---------------------------------------------------------------------------
+
+async fn logout(
+    State(state): State<Arc<AppState>>,
+    request: Request,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let auth_header = request
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.to_string());
+
+    if let Some(header_val) = auth_header {
+        if header_val.starts_with("Bearer ") {
+            let token = &header_val[7..];
+            let token_hash = sha256_hex(token);
+            let _ = state.db.delete_session_by_token_hash(&token_hash);
+        }
+    }
+
+    if let Some(claims) = request.extensions().get::<Claims>() {
+        let _ = state
+            .db
+            .insert_event("user", &claims.sub, "logout", Some(&claims.username));
+    }
+
+    Ok(Json(serde_json::json!({"message": "Logged out successfully"})))
+}
+
+// ---------------------------------------------------------------------------
+// Whoami
+// ---------------------------------------------------------------------------
+
+async fn whoami(
+    request: Request,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let claims = request
+        .extensions()
+        .get::<Claims>()
+        .cloned()
+        .ok_or_else(|| {
+            (
+                StatusCode::UNAUTHORIZED,
+                Json(serde_json::json!({"error": "Not authenticated"})),
+            )
+        })?;
+
+    Ok(Json(serde_json::json!({
+        "user_id": claims.sub,
+        "username": claims.username,
+        "role": claims.role,
+    })))
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
 
 #[cfg(test)]
 mod tests {
@@ -91,11 +456,12 @@ mod tests {
     #[test]
     fn test_generate_and_validate_token() {
         let secret = "test-secret-key-for-jwt";
-        let token = generate_token(secret, "admin", "admin", 24);
+        let token = generate_token(secret, "user-123", "admin", "admin", 24);
         assert!(!token.is_empty());
 
         let claims = validate_token(secret, &token).unwrap();
-        assert_eq!(claims.sub, "admin");
+        assert_eq!(claims.sub, "user-123");
+        assert_eq!(claims.username, "admin");
         assert_eq!(claims.role, "admin");
         assert!(claims.exp > claims.iat);
     }
@@ -108,7 +474,7 @@ mod tests {
 
     #[test]
     fn test_wrong_secret() {
-        let token = generate_token("secret-a", "user", "viewer", 1);
+        let token = generate_token("secret-a", "id", "user", "viewer", 1);
         let result = validate_token("secret-b", &token);
         assert!(result.is_err());
     }
@@ -116,13 +482,13 @@ mod tests {
     #[test]
     fn test_expired_token() {
         let secret = "test-secret";
-        // Create token that expired 1 hour ago
         let now = chrono::Utc::now().timestamp() as usize;
         let claims = Claims {
-            sub: "user".into(),
+            sub: "user-id".into(),
+            username: "user".into(),
             role: "admin".into(),
             iat: now - 7200,
-            exp: now - 3600, // expired
+            exp: now - 3600,
         };
         let token = encode(
             &Header::default(),
@@ -132,5 +498,40 @@ mod tests {
         .unwrap();
         let result = validate_token(secret, &token);
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_role_level_hierarchy() {
+        assert!(role_level("admin") > role_level("operator"));
+        assert!(role_level("operator") > role_level("viewer"));
+        assert!(role_level("viewer") > role_level("unknown"));
+    }
+
+    #[test]
+    fn test_require_role_admin() {
+        let claims = Claims {
+            sub: "id".into(),
+            username: "admin".into(),
+            role: "admin".into(),
+            exp: usize::MAX,
+            iat: 0,
+        };
+        assert!(require_role(&claims, "admin").is_ok());
+        assert!(require_role(&claims, "operator").is_ok());
+        assert!(require_role(&claims, "viewer").is_ok());
+    }
+
+    #[test]
+    fn test_require_role_viewer_denied() {
+        let claims = Claims {
+            sub: "id".into(),
+            username: "viewer".into(),
+            role: "viewer".into(),
+            exp: usize::MAX,
+            iat: 0,
+        };
+        assert!(require_role(&claims, "admin").is_err());
+        assert!(require_role(&claims, "operator").is_err());
+        assert!(require_role(&claims, "viewer").is_ok());
     }
 }

@@ -18,6 +18,27 @@ pub struct Config {
     pub center: CenterConfig,
     #[serde(default)]
     pub system: SystemConfig,
+    #[serde(default)]
+    pub logging: LoggingConfig,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+pub struct LoggingConfig {
+    /// "json" for structured output (production), "pretty" for human-readable (dev)
+    #[serde(default = "default_log_format")]
+    pub format: String,
+}
+
+impl Default for LoggingConfig {
+    fn default() -> Self {
+        LoggingConfig {
+            format: default_log_format(),
+        }
+    }
+}
+
+fn default_log_format() -> String {
+    "pretty".to_string()
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -133,6 +154,7 @@ impl Config {
             tls: default_tls(),
             center: default_center(),
             system: SystemConfig::default(),
+            logging: LoggingConfig::default(),
         }
     }
 }

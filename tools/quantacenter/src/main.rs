@@ -33,6 +33,10 @@ use clap::Parser;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
+use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
+use tower_http::trace::TraceLayer;
+use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::util::SubscriberInitExt;
 
 #[derive(Parser)]
 #[command(name = "quantacenterd")]
@@ -61,23 +65,48 @@ struct Cli {
 async fn main() -> Result<()> {
     let cli = Cli::parse();
 
-    // Initialize logging
-    let log_level = if cli.verbose {
-        tracing::Level::DEBUG
-    } else {
-        tracing::Level::INFO
-    };
-    tracing_subscriber::fmt()
-        .with_max_level(log_level)
-        .init();
-
-    // Load config
+    // Load config (logging format comes from config file)
+    let using_defaults;
     let mut cfg = if cli.config.exists() {
+        using_defaults = false;
         config::Config::load(&cli.config)?
     } else {
-        tracing::info!("No config file found, using defaults");
+        using_defaults = true;
         config::Config::default_config()
     };
+
+    // Initialize structured logging — must happen before any tracing calls
+    let log_level = if cli.verbose { "debug" } else { "info" };
+    let env_filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| {
+            tracing_subscriber::EnvFilter::new(format!(
+                "quantacenterd={level},quantacenter={level},tower_http={level}",
+                level = log_level
+            ))
+        });
+
+    let registry = tracing_subscriber::registry().with(env_filter);
+
+    if cfg.logging.format == "json" {
+        // Structured JSON output for production / log aggregation
+        registry
+            .with(tracing_subscriber::fmt::layer().json().with_target(true))
+            .init();
+    } else {
+        // Human-readable output for development
+        registry
+            .with(tracing_subscriber::fmt::layer().with_target(true))
+            .init();
+    }
+
+    tracing::info!(
+        version = env!("CARGO_PKG_VERSION"),
+        log_format = cfg.logging.format.as_str(),
+        "QuantaCenter starting"
+    );
+    if using_defaults {
+        tracing::info!("No config file found, using defaults");
+    }
 
     if let Some(port) = cli.port {
         cfg.server.port = port;
@@ -89,11 +118,53 @@ async fn main() -> Result<()> {
     // Open database
     let database = db::Database::open(&cfg.database.path)?;
 
-    // Build app state
-    let state = Arc::new(api::AppState { db: database.clone() });
+    // Bootstrap default admin user on first run
+    match database.bootstrap_admin() {
+        Ok(Some(password)) => {
+            tracing::warn!("============================================================");
+            tracing::warn!("  FIRST RUN: Default admin user created");
+            tracing::warn!("  Username: admin");
+            tracing::warn!("  Password: {}", password);
+            tracing::warn!("  SAVE THIS PASSWORD — it will not be shown again!");
+            tracing::warn!("============================================================");
+        }
+        Ok(None) => {} // Users already exist
+        Err(e) => tracing::error!("Failed to bootstrap admin user: {}", e),
+    }
 
-    // Build router
-    let app = api::router(state);
+    // Bootstrap default project on first run (Phase 5A)
+    // Use the admin user as the project creator
+    let admin_id = database
+        .get_user_by_username("admin")
+        .ok()
+        .flatten()
+        .map(|u| u.id)
+        .unwrap_or_else(|| "admin".to_string());
+    match database.bootstrap_default_project(&admin_id) {
+        Ok(Some(_)) => tracing::info!("Default project created and existing resources assigned"),
+        Ok(None) => {} // Projects already exist
+        Err(e) => tracing::error!("Failed to bootstrap default project: {}", e),
+    }
+
+    // Build app state
+    let state = Arc::new(api::AppState {
+        db: database.clone(),
+        auth_config: cfg.auth.clone(),
+    });
+
+    // Build router with request tracing and unique request IDs
+    let x_request_id = axum::http::HeaderName::from_static("x-request-id");
+    let app = api::router(state)
+        // Propagate request-id to response headers
+        .layer(PropagateRequestIdLayer::new(x_request_id.clone()))
+        // HTTP trace layer — logs method, path, status, latency
+        .layer(
+            TraceLayer::new_for_http()
+                .make_span_with(tower_http::trace::DefaultMakeSpan::new().level(tracing::Level::INFO))
+                .on_response(tower_http::trace::DefaultOnResponse::new().level(tracing::Level::INFO)),
+        )
+        // Assign a UUID to every incoming request
+        .layer(SetRequestIdLayer::new(x_request_id, MakeRequestUuid));
 
     let addr: SocketAddr = format!("{}:{}", cfg.server.host, cfg.server.port).parse()?;
 

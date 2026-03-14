@@ -170,6 +170,7 @@ mod tests {
                 node_name: None,
             },
             system: crate::config::SystemConfig::default(),
+            logging: crate::config::LoggingConfig::default(),
         };
         let addr = build_self_address(&config);
         assert_eq!(addr, "https://10.0.1.5:8080");
@@ -195,6 +196,7 @@ mod tests {
                 node_name: None,
             },
             system: crate::config::SystemConfig::default(),
+            logging: crate::config::LoggingConfig::default(),
         };
         let addr = build_self_address(&config);
         assert_eq!(addr, "http://192.168.1.10:9090");

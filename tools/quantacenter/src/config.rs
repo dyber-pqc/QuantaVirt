@@ -20,6 +20,8 @@ pub struct Config {
     pub auth: AuthConfig,
     #[serde(default = "default_poller")]
     pub poller: PollerConfig,
+    #[serde(default)]
+    pub logging: LoggingConfig,
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -53,6 +55,25 @@ pub struct AuthConfig {
     pub jwt_secret: Option<String>,
     #[serde(default = "default_token_expiry")]
     pub token_expiry_hours: u64,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+pub struct LoggingConfig {
+    /// "json" for structured output (production), "pretty" for human-readable (dev)
+    #[serde(default = "default_log_format")]
+    pub format: String,
+}
+
+impl Default for LoggingConfig {
+    fn default() -> Self {
+        LoggingConfig {
+            format: default_log_format(),
+        }
+    }
+}
+
+fn default_log_format() -> String {
+    "pretty".to_string()
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -150,6 +171,7 @@ impl Config {
             database: default_database(),
             auth: AuthConfig::default(),
             poller: default_poller(),
+            logging: LoggingConfig::default(),
         }
     }
 }
