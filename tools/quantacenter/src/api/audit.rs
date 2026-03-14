@@ -120,7 +120,7 @@ fn parse_resource_from_path(path: &str) -> (String, Option<String>) {
         "logout", "refresh", "password", "api-keys", "export", "stats",
         "test", "revert", "clone", "deploy", "evaluate", "scan",
         "status", "health", "events", "config", "members", "quotas",
-        "permissions", "recalculate",
+        "permissions", "recalculate", "deliveries",
     ];
     let resource_id = segments.get(1).and_then(|s| {
         if KNOWN_ACTIONS.contains(s) {
@@ -158,6 +158,10 @@ fn singularize(plural: &str) -> String {
         "crypto" => "crypto".to_string(),
         "projects" => "project".to_string(),
         "quotas" => "quota".to_string(),
+        "snapshots" => "snapshot".to_string(),
+        "templates" => "template".to_string(),
+        "notifications" => "notification".to_string(),
+        "channels" => "notification_channel".to_string(),
         "webhooks" => "webhook".to_string(),
         "api-keys" => "api_key".to_string(),
         other => other.to_string(),
@@ -213,6 +217,18 @@ fn method_to_action(method: &Method, path: &str) -> String {
     }
     if path_lower.contains("/refresh") {
         return "refresh_token".to_string();
+    }
+    if path_lower.contains("/revert") {
+        return "revert".to_string();
+    }
+    if path_lower.contains("/recalculate") {
+        return "recalculate".to_string();
+    }
+    if path_lower.contains("/clone") {
+        return "clone".to_string();
+    }
+    if path_lower.contains("/deploy") {
+        return "deploy".to_string();
     }
 
     // Generic action from HTTP method

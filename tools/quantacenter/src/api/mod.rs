@@ -17,17 +17,22 @@ pub mod images;
 pub mod metrics_api;
 pub mod migrations;
 pub mod networks;
+pub mod notifications;
 pub mod projects;
+pub mod rate_limit;
 pub mod rbac;
 pub mod san_api;
 pub mod sdn_api;
+pub mod snapshots;
 pub mod stacks;
+pub mod templates;
 pub mod storage;
 pub mod system;
 pub mod users;
 pub mod vms;
+pub mod webhooks;
 
-use crate::config::AuthConfig;
+use crate::config::{AuthConfig, RateLimitConfig};
 use crate::db::Database;
 use axum::{middleware, routing::get, Router};
 use std::sync::Arc;
@@ -37,6 +42,8 @@ use std::sync::Arc;
 pub struct AppState {
     pub db: Database,
     pub auth_config: AuthConfig,
+    pub rate_limit_config: RateLimitConfig,
+    pub rate_limiter: rate_limit::RateLimiter,
 }
 
 /// Build the full API router.
@@ -75,6 +82,12 @@ fn api_routes(state: Arc<AppState>) -> Router<Arc<AppState>> {
     let operator_routes = Router::new()
         .nest("/hosts", hosts::routes())
         .nest("/vms", vms::routes())
+        // Phase 6A: VM-scoped snapshot routes
+        .nest("/vms/:vm_id/snapshots", snapshots::vm_routes())
+        .nest("/snapshots", snapshots::routes())
+        // Phase 6B: VM clone + templates
+        .nest("/vms/:vm_id/clone", templates::clone_route())
+        .nest("/templates", templates::routes())
         .nest("/storage", storage::routes())
         .nest("/networks", networks::routes())
         .nest("/migrations", migrations::routes())
@@ -85,6 +98,10 @@ fn api_routes(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .nest("/san", san_api::routes())
         .nest("/sdn", sdn_api::routes())
         .nest("/guest", guest_api::routes())
+        // Phase 6C: Notification channels
+        .nest("/notifications", notifications::routes())
+        // Phase 6E: Webhooks / Event subscriptions
+        .nest("/webhooks", webhooks::routes())
         .layer(middleware::from_fn(rbac::operator_write_viewer_read));
 
     // -----------------------------------------------------------------------
@@ -106,22 +123,28 @@ fn api_routes(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .nest("/crypto", crypto::routes());
 
     // -----------------------------------------------------------------------
-    // Assemble: all protected routes share auth + audit middleware.
-    // Layer order: last applied = outermost.
-    //   1. audit_middleware  (inner — runs after auth, records mutations)
-    //   2. auth_middleware   (outer — validates JWT/API key first)
+    // Assemble: all protected routes share auth + rate-limit + audit.
+    // Layer order: last applied = outermost (runs first).
+    //   1. audit_middleware    (innermost — records mutations)
+    //   2. rate_limit_middleware (middle — rejects excess requests)
+    //   3. auth_middleware     (outermost — validates JWT/API key first)
     // -----------------------------------------------------------------------
     let protected = Router::new()
         .merge(user_routes)
         .merge(operator_routes)
         .merge(admin_config_routes)
         .merge(readonly_routes)
-        // Inner: audit recording (needs Claims from auth)
+        // Innermost: audit recording (needs Claims from auth)
         .layer(middleware::from_fn_with_state(
             state.clone(),
             audit::audit_middleware,
         ))
-        // Outer: authentication (runs first)
+        // Middle: rate limiting (needs Claims from auth)
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            rate_limit::rate_limit_middleware,
+        ))
+        // Outermost: authentication (runs first)
         .layer(middleware::from_fn_with_state(
             state,
             auth::auth_middleware,

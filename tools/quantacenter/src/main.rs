@@ -115,6 +115,13 @@ async fn main() -> Result<()> {
         cfg.tls.enabled = false;
     }
 
+    // Auto-generate JWT secret if not configured (required for auth enforcement)
+    if cfg.auth.jwt_secret.is_none() {
+        let secret = uuid::Uuid::new_v4().to_string();
+        tracing::info!("No jwt_secret configured — auto-generated for this session");
+        cfg.auth.jwt_secret = Some(secret);
+    }
+
     // Open database
     let database = db::Database::open(&cfg.database.path)?;
 
@@ -147,9 +154,12 @@ async fn main() -> Result<()> {
     }
 
     // Build app state
+    let rate_limiter = api::rate_limit::RateLimiter::new(cfg.rate_limit.clone());
     let state = Arc::new(api::AppState {
         db: database.clone(),
         auth_config: cfg.auth.clone(),
+        rate_limit_config: cfg.rate_limit.clone(),
+        rate_limiter,
     });
 
     // Build router with request tracing and unique request IDs

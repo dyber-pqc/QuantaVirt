@@ -22,6 +22,8 @@ pub struct Config {
     pub poller: PollerConfig,
     #[serde(default)]
     pub logging: LoggingConfig,
+    #[serde(default)]
+    pub rate_limit: RateLimitConfig,
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -74,6 +76,41 @@ impl Default for LoggingConfig {
 
 fn default_log_format() -> String {
     "pretty".to_string()
+}
+
+#[derive(Debug, Deserialize, Clone)]
+pub struct RateLimitConfig {
+    /// Enable rate limiting.
+    #[serde(default = "default_rate_limit_enabled")]
+    pub enabled: bool,
+    /// Maximum sustained requests per minute per user.
+    #[serde(default = "default_requests_per_minute")]
+    pub requests_per_minute: u32,
+    /// Burst allowance above the sustained rate.
+    #[serde(default = "default_burst")]
+    pub burst: u32,
+}
+
+impl Default for RateLimitConfig {
+    fn default() -> Self {
+        RateLimitConfig {
+            enabled: default_rate_limit_enabled(),
+            requests_per_minute: default_requests_per_minute(),
+            burst: default_burst(),
+        }
+    }
+}
+
+fn default_rate_limit_enabled() -> bool {
+    true
+}
+
+fn default_requests_per_minute() -> u32 {
+    300
+}
+
+fn default_burst() -> u32 {
+    50
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -172,6 +209,7 @@ impl Config {
             auth: AuthConfig::default(),
             poller: default_poller(),
             logging: LoggingConfig::default(),
+            rate_limit: RateLimitConfig::default(),
         }
     }
 }

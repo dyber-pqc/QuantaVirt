@@ -25,6 +25,11 @@ pub mod audit;
 // Phase 5: Multi-Tenancy
 pub mod projects;
 pub mod quotas;
+// Phase 6: VM Operations
+pub mod snapshots;
+pub mod templates;
+pub mod notifications;
+pub mod webhooks;
 
 use anyhow::{Context, Result};
 use rusqlite::Connection;
@@ -101,6 +106,22 @@ impl Database {
         let sql_007 = include_str!("../../migrations/007_phase5b.sql");
         conn.execute_batch(sql_007)
             .context("Failed to run migration 007_phase5b")?;
+        // Phase 6A: VM Snapshots
+        let sql_008 = include_str!("../../migrations/008_phase6.sql");
+        conn.execute_batch(sql_008)
+            .context("Failed to run migration 008_phase6")?;
+        // Phase 6B: VM Templates
+        let sql_009 = include_str!("../../migrations/009_phase6b.sql");
+        conn.execute_batch(sql_009)
+            .context("Failed to run migration 009_phase6b")?;
+        // Phase 6C: Notification Channels
+        let sql_010 = include_str!("../../migrations/010_phase6c.sql");
+        conn.execute_batch(sql_010)
+            .context("Failed to run migration 010_phase6c")?;
+        // Phase 6E: Webhooks / Event Subscriptions
+        let sql_011 = include_str!("../../migrations/011_phase6e.sql");
+        conn.execute_batch(sql_011)
+            .context("Failed to run migration 011_phase6e")?;
         Ok(())
     }
 
