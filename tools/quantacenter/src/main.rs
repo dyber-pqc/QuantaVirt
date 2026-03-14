@@ -23,7 +23,9 @@ mod ha;
 mod metrics;
 mod migration;
 mod registry;
+mod san;
 mod scheduler;
+mod sdn;
 mod tls;
 
 use anyhow::Result;

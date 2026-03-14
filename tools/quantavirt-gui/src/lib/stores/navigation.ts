@@ -7,7 +7,7 @@
 
 import { writable, derived } from 'svelte/store';
 
-export type NodeType = 'datacenter' | 'node' | 'vm' | 'storage' | 'network' | 'security' | 'settings' | 'ha' | 'alerts' | 'drs' | 'images' | 'dr';
+export type NodeType = 'datacenter' | 'node' | 'vm' | 'storage' | 'network' | 'security' | 'settings' | 'ha' | 'alerts' | 'drs' | 'images' | 'dr' | 'san' | 'sdn' | 'guest';
 
 export interface TreeSelection {
   type: NodeType;

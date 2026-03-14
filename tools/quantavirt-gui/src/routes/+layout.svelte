@@ -15,6 +15,9 @@
   import DrsPanel from '$lib/panels/DrsPanel.svelte';
   import ImagesPanel from '$lib/panels/ImagesPanel.svelte';
   import DrPanel from '$lib/panels/DrPanel.svelte';
+  import SanPanel from '$lib/panels/SanPanel.svelte';
+  import SdnPanel from '$lib/panels/SdnPanel.svelte';
+  import GuestPanel from '$lib/panels/GuestPanel.svelte';
   import { selection, activeTab } from '$lib/stores/navigation';
   import type { TreeSelection } from '$lib/stores/navigation';
 
@@ -32,6 +35,9 @@
   let drsPanel: DrsPanel;
   let imagesPanel: ImagesPanel;
   let drPanel: DrPanel;
+  let sanPanel: SanPanel;
+  let sdnPanel: SdnPanel;
+  let guestPanel: GuestPanel;
 
   function handleToolbarAction(e: CustomEvent<{ action: string; selection: TreeSelection }>) {
     const { action } = e.detail;
@@ -69,6 +75,9 @@
       case 'drs': drsPanel?.refresh(); break;
       case 'images': imagesPanel?.refresh(); break;
       case 'dr': drPanel?.refresh(); break;
+      case 'san': sanPanel?.refresh(); break;
+      case 'sdn': sdnPanel?.refresh(); break;
+      case 'guest': guestPanel?.refresh(); break;
     }
   }
 
@@ -114,6 +123,12 @@
         <ImagesPanel bind:this={imagesPanel} />
       {:else if sel.type === 'dr'}
         <DrPanel bind:this={drPanel} />
+      {:else if sel.type === 'san'}
+        <SanPanel bind:this={sanPanel} />
+      {:else if sel.type === 'sdn'}
+        <SdnPanel bind:this={sdnPanel} />
+      {:else if sel.type === 'guest'}
+        <GuestPanel bind:this={guestPanel} />
       {:else if sel.type === 'settings'}
         <SettingsPanel />
       {:else}

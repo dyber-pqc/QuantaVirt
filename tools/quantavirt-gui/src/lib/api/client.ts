@@ -418,3 +418,201 @@ export const drFailback = (pairId: string): Promise<FailoverResult> =>
   apiPost(`/api/v1/dr/failback/${pairId}`);
 export const drTestFailover = (pairId: string): Promise<FailoverResult> =>
   apiPost(`/api/v1/dr/test/${pairId}`);
+
+// --- QuantaSAN (Distributed Storage) ---
+
+export interface SanStatus {
+  pools_total: number;
+  pools_active: number;
+  volumes_total: number;
+  volumes_healthy: number;
+  total_capacity_bytes: number;
+  used_bytes: number;
+}
+
+export interface SanPool {
+  id: string;
+  name: string;
+  state: string;
+  total_bytes: number;
+  used_bytes: number;
+  created_at: string;
+}
+
+export interface PoolMember {
+  pool_id: string;
+  host_id: string;
+  disk_path: string;
+  capacity_bytes: number;
+  used_bytes: number;
+  state: string;
+}
+
+export interface SanVolume {
+  id: string;
+  name: string;
+  pool_id: string;
+  size_bytes: number;
+  replicas: number;
+  state: string;
+  encryption_enabled: boolean;
+  vm_id: string | null;
+  created_at: string;
+}
+
+export interface VolumeHealth {
+  volume_id: string;
+  total_chunks: number;
+  synced_chunks: number;
+  degraded_chunks: number;
+  missing_chunks: number;
+}
+
+export const getSanStatus = (): Promise<SanStatus> => apiGet('/api/v1/san/status');
+export const listSanPools = (): Promise<SanPool[]> => apiGet('/api/v1/san/pools');
+export const getSanPool = (id: string): Promise<SanPool> => apiGet(`/api/v1/san/pools/${id}`);
+export const createSanPool = (name: string): Promise<SanPool> =>
+  apiPost('/api/v1/san/pools', { name });
+export const deleteSanPool = (id: string): Promise<void> => apiDel(`/api/v1/san/pools/${id}`);
+export const listPoolMembers = (poolId: string): Promise<PoolMember[]> =>
+  apiGet(`/api/v1/san/pools/${poolId}/members`);
+export const listSanVolumes = (): Promise<SanVolume[]> => apiGet('/api/v1/san/volumes');
+export const getSanVolume = (id: string): Promise<SanVolume> => apiGet(`/api/v1/san/volumes/${id}`);
+export const createSanVolume = (name: string, poolId: string, sizeBytes: number, replicas = 3): Promise<SanVolume> =>
+  apiPost('/api/v1/san/volumes', { name, pool_id: poolId, size_bytes: sizeBytes, replicas });
+export const deleteSanVolume = (id: string): Promise<void> => apiDel(`/api/v1/san/volumes/${id}`);
+export const attachSanVolume = (volumeId: string, vmId: string): Promise<SanVolume> =>
+  apiPost(`/api/v1/san/volumes/${volumeId}/attach`, { vm_id: vmId });
+export const detachSanVolume = (volumeId: string): Promise<SanVolume> =>
+  apiPost(`/api/v1/san/volumes/${volumeId}/detach`);
+export const getVolumeHealth = (volumeId: string): Promise<VolumeHealth> =>
+  apiGet(`/api/v1/san/volumes/${volumeId}/health`);
+
+// --- QuantaNet (Software-Defined Networking) ---
+
+export interface SdnStatus {
+  networks_total: number;
+  networks_active: number;
+  ports_total: number;
+  security_groups_total: number;
+  tunnels_up: number;
+}
+
+export interface SdnNetwork {
+  id: string;
+  name: string;
+  vni: number;
+  subnet: string;
+  gateway: string | null;
+  dhcp_start: string | null;
+  dhcp_end: string | null;
+  mtu: number;
+  pqc_encrypted: boolean;
+  state: string;
+  created_at: string;
+}
+
+export interface SecurityGroup {
+  id: string;
+  name: string;
+  network_id: string;
+  description: string;
+}
+
+export interface FirewallRule {
+  id: string;
+  sg_id: string;
+  direction: string;
+  protocol: string | null;
+  port_min: number | null;
+  port_max: number | null;
+  remote_sg_id: string | null;
+  remote_cidr: string | null;
+  action: string;
+  priority: number;
+}
+
+export interface SdnPort {
+  id: string;
+  network_id: string;
+  vm_id: string;
+  mac: string;
+  ip: string | null;
+  sg_ids: string;
+  host_id: string;
+  state: string;
+}
+
+export const getSdnStatus = (): Promise<SdnStatus> => apiGet('/api/v1/sdn/status');
+export const listSdnNetworks = (): Promise<SdnNetwork[]> => apiGet('/api/v1/sdn/networks');
+export const getSdnNetwork = (id: string): Promise<SdnNetwork> => apiGet(`/api/v1/sdn/networks/${id}`);
+export const createSdnNetwork = (name: string, vni: number, subnet: string, gateway?: string): Promise<SdnNetwork> =>
+  apiPost('/api/v1/sdn/networks', { name, vni, subnet, gateway });
+export const deleteSdnNetwork = (id: string): Promise<void> => apiDel(`/api/v1/sdn/networks/${id}`);
+export const listSdnPorts = (): Promise<SdnPort[]> => apiGet('/api/v1/sdn/ports');
+export const createSdnPort = (networkId: string, vmId: string, mac: string, hostId: string, ip?: string): Promise<SdnPort> =>
+  apiPost('/api/v1/sdn/ports', { network_id: networkId, vm_id: vmId, mac, host_id: hostId, ip });
+export const deleteSdnPort = (id: string): Promise<void> => apiDel(`/api/v1/sdn/ports/${id}`);
+export const listSecurityGroups = (): Promise<SecurityGroup[]> => apiGet('/api/v1/sdn/security-groups');
+export const createSecurityGroup = (name: string, networkId: string, description = ''): Promise<SecurityGroup> =>
+  apiPost('/api/v1/sdn/security-groups', { name, network_id: networkId, description });
+export const deleteSecurityGroup = (id: string): Promise<void> => apiDel(`/api/v1/sdn/security-groups/${id}`);
+export const listFirewallRules = (sgId: string): Promise<FirewallRule[]> =>
+  apiGet(`/api/v1/sdn/security-groups/${sgId}/rules`);
+export const createFirewallRule = (sgId: string, direction: string, action: string, protocol?: string, portMin?: number, portMax?: number): Promise<FirewallRule> =>
+  apiPost(`/api/v1/sdn/security-groups/${sgId}/rules`, { direction, action, protocol, port_min: portMin, port_max: portMax });
+export const deleteFirewallRule = (id: string): Promise<void> => apiDel(`/api/v1/sdn/rules/${id}`);
+
+// --- Guest Agent ---
+
+export interface GuestAgentInfo {
+  vm_id: string;
+  agent_version: string | null;
+  os_type: string | null;
+  os_name: string | null;
+  hostname: string | null;
+  state: string;
+  last_heartbeat: string | null;
+  capabilities: string;
+  guest_info: string;
+}
+
+export interface GuestDetailInfo {
+  hostname: string | null;
+  os_type: string | null;
+  os_name: string | null;
+  kernel_version: string | null;
+  uptime_secs: number | null;
+  memory_total_kb: number | null;
+  memory_free_kb: number | null;
+  memory_available_kb: number | null;
+  interfaces: GuestInterfaceInfo[];
+  disk_usage: GuestDiskUsage[];
+}
+
+export interface GuestInterfaceInfo {
+  name: string;
+  mac: string;
+  ipv4: string[];
+  ipv6: string[];
+}
+
+export interface GuestDiskUsage {
+  mount: string;
+  total_gb: number;
+  used_gb: number;
+}
+
+export const listGuestAgents = (): Promise<GuestAgentInfo[]> => apiGet('/api/v1/guest/agents');
+export const getGuestAgent = (vmId: string): Promise<GuestAgentInfo> =>
+  apiGet(`/api/v1/guest/agents/${vmId}`);
+export const guestShutdown = (vmId: string, mode = 'graceful'): Promise<unknown> =>
+  apiPost(`/api/v1/guest/vms/${vmId}/shutdown`, { mode });
+export const guestExec = (vmId: string, command: string, args: string[] = []): Promise<unknown> =>
+  apiPost(`/api/v1/guest/vms/${vmId}/exec`, { command, args });
+export const guestFreezeFs = (vmId: string): Promise<unknown> =>
+  apiPost(`/api/v1/guest/vms/${vmId}/freeze`);
+export const guestThawFs = (vmId: string): Promise<unknown> =>
+  apiPost(`/api/v1/guest/vms/${vmId}/thaw`);
+export const guestInfo = (vmId: string): Promise<GuestDetailInfo> =>
+  apiGet(`/api/v1/guest/vms/${vmId}/info`);

@@ -1,0 +1,33 @@
+Source: quantavirt-guest-agent
+Section: admin
+Priority: optional
+Maintainer: Dyber, Inc. <engineering@dyber.org>
+Build-Depends: debhelper-compat (= 13),
+               cargo,
+               pkg-config,
+               libssl-dev
+Standards-Version: 4.6.2
+Homepage: https://github.com/dyber-pqc/quantavirt
+Vcs-Git: https://github.com/dyber-pqc/quantavirt.git
+Vcs-Browser: https://github.com/dyber-pqc/quantavirt
+Rules-Requires-Root: no
+
+Package: quantavirt-guest-agent
+Architecture: amd64
+Depends: ${shlibs:Depends},
+         ${misc:Depends},
+         systemd
+Description: QuantaVirt Guest Agent for host-guest communication
+ QuantaVirt Guest Agent is a lightweight daemon installed inside guest
+ virtual machines running on the QuantaVirt hypervisor. It communicates
+ with the host agent via VirtIO Console to provide:
+ .
+  * Heartbeat and guest OS information reporting
+  * Graceful shutdown and reboot
+  * Host-to-guest time synchronization
+  * Memory and network statistics
+  * File transfer between host and guest
+  * In-guest command execution
+  * Filesystem freeze/thaw for crash-consistent snapshots
+ .
+ Developed by Dyber, Inc. with post-quantum cryptographic security.

@@ -15,6 +15,10 @@ pub mod drs;
 pub mod images;
 pub mod stack;
 pub mod dr;
+// Phase 3C: Platform Services
+pub mod san;
+pub mod net;
+pub mod guest;
 
 use crate::OutputFormat;
 use colored::Colorize;

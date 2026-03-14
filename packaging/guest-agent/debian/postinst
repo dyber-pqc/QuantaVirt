@@ -1,0 +1,55 @@
+#!/bin/bash
+# ===========================================================================
+# QuantaVirt Guest Agent — Debian Post-Install Script
+# File: packaging/guest-agent/debian/postinst
+# Copyright (c) 2024 Dyber, Inc.
+# SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
+# ===========================================================================
+set -e
+
+case "$1" in
+    configure)
+        # Reload systemd to pick up the new service unit
+        systemctl daemon-reload
+
+        # Enable and start the guest agent service
+        # Only start if we're inside a VM with VirtIO console available
+        if [ -e /dev/virtio-ports/guest-agent ]; then
+            systemctl enable quantavirt-guest-agent.service
+            systemctl start quantavirt-guest-agent.service
+            echo ""
+            echo "========================================"
+            echo " QuantaVirt Guest Agent installed."
+            echo ""
+            echo " Service: quantavirt-guest-agent"
+            echo " Status:  systemctl status quantavirt-guest-agent"
+            echo " Logs:    journalctl -u quantavirt-guest-agent"
+            echo "========================================"
+            echo ""
+        else
+            systemctl enable quantavirt-guest-agent.service
+            echo ""
+            echo "========================================"
+            echo " QuantaVirt Guest Agent installed."
+            echo ""
+            echo " VirtIO console device not detected."
+            echo " The agent service is enabled and will"
+            echo " start automatically when the VM runs"
+            echo " on a QuantaVirt hypervisor host."
+            echo "========================================"
+            echo ""
+        fi
+        ;;
+
+    abort-upgrade|abort-remove|abort-deconfigure)
+        ;;
+
+    *)
+        echo "postinst called with unknown argument: $1" >&2
+        exit 1
+        ;;
+esac
+
+#DEBHELPER#
+
+exit 0

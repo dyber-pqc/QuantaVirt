@@ -1,0 +1,52 @@
+# ===========================================================================
+# QuantaVirt Guest Agent — systemd Service Unit
+# File: packaging/guest-agent/systemd/quantavirt-guest-agent.service
+# Copyright (c) 2024 Dyber, Inc.
+# SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
+# ===========================================================================
+#
+# Installed inside guest VMs to enable host-guest communication via VirtIO
+# console. Provides: heartbeat, clean shutdown, time sync, memory stats,
+# network info, file transfer, command execution, filesystem freeze/thaw.
+
+[Unit]
+Description=QuantaVirt Guest Agent
+Documentation=https://github.com/dyber-pqc/quantavirt
+After=local-fs.target network.target
+ConditionVirtualization=yes
+ConditionPathExists=/dev/virtio-ports/guest-agent
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/quantavirt-guest-agent --foreground
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+
+# Security hardening
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+MemoryDenyWriteExecute=yes
+
+# Allow access to VirtIO console and system info
+ReadWritePaths=/dev/virtio-ports/guest-agent
+ReadOnlyPaths=/proc /sys /etc/os-release
+
+# Filesystem freeze/thaw requires elevated privileges
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SYS_TIME CAP_DAC_READ_SEARCH
+AmbientCapabilities=CAP_SYS_ADMIN CAP_SYS_TIME CAP_DAC_READ_SEARCH
+
+# Logging
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=quantavirt-guest-agent
+
+[Install]
+WantedBy=multi-user.target

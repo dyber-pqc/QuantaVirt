@@ -9,12 +9,15 @@ pub mod auth;
 pub mod crypto;
 pub mod dr_api;
 pub mod drs_api;
+pub mod guest_api;
 pub mod ha;
 pub mod hosts;
 pub mod images;
 pub mod metrics_api;
 pub mod migrations;
 pub mod networks;
+pub mod san_api;
+pub mod sdn_api;
 pub mod stacks;
 pub mod storage;
 pub mod system;
@@ -53,4 +56,8 @@ fn api_routes() -> Router<Arc<AppState>> {
         .nest("/images", images::routes())
         .nest("/stacks", stacks::routes())
         .nest("/dr", dr_api::routes())
+        // Phase 3C platform services
+        .nest("/san", san_api::routes())
+        .nest("/sdn", sdn_api::routes())
+        .nest("/guest", guest_api::routes())
 }

@@ -91,4 +91,4 @@ import{c as u,s as g,v as f,m as h}from"./ssr.js";import{a as y}from"./ssr2.js";
 		</div>
 	</body>
 </html>
-`},version_hash:"14djx5p"};async function j(){return{handle:void 0,handleFetch:void 0,handleError:void 0,handleValidationError:void 0,init:void 0,reroute:void 0,transport:void 0}}export{U as a,F as b,S as c,j as g,V as o,x as p,k as r,O as s};
+`},version_hash:"1b71hbr"};async function q(){return{handle:void 0,handleFetch:void 0,handleError:void 0,handleValidationError:void 0,init:void 0,reroute:void 0,transport:void 0}}export{U as a,F as b,S as c,q as g,V as o,x as p,k as r,O as s};

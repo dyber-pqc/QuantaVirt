@@ -9,7 +9,7 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       '/api': {
-        target: 'https://localhost:8443',
+        target: process.env.QUANTACENTER_URL || 'http://localhost:8443',
         changeOrigin: true,
         secure: false,  // accept QuantaCenter's self-signed cert
       },

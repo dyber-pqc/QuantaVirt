@@ -116,10 +116,15 @@ pub fn router(state: Arc<AgentState>) -> Router {
         .route("/:id/start", post(start_vm))
         .route("/:id/stop", post(stop_vm));
 
+    // Guest agent routes use their own state (Arc<GuestBridge>)
+    let guest_routes = crate::guest::api::routes()
+        .with_state(state.guest_bridge.clone());
+
     let api = Router::new()
         .route("/system/health", get(health::system_health))
         .route("/metrics", get(metrics_endpoint))
-        .nest("/vms", vm_routes);
+        .nest("/vms", vm_routes)
+        .nest("/guest", guest_routes);
 
     Router::new()
         .route("/health", get(health::health_check))

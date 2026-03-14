@@ -1,0 +1,37 @@
+#!/usr/bin/make -f
+# ===========================================================================
+# QuantaVirt Guest Agent — Debian Build Rules
+# File: packaging/guest-agent/debian/rules
+# Copyright (c) 2024 Dyber, Inc.
+# SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
+# ===========================================================================
+
+export DH_VERBOSE = 1
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+export CARGO_HOME = $(CURDIR)/debian/.cargo
+
+AGENT_SRC = tools/quantavirt-guest-agent
+
+%:
+	dh $@
+
+override_dh_auto_configure:
+	@echo "No CMake configure needed — pure Rust crate"
+
+override_dh_auto_build:
+	cd $(AGENT_SRC) && cargo build --release --locked
+
+override_dh_auto_install:
+	# Install guest agent binary
+	install -D -m 0755 $(AGENT_SRC)/target/release/quantavirt-guest-agent \
+		$(CURDIR)/debian/quantavirt-guest-agent/usr/sbin/quantavirt-guest-agent
+	# Install systemd service unit
+	install -D -m 0644 packaging/guest-agent/systemd/quantavirt-guest-agent.service \
+		$(CURDIR)/debian/quantavirt-guest-agent/lib/systemd/system/quantavirt-guest-agent.service
+
+override_dh_auto_test:
+	cd $(AGENT_SRC) && cargo test --release --locked
+
+override_dh_auto_clean:
+	cd $(AGENT_SRC) && cargo clean 2>/dev/null || true
+	dh_auto_clean

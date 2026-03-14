@@ -10,7 +10,7 @@ return {
 	assets: new Set(["favicon.png"]),
 	mimeTypes: {".png":"image/png"},
 	_: {
-		client: {start:"_app/immutable/entry/start.D0cMtwJN.js",app:"_app/immutable/entry/app.ea6YH4cN.js",imports:["_app/immutable/entry/start.D0cMtwJN.js","_app/immutable/chunks/DLVJRijv.js","_app/immutable/chunks/k3BpExFW.js","_app/immutable/chunks/DJERFPG8.js","_app/immutable/entry/app.ea6YH4cN.js","_app/immutable/chunks/C1FmrZbK.js","_app/immutable/chunks/k3BpExFW.js","_app/immutable/chunks/Nwpm_hyM.js"],stylesheets:[],fonts:[],uses_env_dynamic_public:false},
+		client: {start:"_app/immutable/entry/start.DyZuELHk.js",app:"_app/immutable/entry/app.B8o7G6Nn.js",imports:["_app/immutable/entry/start.DyZuELHk.js","_app/immutable/chunks/BenKdlKW.js","_app/immutable/chunks/k3BpExFW.js","_app/immutable/chunks/DJERFPG8.js","_app/immutable/entry/app.B8o7G6Nn.js","_app/immutable/chunks/C1FmrZbK.js","_app/immutable/chunks/k3BpExFW.js","_app/immutable/chunks/Nwpm_hyM.js"],stylesheets:[],fonts:[],uses_env_dynamic_public:false},
 		nodes: [
 			__memo(() => import('./nodes/0.js')),
 			__memo(() => import('./nodes/1.js')),

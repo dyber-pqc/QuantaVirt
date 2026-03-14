@@ -103,6 +103,21 @@ enum Commands {
         #[command(subcommand)]
         action: commands::dr::DrCommands,
     },
+    /// QuantaSAN distributed storage management
+    San {
+        #[command(subcommand)]
+        action: commands::san::SanCommands,
+    },
+    /// QuantaNet software-defined networking
+    Net {
+        #[command(subcommand)]
+        action: commands::net::NetCommands,
+    },
+    /// Guest agent management
+    Guest {
+        #[command(subcommand)]
+        action: commands::guest::GuestCommands,
+    },
 }
 
 #[tokio::main]
@@ -137,5 +152,8 @@ async fn main() -> Result<()> {
         Commands::Image { action } => commands::images::handle(action, &ctx).await,
         Commands::Stack { action } => commands::stack::handle(action, &ctx).await,
         Commands::Dr { action } => commands::dr::handle(action, &ctx).await,
+        Commands::San { action } => commands::san::handle(action, &ctx).await,
+        Commands::Net { action } => commands::net::handle(action, &ctx).await,
+        Commands::Guest { action } => commands::guest::handle(action, &ctx).await,
     }
 }

@@ -6,6 +6,7 @@ members = [
     "tools/quantavirt-keytool",
     "tools/quantacenter",
     "tools/quantavirt-agent",
+    "tools/quantavirt-guest-agent",
     "pqc/rust-bindings",
 ]
 

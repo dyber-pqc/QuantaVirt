@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Server, HardDrive, Monitor, ChevronRight, ChevronDown, Database, Shield, Settings, Network, HeartPulse, Bell, BarChart3, Image, ShieldAlert } from 'lucide-svelte';
+  import { Server, HardDrive, Monitor, ChevronRight, ChevronDown, Database, Shield, Settings, Network, HeartPulse, Bell, BarChart3, Image, ShieldAlert, Layers, Globe, UserCheck } from 'lucide-svelte';
   import { listHosts, listVms } from '$lib/api/client';
   import type { HostInfo, VmInfo } from '$lib/api/client';
   import { selection, expandedNodes, selectNode, toggleExpand } from '$lib/stores/navigation';
@@ -309,6 +309,49 @@
       <span class="w-3 flex-shrink-0"></span>
       <ShieldAlert size={14} class="text-pve-text-muted flex-shrink-0" />
       <span class="truncate">Site Recovery</span>
+    </div>
+
+    <!-- Phase 3C: Platform Services -->
+    <div class="my-1.5 border-t border-pve-sidebar-border mx-1"></div>
+    <div class="px-2 py-0.5 text-2xs text-pve-text-muted uppercase tracking-wider font-medium">Platform</div>
+
+    <div
+      class="tree-item"
+      class:active={isSelected('san', null)}
+      on:click={() => selectNode('san', null, 'SAN')}
+      on:keydown={(e) => e.key === 'Enter' && selectNode('san', null, 'SAN')}
+      role="treeitem"
+      tabindex="0"
+    >
+      <span class="w-3 flex-shrink-0"></span>
+      <Layers size={14} class="text-pve-text-muted flex-shrink-0" />
+      <span class="truncate">SAN</span>
+    </div>
+
+    <div
+      class="tree-item"
+      class:active={isSelected('sdn', null)}
+      on:click={() => selectNode('sdn', null, 'SDN')}
+      on:keydown={(e) => e.key === 'Enter' && selectNode('sdn', null, 'SDN')}
+      role="treeitem"
+      tabindex="0"
+    >
+      <span class="w-3 flex-shrink-0"></span>
+      <Globe size={14} class="text-pve-text-muted flex-shrink-0" />
+      <span class="truncate">SDN</span>
+    </div>
+
+    <div
+      class="tree-item"
+      class:active={isSelected('guest', null)}
+      on:click={() => selectNode('guest', null, 'Guest Agents')}
+      on:keydown={(e) => e.key === 'Enter' && selectNode('guest', null, 'Guest Agents')}
+      role="treeitem"
+      tabindex="0"
+    >
+      <span class="w-3 flex-shrink-0"></span>
+      <UserCheck size={14} class="text-pve-text-muted flex-shrink-0" />
+      <span class="truncate">Guest Agents</span>
     </div>
 
     <!-- Separator -->

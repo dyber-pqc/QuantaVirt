@@ -15,6 +15,10 @@ pub mod drs;
 pub mod registry;
 pub mod automation;
 pub mod dr;
+// Phase 3C: Platform Services
+pub mod san;
+pub mod sdn;
+pub mod guest;
 
 use anyhow::{Context, Result};
 use rusqlite::Connection;
@@ -65,6 +69,9 @@ impl Database {
         let sql_002 = include_str!("../../migrations/002_phase3b.sql");
         conn.execute_batch(sql_002)
             .context("Failed to run migration 002_phase3b")?;
+        let sql_003 = include_str!("../../migrations/003_phase3c.sql");
+        conn.execute_batch(sql_003)
+            .context("Failed to run migration 003_phase3c")?;
         Ok(())
     }
 

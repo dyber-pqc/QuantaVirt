@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { getVm, startVm, stopVm, deleteVm, listHosts, listDisks, triggerMigration } from '$lib/api/client';
-  import type { VmInfo, HostInfo, DiskInfo } from '$lib/api/client';
+  import { getVm, startVm, stopVm, deleteVm, listHosts, listDisks, triggerMigration, getGuestAgent, guestShutdown, guestFreezeFs, guestThawFs } from '$lib/api/client';
+  import type { VmInfo, HostInfo, DiskInfo, GuestAgentInfo } from '$lib/api/client';
   import { selection, activeTab, selectNode } from '$lib/stores/navigation';
 
   export let vmId: string;
@@ -9,6 +9,8 @@
   let vm: VmInfo | null = null;
   let hosts: HostInfo[] = [];
   let disks: DiskInfo[] = [];
+  let guestAgent: GuestAgentInfo | null = null;
+  let guestError = '';
   let error = '';
   let showMigrate = false;
   let migrateTarget = '';
@@ -22,6 +24,13 @@
       error = '';
     } catch (e: any) {
       error = e.message;
+    }
+    // Load guest agent info (non-blocking — may not exist)
+    try {
+      guestAgent = await getGuestAgent(vmId);
+      guestError = '';
+    } catch {
+      guestAgent = null;
     }
   }
 
@@ -80,10 +89,45 @@
 
   $: onlineHosts = hosts.filter(h => h.state === 'online' && h.id !== vm?.host_id);
 
+  async function handleGuestShutdown() {
+    if (!vm) return;
+    try {
+      await guestShutdown(vm.id);
+      guestError = '';
+    } catch (e: any) { guestError = e.message; }
+  }
+
+  async function handleGuestFreeze() {
+    if (!vm) return;
+    try {
+      await guestFreezeFs(vm.id);
+      guestError = '';
+    } catch (e: any) { guestError = e.message; }
+  }
+
+  async function handleGuestThaw() {
+    if (!vm) return;
+    try {
+      await guestThawFs(vm.id);
+      guestError = '';
+    } catch (e: any) { guestError = e.message; }
+  }
+
+  function parseCapabilities(caps: string): string[] {
+    if (!caps) return [];
+    try { return JSON.parse(caps); } catch { return caps.split(',').map(c => c.trim()); }
+  }
+
+  function formatTime(ts: string | null): string {
+    if (!ts) return '-';
+    try { return new Date(ts).toLocaleString(); } catch { return ts; }
+  }
+
   const tabs = [
     { id: 'summary', label: 'Summary' },
     { id: 'hardware', label: 'Hardware' },
     { id: 'storage', label: 'Storage' },
+    { id: 'guest', label: 'Guest Agent' },
   ];
 </script>
 
@@ -237,5 +281,66 @@
         </tbody>
       </table>
     </div>
+
+  {:else if tab === 'guest' && vm}
+    {#if guestError}
+      <div class="bg-red-900/40 border border-red-800 rounded p-3 mb-3 text-red-300 text-xs">{guestError}</div>
+    {/if}
+
+    {#if guestAgent}
+      <!-- Agent status card -->
+      <div class="bg-pve-bg-card rounded border border-pve-border p-4 mb-3">
+        <div class="flex items-center justify-between mb-3">
+          <div class="flex items-center gap-2">
+            <span class="status-dot {guestAgent.state === 'connected' ? 'running' : 'stopped'}"></span>
+            <h3 class="text-sm font-semibold text-white">Guest Agent</h3>
+            <span class="px-1.5 py-0.5 rounded text-2xs {guestAgent.state === 'connected' ? 'bg-green-900 text-green-300' : 'bg-red-900 text-red-300'}">{guestAgent.state}</span>
+          </div>
+          {#if guestAgent.state === 'connected'}
+            <div class="flex items-center gap-1">
+              <button class="pve-btn bg-yellow-700 hover:bg-yellow-600 text-white" on:click={handleGuestShutdown}>Guest Shutdown</button>
+              <button class="pve-btn bg-blue-700 hover:bg-blue-600 text-white" on:click={handleGuestFreeze}>Freeze FS</button>
+              <button class="pve-btn bg-green-700 hover:bg-green-600 text-white" on:click={handleGuestThaw}>Thaw FS</button>
+            </div>
+          {/if}
+        </div>
+
+        <div class="grid grid-cols-2 gap-x-6 gap-y-2 text-xs">
+          <div class="flex justify-between">
+            <span class="text-pve-text-muted">Hostname</span>
+            <span class="text-white">{guestAgent.hostname || '-'}</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-pve-text-muted">OS</span>
+            <span class="text-white">{guestAgent.os_name || guestAgent.os_type || '-'}</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-pve-text-muted">Agent Version</span>
+            <span class="text-white">{guestAgent.agent_version || '-'}</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-pve-text-muted">Last Heartbeat</span>
+            <span class="text-white text-2xs">{formatTime(guestAgent.last_heartbeat)}</span>
+          </div>
+        </div>
+
+        <!-- Capabilities -->
+        {#if parseCapabilities(guestAgent.capabilities).length > 0}
+          <div class="mt-3 pt-3 border-t border-pve-border">
+            <h5 class="text-2xs text-pve-text-muted uppercase tracking-wide mb-2">Capabilities</h5>
+            <div class="flex flex-wrap gap-1">
+              {#each parseCapabilities(guestAgent.capabilities) as cap}
+                <span class="inline-block px-1.5 py-0.5 bg-quantum-900 text-quantum-300 rounded text-2xs">{cap}</span>
+              {/each}
+            </div>
+          </div>
+        {/if}
+      </div>
+    {:else}
+      <div class="bg-pve-bg-card rounded p-6 border border-pve-border text-center">
+        <p class="text-pve-text-muted text-xs mb-2">No guest agent detected for this VM</p>
+        <p class="text-2xs text-pve-text-muted">Install the QuantaVirt Guest Agent inside the VM to enable clean shutdown, remote exec, and filesystem operations.</p>
+      </div>
+    {/if}
   {/if}
 </div>

@@ -1,0 +1,16 @@
+[package]
+name = "quantavirt-guest-agent"
+version = "0.1.0"
+edition = "2021"
+authors = ["Dyber, Inc. <dev@dyber.org>"]
+license = "Apache-2.0 OR GPL-2.0"
+description = "QuantaVirt Guest Agent — in-VM agent for host-guest communication"
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+chrono = { version = "0.4", features = ["serde"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+clap = { version = "4.4", features = ["derive"] }
+anyhow = "1.0"

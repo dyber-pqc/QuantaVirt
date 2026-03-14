@@ -7,6 +7,8 @@
 
 use crate::config::Config;
 use crate::controller::VmController;
+use crate::guest::bridge::GuestBridge;
+use std::sync::Arc;
 use std::time::Instant;
 
 /// Shared state accessible by all route handlers and background tasks.
@@ -23,6 +25,8 @@ pub struct AgentState {
     pub started_at: Instant,
     /// VM lifecycle controller.
     pub vm_controller: VmController,
+    /// Guest agent bridge (manages per-VM guest agent connections).
+    pub guest_bridge: Arc<GuestBridge>,
 }
 
 impl AgentState {
@@ -36,6 +40,7 @@ impl AgentState {
             pqc_capable: detect_pqc_hardware(),
             started_at: Instant::now(),
             vm_controller: VmController::new(hypervisor_url),
+            guest_bridge: Arc::new(GuestBridge::new()),
         }
     }
 }

@@ -3397,6 +3397,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "quantavirt-guest-agent"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "clap",
+ "serde",
+ "serde_json",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "quantavirt-gui"
 version = "0.1.0"
 dependencies = [

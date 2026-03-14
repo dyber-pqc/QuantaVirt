@@ -1,0 +1,103 @@
+<!--
+    QuantaVirt Guest Agent for Windows — WiX Installer
+    File: packaging/guest-agent/windows/quantavirt-guest-agent.wxs
+    Copyright (c) 2024 Dyber, Inc.
+    SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
+
+    Installs the QuantaVirt Guest Agent as a Windows Service inside guest VMs.
+    The agent communicates with the hypervisor host via VirtIO serial port.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+
+    <Product Id="*"
+             Name="QuantaVirt Guest Agent"
+             Language="1033"
+             Version="1.0.0.0"
+             Manufacturer="Dyber, Inc."
+             UpgradeCode="F8B2A4D6-1E73-4C59-B0F2-5D9A7E6C3B18">
+
+        <Package InstallerVersion="500"
+                 Compressed="yes"
+                 InstallScope="perMachine"
+                 Description="QuantaVirt Guest Agent for Windows guest VMs"
+                 Comments="Enables host-guest communication via VirtIO console" />
+
+        <MajorUpgrade DowngradeErrorMessage="A newer version of QuantaVirt Guest Agent is already installed." />
+        <MediaTemplate EmbedCab="yes" />
+
+        <!-- Install directory structure -->
+        <Directory Id="TARGETDIR" Name="SourceDir">
+            <Directory Id="ProgramFiles64Folder">
+                <Directory Id="INSTALLFOLDER" Name="QuantaVirt">
+                    <Directory Id="BIN_DIR" Name="bin" />
+                    <Directory Id="LOG_DIR" Name="logs" />
+                </Directory>
+            </Directory>
+        </Directory>
+
+        <!-- Guest Agent binary component -->
+        <ComponentGroup Id="AgentComponents" Directory="BIN_DIR">
+            <Component Id="GuestAgentExe" Guid="D4E5F6A7-8B9C-0D1E-2F3A-B4C5D6E7F8A9" Win64="yes">
+                <File Id="GuestAgentExeFile"
+                      Source="$(var.BuildOutputDir)\quantavirt-guest-agent.exe"
+                      KeyPath="yes" />
+
+                <!-- Register as a Windows Service -->
+                <ServiceInstall Id="GuestAgentService"
+                                Name="QuantaVirtGuestAgent"
+                                DisplayName="QuantaVirt Guest Agent"
+                                Description="QuantaVirt host-guest communication agent (VirtIO console)"
+                                Type="ownProcess"
+                                Start="auto"
+                                ErrorControl="normal"
+                                Account="LocalSystem"
+                                Arguments="--foreground">
+                    <!-- Auto-restart on failure -->
+                    <ServiceConfig DelayedAutoStart="yes"
+                                   OnInstall="yes"
+                                   OnReinstall="yes" />
+                </ServiceInstall>
+
+                <!-- Control the service lifecycle -->
+                <ServiceControl Id="GuestAgentServiceControl"
+                                Name="QuantaVirtGuestAgent"
+                                Start="install"
+                                Stop="both"
+                                Remove="uninstall"
+                                Wait="yes" />
+            </Component>
+        </ComponentGroup>
+
+        <!-- Log directory component -->
+        <ComponentGroup Id="LogComponents" Directory="LOG_DIR">
+            <Component Id="LogDir" Guid="E5F6A7B8-9C0D-1E2F-3A4B-C5D6E7F8A9B0" Win64="yes" KeyPath="yes">
+                <CreateFolder />
+            </Component>
+        </ComponentGroup>
+
+        <!-- Add install bin directory to system PATH -->
+        <ComponentGroup Id="PathComponents" Directory="BIN_DIR">
+            <Component Id="PathEntry" Guid="F6A7B8C9-0D1E-2F3A-4B5C-D6E7F8A9B0C1" Win64="yes" KeyPath="yes">
+                <Environment Id="PATH"
+                             Name="PATH"
+                             Value="[BIN_DIR]"
+                             Permanent="no"
+                             Part="last"
+                             Action="set"
+                             System="yes" />
+            </Component>
+        </ComponentGroup>
+
+        <!-- Features -->
+        <Feature Id="GuestAgentFeature"
+                 Title="QuantaVirt Guest Agent"
+                 Description="Guest agent daemon for host-guest communication via VirtIO console."
+                 Level="1"
+                 AllowAdvertise="no">
+            <ComponentGroupRef Id="AgentComponents" />
+            <ComponentGroupRef Id="LogComponents" />
+            <ComponentGroupRef Id="PathComponents" />
+        </Feature>
+
+    </Product>
+</Wix>
