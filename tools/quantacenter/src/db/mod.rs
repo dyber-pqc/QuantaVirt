@@ -125,6 +125,8 @@ impl Database {
         client
             .batch_execute(
                 "
+            DROP TABLE IF EXISTS compliance_scans CASCADE;
+            DROP TABLE IF EXISTS policy_versions CASCADE;
             DROP TABLE IF EXISTS policy_violations CASCADE;
             DROP TABLE IF EXISTS policies CASCADE;
             DROP TABLE IF EXISTS secret_versions CASCADE;
@@ -291,6 +293,12 @@ impl Database {
             .batch_execute(sql_015)
             .await
             .context("Failed to run migration 015_phase8")?;
+        // Phase 8B: Compliance Scanning & Policy Versioning
+        let sql_016 = include_str!("../../migrations/016_phase8b.sql");
+        client
+            .batch_execute(sql_016)
+            .await
+            .context("Failed to run migration 016_phase8b")?;
         Ok(())
     }
 

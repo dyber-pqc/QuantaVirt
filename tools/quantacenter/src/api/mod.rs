@@ -35,6 +35,8 @@ pub mod oidc;
 pub mod vault;
 pub mod webhooks;
 pub mod policies;
+pub mod prometheus;
+pub mod openapi;
 
 use crate::config::{AuthConfig, RateLimitConfig};
 use crate::db::Database;
@@ -57,6 +59,10 @@ pub struct AppState {
 pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
         .nest("/api/v1", api_routes(state.clone()))
+        // Prometheus metrics endpoint — no auth required
+        .route("/metrics", get(prometheus::metrics_handler))
+        // OpenAPI spec — no auth required
+        .route("/api/v1/openapi.json", get(openapi::openapi_handler))
         .with_state(state)
 }
 

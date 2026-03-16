@@ -118,6 +118,39 @@ pub struct EvaluationResult {
 }
 
 // ---------------------------------------------------------------------------
+// Phase 8B: Policy Versioning & Compliance Scanning
+// ---------------------------------------------------------------------------
+
+/// A policy version snapshot.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PolicyVersion {
+    pub id: String,
+    pub policy_id: String,
+    pub version: i32,
+    pub rules: Vec<PolicyRule>,
+    pub enforcement: String,
+    pub changed_by: Option<String>,
+    pub change_summary: String,
+    pub created_at: String,
+}
+
+/// A compliance scan record.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ComplianceScan {
+    pub id: String,
+    pub scan_type: String,
+    pub status: String,
+    pub total_resources: i64,
+    pub total_policies: i64,
+    pub violations_found: i64,
+    pub resources_clean: i64,
+    pub duration_ms: Option<i64>,
+    pub started_at: String,
+    pub completed_at: Option<String>,
+    pub error_message: Option<String>,
+}
+
+// ---------------------------------------------------------------------------
 // Row mapping
 // ---------------------------------------------------------------------------
 
@@ -504,6 +537,216 @@ impl Database {
             allowed,
             violations,
         })
+    }
+
+    // -----------------------------------------------------------------------
+    // Phase 8B: Policy Versioning
+    // -----------------------------------------------------------------------
+
+    /// Record a new version of a policy (called on update).
+    pub async fn insert_policy_version(
+        &self,
+        policy_id: &str,
+        rules: &[PolicyRule],
+        enforcement: &str,
+        changed_by: Option<&str>,
+        change_summary: &str,
+    ) -> Result<PolicyVersion> {
+        let client = self.pool.get().await?;
+        let id = uuid::Uuid::new_v4().to_string();
+        let rules_json = serde_json::to_value(rules)?;
+
+        // Get next version number
+        let row = client
+            .query_one(
+                "SELECT COALESCE(MAX(version), 0) + 1 FROM policy_versions WHERE policy_id = $1",
+                &[&policy_id],
+            )
+            .await?;
+        let version: i32 = row.get(0);
+
+        client
+            .execute(
+                "INSERT INTO policy_versions (id, policy_id, version, rules, enforcement, \
+                 changed_by, change_summary) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+                &[
+                    &id.as_str(),
+                    &policy_id,
+                    &version,
+                    &rules_json,
+                    &enforcement,
+                    &changed_by as &(dyn tokio_postgres::types::ToSql + Sync),
+                    &change_summary,
+                ],
+            )
+            .await?;
+
+        let row = client
+            .query_one(
+                "SELECT id, policy_id, version, rules, enforcement, changed_by, \
+                 change_summary, created_at FROM policy_versions WHERE id = $1",
+                &[&id.as_str()],
+            )
+            .await?;
+        Ok(map_policy_version(&row))
+    }
+
+    /// List all versions of a policy (newest first).
+    pub async fn list_policy_versions(&self, policy_id: &str) -> Result<Vec<PolicyVersion>> {
+        let client = self.pool.get().await?;
+        let rows = client
+            .query(
+                "SELECT id, policy_id, version, rules, enforcement, changed_by, \
+                 change_summary, created_at FROM policy_versions \
+                 WHERE policy_id = $1 ORDER BY version DESC",
+                &[&policy_id],
+            )
+            .await?;
+        Ok(rows.iter().map(map_policy_version).collect())
+    }
+
+    /// Get a specific version of a policy.
+    pub async fn get_policy_version(
+        &self,
+        policy_id: &str,
+        version: i32,
+    ) -> Result<Option<PolicyVersion>> {
+        let client = self.pool.get().await?;
+        let row = client
+            .query_opt(
+                "SELECT id, policy_id, version, rules, enforcement, changed_by, \
+                 change_summary, created_at FROM policy_versions \
+                 WHERE policy_id = $1 AND version = $2",
+                &[&policy_id, &version],
+            )
+            .await?;
+        Ok(row.as_ref().map(map_policy_version))
+    }
+
+    // -----------------------------------------------------------------------
+    // Phase 8B: Compliance Scans
+    // -----------------------------------------------------------------------
+
+    /// Create a new compliance scan record (status = running).
+    pub async fn insert_compliance_scan(&self, id: &str, scan_type: &str) -> Result<()> {
+        let client = self.pool.get().await?;
+        client
+            .execute(
+                "INSERT INTO compliance_scans (id, scan_type) VALUES ($1, $2)",
+                &[&id, &scan_type],
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// Mark a compliance scan as completed with results.
+    pub async fn complete_compliance_scan(
+        &self,
+        id: &str,
+        total_resources: i64,
+        total_policies: i64,
+        violations_found: i64,
+        resources_clean: i64,
+        duration_ms: i64,
+    ) -> Result<()> {
+        let client = self.pool.get().await?;
+        let now = chrono::Utc::now().to_rfc3339();
+        client
+            .execute(
+                "UPDATE compliance_scans SET status = 'completed', \
+                 total_resources = $1, total_policies = $2, violations_found = $3, \
+                 resources_clean = $4, duration_ms = $5, completed_at = $6 \
+                 WHERE id = $7",
+                &[
+                    &total_resources,
+                    &total_policies,
+                    &violations_found,
+                    &resources_clean,
+                    &duration_ms,
+                    &now.as_str(),
+                    &id,
+                ],
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// Mark a compliance scan as failed.
+    pub async fn fail_compliance_scan(&self, id: &str, error: &str) -> Result<()> {
+        let client = self.pool.get().await?;
+        let now = chrono::Utc::now().to_rfc3339();
+        client
+            .execute(
+                "UPDATE compliance_scans SET status = 'failed', \
+                 error_message = $1, completed_at = $2 WHERE id = $3",
+                &[&error, &now.as_str(), &id],
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// Get a single compliance scan record.
+    pub async fn get_compliance_scan(&self, id: &str) -> Result<ComplianceScan> {
+        let client = self.pool.get().await?;
+        let row = client
+            .query_one(
+                "SELECT id, scan_type, status, total_resources, total_policies, \
+                 violations_found, resources_clean, duration_ms, started_at, \
+                 completed_at, error_message FROM compliance_scans WHERE id = $1",
+                &[&id],
+            )
+            .await?;
+        Ok(map_compliance_scan(&row))
+    }
+
+    /// List recent compliance scans (newest first).
+    pub async fn list_compliance_scans(&self, limit: i64) -> Result<Vec<ComplianceScan>> {
+        let client = self.pool.get().await?;
+        let rows = client
+            .query(
+                "SELECT id, scan_type, status, total_resources, total_policies, \
+                 violations_found, resources_clean, duration_ms, started_at, \
+                 completed_at, error_message FROM compliance_scans \
+                 ORDER BY started_at DESC LIMIT $1",
+                &[&limit],
+            )
+            .await?;
+        Ok(rows.iter().map(map_compliance_scan).collect())
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Phase 8B row mappers
+// ---------------------------------------------------------------------------
+
+fn map_policy_version(row: &tokio_postgres::Row) -> PolicyVersion {
+    let rules_json: serde_json::Value = row.get(3);
+    let rules: Vec<PolicyRule> = serde_json::from_value(rules_json).unwrap_or_default();
+    PolicyVersion {
+        id: row.get(0),
+        policy_id: row.get(1),
+        version: row.get(2),
+        rules,
+        enforcement: row.get(4),
+        changed_by: row.get(5),
+        change_summary: row.get(6),
+        created_at: row.get(7),
+    }
+}
+
+fn map_compliance_scan(row: &tokio_postgres::Row) -> ComplianceScan {
+    ComplianceScan {
+        id: row.get(0),
+        scan_type: row.get(1),
+        status: row.get(2),
+        total_resources: row.get(3),
+        total_policies: row.get(4),
+        violations_found: row.get(5),
+        resources_clean: row.get(6),
+        duration_ms: row.get(7),
+        started_at: row.get(8),
+        completed_at: row.get(9),
+        error_message: row.get(10),
     }
 }
 
@@ -915,5 +1158,175 @@ mod tests {
         // Delete policy → violations cascade
         db.delete_policy("pol-del").await.unwrap();
         assert_eq!(db.count_violations().await.unwrap(), 0);
+    }
+
+    // -----------------------------------------------------------------------
+    // Phase 8B: Policy Versioning Tests
+    // -----------------------------------------------------------------------
+
+    #[tokio::test]
+    async fn test_policy_versioning() {
+        let db = test_db().await;
+        let rules_v1 = vec![PolicyRule {
+            field: "pqc_enabled".to_string(),
+            operator: "eq".to_string(),
+            value: serde_json::json!(true),
+        }];
+        db.insert_policy(
+            "pol-ver",
+            &CreatePolicy {
+                name: "versioned-policy".to_string(),
+                description: None,
+                policy_type: "compliance".to_string(),
+                resource_type: "vm".to_string(),
+                rules: rules_v1.clone(),
+                enforcement: Some("audit".to_string()),
+                scope: None,
+                project_id: None,
+                priority: None,
+            },
+            None,
+        )
+        .await
+        .unwrap();
+
+        // Record v1
+        let v1 = db
+            .insert_policy_version("pol-ver", &rules_v1, "audit", None, "Initial version")
+            .await
+            .unwrap();
+        assert_eq!(v1.version, 1);
+        assert_eq!(v1.enforcement, "audit");
+
+        // Update policy rules and record v2
+        let rules_v2 = vec![
+            PolicyRule {
+                field: "pqc_enabled".to_string(),
+                operator: "eq".to_string(),
+                value: serde_json::json!(true),
+            },
+            PolicyRule {
+                field: "vcpus".to_string(),
+                operator: "lte".to_string(),
+                value: serde_json::json!(32),
+            },
+        ];
+        let v2 = db
+            .insert_policy_version("pol-ver", &rules_v2, "enforce", None, "Added vcpu limit, switched to enforce")
+            .await
+            .unwrap();
+        assert_eq!(v2.version, 2);
+        assert_eq!(v2.enforcement, "enforce");
+        assert_eq!(v2.rules.len(), 2);
+
+        // List versions
+        let versions = db.list_policy_versions("pol-ver").await.unwrap();
+        assert_eq!(versions.len(), 2);
+        assert_eq!(versions[0].version, 2); // newest first
+        assert_eq!(versions[1].version, 1);
+
+        // Get specific version
+        let got = db.get_policy_version("pol-ver", 1).await.unwrap();
+        assert!(got.is_some());
+        assert_eq!(got.unwrap().rules.len(), 1);
+
+        let missing = db.get_policy_version("pol-ver", 99).await.unwrap();
+        assert!(missing.is_none());
+    }
+
+    #[tokio::test]
+    async fn test_policy_version_cascade_delete() {
+        let db = test_db().await;
+        db.insert_policy(
+            "pol-vcas",
+            &CreatePolicy {
+                name: "cascade-ver".to_string(),
+                description: None,
+                policy_type: "admission".to_string(),
+                resource_type: "vm".to_string(),
+                rules: vec![],
+                enforcement: None,
+                scope: None,
+                project_id: None,
+                priority: None,
+            },
+            None,
+        )
+        .await
+        .unwrap();
+
+        db.insert_policy_version("pol-vcas", &[], "enforce", None, "v1")
+            .await
+            .unwrap();
+        db.insert_policy_version("pol-vcas", &[], "audit", None, "v2")
+            .await
+            .unwrap();
+
+        assert_eq!(db.list_policy_versions("pol-vcas").await.unwrap().len(), 2);
+
+        // Delete policy → versions cascade
+        db.delete_policy("pol-vcas").await.unwrap();
+        assert_eq!(db.list_policy_versions("pol-vcas").await.unwrap().len(), 0);
+    }
+
+    // -----------------------------------------------------------------------
+    // Phase 8B: Compliance Scan Tests
+    // -----------------------------------------------------------------------
+
+    #[tokio::test]
+    async fn test_compliance_scan_lifecycle() {
+        let db = test_db().await;
+
+        // Create scan
+        db.insert_compliance_scan("scan-1", "manual").await.unwrap();
+        let scan = db.get_compliance_scan("scan-1").await.unwrap();
+        assert_eq!(scan.status, "running");
+        assert_eq!(scan.scan_type, "manual");
+
+        // Complete scan
+        db.complete_compliance_scan("scan-1", 50, 5, 3, 47, 1234)
+            .await
+            .unwrap();
+        let scan = db.get_compliance_scan("scan-1").await.unwrap();
+        assert_eq!(scan.status, "completed");
+        assert_eq!(scan.total_resources, 50);
+        assert_eq!(scan.total_policies, 5);
+        assert_eq!(scan.violations_found, 3);
+        assert_eq!(scan.resources_clean, 47);
+        assert_eq!(scan.duration_ms, Some(1234));
+        assert!(scan.completed_at.is_some());
+    }
+
+    #[tokio::test]
+    async fn test_compliance_scan_failure() {
+        let db = test_db().await;
+
+        db.insert_compliance_scan("scan-fail", "scheduled").await.unwrap();
+        db.fail_compliance_scan("scan-fail", "connection timeout")
+            .await
+            .unwrap();
+
+        let scan = db.get_compliance_scan("scan-fail").await.unwrap();
+        assert_eq!(scan.status, "failed");
+        assert_eq!(scan.error_message.as_deref(), Some("connection timeout"));
+    }
+
+    #[tokio::test]
+    async fn test_list_compliance_scans() {
+        let db = test_db().await;
+
+        db.insert_compliance_scan("s1", "scheduled").await.unwrap();
+        db.complete_compliance_scan("s1", 10, 2, 1, 9, 500)
+            .await
+            .unwrap();
+        db.insert_compliance_scan("s2", "manual").await.unwrap();
+        db.complete_compliance_scan("s2", 20, 3, 0, 20, 800)
+            .await
+            .unwrap();
+
+        let scans = db.list_compliance_scans(10).await.unwrap();
+        assert_eq!(scans.len(), 2);
+        // Newest first
+        assert_eq!(scans[0].id, "s2");
     }
 }

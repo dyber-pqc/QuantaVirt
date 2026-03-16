@@ -1,0 +1,249 @@
+name: QuantaCenter CI
+
+on:
+  push:
+    branches: [main, develop]
+    paths:
+      - 'tools/quantacenter/**'
+      - 'Cargo.lock'
+      - '.github/workflows/quantacenter.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tools/quantacenter/**'
+      - 'Cargo.lock'
+      - '.github/workflows/quantacenter.yml'
+
+env:
+  FORTRESSQL_VERSION: "17.4"
+  FORTRESSQL_PREFIX: /usr/local/fortressql
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Job 1: Build FortressQL from source (cached)
+  # ---------------------------------------------------------------------------
+  build-fortressql:
+    name: Build FortressQL
+    runs-on: ubuntu-24.04
+    outputs:
+      cache-hit: ${{ steps.cache-fortressql.outputs.cache-hit }}
+    steps:
+      - name: Cache FortressQL binaries
+        id: cache-fortressql
+        uses: actions/cache@v4
+        with:
+          path: /usr/local/fortressql
+          key: fortressql-${{ env.FORTRESSQL_VERSION }}-ubuntu2404-v2
+
+      - name: Install build dependencies
+        if: steps.cache-fortressql.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            meson ninja-build bison flex libreadline-dev zlib1g-dev \
+            libssl-dev pkg-config libicu-dev cmake gcc g++ git
+
+      - name: Build liboqs (PQC library)
+        if: steps.cache-fortressql.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 https://github.com/open-quantum-safe/liboqs.git /tmp/liboqs
+          cd /tmp/liboqs
+          mkdir build && cd build
+          cmake -DCMAKE_INSTALL_PREFIX=/usr/local \
+                -DBUILD_SHARED_LIBS=ON \
+                -DOQS_BUILD_ONLY_LIB=ON ..
+          make -j$(nproc)
+          sudo make install
+          sudo ldconfig
+
+      - name: Build FortressQL
+        if: steps.cache-fortressql.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 https://github.com/dyber-pqc/fortressQL.git /tmp/fortressql
+          cd /tmp/fortressql
+          meson setup build \
+            -Dpqc=enabled \
+            -Dssl=openssl \
+            --prefix=${{ env.FORTRESSQL_PREFIX }}
+          ninja -C build -j$(nproc)
+          sudo ninja -C build install
+
+      - name: Upload FortressQL binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: fortressql-binaries
+          path: /usr/local/fortressql
+          retention-days: 7
+
+  # ---------------------------------------------------------------------------
+  # Job 2: Run QuantaCenter tests against FortressQL
+  # ---------------------------------------------------------------------------
+  quantacenter-tests:
+    name: QuantaCenter Tests (FortressQL)
+    runs-on: ubuntu-24.04
+    needs: build-fortressql
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-qc-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Restore FortressQL binaries
+        uses: actions/cache@v4
+        with:
+          path: /usr/local/fortressql
+          key: fortressql-${{ env.FORTRESSQL_VERSION }}-ubuntu2404-v2
+
+      - name: Install runtime dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libreadline8t64 libssl3t64 libicu74
+
+      - name: Initialize FortressQL database cluster
+        run: |
+          sudo mkdir -p /var/lib/fortressql/data
+          sudo chown $USER /var/lib/fortressql/data
+          export PATH="${{ env.FORTRESSQL_PREFIX }}/bin:$PATH"
+          export LD_LIBRARY_PATH="${{ env.FORTRESSQL_PREFIX }}/lib:${LD_LIBRARY_PATH:-}"
+          initdb -D /var/lib/fortressql/data \
+            --auth=trust \
+            --no-locale \
+            --encoding=UTF8
+
+      - name: Start FortressQL
+        run: |
+          export PATH="${{ env.FORTRESSQL_PREFIX }}/bin:$PATH"
+          export LD_LIBRARY_PATH="${{ env.FORTRESSQL_PREFIX }}/lib:${LD_LIBRARY_PATH:-}"
+          pg_ctl -D /var/lib/fortressql/data \
+            -l /tmp/fortressql.log \
+            -o "-k /tmp" \
+            start
+          # Wait for startup
+          for i in $(seq 1 30); do
+            if pg_isready -h localhost -p 5432 2>/dev/null; then
+              echo "FortressQL is ready"
+              break
+            fi
+            sleep 1
+          done
+
+      - name: Create test databases
+        run: |
+          export PATH="${{ env.FORTRESSQL_PREFIX }}/bin:$PATH"
+          export LD_LIBRARY_PATH="${{ env.FORTRESSQL_PREFIX }}/lib:${LD_LIBRARY_PATH:-}"
+          createdb -h localhost quantacenter
+          createdb -h localhost quantacenter_test
+          echo "Databases created: quantacenter, quantacenter_test"
+
+      - name: Verify PQC extensions
+        run: |
+          export PATH="${{ env.FORTRESSQL_PREFIX }}/bin:$PATH"
+          export LD_LIBRARY_PATH="${{ env.FORTRESSQL_PREFIX }}/lib:${LD_LIBRARY_PATH:-}"
+          psql -h localhost -d quantacenter -c "SELECT version();"
+          # Check for PQC features (will vary based on FortressQL build)
+          psql -h localhost -d quantacenter -c "SHOW ssl;" || true
+
+      - name: Build QuantaCenter
+        run: cargo build -p quantacenter
+        env:
+          RUSTFLAGS: "-D warnings"
+
+      - name: Run QuantaCenter tests
+        run: cargo test -p quantacenter -- --test-threads=1
+        env:
+          TEST_DB_HOST: localhost
+          TEST_DB_PORT: "5432"
+          TEST_DB_NAME: quantacenter_test
+          RUST_LOG: quantacenter=debug
+          RUST_BACKTRACE: 1
+
+      - name: Run QuantaCenter tests (release mode)
+        run: cargo test -p quantacenter --release -- --test-threads=1
+        env:
+          TEST_DB_HOST: localhost
+          TEST_DB_PORT: "5432"
+          TEST_DB_NAME: quantacenter_test
+
+      - name: Show FortressQL logs on failure
+        if: failure()
+        run: cat /tmp/fortressql.log
+
+      - name: Stop FortressQL
+        if: always()
+        run: |
+          export PATH="${{ env.FORTRESSQL_PREFIX }}/bin:$PATH"
+          export LD_LIBRARY_PATH="${{ env.FORTRESSQL_PREFIX }}/lib:${LD_LIBRARY_PATH:-}"
+          pg_ctl -D /var/lib/fortressql/data stop || true
+
+  # ---------------------------------------------------------------------------
+  # Job 3: Clippy lint + format check
+  # ---------------------------------------------------------------------------
+  quantacenter-lint:
+    name: QuantaCenter Lint
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-qc-lint-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Check formatting
+        run: cargo fmt -p quantacenter -- --check
+
+      - name: Run clippy
+        run: cargo clippy -p quantacenter -- -D warnings
+
+  # ---------------------------------------------------------------------------
+  # Job 4: Build check (no database needed)
+  # ---------------------------------------------------------------------------
+  quantacenter-build:
+    name: QuantaCenter Build Check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-qc-build-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Build (debug)
+        run: cargo build -p quantacenter
+
+      - name: Build (release)
+        run: cargo build -p quantacenter --release
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: quantacenterd
+          path: target/release/quantacenterd
+          retention-days: 14

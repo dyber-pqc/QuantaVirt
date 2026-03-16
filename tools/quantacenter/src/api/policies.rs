@@ -5,8 +5,8 @@
 // SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
 //
 // Phase 8A: REST endpoints for policy CRUD, violation queries, and
-// dry-run evaluation. Mounted under /api/v1/policies with admin
-// write / viewer read RBAC.
+// dry-run evaluation. Phase 8B: Policy versioning, compliance scans.
+// Mounted under /api/v1/policies with admin write / viewer read RBAC.
 // ===========================================================================
 
 use super::AppState;
@@ -30,10 +30,15 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/", get(list_policies).post(create_policy))
         .route("/violations", get(list_violations))
         .route("/evaluate", post(evaluate_resource))
+        // Phase 8B: Compliance scans
+        .route("/scans", get(list_scans).post(trigger_scan))
+        .route("/scans/:id", get(get_scan))
         .route(
             "/:id",
             get(get_policy).put(update_policy).delete(delete_policy),
         )
+        // Phase 8B: Policy version history
+        .route("/:id/versions", get(list_versions))
 }
 
 // ---------------------------------------------------------------------------
@@ -148,6 +153,13 @@ async fn create_policy(
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
 
+    // Record initial version (v1)
+    let enforcement = req.enforcement.as_deref().unwrap_or("enforce");
+    let _ = state
+        .db
+        .insert_policy_version(&id, &req.rules, enforcement, Some(&claims.sub), "Initial version")
+        .await;
+
     let _ = state
         .db
         .insert_event("policy", &id, "created", Some(&req.name))
@@ -178,7 +190,7 @@ async fn update_policy(
     Json(req): Json<UpdatePolicy>,
 ) -> Result<Json<crate::db::policies::Policy>, ApiError> {
     // Verify policy exists
-    state
+    let before = state
         .db
         .get_policy(&id)
         .await
@@ -199,6 +211,32 @@ async fn update_policy(
         .update_policy(&id, &req)
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+
+    // Record version if rules or enforcement changed
+    let rules_changed = req.rules.is_some();
+    let enforcement_changed = req.enforcement.is_some();
+    if rules_changed || enforcement_changed {
+        let mut changes: Vec<String> = Vec::new();
+        if rules_changed {
+            changes.push("rules".to_string());
+        }
+        if enforcement_changed {
+            changes.push(
+                format!("enforcement: {} -> {}", before.enforcement, policy.enforcement),
+            );
+        }
+        let summary = changes.join(", ");
+        let _ = state
+            .db
+            .insert_policy_version(
+                &id,
+                &policy.rules,
+                &policy.enforcement,
+                Some(&claims.sub),
+                &summary,
+            )
+            .await;
+    }
 
     let _ = state
         .db
@@ -280,4 +318,86 @@ async fn evaluate_resource(
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
 
     Ok(Json(result))
+}
+
+// ---------------------------------------------------------------------------
+// Phase 8B: Policy Version History
+// ---------------------------------------------------------------------------
+
+/// GET /api/v1/policies/:id/versions — list version history for a policy.
+async fn list_versions(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Result<Json<Vec<crate::db::policies::PolicyVersion>>, ApiError> {
+    // Verify policy exists
+    state
+        .db
+        .get_policy(&id)
+        .await
+        .map_err(|_| err(StatusCode::NOT_FOUND, "Policy not found"))?;
+
+    let versions = state
+        .db
+        .list_policy_versions(&id)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+    Ok(Json(versions))
+}
+
+// ---------------------------------------------------------------------------
+// Phase 8B: Compliance Scans
+// ---------------------------------------------------------------------------
+
+/// POST /api/v1/policies/scans — trigger a manual compliance scan.
+async fn trigger_scan(
+    State(state): State<Arc<AppState>>,
+    Extension(claims): Extension<Claims>,
+) -> Result<(StatusCode, Json<crate::db::policies::ComplianceScan>), ApiError> {
+    let scan = crate::compliance::run_compliance_scan(&state.db, "manual")
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("Scan failed: {}", e)))?;
+
+    let _ = state
+        .db
+        .insert_event("compliance", &scan.id, "scan_completed", None)
+        .await;
+    tracing::info!(
+        "Manual compliance scan triggered by {} — {} violations found",
+        claims.username,
+        scan.violations_found,
+    );
+
+    Ok((StatusCode::CREATED, Json(scan)))
+}
+
+/// GET /api/v1/policies/scans — list recent compliance scans.
+#[derive(Deserialize)]
+struct ScanListParams {
+    limit: Option<i64>,
+}
+
+async fn list_scans(
+    State(state): State<Arc<AppState>>,
+    Query(q): Query<ScanListParams>,
+) -> Result<Json<Vec<crate::db::policies::ComplianceScan>>, ApiError> {
+    let limit = q.limit.unwrap_or(25);
+    let scans = state
+        .db
+        .list_compliance_scans(limit)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+    Ok(Json(scans))
+}
+
+/// GET /api/v1/policies/scans/:id — get a single compliance scan.
+async fn get_scan(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Result<Json<crate::db::policies::ComplianceScan>, ApiError> {
+    state
+        .db
+        .get_compliance_scan(&id)
+        .await
+        .map(Json)
+        .map_err(|_| err(StatusCode::NOT_FOUND, "Scan not found"))
 }

@@ -1,0 +1,308 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "QuantaCenter API",
+    "description": "Multi-host orchestration for QuantaVirt hypervisor clusters with PQC-TLS 1.3 (ML-KEM-768 hybrid key exchange).",
+    "version": "0.1.0",
+    "license": { "name": "Apache-2.0 OR GPL-2.0" },
+    "contact": { "name": "Dyber, Inc.", "url": "https://dyber.org" }
+  },
+  "servers": [
+    { "url": "/api/v1", "description": "QuantaCenter API v1" }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT" },
+      "apiKey": { "type": "apiKey", "in": "header", "name": "X-API-Key" }
+    }
+  },
+  "security": [
+    { "bearerAuth": [] },
+    { "apiKey": [] }
+  ],
+  "tags": [
+    { "name": "auth", "description": "Authentication & sessions" },
+    { "name": "users", "description": "User management" },
+    { "name": "hosts", "description": "Host inventory" },
+    { "name": "vms", "description": "Virtual machine lifecycle" },
+    { "name": "storage", "description": "Disk management" },
+    { "name": "networks", "description": "Network management" },
+    { "name": "migrations", "description": "VM live migration" },
+    { "name": "images", "description": "Image registry" },
+    { "name": "stacks", "description": "Infrastructure-as-Code stacks" },
+    { "name": "ha", "description": "High availability" },
+    { "name": "drs", "description": "Distributed Resource Scheduler" },
+    { "name": "dr", "description": "Disaster recovery" },
+    { "name": "san", "description": "Storage Area Network (QuantaSAN)" },
+    { "name": "sdn", "description": "Software-Defined Networking (QuantaNet)" },
+    { "name": "guest", "description": "Guest agent management" },
+    { "name": "snapshots", "description": "VM snapshots" },
+    { "name": "templates", "description": "VM templates & cloning" },
+    { "name": "projects", "description": "Multi-tenancy projects" },
+    { "name": "audit", "description": "Audit log" },
+    { "name": "notifications", "description": "Notification channels" },
+    { "name": "webhooks", "description": "Webhook subscriptions" },
+    { "name": "secrets", "description": "Secrets vault" },
+    { "name": "auth-providers", "description": "External auth providers (LDAP/SAML/OIDC)" },
+    { "name": "oidc", "description": "OIDC SSO & device code flow" },
+    { "name": "policies", "description": "Policy engine & compliance scanning" },
+    { "name": "metrics", "description": "Metrics & alerting" },
+    { "name": "cluster", "description": "Cluster status & health" },
+    { "name": "crypto", "description": "PQC crypto status" }
+  ],
+  "paths": {
+    "/auth/login": {
+      "post": { "tags": ["auth"], "summary": "Login with username/password", "security": [] }
+    },
+    "/auth/logout": {
+      "post": { "tags": ["auth"], "summary": "Logout (invalidate session)" }
+    },
+    "/auth/refresh": {
+      "post": { "tags": ["auth"], "summary": "Refresh JWT token" }
+    },
+    "/auth/whoami": {
+      "get": { "tags": ["auth"], "summary": "Get current user info" }
+    },
+    "/auth/permissions": {
+      "get": { "tags": ["auth"], "summary": "Get RBAC permissions for current user" }
+    },
+    "/users": {
+      "get": { "tags": ["users"], "summary": "List users (admin)" },
+      "post": { "tags": ["users"], "summary": "Create user (admin)" }
+    },
+    "/users/{id}": {
+      "get": { "tags": ["users"], "summary": "Get user" },
+      "put": { "tags": ["users"], "summary": "Update user" },
+      "delete": { "tags": ["users"], "summary": "Delete user (admin)" }
+    },
+    "/users/{id}/password": {
+      "put": { "tags": ["users"], "summary": "Change password" }
+    },
+    "/users/{id}/api-keys": {
+      "get": { "tags": ["users"], "summary": "List API keys" },
+      "post": { "tags": ["users"], "summary": "Create API key" }
+    },
+    "/hosts": {
+      "get": { "tags": ["hosts"], "summary": "List hosts" },
+      "post": { "tags": ["hosts"], "summary": "Register host" }
+    },
+    "/hosts/{id}": {
+      "get": { "tags": ["hosts"], "summary": "Get host" },
+      "delete": { "tags": ["hosts"], "summary": "Deregister host" }
+    },
+    "/hosts/{id}/heartbeat": {
+      "post": { "tags": ["hosts"], "summary": "Host heartbeat" }
+    },
+    "/vms": {
+      "get": { "tags": ["vms"], "summary": "List VMs" },
+      "post": { "tags": ["vms"], "summary": "Create VM" }
+    },
+    "/vms/{id}": {
+      "get": { "tags": ["vms"], "summary": "Get VM" },
+      "delete": { "tags": ["vms"], "summary": "Delete VM" }
+    },
+    "/vms/{id}/start": {
+      "post": { "tags": ["vms"], "summary": "Start VM" }
+    },
+    "/vms/{id}/stop": {
+      "post": { "tags": ["vms"], "summary": "Stop VM" }
+    },
+    "/vms/{vm_id}/snapshots": {
+      "get": { "tags": ["snapshots"], "summary": "List VM snapshots" },
+      "post": { "tags": ["snapshots"], "summary": "Create snapshot" }
+    },
+    "/vms/{vm_id}/clone": {
+      "post": { "tags": ["templates"], "summary": "Clone VM from template" }
+    },
+    "/storage": {
+      "get": { "tags": ["storage"], "summary": "List disks" },
+      "post": { "tags": ["storage"], "summary": "Create disk" }
+    },
+    "/storage/{id}": {
+      "get": { "tags": ["storage"], "summary": "Get disk" },
+      "delete": { "tags": ["storage"], "summary": "Delete disk" }
+    },
+    "/networks": {
+      "get": { "tags": ["networks"], "summary": "List networks" },
+      "post": { "tags": ["networks"], "summary": "Create network" }
+    },
+    "/migrations": {
+      "get": { "tags": ["migrations"], "summary": "List migrations" },
+      "post": { "tags": ["migrations"], "summary": "Initiate migration" }
+    },
+    "/images": {
+      "get": { "tags": ["images"], "summary": "List images" },
+      "post": { "tags": ["images"], "summary": "Upload image" }
+    },
+    "/images/{id}": {
+      "get": { "tags": ["images"], "summary": "Get image" },
+      "delete": { "tags": ["images"], "summary": "Delete image" }
+    },
+    "/stacks": {
+      "get": { "tags": ["stacks"], "summary": "List stacks" },
+      "post": { "tags": ["stacks"], "summary": "Create stack" }
+    },
+    "/stacks/{id}": {
+      "get": { "tags": ["stacks"], "summary": "Get stack" },
+      "delete": { "tags": ["stacks"], "summary": "Delete stack" }
+    },
+    "/stacks/{id}/deploy": {
+      "post": { "tags": ["stacks"], "summary": "Deploy stack" }
+    },
+    "/ha": {
+      "get": { "tags": ["ha"], "summary": "List HA policies" },
+      "post": { "tags": ["ha"], "summary": "Create HA policy" }
+    },
+    "/drs/config": {
+      "get": { "tags": ["drs"], "summary": "Get DRS config" },
+      "put": { "tags": ["drs"], "summary": "Update DRS config" }
+    },
+    "/drs/recommendations": {
+      "get": { "tags": ["drs"], "summary": "List DRS recommendations" }
+    },
+    "/dr": {
+      "get": { "tags": ["dr"], "summary": "List DR pairs" },
+      "post": { "tags": ["dr"], "summary": "Create DR pair" }
+    },
+    "/san/pools": {
+      "get": { "tags": ["san"], "summary": "List SAN pools" },
+      "post": { "tags": ["san"], "summary": "Create SAN pool" }
+    },
+    "/san/volumes": {
+      "get": { "tags": ["san"], "summary": "List SAN volumes" },
+      "post": { "tags": ["san"], "summary": "Create SAN volume" }
+    },
+    "/sdn/networks": {
+      "get": { "tags": ["sdn"], "summary": "List SDN networks" },
+      "post": { "tags": ["sdn"], "summary": "Create SDN network" }
+    },
+    "/guest": {
+      "get": { "tags": ["guest"], "summary": "List guest agents" }
+    },
+    "/snapshots": {
+      "get": { "tags": ["snapshots"], "summary": "List all snapshots" }
+    },
+    "/snapshots/{id}": {
+      "get": { "tags": ["snapshots"], "summary": "Get snapshot" },
+      "delete": { "tags": ["snapshots"], "summary": "Delete snapshot" }
+    },
+    "/snapshots/{id}/revert": {
+      "post": { "tags": ["snapshots"], "summary": "Revert to snapshot" }
+    },
+    "/templates": {
+      "get": { "tags": ["templates"], "summary": "List templates" },
+      "post": { "tags": ["templates"], "summary": "Create template" }
+    },
+    "/templates/{id}": {
+      "get": { "tags": ["templates"], "summary": "Get template" },
+      "delete": { "tags": ["templates"], "summary": "Delete template" }
+    },
+    "/projects": {
+      "get": { "tags": ["projects"], "summary": "List projects" },
+      "post": { "tags": ["projects"], "summary": "Create project" }
+    },
+    "/projects/{id}": {
+      "get": { "tags": ["projects"], "summary": "Get project" },
+      "put": { "tags": ["projects"], "summary": "Update project" },
+      "delete": { "tags": ["projects"], "summary": "Delete project" }
+    },
+    "/projects/{id}/members": {
+      "get": { "tags": ["projects"], "summary": "List project members" },
+      "post": { "tags": ["projects"], "summary": "Add project member" }
+    },
+    "/projects/{id}/quotas": {
+      "get": { "tags": ["projects"], "summary": "Get project quotas" },
+      "put": { "tags": ["projects"], "summary": "Set project quotas" }
+    },
+    "/audit": {
+      "get": { "tags": ["audit"], "summary": "Query audit log" }
+    },
+    "/audit/export": {
+      "get": { "tags": ["audit"], "summary": "Export audit log (CSV)" }
+    },
+    "/notifications": {
+      "get": { "tags": ["notifications"], "summary": "List notification channels" },
+      "post": { "tags": ["notifications"], "summary": "Create channel" }
+    },
+    "/webhooks": {
+      "get": { "tags": ["webhooks"], "summary": "List webhooks" },
+      "post": { "tags": ["webhooks"], "summary": "Create webhook" }
+    },
+    "/secrets": {
+      "get": { "tags": ["secrets"], "summary": "List secrets" },
+      "post": { "tags": ["secrets"], "summary": "Create secret" }
+    },
+    "/secrets/{id}": {
+      "get": { "tags": ["secrets"], "summary": "Get secret" },
+      "delete": { "tags": ["secrets"], "summary": "Delete secret" }
+    },
+    "/secrets/{id}/versions": {
+      "get": { "tags": ["secrets"], "summary": "List secret versions" }
+    },
+    "/auth-providers": {
+      "get": { "tags": ["auth-providers"], "summary": "List auth providers" },
+      "post": { "tags": ["auth-providers"], "summary": "Create auth provider" }
+    },
+    "/auth-providers/{id}": {
+      "get": { "tags": ["auth-providers"], "summary": "Get auth provider" },
+      "put": { "tags": ["auth-providers"], "summary": "Update auth provider" },
+      "delete": { "tags": ["auth-providers"], "summary": "Delete auth provider" }
+    },
+    "/auth/oidc/authorize": {
+      "get": { "tags": ["oidc"], "summary": "Start OIDC authorization flow", "security": [] }
+    },
+    "/auth/oidc/callback": {
+      "get": { "tags": ["oidc"], "summary": "OIDC callback", "security": [] }
+    },
+    "/auth/oidc/device": {
+      "post": { "tags": ["oidc"], "summary": "Start device code flow", "security": [] }
+    },
+    "/auth/oidc/device/poll": {
+      "post": { "tags": ["oidc"], "summary": "Poll device code grant", "security": [] }
+    },
+    "/policies": {
+      "get": { "tags": ["policies"], "summary": "List policies" },
+      "post": { "tags": ["policies"], "summary": "Create policy" }
+    },
+    "/policies/{id}": {
+      "get": { "tags": ["policies"], "summary": "Get policy" },
+      "put": { "tags": ["policies"], "summary": "Update policy" },
+      "delete": { "tags": ["policies"], "summary": "Delete policy" }
+    },
+    "/policies/{id}/versions": {
+      "get": { "tags": ["policies"], "summary": "List policy version history" }
+    },
+    "/policies/violations": {
+      "get": { "tags": ["policies"], "summary": "List policy violations" }
+    },
+    "/policies/evaluate": {
+      "post": { "tags": ["policies"], "summary": "Dry-run evaluate resource against policies" }
+    },
+    "/policies/scans": {
+      "get": { "tags": ["policies"], "summary": "List compliance scans" },
+      "post": { "tags": ["policies"], "summary": "Trigger manual compliance scan" }
+    },
+    "/policies/scans/{id}": {
+      "get": { "tags": ["policies"], "summary": "Get compliance scan result" }
+    },
+    "/metrics": {
+      "get": { "tags": ["metrics"], "summary": "List metrics for a host" }
+    },
+    "/metrics/alerts": {
+      "get": { "tags": ["metrics"], "summary": "List alert rules" },
+      "post": { "tags": ["metrics"], "summary": "Create alert rule" }
+    },
+    "/cluster/status": {
+      "get": { "tags": ["cluster"], "summary": "Cluster status overview" }
+    },
+    "/cluster/health": {
+      "get": { "tags": ["cluster"], "summary": "Health check" }
+    },
+    "/cluster/events": {
+      "get": { "tags": ["cluster"], "summary": "Recent events" }
+    },
+    "/crypto/status": {
+      "get": { "tags": ["crypto"], "summary": "PQC crypto status" }
+    }
+  }
+}

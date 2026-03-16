@@ -89,7 +89,7 @@ jobs:
           key: ${{ runner.os }}-cargo-test-${{ hashFiles('**/Cargo.lock') }}
 
       - name: Run tests
-        run: cargo test --workspace
+        run: cargo test --workspace --exclude quantacenter
 
   performance:
     name: Performance Benchmarks

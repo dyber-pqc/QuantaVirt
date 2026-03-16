@@ -15,6 +15,7 @@
 mod api;
 mod agent;
 mod automation;
+mod compliance;
 mod config;
 mod db;
 mod dr;
@@ -221,6 +222,8 @@ async fn main() -> Result<()> {
     let _ha_monitor = ha::start_ha_monitor(database.clone(), cfg.poller.clone(), shutdown_rx.clone());
     let _metrics_collector = metrics::start_metrics_collector(database.clone(), cfg.poller.interval_secs, shutdown_rx.clone());
     let _drs_engine = drs::start_drs_engine(database.clone(), shutdown_rx.clone());
+    // Phase 8B: Background compliance scanner
+    let _compliance_scanner = compliance::start_compliance_scanner(database.clone(), None, shutdown_rx.clone());
 
     // Phase 7B: Periodic cleanup of expired OIDC states and device grants
     let oidc_db = database.clone();

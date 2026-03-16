@@ -122,7 +122,7 @@ fn parse_resource_from_path(path: &str) -> (String, Option<String>) {
         "status", "health", "events", "config", "members", "quotas",
         "permissions", "recalculate", "deliveries", "versions", "rotate",
         "sync", "test", "mappings", "groups", "authorize", "callback",
-        "device", "poll", "complete", "violations",
+        "device", "poll", "complete", "violations", "scans",
     ];
     let resource_id = segments.get(1).and_then(|s| {
         if KNOWN_ACTIONS.contains(s) {
@@ -169,6 +169,7 @@ fn singularize(plural: &str) -> String {
         "api-keys" => "api_key".to_string(),
         "auth-providers" => "auth_provider".to_string(),
         "policies" => "policy".to_string(),
+        "scans" => "compliance_scan".to_string(),
         other => other.to_string(),
     }
 }
