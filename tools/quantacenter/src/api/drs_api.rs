@@ -27,7 +27,7 @@ pub fn routes() -> Router<Arc<AppState>> {
 async fn drs_status(
     State(state): State<Arc<AppState>>,
 ) -> Json<crate::db::drs::DrsConfig> {
-    let config = state.db.get_drs_config().unwrap_or(crate::db::drs::DrsConfig {
+    let config = state.db.get_drs_config().await.unwrap_or(crate::db::drs::DrsConfig {
         mode: "disabled".into(),
         threshold: 1.0,
         max_migrations_per_cycle: 2,
@@ -47,7 +47,7 @@ async fn update_config(
     State(state): State<Arc<AppState>>,
     Json(config): Json<crate::db::drs::DrsConfig>,
 ) -> Result<Json<crate::db::drs::DrsConfig>, (StatusCode, Json<ErrorResponse>)> {
-    state.db.update_drs_config(&config).map_err(|e| {
+    state.db.update_drs_config(&config).await.map_err(|e| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(ErrorResponse {
@@ -61,7 +61,7 @@ async fn update_config(
 async fn list_recommendations(
     State(state): State<Arc<AppState>>,
 ) -> Json<Vec<crate::db::drs::DrsRecommendation>> {
-    let recs = state.db.list_drs_recommendations().unwrap_or_default();
+    let recs = state.db.list_drs_recommendations().await.unwrap_or_default();
     Json(recs)
 }
 
@@ -69,9 +69,9 @@ async fn approve_recommendation(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
-    match state.db.approve_drs_recommendation(&id) {
+    match state.db.approve_drs_recommendation(&id).await {
         Ok(true) => {
-            let _ = state.db.insert_event("drs", &id, "recommendation_approved", None);
+            let _ = state.db.insert_event("drs", &id, "recommendation_approved", None).await;
             Ok(StatusCode::OK)
         }
         Ok(false) => Err((
@@ -92,7 +92,7 @@ async fn approve_recommendation(
 async fn run_drs(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<crate::drs::DrsEvaluation>, (StatusCode, Json<ErrorResponse>)> {
-    let config = state.db.get_drs_config().map_err(|e| {
+    let config = state.db.get_drs_config().await.map_err(|e| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(ErrorResponse {
@@ -101,7 +101,7 @@ async fn run_drs(
         )
     })?;
 
-    crate::drs::evaluate_cluster(&state.db, config.threshold)
+    crate::drs::evaluate_cluster(&state.db, config.threshold).await
         .map(Json)
         .map_err(|e| {
             (

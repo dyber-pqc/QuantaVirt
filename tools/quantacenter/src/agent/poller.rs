@@ -26,7 +26,7 @@ struct HostHealthResponse {
 
 /// Poll all registered hosts for health status.
 pub async fn poll_all_hosts(db: &Database, config: &PollerConfig) {
-    let hosts = match db.list_hosts() {
+    let hosts = match db.list_hosts().await {
         Ok(h) => h,
         Err(e) => {
             tracing::error!("Failed to list hosts for polling: {}", e);
@@ -57,7 +57,7 @@ pub async fn poll_all_hosts(db: &Database, config: &PollerConfig) {
                         health.memory_used,
                         health.pqc_capable,
                         health.version.as_deref(),
-                    );
+                    ).await;
                     tracing::debug!("Polled host {} — online", host.name);
                 }
             }
@@ -70,7 +70,7 @@ pub async fn poll_all_hosts(db: &Database, config: &PollerConfig) {
                         host.name,
                         resp.status()
                     );
-                    let _ = db.update_host_state(&host.id, "offline");
+                    let _ = db.update_host_state(&host.id, "offline").await;
                 } else {
                     tracing::debug!("Host {} returned {} (never polled, keeping state)", host.name, resp.status());
                 }
@@ -78,7 +78,7 @@ pub async fn poll_all_hosts(db: &Database, config: &PollerConfig) {
             Err(e) => {
                 if host.last_seen.is_some() {
                     tracing::warn!("Host {} unreachable: {}, marking offline", host.name, e);
-                    let _ = db.update_host_state(&host.id, "offline");
+                    let _ = db.update_host_state(&host.id, "offline").await;
                 } else {
                     tracing::debug!("Host {} unreachable (never polled, keeping state): {}", host.name, e);
                 }

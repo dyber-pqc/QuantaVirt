@@ -8,16 +8,16 @@
 -- HA Policies (per-VM HA configuration)
 CREATE TABLE IF NOT EXISTS ha_policies (
     vm_id       TEXT PRIMARY KEY REFERENCES vms(id) ON DELETE CASCADE,
-    enabled     INTEGER NOT NULL DEFAULT 0,
+    enabled     BOOLEAN NOT NULL DEFAULT FALSE,
     priority    INTEGER NOT NULL DEFAULT 0,
     restart_order INTEGER NOT NULL DEFAULT 0,
-    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at  TEXT NOT NULL DEFAULT NOW()
 );
 
 -- HA Events
 CREATE TABLE IF NOT EXISTS ha_events (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    timestamp   TEXT NOT NULL DEFAULT (datetime('now')),
+    id          BIGSERIAL PRIMARY KEY,
+    timestamp   TEXT NOT NULL DEFAULT NOW(),
     event_type  TEXT NOT NULL,
     entity_id   TEXT NOT NULL,
     details     TEXT NOT NULL DEFAULT ''
@@ -28,11 +28,11 @@ CREATE INDEX IF NOT EXISTS idx_ha_events_entity ON ha_events(entity_id);
 
 -- Time-Series Metrics
 CREATE TABLE IF NOT EXISTS metrics (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    timestamp   TEXT NOT NULL DEFAULT (datetime('now')),
+    id          BIGSERIAL PRIMARY KEY,
+    timestamp   TEXT NOT NULL DEFAULT NOW(),
     host_id     TEXT NOT NULL,
     metric_name TEXT NOT NULL,
-    value       REAL NOT NULL,
+    value       DOUBLE PRECISION NOT NULL,
     labels      TEXT DEFAULT '{}'
 );
 
@@ -45,23 +45,23 @@ CREATE TABLE IF NOT EXISTS alert_rules (
     name        TEXT NOT NULL UNIQUE,
     metric_name TEXT NOT NULL,
     operator    TEXT NOT NULL DEFAULT '>',
-    threshold   REAL NOT NULL,
+    threshold   DOUBLE PRECISION NOT NULL,
     duration_secs INTEGER NOT NULL DEFAULT 0,
     severity    TEXT NOT NULL DEFAULT 'warning',
-    enabled     INTEGER NOT NULL DEFAULT 1,
+    enabled     BOOLEAN NOT NULL DEFAULT TRUE,
     notify      TEXT NOT NULL DEFAULT '[]',
-    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at  TEXT NOT NULL DEFAULT NOW()
 );
 
 -- Alert History (firing / resolved)
 CREATE TABLE IF NOT EXISTS alert_history (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    id          BIGSERIAL PRIMARY KEY,
     rule_id     TEXT NOT NULL REFERENCES alert_rules(id) ON DELETE CASCADE,
     host_id     TEXT,
     state       TEXT NOT NULL DEFAULT 'firing',
-    fired_at    TEXT NOT NULL DEFAULT (datetime('now')),
+    fired_at    TEXT NOT NULL DEFAULT NOW(),
     resolved_at TEXT,
-    value       REAL
+    value       DOUBLE PRECISION
 );
 
 CREATE INDEX IF NOT EXISTS idx_alert_history_rule ON alert_history(rule_id);
@@ -71,15 +71,16 @@ CREATE INDEX IF NOT EXISTS idx_alert_history_state ON alert_history(state);
 CREATE TABLE IF NOT EXISTS drs_config (
     id          INTEGER PRIMARY KEY CHECK (id = 1),
     mode        TEXT NOT NULL DEFAULT 'manual',
-    threshold   REAL NOT NULL DEFAULT 1.0,
+    threshold   DOUBLE PRECISION NOT NULL DEFAULT 1.0,
     max_migrations_per_cycle INTEGER NOT NULL DEFAULT 2,
     interval_secs INTEGER NOT NULL DEFAULT 300,
-    enabled     INTEGER NOT NULL DEFAULT 0
+    enabled     BOOLEAN NOT NULL DEFAULT FALSE
 );
 
 -- Insert default DRS config
-INSERT OR IGNORE INTO drs_config (id, mode, threshold, max_migrations_per_cycle, interval_secs, enabled)
-VALUES (1, 'manual', 1.0, 2, 300, 0);
+INSERT INTO drs_config (id, mode, threshold, max_migrations_per_cycle, interval_secs, enabled)
+VALUES (1, 'manual', 1.0, 2, 300, FALSE)
+ON CONFLICT (id) DO NOTHING;
 
 -- DRS Recommendations
 CREATE TABLE IF NOT EXISTS drs_recommendations (
@@ -87,10 +88,10 @@ CREATE TABLE IF NOT EXISTS drs_recommendations (
     vm_id       TEXT NOT NULL REFERENCES vms(id) ON DELETE CASCADE,
     src_host_id TEXT NOT NULL,
     dst_host_id TEXT NOT NULL,
-    benefit     REAL NOT NULL DEFAULT 0.0,
+    benefit     DOUBLE PRECISION NOT NULL DEFAULT 0.0,
     state       TEXT NOT NULL DEFAULT 'pending',
     reason      TEXT,
-    created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    created_at  TEXT NOT NULL DEFAULT NOW(),
     resolved_at TEXT
 );
 
@@ -103,7 +104,7 @@ CREATE TABLE IF NOT EXISTS affinity_rules (
     rule_type   TEXT NOT NULL,
     target_vm_id TEXT REFERENCES vms(id) ON DELETE CASCADE,
     target_host_id TEXT REFERENCES hosts(id) ON DELETE CASCADE,
-    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at  TEXT NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX IF NOT EXISTS idx_affinity_vm ON affinity_rules(vm_id);
@@ -120,8 +121,8 @@ CREATE TABLE IF NOT EXISTS images (
     tags        TEXT NOT NULL DEFAULT '[]',
     file_path   TEXT,
     description TEXT,
-    created_at  TEXT NOT NULL DEFAULT (datetime('now')),
-    updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at  TEXT NOT NULL DEFAULT NOW(),
+    updated_at  TEXT NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX IF NOT EXISTS idx_images_name ON images(name);
@@ -134,8 +135,8 @@ CREATE TABLE IF NOT EXISTS stacks (
     definition  TEXT NOT NULL,
     state       TEXT NOT NULL DEFAULT 'active',
     vm_count    INTEGER NOT NULL DEFAULT 0,
-    created_at  TEXT NOT NULL DEFAULT (datetime('now')),
-    updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at  TEXT NOT NULL DEFAULT NOW(),
+    updated_at  TEXT NOT NULL DEFAULT NOW()
 );
 
 -- Stack-VM association
@@ -152,7 +153,7 @@ CREATE TABLE IF NOT EXISTS dr_pairs (
     state       TEXT NOT NULL DEFAULT 'paired',
     last_sync   TEXT,
     replication_lag_secs INTEGER DEFAULT 0,
-    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at  TEXT NOT NULL DEFAULT NOW()
 );
 
 -- DR Protected VMs

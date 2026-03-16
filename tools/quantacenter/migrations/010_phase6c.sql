@@ -15,11 +15,11 @@ CREATE TABLE IF NOT EXISTS notification_channels (
     name         TEXT NOT NULL UNIQUE,
     channel_type TEXT NOT NULL,       -- email, slack, webhook, pagerduty
     config       TEXT NOT NULL DEFAULT '{}',  -- JSON: url, token, recipients, etc.
-    enabled      INTEGER NOT NULL DEFAULT 1,
+    enabled      BOOLEAN NOT NULL DEFAULT TRUE,
     created_by   TEXT REFERENCES users(id) ON DELETE SET NULL,
     project_id   TEXT REFERENCES projects(id) ON DELETE SET NULL,
-    created_at   TEXT NOT NULL DEFAULT (datetime('now')),
-    updated_at   TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at   TEXT NOT NULL DEFAULT NOW(),
+    updated_at   TEXT NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX IF NOT EXISTS idx_notification_channels_type ON notification_channels(channel_type);
@@ -27,7 +27,7 @@ CREATE INDEX IF NOT EXISTS idx_notification_channels_project ON notification_cha
 
 -- Notification Delivery Log
 CREATE TABLE IF NOT EXISTS notification_log (
-    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    id           BIGSERIAL PRIMARY KEY,
     channel_id   TEXT NOT NULL REFERENCES notification_channels(id) ON DELETE CASCADE,
     alert_id     INTEGER REFERENCES alert_history(id) ON DELETE SET NULL,
     subject      TEXT NOT NULL DEFAULT '',
@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS notification_log (
     state        TEXT NOT NULL DEFAULT 'pending',  -- pending, sent, failed
     error        TEXT,
     attempt      INTEGER NOT NULL DEFAULT 1,
-    created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+    created_at   TEXT NOT NULL DEFAULT NOW(),
     sent_at      TEXT
 );
 

@@ -53,13 +53,13 @@ pub struct FenceResult {
 /// Tries fencing strategies in order until one succeeds.
 /// Currently implements agent self-fence (attempts to contact the host agent
 /// to shut down gracefully) and falls back to manual override.
-pub fn fence_host(db: &Database, host_id: &str) -> Result<FenceResult> {
+pub async fn fence_host(db: &Database, host_id: &str) -> Result<FenceResult> {
     // Mark host as fencing
-    db.update_host_state(host_id, "fencing")?;
-    let _ = db.insert_event("host", host_id, "ha_fencing", Some("Attempting to fence host"));
+    db.update_host_state(host_id, "fencing").await?;
+    let _ = db.insert_event("host", host_id, "ha_fencing", Some("Attempting to fence host")).await;
 
     // Strategy 1: Agent self-fence (try to reach the agent shutdown endpoint)
-    let host = db.get_host(host_id)?;
+    let host = db.get_host(host_id).await?;
     let agent_url = format!("{}/api/v1/system/shutdown", host.address);
 
     // In practice this would be an async HTTP call; for now we simulate
@@ -77,18 +77,18 @@ pub fn fence_host(db: &Database, host_id: &str) -> Result<FenceResult> {
         host.name
     );
 
-    db.update_host_state(host_id, "fenced")?;
+    db.update_host_state(host_id, "fenced").await?;
     let _ = db.insert_event(
         "host",
         host_id,
         "ha_fenced",
         Some("Assumed fenced (no IPMI)"),
-    );
+    ).await;
     let _ = db.insert_ha_event(
         "host_fenced",
         host_id,
         &format!("Host {} fenced via auto-assume", host.name),
-    );
+    ).await;
 
     Ok(FenceResult {
         host_id: host_id.to_string(),
@@ -99,8 +99,8 @@ pub fn fence_host(db: &Database, host_id: &str) -> Result<FenceResult> {
 }
 
 /// Manually confirm a host is fenced (admin override).
-pub fn manual_fence_confirm(db: &Database, host_id: &str) -> Result<FenceResult> {
-    let host = db.get_host(host_id)?;
+pub async fn manual_fence_confirm(db: &Database, host_id: &str) -> Result<FenceResult> {
+    let host = db.get_host(host_id).await?;
 
     if host.state != "fencing" && host.state != "faulted" {
         anyhow::bail!(
@@ -110,13 +110,13 @@ pub fn manual_fence_confirm(db: &Database, host_id: &str) -> Result<FenceResult>
         );
     }
 
-    db.update_host_state(host_id, "fenced")?;
+    db.update_host_state(host_id, "fenced").await?;
     let _ = db.insert_event(
         "host",
         host_id,
         "ha_fenced",
         Some("Manual fence confirmation by admin"),
-    );
+    ).await;
 
     Ok(FenceResult {
         host_id: host_id.to_string(),
@@ -138,9 +138,9 @@ mod tests {
         assert_eq!(FenceMethod::ManualOverride.as_str(), "manual_override");
     }
 
-    #[test]
-    fn fence_host_integration() {
-        let db = Database::open_in_memory().unwrap();
+    #[tokio::test]
+    async fn fence_host_integration() {
+        let db = Database::open_in_memory().await.unwrap();
         let host_req = crate::db::hosts::CreateHost {
             name: "faulted-host".into(),
             address: "http://10.0.1.5:8080".into(),
@@ -148,15 +148,15 @@ mod tests {
             memory_mb: Some(32768),
             pqc_capable: Some(true),
         };
-        let host = db.insert_host("h-fence-1", &host_req).unwrap();
-        db.update_host_state(&host.id, "faulted").unwrap();
+        let host = db.insert_host("h-fence-1", &host_req).await.unwrap();
+        db.update_host_state(&host.id, "faulted").await.unwrap();
 
-        let result = fence_host(&db, &host.id).unwrap();
+        let result = fence_host(&db, &host.id).await.unwrap();
         assert!(result.success);
         assert_eq!(result.method, FenceMethod::ManualOverride);
 
         // Verify host state updated to fenced
-        let updated = db.get_host(&host.id).unwrap();
+        let updated = db.get_host(&host.id).await.unwrap();
         assert_eq!(updated.state, "fenced");
     }
 }

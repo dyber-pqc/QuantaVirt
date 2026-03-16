@@ -29,7 +29,7 @@ async fn register_host(
     Json(req): Json<CreateHost>,
 ) -> Result<(StatusCode, Json<crate::db::hosts::Host>), (StatusCode, Json<ErrorResponse>)> {
     // Check for duplicate name
-    if let Ok(Some(_)) = state.db.get_host_by_name(&req.name) {
+    if let Ok(Some(_)) = state.db.get_host_by_name(&req.name).await {
         return Err((
             StatusCode::CONFLICT,
             Json(ErrorResponse {
@@ -39,9 +39,9 @@ async fn register_host(
     }
 
     let id = uuid::Uuid::new_v4().to_string();
-    match state.db.insert_host(&id, &req) {
+    match state.db.insert_host(&id, &req).await {
         Ok(host) => {
-            let _ = state.db.insert_event("host", &id, "registered", Some(&req.address));
+            let _ = state.db.insert_event("host", &id, "registered", Some(&req.address)).await;
             tracing::info!("Host registered: {} ({})", req.name, req.address);
             Ok((StatusCode::CREATED, Json(host)))
         }
@@ -57,7 +57,7 @@ async fn register_host(
 async fn list_hosts(
     State(state): State<Arc<AppState>>,
 ) -> Json<Vec<crate::db::hosts::Host>> {
-    let hosts = state.db.list_hosts().unwrap_or_default();
+    let hosts = state.db.list_hosts().await.unwrap_or_default();
     Json(hosts)
 }
 
@@ -65,7 +65,7 @@ async fn get_host(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<Json<crate::db::hosts::Host>, (StatusCode, Json<ErrorResponse>)> {
-    match state.db.get_host(&id) {
+    match state.db.get_host(&id).await {
         Ok(host) => Ok(Json(host)),
         Err(_) => Err((
             StatusCode::NOT_FOUND,
@@ -80,9 +80,9 @@ async fn deregister_host(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
-    match state.db.delete_host(&id) {
+    match state.db.delete_host(&id).await {
         Ok(true) => {
-            let _ = state.db.insert_event("host", &id, "deregistered", None);
+            let _ = state.db.insert_event("host", &id, "deregistered", None).await;
             tracing::info!("Host deregistered: {}", id);
             Ok(StatusCode::NO_CONTENT)
         }
@@ -136,7 +136,7 @@ async fn receive_heartbeat(
     Json(req): Json<HeartbeatRequest>,
 ) -> Result<Json<HeartbeatResponse>, (StatusCode, Json<ErrorResponse>)> {
     // Check if host already exists by name
-    let host_id = match state.db.get_host_by_name(&req.node_name) {
+    let host_id = match state.db.get_host_by_name(&req.node_name).await {
         Ok(Some(host)) => {
             // Update existing host resources
             let _ = state.db.update_host_resources(
@@ -147,9 +147,9 @@ async fn receive_heartbeat(
                 req.memory_used,
                 req.pqc_capable,
                 req.version.as_deref(),
-            );
+            ).await;
             // Also update address in case it changed
-            let _ = state.db.update_host_address(&host.id, &req.address);
+            let _ = state.db.update_host_address(&host.id, &req.address).await;
             tracing::debug!("Heartbeat from {} ({})", req.node_name, host.id);
             host.id
         }
@@ -163,7 +163,7 @@ async fn receive_heartbeat(
                 memory_mb: Some(req.memory_mb),
                 pqc_capable: Some(req.pqc_capable),
             };
-            match state.db.insert_host(&id, &create_req) {
+            match state.db.insert_host(&id, &create_req).await {
                 Ok(_host) => {
                     // Immediately update full resource info
                     let _ = state.db.update_host_resources(
@@ -174,13 +174,13 @@ async fn receive_heartbeat(
                         req.memory_used,
                         req.pqc_capable,
                         req.version.as_deref(),
-                    );
+                    ).await;
                     let _ = state.db.insert_event(
                         "host",
                         &id,
                         "auto_registered",
                         Some(&format!("via heartbeat from {}", req.address)),
-                    );
+                    ).await;
                     tracing::info!("Host auto-registered via heartbeat: {} ({})", req.node_name, id);
                     id
                 }
@@ -213,15 +213,15 @@ async fn toggle_maintenance(
     Json(req): Json<MaintenanceRequest>,
 ) -> Result<Json<crate::db::hosts::Host>, (StatusCode, Json<ErrorResponse>)> {
     let new_state = if req.enable { "maintenance" } else { "online" };
-    match state.db.update_host_state(&id, new_state) {
+    match state.db.update_host_state(&id, new_state).await {
         Ok(()) => {
             let action = if req.enable {
                 "entered_maintenance"
             } else {
                 "exited_maintenance"
             };
-            let _ = state.db.insert_event("host", &id, action, None);
-            match state.db.get_host(&id) {
+            let _ = state.db.insert_event("host", &id, action, None).await;
+            match state.db.get_host(&id).await {
                 Ok(host) => Ok(Json(host)),
                 Err(_) => Err((
                     StatusCode::NOT_FOUND,

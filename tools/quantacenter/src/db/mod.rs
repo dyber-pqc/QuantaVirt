@@ -3,6 +3,8 @@
 // File: tools/quantacenter/src/db/mod.rs
 // Copyright (c) 2024 Dyber, Inc.
 // SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
+//
+// FortressQL (PostgreSQL 17 + PQC) backend via tokio-postgres + deadpool.
 // ===========================================================================
 
 pub mod hosts;
@@ -30,103 +32,272 @@ pub mod snapshots;
 pub mod templates;
 pub mod notifications;
 pub mod webhooks;
+// Phase 7: Enterprise Auth & Secrets
+pub mod auth_providers;
+pub mod oidc;
+pub mod secrets;
+// Phase 8: Operational Intelligence
+pub mod policies;
 
 use anyhow::{Context, Result};
-use rusqlite::Connection;
-use std::path::Path;
-use std::sync::{Arc, Mutex};
+use crate::config::DatabaseConfig;
+use deadpool_postgres::{Config as PoolConfig, Pool, Runtime};
+use tokio_postgres::NoTls;
 
-/// Thread-safe database handle.
+/// Thread-safe database handle backed by a connection pool.
 #[derive(Clone)]
 pub struct Database {
-    conn: Arc<Mutex<Connection>>,
+    pool: Pool,
 }
 
 impl Database {
-    /// Open or create the database at the given path and run migrations.
-    pub fn open(path: &Path) -> Result<Self> {
-        let conn = Connection::open(path)
-            .with_context(|| format!("Failed to open database at {:?}", path))?;
+    /// Connect to FortressQL/PostgreSQL and run migrations.
+    pub async fn connect(config: &DatabaseConfig) -> Result<Self> {
+        let mut pg_config = PoolConfig::new();
+        pg_config.host = Some(config.host.clone());
+        pg_config.port = Some(config.port);
+        pg_config.dbname = Some(config.dbname.clone());
+        pg_config.user = Some(config.user.clone());
+        pg_config.password = config.password.clone();
 
-        conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
+        let pool = pg_config
+            .create_pool(Some(Runtime::Tokio1), NoTls)
+            .context("Failed to create database connection pool")?;
 
-        let db = Database {
-            conn: Arc::new(Mutex::new(conn)),
-        };
-        db.migrate()?;
+        // Verify connectivity
+        let client = pool
+            .get()
+            .await
+            .context("Failed to connect to FortressQL database")?;
 
-        tracing::info!("Database initialized at {:?}", path);
+        // Ensure we are connected
+        client
+            .simple_query("SELECT 1")
+            .await
+            .context("Failed to verify database connection")?;
+
+        let db = Database { pool };
+        db.migrate().await?;
+
+        tracing::info!(
+            host = config.host.as_str(),
+            port = config.port,
+            dbname = config.dbname.as_str(),
+            "Database connected (FortressQL)"
+        );
         Ok(db)
     }
 
-    /// Open an in-memory database (for testing).
-    pub fn open_in_memory() -> Result<Self> {
-        let conn = Connection::open_in_memory()?;
-        conn.execute_batch("PRAGMA foreign_keys=ON;")?;
+    /// Connect to a test database. Uses TEST_DATABASE_URL env var or defaults.
+    #[cfg(test)]
+    pub async fn connect_test() -> Result<Self> {
+        let test_host = std::env::var("TEST_DB_HOST").unwrap_or_else(|_| "localhost".into());
+        let test_port: u16 = std::env::var("TEST_DB_PORT")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(5432);
+        let test_dbname =
+            std::env::var("TEST_DB_NAME").unwrap_or_else(|_| "quantacenter_test".into());
+        let test_user = std::env::var("TEST_DB_USER").ok();
 
-        let db = Database {
-            conn: Arc::new(Mutex::new(conn)),
-        };
-        db.migrate()?;
+        let mut pool_config = PoolConfig::new();
+        pool_config.host = Some(test_host);
+        pool_config.port = Some(test_port);
+        pool_config.dbname = Some(test_dbname);
+        if let Some(user) = test_user {
+            pool_config.user = Some(user);
+        }
+
+        let pool = pool_config
+            .create_pool(Some(Runtime::Tokio1), NoTls)
+            .context("Failed to create test database pool")?;
+
+        let db = Database { pool };
+        db.clean_test_tables().await?;
+        db.migrate().await?;
         Ok(db)
     }
 
-    /// Run schema migrations.
-    fn migrate(&self) -> Result<()> {
-        let conn = self.conn.lock().unwrap();
-        let sql_001 = include_str!("../../migrations/001_initial.sql");
-        conn.execute_batch(sql_001)
-            .context("Failed to run migration 001_initial")?;
-        let sql_002 = include_str!("../../migrations/002_phase3b.sql");
-        conn.execute_batch(sql_002)
-            .context("Failed to run migration 002_phase3b")?;
-        let sql_003 = include_str!("../../migrations/003_phase3c.sql");
-        conn.execute_batch(sql_003)
-            .context("Failed to run migration 003_phase3c")?;
-        let sql_004 = include_str!("../../migrations/004_phase4.sql");
-        conn.execute_batch(sql_004)
-            .context("Failed to run migration 004_phase4")?;
-        let sql_005 = include_str!("../../migrations/005_phase4c.sql");
-        conn.execute_batch(sql_005)
-            .context("Failed to run migration 005_phase4c")?;
-        let sql_006 = include_str!("../../migrations/006_phase5.sql");
-        conn.execute_batch(sql_006)
-            .context("Failed to run migration 006_phase5")?;
-        // Safely add columns (ALTER TABLE is not idempotent in SQLite)
-        let _ = conn.execute("ALTER TABLE events ADD COLUMN user_id TEXT", []);
-        let _ = conn.execute("ALTER TABLE events ADD COLUMN source_ip TEXT", []);
-        // Phase 5: Add project_id to resource tables
-        let _ = conn.execute("ALTER TABLE vms ADD COLUMN project_id TEXT REFERENCES projects(id)", []);
-        let _ = conn.execute("ALTER TABLE disks ADD COLUMN project_id TEXT REFERENCES projects(id)", []);
-        let _ = conn.execute("ALTER TABLE stacks ADD COLUMN project_id TEXT REFERENCES projects(id)", []);
-        let _ = conn.execute("ALTER TABLE san_volumes ADD COLUMN project_id TEXT REFERENCES projects(id)", []);
-        let _ = conn.execute("ALTER TABLE sdn_networks ADD COLUMN project_id TEXT REFERENCES projects(id)", []);
-        let _ = conn.execute("ALTER TABLE images ADD COLUMN project_id TEXT REFERENCES projects(id)", []);
-        // Phase 5B: Resource Quotas
-        let sql_007 = include_str!("../../migrations/007_phase5b.sql");
-        conn.execute_batch(sql_007)
-            .context("Failed to run migration 007_phase5b")?;
-        // Phase 6A: VM Snapshots
-        let sql_008 = include_str!("../../migrations/008_phase6.sql");
-        conn.execute_batch(sql_008)
-            .context("Failed to run migration 008_phase6")?;
-        // Phase 6B: VM Templates
-        let sql_009 = include_str!("../../migrations/009_phase6b.sql");
-        conn.execute_batch(sql_009)
-            .context("Failed to run migration 009_phase6b")?;
-        // Phase 6C: Notification Channels
-        let sql_010 = include_str!("../../migrations/010_phase6c.sql");
-        conn.execute_batch(sql_010)
-            .context("Failed to run migration 010_phase6c")?;
-        // Phase 6E: Webhooks / Event Subscriptions
-        let sql_011 = include_str!("../../migrations/011_phase6e.sql");
-        conn.execute_batch(sql_011)
-            .context("Failed to run migration 011_phase6e")?;
+    /// Drop all known tables (reverse FK order) for test isolation.
+    #[cfg(test)]
+    async fn clean_test_tables(&self) -> Result<()> {
+        let client = self.pool.get().await?;
+        client
+            .batch_execute(
+                "
+            DROP TABLE IF EXISTS policy_violations CASCADE;
+            DROP TABLE IF EXISTS policies CASCADE;
+            DROP TABLE IF EXISTS secret_versions CASCADE;
+            DROP TABLE IF EXISTS secrets CASCADE;
+            DROP TABLE IF EXISTS device_auth_grants CASCADE;
+            DROP TABLE IF EXISTS oidc_auth_states CASCADE;
+            DROP TABLE IF EXISTS group_mappings CASCADE;
+            DROP TABLE IF EXISTS auth_providers CASCADE;
+            DROP TABLE IF EXISTS webhook_deliveries CASCADE;
+            DROP TABLE IF EXISTS webhooks CASCADE;
+            DROP TABLE IF EXISTS notification_log CASCADE;
+            DROP TABLE IF EXISTS notification_channels CASCADE;
+            DROP TABLE IF EXISTS templates CASCADE;
+            DROP TABLE IF EXISTS snapshots CASCADE;
+            DROP TABLE IF EXISTS quotas CASCADE;
+            DROP TABLE IF EXISTS project_members CASCADE;
+            DROP TABLE IF EXISTS audit_log CASCADE;
+            DROP TABLE IF EXISTS sessions CASCADE;
+            DROP TABLE IF EXISTS api_keys CASCADE;
+            DROP TABLE IF EXISTS dr_protected_vms CASCADE;
+            DROP TABLE IF EXISTS dr_pairs CASCADE;
+            DROP TABLE IF EXISTS stack_vms CASCADE;
+            DROP TABLE IF EXISTS stacks CASCADE;
+            DROP TABLE IF EXISTS images CASCADE;
+            DROP TABLE IF EXISTS drs_recommendations CASCADE;
+            DROP TABLE IF EXISTS drs_config CASCADE;
+            DROP TABLE IF EXISTS affinity_rules CASCADE;
+            DROP TABLE IF EXISTS alert_history CASCADE;
+            DROP TABLE IF EXISTS alert_rules CASCADE;
+            DROP TABLE IF EXISTS metrics CASCADE;
+            DROP TABLE IF EXISTS ha_policies CASCADE;
+            DROP TABLE IF EXISTS guest_agents CASCADE;
+            DROP TABLE IF EXISTS sdn_tunnels CASCADE;
+            DROP TABLE IF EXISTS sdn_security_rules CASCADE;
+            DROP TABLE IF EXISTS sdn_security_groups CASCADE;
+            DROP TABLE IF EXISTS sdn_ports CASCADE;
+            DROP TABLE IF EXISTS sdn_networks CASCADE;
+            DROP TABLE IF EXISTS san_chunks CASCADE;
+            DROP TABLE IF EXISTS san_volumes CASCADE;
+            DROP TABLE IF EXISTS san_pools CASCADE;
+            DROP TABLE IF EXISTS disks CASCADE;
+            DROP TABLE IF EXISTS vms CASCADE;
+            DROP TABLE IF EXISTS migrations CASCADE;
+            DROP TABLE IF EXISTS events CASCADE;
+            DROP TABLE IF EXISTS projects CASCADE;
+            DROP TABLE IF EXISTS users CASCADE;
+            DROP TABLE IF EXISTS hosts CASCADE;
+            ",
+            )
+            .await?;
         Ok(())
     }
 
-    /// Get a lock on the connection for executing queries.
-    pub fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
-        self.conn.lock().unwrap()
+    /// Run schema migrations.
+    async fn migrate(&self) -> Result<()> {
+        let client = self.pool.get().await?;
+        let sql_001 = include_str!("../../migrations/001_initial.sql");
+        client
+            .batch_execute(sql_001)
+            .await
+            .context("Failed to run migration 001_initial")?;
+        let sql_002 = include_str!("../../migrations/002_phase3b.sql");
+        client
+            .batch_execute(sql_002)
+            .await
+            .context("Failed to run migration 002_phase3b")?;
+        let sql_003 = include_str!("../../migrations/003_phase3c.sql");
+        client
+            .batch_execute(sql_003)
+            .await
+            .context("Failed to run migration 003_phase3c")?;
+        let sql_004 = include_str!("../../migrations/004_phase4.sql");
+        client
+            .batch_execute(sql_004)
+            .await
+            .context("Failed to run migration 004_phase4")?;
+        let sql_005 = include_str!("../../migrations/005_phase4c.sql");
+        client
+            .batch_execute(sql_005)
+            .await
+            .context("Failed to run migration 005_phase4c")?;
+        let sql_006 = include_str!("../../migrations/006_phase5.sql");
+        client
+            .batch_execute(sql_006)
+            .await
+            .context("Failed to run migration 006_phase5")?;
+        // Add columns using IF NOT EXISTS (PostgreSQL 9.6+)
+        client
+            .batch_execute(
+                "
+            ALTER TABLE events ADD COLUMN IF NOT EXISTS user_id TEXT;
+            ALTER TABLE events ADD COLUMN IF NOT EXISTS source_ip TEXT;
+            ALTER TABLE vms ADD COLUMN IF NOT EXISTS project_id TEXT REFERENCES projects(id);
+            ALTER TABLE disks ADD COLUMN IF NOT EXISTS project_id TEXT REFERENCES projects(id);
+            ALTER TABLE stacks ADD COLUMN IF NOT EXISTS project_id TEXT REFERENCES projects(id);
+            ALTER TABLE san_volumes ADD COLUMN IF NOT EXISTS project_id TEXT REFERENCES projects(id);
+            ALTER TABLE sdn_networks ADD COLUMN IF NOT EXISTS project_id TEXT REFERENCES projects(id);
+            ALTER TABLE images ADD COLUMN IF NOT EXISTS project_id TEXT REFERENCES projects(id);
+            ",
+            )
+            .await
+            .context("Failed to add project_id columns")?;
+        // Phase 5B: Resource Quotas
+        let sql_007 = include_str!("../../migrations/007_phase5b.sql");
+        client
+            .batch_execute(sql_007)
+            .await
+            .context("Failed to run migration 007_phase5b")?;
+        // Phase 6A: VM Snapshots
+        let sql_008 = include_str!("../../migrations/008_phase6.sql");
+        client
+            .batch_execute(sql_008)
+            .await
+            .context("Failed to run migration 008_phase6")?;
+        // Phase 6B: VM Templates
+        let sql_009 = include_str!("../../migrations/009_phase6b.sql");
+        client
+            .batch_execute(sql_009)
+            .await
+            .context("Failed to run migration 009_phase6b")?;
+        // Phase 6C: Notification Channels
+        let sql_010 = include_str!("../../migrations/010_phase6c.sql");
+        client
+            .batch_execute(sql_010)
+            .await
+            .context("Failed to run migration 010_phase6c")?;
+        // Phase 6E: Webhooks / Event Subscriptions
+        let sql_011 = include_str!("../../migrations/011_phase6e.sql");
+        client
+            .batch_execute(sql_011)
+            .await
+            .context("Failed to run migration 011_phase6e")?;
+        // Phase 7A: Auth Providers & Group Mappings
+        let sql_012 = include_str!("../../migrations/012_phase7a.sql");
+        client
+            .batch_execute(sql_012)
+            .await
+            .context("Failed to run migration 012_phase7a")?;
+        // Add external identity columns to users table
+        client
+            .batch_execute(
+                "
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS auth_provider_id TEXT REFERENCES auth_providers(id) ON DELETE SET NULL;
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS external_id TEXT;
+            ",
+            )
+            .await
+            .context("Failed to add auth_provider columns")?;
+        // Phase 7B: OIDC SSO
+        let sql_013 = include_str!("../../migrations/013_phase7b.sql");
+        client
+            .batch_execute(sql_013)
+            .await
+            .context("Failed to run migration 013_phase7b")?;
+        // Phase 7C: Secrets Vault
+        let sql_014 = include_str!("../../migrations/014_phase7c.sql");
+        client
+            .batch_execute(sql_014)
+            .await
+            .context("Failed to run migration 014_phase7c")?;
+        // Phase 8A: Policy Engine
+        let sql_015 = include_str!("../../migrations/015_phase8.sql");
+        client
+            .batch_execute(sql_015)
+            .await
+            .context("Failed to run migration 015_phase8")?;
+        Ok(())
+    }
+
+    /// Get a client from the connection pool.
+    pub async fn client(
+        &self,
+    ) -> Result<deadpool_postgres::Object, deadpool_postgres::PoolError> {
+        self.pool.get().await
     }
 }

@@ -60,21 +60,25 @@ async fn list_snapshots(
     state
         .db
         .get_vm(&vm_id)
+        .await
         .map_err(|_| err(StatusCode::NOT_FOUND, &format!("VM '{}' not found", vm_id)))?;
 
     let snapshots = state
         .db
         .list_vm_snapshots(&vm_id)
+        .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
 
     let tree = state
         .db
         .get_snapshot_tree(&vm_id)
+        .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
 
     let total_size = state
         .db
         .get_vm_snapshot_size(&vm_id)
+        .await
         .unwrap_or(0);
 
     Ok(Json(serde_json::json!({
@@ -108,6 +112,7 @@ async fn create_snapshot(
     let vm = state
         .db
         .get_vm(&vm_id)
+        .await
         .map_err(|_| err(StatusCode::NOT_FOUND, &format!("VM '{}' not found", vm_id)))?;
 
     // Memory snapshots require VM to be running
@@ -119,7 +124,7 @@ async fn create_snapshot(
     }
 
     // Limit snapshot count per VM (configurable, default 32)
-    let count = state.db.count_vm_snapshots(&vm_id).unwrap_or(0);
+    let count = state.db.count_vm_snapshots(&vm_id).await.unwrap_or(0);
     if count >= 32 {
         return Err(err(
             StatusCode::CONFLICT,
@@ -131,19 +136,23 @@ async fn create_snapshot(
     let parent_id = state
         .db
         .get_latest_snapshot(&vm_id)
+        .await
         .ok()
         .flatten()
         .map(|s| s.id);
 
     // Get project_id from VM (if available)
     let project_id = {
-        let conn = state.db.conn();
-        conn.query_row(
-            "SELECT project_id FROM vms WHERE id = ?1",
-            [&vm_id],
-            |row| row.get::<_, Option<String>>(0),
-        )
-        .unwrap_or(None)
+        let client = state.db.client().await.ok();
+        match client {
+            Some(c) => c
+                .query_opt("SELECT project_id FROM vms WHERE id = $1", &[&vm_id])
+                .await
+                .ok()
+                .flatten()
+                .and_then(|row| row.get::<usize, Option<String>>(0)),
+            None => None,
+        }
     };
 
     let id = uuid::Uuid::new_v4().to_string();
@@ -157,6 +166,7 @@ async fn create_snapshot(
             Some(&claims.sub),
             project_id.as_deref(),
         )
+        .await
         .map_err(|e| {
             err(
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -166,9 +176,9 @@ async fn create_snapshot(
 
     // Mark as ready immediately (actual snapshot operation would be async
     // via host agent in production — for now, instant completion)
-    let _ = state.db.update_snapshot_state(&id, "ready");
+    let _ = state.db.update_snapshot_state(&id, "ready").await;
 
-    let snapshot = state.db.get_snapshot(&id).map_err(|e| {
+    let snapshot = state.db.get_snapshot(&id).await.map_err(|e| {
         err(
             StatusCode::INTERNAL_SERVER_ERROR,
             &format!("Failed to fetch snapshot: {}", e),
@@ -180,7 +190,7 @@ async fn create_snapshot(
         &id,
         "created",
         Some(&format!("vm={}, name={}", vm_id, req.name)),
-    );
+    ).await;
     tracing::info!(
         "Snapshot created: {} for VM {} (by {})",
         req.name,
@@ -202,6 +212,7 @@ async fn get_snapshot(
     let snapshot = state
         .db
         .get_snapshot(&id)
+        .await
         .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Snapshot '{}' not found", id)))?;
     Ok(Json(snapshot))
 }
@@ -218,6 +229,7 @@ async fn revert_snapshot(
     let snapshot = state
         .db
         .get_snapshot(&id)
+        .await
         .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Snapshot '{}' not found", id)))?;
 
     // Snapshot must be ready
@@ -232,6 +244,7 @@ async fn revert_snapshot(
     let vm = state
         .db
         .get_vm(&snapshot.vm_id)
+        .await
         .map_err(|_| {
             err(
                 StatusCode::NOT_FOUND,
@@ -247,13 +260,13 @@ async fn revert_snapshot(
     }
 
     // Mark snapshot as reverting
-    let _ = state.db.update_snapshot_state(&id, "reverting");
+    let _ = state.db.update_snapshot_state(&id, "reverting").await;
 
     // In production, this would trigger the host agent to restore
     // disk and optionally memory state. For now, instant completion.
-    let _ = state.db.update_snapshot_state(&id, "ready");
+    let _ = state.db.update_snapshot_state(&id, "ready").await;
 
-    let snapshot = state.db.get_snapshot(&id).map_err(|e| {
+    let snapshot = state.db.get_snapshot(&id).await.map_err(|e| {
         err(
             StatusCode::INTERNAL_SERVER_ERROR,
             &format!("Failed to fetch snapshot: {}", e),
@@ -265,7 +278,7 @@ async fn revert_snapshot(
         &id,
         "reverted",
         Some(&format!("vm={}", snapshot.vm_id)),
-    );
+    ).await;
     tracing::info!(
         "VM {} reverted to snapshot {} (by {})",
         snapshot.vm_id,
@@ -288,6 +301,7 @@ async fn delete_snapshot(
     let snapshot = state
         .db
         .get_snapshot(&id)
+        .await
         .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Snapshot '{}' not found", id)))?;
 
     // Cannot delete a snapshot that is being created or reverted
@@ -304,6 +318,7 @@ async fn delete_snapshot(
     let deleted = state
         .db
         .delete_snapshot(&id)
+        .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
 
     if !deleted {
@@ -318,7 +333,7 @@ async fn delete_snapshot(
         &id,
         "deleted",
         Some(&format!("vm={}, name={}", snapshot.vm_id, snapshot.name)),
-    );
+    ).await;
     tracing::info!(
         "Snapshot deleted: {} from VM {} (by {})",
         snapshot.name,

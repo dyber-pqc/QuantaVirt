@@ -12,17 +12,17 @@ CREATE TABLE IF NOT EXISTS webhooks (
     url             TEXT NOT NULL,
     secret          TEXT NOT NULL DEFAULT '',
     events          TEXT NOT NULL DEFAULT '["*"]',
-    enabled         INTEGER NOT NULL DEFAULT 1,
+    enabled         BOOLEAN NOT NULL DEFAULT TRUE,
     retry_count     INTEGER NOT NULL DEFAULT 3,
     project_id      TEXT REFERENCES projects(id) ON DELETE SET NULL,
     created_by      TEXT REFERENCES users(id) ON DELETE SET NULL,
-    created_at      TEXT NOT NULL DEFAULT (datetime('now')),
-    updated_at      TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at      TEXT NOT NULL DEFAULT NOW(),
+    updated_at      TEXT NOT NULL DEFAULT NOW()
 );
 
 -- Webhook delivery log — tracks each delivery attempt.
 CREATE TABLE IF NOT EXISTS webhook_deliveries (
-    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    id              BIGSERIAL PRIMARY KEY,
     webhook_id      TEXT NOT NULL REFERENCES webhooks(id) ON DELETE CASCADE,
     event_type      TEXT NOT NULL,
     payload         TEXT NOT NULL DEFAULT '{}',
@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS webhook_deliveries (
     response        TEXT,
     attempt         INTEGER NOT NULL DEFAULT 1,
     state           TEXT NOT NULL DEFAULT 'pending',
-    created_at      TEXT NOT NULL DEFAULT (datetime('now')),
+    created_at      TEXT NOT NULL DEFAULT NOW(),
     delivered_at    TEXT
 );
 

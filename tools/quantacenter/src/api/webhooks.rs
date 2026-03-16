@@ -56,6 +56,7 @@ async fn list_webhooks(
     let webhooks = state
         .db
         .list_webhooks(None)
+        .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
     Ok(Json(webhooks))
 }
@@ -103,7 +104,7 @@ async fn create_webhook(
     }
 
     // Check for duplicate name
-    if let Ok(Some(_)) = state.db.get_webhook_by_name(&req.name) {
+    if let Ok(Some(_)) = state.db.get_webhook_by_name(&req.name).await {
         return Err(err(
             StatusCode::CONFLICT,
             &format!("Webhook '{}' already exists", req.name),
@@ -114,6 +115,7 @@ async fn create_webhook(
     let webhook = state
         .db
         .insert_webhook(&id, &req, Some(&claims.sub), None)
+        .await
         .map_err(|e| {
             err(
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -126,7 +128,7 @@ async fn create_webhook(
         &id,
         "created",
         Some(&format!("name={}, url={}", req.name, req.url)),
-    );
+    ).await;
     tracing::info!(
         "Webhook created: {} -> {} (by {})",
         req.name,
@@ -148,6 +150,7 @@ async fn get_webhook(
     let webhook = state
         .db
         .get_webhook(&id)
+        .await
         .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Webhook '{}' not found", id)))?;
     Ok(Json(webhook))
 }
@@ -166,6 +169,7 @@ async fn update_webhook(
     state
         .db
         .get_webhook(&id)
+        .await
         .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Webhook '{}' not found", id)))?;
 
     // Validate name if changing
@@ -176,7 +180,7 @@ async fn update_webhook(
                 "Webhook name must be 1-128 characters",
             ));
         }
-        if let Ok(Some(existing)) = state.db.get_webhook_by_name(name) {
+        if let Ok(Some(existing)) = state.db.get_webhook_by_name(name).await {
             if existing.id != id {
                 return Err(err(
                     StatusCode::CONFLICT,
@@ -219,6 +223,7 @@ async fn update_webhook(
     let webhook = state
         .db
         .update_webhook(&id, &req)
+        .await
         .map_err(|e| {
             err(
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -226,7 +231,7 @@ async fn update_webhook(
             )
         })?;
 
-    let _ = state.db.insert_event("webhook", &id, "updated", None);
+    let _ = state.db.insert_event("webhook", &id, "updated", None).await;
     tracing::info!(
         "Webhook updated: {} (by {})",
         webhook.name,
@@ -248,11 +253,13 @@ async fn delete_webhook(
     let webhook = state
         .db
         .get_webhook(&id)
+        .await
         .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Webhook '{}' not found", id)))?;
 
     let deleted = state
         .db
         .delete_webhook(&id)
+        .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
 
     if !deleted {
@@ -267,7 +274,7 @@ async fn delete_webhook(
         &id,
         "deleted",
         Some(&format!("name={}", webhook.name)),
-    );
+    ).await;
     tracing::info!(
         "Webhook deleted: {} (by {})",
         webhook.name,
@@ -290,6 +297,7 @@ async fn list_deliveries(
     state
         .db
         .get_webhook(&id)
+        .await
         .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Webhook '{}' not found", id)))?;
 
     // Force filter to this webhook's deliveries
@@ -298,9 +306,10 @@ async fn list_deliveries(
     let entries = state
         .db
         .query_deliveries(&q)
+        .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
 
-    let total = state.db.count_deliveries(&id).unwrap_or(0);
+    let total = state.db.count_deliveries(&id).await.unwrap_or(0);
 
     Ok(Json(serde_json::json!({
         "webhook_id": id,
@@ -324,6 +333,7 @@ async fn test_webhook(
     let webhook = state
         .db
         .get_webhook(&id)
+        .await
         .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Webhook '{}' not found", id)))?;
 
     if !webhook.enabled {
@@ -350,6 +360,7 @@ async fn test_webhook(
     let did = state
         .db
         .insert_delivery(&id, "webhook.test", &payload_str)
+        .await
         .map_err(|e| {
             err(
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -363,7 +374,7 @@ async fn test_webhook(
     //   - Header: X-QuantaVirt-Event: webhook.test
     //   - Header: Content-Type: application/json
     // For now, mark as sent immediately to confirm the pipeline works.
-    let _ = state.db.mark_delivery_sent(did, 200, Some("test"));
+    let _ = state.db.mark_delivery_sent(did, 200, Some("test")).await;
 
     tracing::info!(
         "Test delivery sent for webhook '{}' (by {})",

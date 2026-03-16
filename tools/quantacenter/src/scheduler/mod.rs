@@ -12,8 +12,8 @@ use anyhow::{bail, Result};
 
 /// Pick the best host for a VM with the given resource requirements.
 /// Uses spread placement — selects the host with the most free resources.
-pub fn pick_host(db: &Database, vcpus_needed: i64, memory_mb_needed: i64) -> Result<String> {
-    let hosts = db.list_hosts()?;
+pub async fn pick_host(db: &Database, vcpus_needed: i64, memory_mb_needed: i64) -> Result<String> {
+    let hosts = db.list_hosts().await?;
 
     let mut best: Option<(&str, i64)> = None;
 

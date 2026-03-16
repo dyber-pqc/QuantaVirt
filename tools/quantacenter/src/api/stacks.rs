@@ -27,7 +27,7 @@ pub fn routes() -> Router<Arc<AppState>> {
 async fn list_stacks(
     State(state): State<Arc<AppState>>,
 ) -> Json<Vec<crate::db::automation::Stack>> {
-    let stacks = state.db.list_stacks().unwrap_or_default();
+    let stacks = state.db.list_stacks().await.unwrap_or_default();
     Json(stacks)
 }
 
@@ -50,6 +50,7 @@ async fn apply_stack(
     })?;
 
     crate::automation::apply_stack(&state.db, &def)
+        .await
         .map(Json)
         .map_err(|e| {
             (
@@ -65,7 +66,7 @@ async fn get_stack(
     State(state): State<Arc<AppState>>,
     Path(name): Path<String>,
 ) -> Result<Json<crate::db::automation::Stack>, (StatusCode, Json<ErrorResponse>)> {
-    match state.db.get_stack_by_name(&name) {
+    match state.db.get_stack_by_name(&name).await {
         Ok(Some(stack)) => Ok(Json(stack)),
         Ok(None) => Err((
             StatusCode::NOT_FOUND,
@@ -87,6 +88,7 @@ async fn destroy_stack(
     Path(name): Path<String>,
 ) -> Result<Json<Vec<String>>, (StatusCode, Json<ErrorResponse>)> {
     crate::automation::destroy_stack(&state.db, &name)
+        .await
         .map(Json)
         .map_err(|e| {
             (
@@ -112,6 +114,7 @@ async fn plan_stack(
     })?;
 
     crate::automation::plan_stack(&state.db, &def)
+        .await
         .map(Json)
         .map_err(|e| {
             (

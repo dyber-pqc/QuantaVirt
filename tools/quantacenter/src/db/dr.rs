@@ -29,106 +29,100 @@ pub struct DrProtectedVm {
 
 impl Database {
     /// Create a DR pair.
-    pub fn insert_dr_pair(&self, id: &str, remote_url: &str) -> Result<DrPair> {
-        {
-            let conn = self.conn();
-            conn.execute(
-                "INSERT INTO dr_pairs (id, remote_url) VALUES (?1, ?2)",
-                rusqlite::params![id, remote_url],
-            )?;
-        }
-        self.get_dr_pair(id)
+    pub async fn insert_dr_pair(&self, id: &str, remote_url: &str) -> Result<DrPair> {
+        let client = self.pool.get().await?;
+        client.execute(
+            "INSERT INTO dr_pairs (id, remote_url) VALUES ($1, $2)",
+            &[&id, &remote_url],
+        ).await?;
+        self.get_dr_pair(id).await
     }
 
     /// Get a DR pair.
-    pub fn get_dr_pair(&self, id: &str) -> Result<DrPair> {
-        let conn = self.conn();
-        let pair = conn.query_row(
+    pub async fn get_dr_pair(&self, id: &str) -> Result<DrPair> {
+        let client = self.pool.get().await?;
+        let row = client.query_one(
             "SELECT id, remote_url, state, last_sync, replication_lag_secs, created_at \
-             FROM dr_pairs WHERE id = ?1",
-            [id],
-            |row| {
-                Ok(DrPair {
-                    id: row.get(0)?,
-                    remote_url: row.get(1)?,
-                    state: row.get(2)?,
-                    last_sync: row.get(3)?,
-                    replication_lag_secs: row.get(4)?,
-                    created_at: row.get(5)?,
-                })
-            },
-        )?;
-        Ok(pair)
+             FROM dr_pairs WHERE id = $1",
+            &[&id],
+        ).await?;
+        Ok(DrPair {
+            id: row.get(0),
+            remote_url: row.get(1),
+            state: row.get(2),
+            last_sync: row.get(3),
+            replication_lag_secs: row.get(4),
+            created_at: row.get(5),
+        })
     }
 
     /// List all DR pairs.
-    pub fn list_dr_pairs(&self) -> Result<Vec<DrPair>> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare(
+    pub async fn list_dr_pairs(&self) -> Result<Vec<DrPair>> {
+        let client = self.pool.get().await?;
+        let rows = client.query(
             "SELECT id, remote_url, state, last_sync, replication_lag_secs, created_at \
              FROM dr_pairs ORDER BY created_at",
-        )?;
-        let pairs = stmt
-            .query_map([], |row| {
-                Ok(DrPair {
-                    id: row.get(0)?,
-                    remote_url: row.get(1)?,
-                    state: row.get(2)?,
-                    last_sync: row.get(3)?,
-                    replication_lag_secs: row.get(4)?,
-                    created_at: row.get(5)?,
-                })
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(pairs)
+            &[],
+        ).await?;
+        Ok(rows.iter().map(|row| DrPair {
+            id: row.get(0),
+            remote_url: row.get(1),
+            state: row.get(2),
+            last_sync: row.get(3),
+            replication_lag_secs: row.get(4),
+            created_at: row.get(5),
+        }).collect())
     }
 
     /// Update DR pair state.
-    pub fn update_dr_pair_state(&self, id: &str, state: &str) -> Result<()> {
-        let conn = self.conn();
+    pub async fn update_dr_pair_state(&self, id: &str, state: &str) -> Result<()> {
+        let client = self.pool.get().await?;
         let now = chrono::Utc::now().to_rfc3339();
-        conn.execute(
-            "UPDATE dr_pairs SET state = ?1, last_sync = ?2 WHERE id = ?3",
-            rusqlite::params![state, now, id],
-        )?;
+        client.execute(
+            "UPDATE dr_pairs SET state = $1, last_sync = $2 WHERE id = $3",
+            &[&state, &now, &id],
+        ).await?;
         Ok(())
     }
 
     /// Delete a DR pair.
-    pub fn delete_dr_pair(&self, id: &str) -> Result<bool> {
-        let conn = self.conn();
-        let rows = conn.execute("DELETE FROM dr_pairs WHERE id = ?1", [id])?;
+    pub async fn delete_dr_pair(&self, id: &str) -> Result<bool> {
+        let client = self.pool.get().await?;
+        let rows = client.execute("DELETE FROM dr_pairs WHERE id = $1", &[&id]).await?;
         Ok(rows > 0)
     }
 
     /// Protect a VM with DR.
-    pub fn add_dr_protected_vm(&self, vm_id: &str, dr_pair_id: &str) -> Result<()> {
-        let conn = self.conn();
-        conn.execute(
-            "INSERT OR IGNORE INTO dr_protected_vms (vm_id, dr_pair_id) VALUES (?1, ?2)",
-            rusqlite::params![vm_id, dr_pair_id],
-        )?;
+    pub async fn add_dr_protected_vm(&self, vm_id: &str, dr_pair_id: &str) -> Result<()> {
+        let client = self.pool.get().await?;
+        client.execute(
+            "INSERT INTO dr_protected_vms (vm_id, dr_pair_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+            &[&vm_id, &dr_pair_id],
+        ).await?;
         Ok(())
     }
 
     /// Get DR status summary.
-    pub fn get_dr_status(&self) -> Result<DrStatus> {
-        let conn = self.conn();
-        let pairs_count: i64 = conn.query_row(
+    pub async fn get_dr_status(&self) -> Result<DrStatus> {
+        let client = self.pool.get().await?;
+        let row1 = client.query_one(
             "SELECT COUNT(*) FROM dr_pairs",
-            [],
-            |row| row.get(0),
-        )?;
-        let protected_vms: i64 = conn.query_row(
+            &[],
+        ).await?;
+        let pairs_count: i64 = row1.get(0);
+
+        let row2 = client.query_one(
             "SELECT COUNT(DISTINCT vm_id) FROM dr_protected_vms",
-            [],
-            |row| row.get(0),
-        )?;
-        let active_pairs: i64 = conn.query_row(
+            &[],
+        ).await?;
+        let protected_vms: i64 = row2.get(0);
+
+        let row3 = client.query_one(
             "SELECT COUNT(*) FROM dr_pairs WHERE state = 'paired'",
-            [],
-            |row| row.get(0),
-        )?;
+            &[],
+        ).await?;
+        let active_pairs: i64 = row3.get(0);
+
         Ok(DrStatus {
             pairs_total: pairs_count,
             pairs_active: active_pairs,

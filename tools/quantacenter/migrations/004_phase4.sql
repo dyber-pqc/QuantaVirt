@@ -12,11 +12,11 @@ CREATE TABLE IF NOT EXISTS users (
     email           TEXT,
     password_hash   TEXT NOT NULL,           -- argon2id hash
     role            TEXT NOT NULL DEFAULT 'viewer',  -- admin, operator, viewer
-    enabled         INTEGER NOT NULL DEFAULT 1,
+    enabled         BOOLEAN NOT NULL DEFAULT TRUE,
     mfa_secret      TEXT,                    -- TOTP secret (future)
     last_login      TEXT,
-    created_at      TEXT NOT NULL DEFAULT (datetime('now')),
-    updated_at      TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at      TEXT NOT NULL DEFAULT NOW(),
+    updated_at      TEXT NOT NULL DEFAULT NOW()
 );
 
 -- API keys — programmatic access (long-lived tokens)
@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS api_keys (
     permissions     TEXT NOT NULL DEFAULT '[]', -- JSON array of allowed scopes
     expires_at      TEXT,
     last_used       TEXT,
-    created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at      TEXT NOT NULL DEFAULT NOW()
 );
 
 -- Sessions — track active JWT sessions for explicit logout/revocation
@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     ip_address      TEXT,
     user_agent      TEXT,
     expires_at      TEXT NOT NULL,
-    created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at      TEXT NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);

@@ -154,12 +154,12 @@ async fn ha_monitor_loop(
         tokio::select! {
             _ = tokio::time::sleep(interval_duration) => {
                 if config.enabled {
-                    if let Err(e) = heartbeat::check_heartbeats(&db, &config) {
+                    if let Err(e) = heartbeat::check_heartbeats(&db, &config).await {
                         tracing::error!("HA heartbeat check failed: {}", e);
                     }
 
                     // Attempt recovery for faulted hosts
-                    if let Err(e) = recovery::recover_faulted_hosts(&db, &config) {
+                    if let Err(e) = recovery::recover_faulted_hosts(&db, &config).await {
                         tracing::error!("HA recovery failed: {}", e);
                     }
                 }

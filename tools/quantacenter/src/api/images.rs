@@ -38,6 +38,7 @@ async fn list_images(
     let images = state
         .db
         .list_images(filter.image_type.as_deref())
+        .await
         .unwrap_or_default();
     Json(images)
 }
@@ -47,14 +48,14 @@ async fn create_image(
     Json(req): Json<CreateImage>,
 ) -> Result<(StatusCode, Json<crate::db::registry::Image>), (StatusCode, Json<ErrorResponse>)> {
     let id = uuid::Uuid::new_v4().to_string();
-    match state.db.insert_image(&id, &req) {
+    match state.db.insert_image(&id, &req).await {
         Ok(image) => {
             let _ = state.db.insert_event(
                 "image",
                 &id,
                 "created",
                 Some(&format!("{} ({})", req.name, req.image_type)),
-            );
+            ).await;
             Ok((StatusCode::CREATED, Json(image)))
         }
         Err(e) => Err((
@@ -70,7 +71,7 @@ async fn get_image(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<Json<crate::db::registry::Image>, (StatusCode, Json<ErrorResponse>)> {
-    state.db.get_image(&id).map(Json).map_err(|_| {
+    state.db.get_image(&id).await.map(Json).map_err(|_| {
         (
             StatusCode::NOT_FOUND,
             Json(ErrorResponse {
@@ -84,9 +85,9 @@ async fn delete_image(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
-    match state.db.delete_image(&id) {
+    match state.db.delete_image(&id).await {
         Ok(true) => {
-            let _ = state.db.insert_event("image", &id, "deleted", None);
+            let _ = state.db.insert_event("image", &id, "deleted", None).await;
             Ok(StatusCode::NO_CONTENT)
         }
         Ok(false) => Err((
@@ -114,7 +115,7 @@ async fn update_tags(
     Path(id): Path<String>,
     Json(req): Json<UpdateTagsRequest>,
 ) -> Result<Json<crate::db::registry::Image>, (StatusCode, Json<ErrorResponse>)> {
-    state.db.update_image_tags(&id, &req.tags).map_err(|e| {
+    state.db.update_image_tags(&id, &req.tags).await.map_err(|e| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(ErrorResponse {
@@ -122,7 +123,7 @@ async fn update_tags(
             }),
         )
     })?;
-    state.db.get_image(&id).map(Json).map_err(|_| {
+    state.db.get_image(&id).await.map(Json).map_err(|_| {
         (
             StatusCode::NOT_FOUND,
             Json(ErrorResponse {
@@ -135,7 +136,7 @@ async fn update_tags(
 async fn summary(
     State(state): State<Arc<AppState>>,
 ) -> Json<crate::registry::RegistrySummary> {
-    let summary = crate::registry::get_summary(&state.db).unwrap_or(crate::registry::RegistrySummary {
+    let summary = crate::registry::get_summary(&state.db).await.unwrap_or(crate::registry::RegistrySummary {
         total_images: 0,
         templates: 0,
         isos: 0,

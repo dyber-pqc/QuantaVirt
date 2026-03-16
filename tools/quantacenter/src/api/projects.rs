@@ -53,7 +53,7 @@ fn err(status: StatusCode, msg: &str) -> ApiError {
 
 /// Check that the caller has at least `min_role` within the project,
 /// OR is a global admin (bypasses project-level checks).
-fn require_project_role(
+async fn require_project_role(
     db: &crate::db::Database,
     claims: &Claims,
     project_id: &str,
@@ -66,6 +66,7 @@ fn require_project_role(
 
     let member_role = db
         .get_project_member_role(project_id, &claims.sub)
+        .await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB error"))?;
 
     match member_role {
@@ -101,12 +102,14 @@ async fn list_projects(
         state
             .db
             .list_projects()
+            .await
             .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?
     } else {
         // Non-admins see only their projects
         state
             .db
             .list_projects_for_user(&claims.sub)
+            .await
             .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?
     };
     Ok(Json(projects))
@@ -132,7 +135,7 @@ async fn create_project(
     }
 
     // Check for duplicate name
-    if let Ok(Some(_)) = state.db.get_project_by_name(&req.name) {
+    if let Ok(Some(_)) = state.db.get_project_by_name(&req.name).await {
         return Err(err(
             StatusCode::CONFLICT,
             &format!("Project '{}' already exists", req.name),
@@ -143,6 +146,7 @@ async fn create_project(
     let project = state
         .db
         .insert_project(&id, &req, &claims.sub)
+        .await
         .map_err(|e| {
             err(
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -151,11 +155,12 @@ async fn create_project(
         })?;
 
     // Initialize default quotas (all unlimited)
-    let _ = state.db.init_project_quotas(&id);
+    let _ = state.db.init_project_quotas(&id).await;
 
     let _ = state
         .db
-        .insert_event("project", &id, "created", Some(&req.name));
+        .insert_event("project", &id, "created", Some(&req.name))
+        .await;
     tracing::info!("Project created: {} (by {})", req.name, claims.username);
 
     Ok((StatusCode::CREATED, Json(project)))
@@ -171,11 +176,12 @@ async fn get_project(
     Extension(claims): Extension<Claims>,
 ) -> Result<Json<crate::db::projects::ProjectSummary>, ApiError> {
     // Must be a member or admin
-    require_project_role(&state.db, &claims, &id, "viewer")?;
+    require_project_role(&state.db, &claims, &id, "viewer").await?;
 
     let summary = state
         .db
         .get_project_summary(&id)
+        .await
         .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Project '{}' not found", id)))?;
     Ok(Json(summary))
 }
@@ -191,7 +197,7 @@ async fn update_project(
     Json(req): Json<UpdateProject>,
 ) -> Result<Json<crate::db::projects::Project>, ApiError> {
     // Must be project admin/owner or global admin
-    require_project_role(&state.db, &claims, &id, "admin")?;
+    require_project_role(&state.db, &claims, &id, "admin").await?;
 
     // Validate name if provided
     if let Some(ref name) = req.name {
@@ -202,7 +208,7 @@ async fn update_project(
             ));
         }
         // Check for duplicate name (but allow keeping the same name)
-        if let Ok(Some(existing)) = state.db.get_project_by_name(name) {
+        if let Ok(Some(existing)) = state.db.get_project_by_name(name).await {
             if existing.id != id {
                 return Err(err(
                     StatusCode::CONFLICT,
@@ -223,6 +229,7 @@ async fn update_project(
     let project = state
         .db
         .update_project(&id, &req)
+        .await
         .map_err(|e| {
             err(
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -230,7 +237,7 @@ async fn update_project(
             )
         })?;
 
-    let _ = state.db.insert_event("project", &id, "updated", None);
+    let _ = state.db.insert_event("project", &id, "updated", None).await;
     Ok(Json(project))
 }
 
@@ -257,6 +264,7 @@ async fn delete_project(
     let vm_count = state
         .db
         .count_project_vms(&id)
+        .await
         .unwrap_or(0);
     if vm_count > 0 {
         return Err(err(
@@ -271,13 +279,14 @@ async fn delete_project(
     let deleted = state
         .db
         .delete_project(&id)
+        .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
 
     if !deleted {
         return Err(err(StatusCode::NOT_FOUND, &format!("Project '{}' not found", id)));
     }
 
-    let _ = state.db.insert_event("project", &id, "deleted", None);
+    let _ = state.db.insert_event("project", &id, "deleted", None).await;
     tracing::info!("Project deleted: {} (by {})", id, claims.username);
 
     Ok(StatusCode::NO_CONTENT)
@@ -292,11 +301,12 @@ async fn list_members(
     Path(id): Path<String>,
     Extension(claims): Extension<Claims>,
 ) -> Result<Json<Vec<crate::db::projects::ProjectMember>>, ApiError> {
-    require_project_role(&state.db, &claims, &id, "viewer")?;
+    require_project_role(&state.db, &claims, &id, "viewer").await?;
 
     let members = state
         .db
         .list_project_members(&id)
+        .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
     Ok(Json(members))
 }
@@ -312,7 +322,7 @@ async fn add_member(
     Json(req): Json<AddMember>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), ApiError> {
     // Must be project admin/owner or global admin
-    require_project_role(&state.db, &claims, &id, "admin")?;
+    require_project_role(&state.db, &claims, &id, "admin").await?;
 
     // Validate role
     if !VALID_PROJECT_ROLES.contains(&req.role.as_str()) {
@@ -327,6 +337,7 @@ async fn add_member(
         let caller_role = state
             .db
             .get_project_member_role(&id, &claims.sub)
+            .await
             .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB error"))?;
         if caller_role.as_deref() != Some("owner") {
             return Err(err(
@@ -340,17 +351,20 @@ async fn add_member(
     state
         .db
         .get_user(&req.user_id)
+        .await
         .map_err(|_| err(StatusCode::NOT_FOUND, &format!("User '{}' not found", req.user_id)))?;
 
     // Verify project exists
     state
         .db
         .get_project(&id)
+        .await
         .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Project '{}' not found", id)))?;
 
     state
         .db
         .add_project_member(&id, &req.user_id, &req.role)
+        .await
         .map_err(|e| {
             err(
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -363,7 +377,7 @@ async fn add_member(
         &id,
         "member_added",
         Some(&format!("{}:{}", req.user_id, req.role)),
-    );
+    ).await;
 
     Ok((
         StatusCode::CREATED,
@@ -386,15 +400,16 @@ async fn remove_member(
     Extension(claims): Extension<Claims>,
 ) -> Result<StatusCode, ApiError> {
     // Must be project admin/owner or global admin
-    require_project_role(&state.db, &claims, &id, "admin")?;
+    require_project_role(&state.db, &claims, &id, "admin").await?;
 
     // Prevent removing the last owner
-    if let Ok(Some(role)) = state.db.get_project_member_role(&id, &uid) {
+    if let Ok(Some(role)) = state.db.get_project_member_role(&id, &uid).await {
         if role == "owner" {
             // Count remaining owners
             let members = state
                 .db
                 .list_project_members(&id)
+                .await
                 .unwrap_or_default();
             let owner_count = members.iter().filter(|m| m.role == "owner").count();
             if owner_count <= 1 {
@@ -409,6 +424,7 @@ async fn remove_member(
     let removed = state
         .db
         .remove_project_member(&id, &uid)
+        .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
 
     if !removed {
@@ -420,7 +436,8 @@ async fn remove_member(
 
     let _ = state
         .db
-        .insert_event("project_member", &id, "member_removed", Some(&uid));
+        .insert_event("project_member", &id, "member_removed", Some(&uid))
+        .await;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -435,11 +452,12 @@ async fn get_quotas(
     Extension(claims): Extension<Claims>,
 ) -> Result<Json<crate::db::quotas::ProjectQuotas>, ApiError> {
     // Any project member can view quotas
-    require_project_role(&state.db, &claims, &id, "viewer")?;
+    require_project_role(&state.db, &claims, &id, "viewer").await?;
 
     let quotas = state
         .db
         .get_project_quotas(&id)
+        .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
     Ok(Json(quotas))
 }
@@ -461,6 +479,7 @@ async fn set_quotas(
     state
         .db
         .get_project(&id)
+        .await
         .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Project '{}' not found", id)))?;
 
     // Validate limits (must be >= -1)
@@ -485,6 +504,7 @@ async fn set_quotas(
     let quotas = state
         .db
         .set_project_quotas(&id, &req)
+        .await
         .map_err(|e| {
             err(
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -492,7 +512,7 @@ async fn set_quotas(
             )
         })?;
 
-    let _ = state.db.insert_event("quota", &id, "quotas_updated", None);
+    let _ = state.db.insert_event("quota", &id, "quotas_updated", None).await;
     tracing::info!("Quotas updated for project {} (by {})", id, claims.username);
 
     Ok(Json(quotas))
@@ -513,11 +533,13 @@ async fn recalculate_quotas(
     state
         .db
         .get_project(&id)
+        .await
         .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Project '{}' not found", id)))?;
 
     state
         .db
         .recalculate_quota_usage(&id)
+        .await
         .map_err(|e| {
             err(
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -528,11 +550,13 @@ async fn recalculate_quotas(
     let quotas = state
         .db
         .get_project_quotas(&id)
+        .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
 
     let _ = state
         .db
-        .insert_event("quota", &id, "quotas_recalculated", None);
+        .insert_event("quota", &id, "quotas_recalculated", None)
+        .await;
     tracing::info!(
         "Quotas recalculated for project {} (by {})",
         id,

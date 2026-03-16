@@ -24,6 +24,8 @@ pub struct Config {
     pub logging: LoggingConfig,
     #[serde(default)]
     pub rate_limit: RateLimitConfig,
+    #[serde(default)]
+    pub vault: VaultConfig,
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -48,8 +50,17 @@ pub struct TlsConfig {
 
 #[derive(Debug, Deserialize, Clone)]
 pub struct DatabaseConfig {
-    #[serde(default = "default_db_path")]
-    pub path: PathBuf,
+    #[serde(default = "default_db_host")]
+    pub host: String,
+    #[serde(default = "default_db_port")]
+    pub port: u16,
+    #[serde(default = "default_db_name")]
+    pub dbname: String,
+    #[serde(default = "default_db_user")]
+    pub user: String,
+    pub password: Option<String>,
+    #[serde(default = "default_db_pool_size")]
+    pub pool_size: usize,
 }
 
 #[derive(Debug, Deserialize, Clone, Default)]
@@ -99,6 +110,15 @@ impl Default for RateLimitConfig {
             burst: default_burst(),
         }
     }
+}
+
+#[derive(Debug, Deserialize, Clone, Default)]
+pub struct VaultConfig {
+    /// Master passphrase for the secrets vault.
+    /// The AES-256 encryption key is derived from this via Argon2id.
+    /// If not set, checks QUANTACENTER_VAULT_KEY environment variable.
+    /// If neither is set, the vault starts sealed (no encrypt/decrypt).
+    pub master_passphrase: Option<String>,
 }
 
 fn default_rate_limit_enabled() -> bool {
@@ -162,12 +182,35 @@ fn default_cert_dir() -> PathBuf {
 
 fn default_database() -> DatabaseConfig {
     DatabaseConfig {
-        path: default_db_path(),
+        host: default_db_host(),
+        port: default_db_port(),
+        dbname: default_db_name(),
+        user: default_db_user(),
+        password: None,
+        pool_size: default_db_pool_size(),
     }
 }
 
-fn default_db_path() -> PathBuf {
-    PathBuf::from("quantacenter.db")
+fn default_db_host() -> String {
+    "localhost".to_string()
+}
+
+fn default_db_port() -> u16 {
+    5432
+}
+
+fn default_db_name() -> String {
+    "quantacenter".to_string()
+}
+
+fn default_db_user() -> String {
+    std::env::var("USER")
+        .or_else(|_| std::env::var("USERNAME"))
+        .unwrap_or_else(|_| "quantacenter".to_string())
+}
+
+fn default_db_pool_size() -> usize {
+    16
 }
 
 fn default_token_expiry() -> u64 {
@@ -210,6 +253,7 @@ impl Config {
             poller: default_poller(),
             logging: LoggingConfig::default(),
             rate_limit: RateLimitConfig::default(),
+            vault: VaultConfig::default(),
         }
     }
 }

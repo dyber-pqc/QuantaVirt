@@ -29,147 +29,138 @@ pub struct CreateVm {
     pub memory_mb: i64,
     #[serde(default)]
     pub pqc_enabled: bool,
-    /// If specified, place on this host; otherwise scheduler picks.
     pub host_id: Option<String>,
 }
 
+fn map_vm(row: &tokio_postgres::Row) -> Vm {
+    Vm {
+        id: row.get(0),
+        name: row.get(1),
+        host_id: row.get(2),
+        state: row.get(3),
+        vcpus: row.get(4),
+        memory_mb: row.get(5),
+        pqc_enabled: row.get(6),
+        created_at: row.get(7),
+        started_at: row.get(8),
+    }
+}
+
+const VM_COLS: &str = "id, name, host_id, state, vcpus, memory_mb, \
+    pqc_enabled, created_at, started_at";
+
 impl Database {
-    pub fn insert_vm(&self, id: &str, host_id: &str, req: &CreateVm) -> Result<Vm> {
-        {
-            let conn = self.conn();
-            conn.execute(
+    pub async fn insert_vm(&self, id: &str, host_id: &str, req: &CreateVm) -> Result<Vm> {
+        let client = self.pool.get().await?;
+        client
+            .execute(
                 "INSERT INTO vms (id, name, host_id, vcpus, memory_mb, pqc_enabled) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                rusqlite::params![
-                    id,
-                    req.name,
-                    host_id,
-                    req.vcpus,
-                    req.memory_mb,
-                    req.pqc_enabled as i64
+                 VALUES ($1, $2, $3, $4, $5, $6)",
+                &[
+                    &id,
+                    &req.name.as_str(),
+                    &host_id,
+                    &req.vcpus,
+                    &req.memory_mb,
+                    &req.pqc_enabled,
                 ],
-            )?;
-        } // drop lock before calling get_vm
-        self.get_vm(id)
+            )
+            .await?;
+        self.get_vm(id).await
     }
 
-    pub fn get_vm(&self, id: &str) -> Result<Vm> {
-        let conn = self.conn();
-        let vm = conn.query_row(
-            "SELECT id, name, host_id, state, vcpus, memory_mb, \
-             pqc_enabled, created_at, started_at FROM vms WHERE id = ?1",
-            [id],
-            |row| {
-                Ok(Vm {
-                    id: row.get(0)?,
-                    name: row.get(1)?,
-                    host_id: row.get(2)?,
-                    state: row.get(3)?,
-                    vcpus: row.get(4)?,
-                    memory_mb: row.get(5)?,
-                    pqc_enabled: row.get::<_, i64>(6)? != 0,
-                    created_at: row.get(7)?,
-                    started_at: row.get(8)?,
-                })
-            },
-        )?;
-        Ok(vm)
+    pub async fn get_vm(&self, id: &str) -> Result<Vm> {
+        let client = self.pool.get().await?;
+        let row = client
+            .query_one(
+                &format!("SELECT {} FROM vms WHERE id = $1", VM_COLS),
+                &[&id],
+            )
+            .await?;
+        Ok(map_vm(&row))
     }
 
-    pub fn list_vms(&self) -> Result<Vec<Vm>> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare(
-            "SELECT id, name, host_id, state, vcpus, memory_mb, \
-             pqc_enabled, created_at, started_at FROM vms ORDER BY name",
-        )?;
-        let vms = stmt
-            .query_map([], |row| {
-                Ok(Vm {
-                    id: row.get(0)?,
-                    name: row.get(1)?,
-                    host_id: row.get(2)?,
-                    state: row.get(3)?,
-                    vcpus: row.get(4)?,
-                    memory_mb: row.get(5)?,
-                    pqc_enabled: row.get::<_, i64>(6)? != 0,
-                    created_at: row.get(7)?,
-                    started_at: row.get(8)?,
-                })
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(vms)
+    pub async fn list_vms(&self) -> Result<Vec<Vm>> {
+        let client = self.pool.get().await?;
+        let rows = client
+            .query(
+                &format!("SELECT {} FROM vms ORDER BY name", VM_COLS),
+                &[],
+            )
+            .await?;
+        Ok(rows.iter().map(map_vm).collect())
     }
 
-    pub fn list_vms_on_host(&self, host_id: &str) -> Result<Vec<Vm>> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare(
-            "SELECT id, name, host_id, state, vcpus, memory_mb, \
-             pqc_enabled, created_at, started_at FROM vms WHERE host_id = ?1 ORDER BY name",
-        )?;
-        let vms = stmt
-            .query_map([host_id], |row| {
-                Ok(Vm {
-                    id: row.get(0)?,
-                    name: row.get(1)?,
-                    host_id: row.get(2)?,
-                    state: row.get(3)?,
-                    vcpus: row.get(4)?,
-                    memory_mb: row.get(5)?,
-                    pqc_enabled: row.get::<_, i64>(6)? != 0,
-                    created_at: row.get(7)?,
-                    started_at: row.get(8)?,
-                })
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(vms)
+    pub async fn list_vms_on_host(&self, host_id: &str) -> Result<Vec<Vm>> {
+        let client = self.pool.get().await?;
+        let rows = client
+            .query(
+                &format!(
+                    "SELECT {} FROM vms WHERE host_id = $1 ORDER BY name",
+                    VM_COLS
+                ),
+                &[&host_id],
+            )
+            .await?;
+        Ok(rows.iter().map(map_vm).collect())
     }
 
-    pub fn update_vm_state(&self, id: &str, state: &str) -> Result<()> {
-        let conn = self.conn();
+    pub async fn update_vm_state(&self, id: &str, state: &str) -> Result<()> {
+        let client = self.pool.get().await?;
         if state == "running" {
             let now = chrono::Utc::now().to_rfc3339();
-            conn.execute(
-                "UPDATE vms SET state = ?1, started_at = ?2 WHERE id = ?3",
-                rusqlite::params![state, now, id],
-            )?;
+            client
+                .execute(
+                    "UPDATE vms SET state = $1, started_at = $2 WHERE id = $3",
+                    &[&state, &now.as_str(), &id],
+                )
+                .await?;
         } else {
-            conn.execute(
-                "UPDATE vms SET state = ?1 WHERE id = ?2",
-                rusqlite::params![state, id],
-            )?;
+            client
+                .execute(
+                    "UPDATE vms SET state = $1 WHERE id = $2",
+                    &[&state, &id],
+                )
+                .await?;
         }
         Ok(())
     }
 
-    pub fn update_vm_host(&self, id: &str, host_id: &str) -> Result<()> {
-        let conn = self.conn();
-        conn.execute(
-            "UPDATE vms SET host_id = ?1 WHERE id = ?2",
-            rusqlite::params![host_id, id],
-        )?;
+    pub async fn update_vm_host(&self, id: &str, host_id: &str) -> Result<()> {
+        let client = self.pool.get().await?;
+        client
+            .execute(
+                "UPDATE vms SET host_id = $1 WHERE id = $2",
+                &[&host_id, &id],
+            )
+            .await?;
         Ok(())
     }
 
-    pub fn delete_vm(&self, id: &str) -> Result<bool> {
-        let conn = self.conn();
-        let rows = conn.execute("DELETE FROM vms WHERE id = ?1", [id])?;
+    pub async fn delete_vm(&self, id: &str) -> Result<bool> {
+        let client = self.pool.get().await?;
+        let rows = client
+            .execute("DELETE FROM vms WHERE id = $1", &[&id])
+            .await?;
         Ok(rows > 0)
     }
 
-    pub fn count_vms(&self) -> Result<i64> {
-        let conn = self.conn();
-        let count: i64 =
-            conn.query_row("SELECT COUNT(*) FROM vms", [], |row| row.get(0))?;
-        Ok(count)
+    pub async fn count_vms(&self) -> Result<i64> {
+        let client = self.pool.get().await?;
+        let row = client
+            .query_one("SELECT COUNT(*) FROM vms", &[])
+            .await?;
+        Ok(row.get(0))
     }
 
-    pub fn count_vms_by_state(&self, state: &str) -> Result<i64> {
-        let conn = self.conn();
-        let count: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM vms WHERE state = ?1",
-            [state],
-            |row| row.get(0),
-        )?;
-        Ok(count)
+    pub async fn count_vms_by_state(&self, state: &str) -> Result<i64> {
+        let client = self.pool.get().await?;
+        let row = client
+            .query_one(
+                "SELECT COUNT(*) FROM vms WHERE state = $1",
+                &[&state],
+            )
+            .await?;
+        Ok(row.get(0))
     }
 }

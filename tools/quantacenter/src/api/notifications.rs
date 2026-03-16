@@ -58,6 +58,7 @@ async fn list_channels(
     let channels = state
         .db
         .list_channels(None, None)
+        .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
     Ok(Json(channels))
 }
@@ -97,7 +98,7 @@ async fn create_channel(
     }
 
     // Check for duplicate name
-    if let Ok(Some(_)) = state.db.get_channel_by_name(&req.name) {
+    if let Ok(Some(_)) = state.db.get_channel_by_name(&req.name).await {
         return Err(err(
             StatusCode::CONFLICT,
             &format!("Channel '{}' already exists", req.name),
@@ -108,6 +109,7 @@ async fn create_channel(
     let channel = state
         .db
         .insert_channel(&id, &req, Some(&claims.sub), None)
+        .await
         .map_err(|e| {
             err(
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -120,7 +122,7 @@ async fn create_channel(
         &id,
         "created",
         Some(&format!("name={}, type={}", req.name, req.channel_type)),
-    );
+    ).await;
     tracing::info!(
         "Notification channel created: {} ({}) by {}",
         req.name,
@@ -142,6 +144,7 @@ async fn get_channel(
     let channel = state
         .db
         .get_channel(&id)
+        .await
         .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Channel '{}' not found", id)))?;
     Ok(Json(channel))
 }
@@ -160,6 +163,7 @@ async fn update_channel(
     state
         .db
         .get_channel(&id)
+        .await
         .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Channel '{}' not found", id)))?;
 
     // Validate name if changing
@@ -171,7 +175,7 @@ async fn update_channel(
             ));
         }
         // Check for duplicate name (allow keeping same name)
-        if let Ok(Some(existing)) = state.db.get_channel_by_name(name) {
+        if let Ok(Some(existing)) = state.db.get_channel_by_name(name).await {
             if existing.id != id {
                 return Err(err(
                     StatusCode::CONFLICT,
@@ -205,6 +209,7 @@ async fn update_channel(
     let channel = state
         .db
         .update_channel(&id, &req)
+        .await
         .map_err(|e| {
             err(
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -214,7 +219,8 @@ async fn update_channel(
 
     let _ = state
         .db
-        .insert_event("notification_channel", &id, "updated", None);
+        .insert_event("notification_channel", &id, "updated", None)
+        .await;
     tracing::info!(
         "Notification channel updated: {} (by {})",
         channel.name,
@@ -236,11 +242,13 @@ async fn delete_channel(
     let channel = state
         .db
         .get_channel(&id)
+        .await
         .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Channel '{}' not found", id)))?;
 
     let deleted = state
         .db
         .delete_channel(&id)
+        .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
 
     if !deleted {
@@ -255,7 +263,7 @@ async fn delete_channel(
         &id,
         "deleted",
         Some(&format!("name={}", channel.name)),
-    );
+    ).await;
     tracing::info!(
         "Notification channel deleted: {} (by {})",
         channel.name,
@@ -277,6 +285,7 @@ async fn test_channel(
     let channel = state
         .db
         .get_channel(&id)
+        .await
         .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Channel '{}' not found", id)))?;
 
     if !channel.enabled {
@@ -299,6 +308,7 @@ async fn test_channel(
     let nid = state
         .db
         .insert_notification(&id, None, &subject, &body)
+        .await
         .map_err(|e| {
             err(
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -309,7 +319,7 @@ async fn test_channel(
     // In production, this would dispatch via the actual channel (HTTP POST
     // for webhooks/Slack, SMTP for email, PagerDuty API, etc.).
     // For now, mark as sent immediately to confirm the pipeline works.
-    let _ = state.db.mark_notification_sent(nid);
+    let _ = state.db.mark_notification_sent(nid).await;
 
     tracing::info!(
         "Test notification sent on channel '{}' (by {})",
@@ -336,9 +346,10 @@ async fn query_log(
     let entries = state
         .db
         .query_notification_log(&q)
+        .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
 
-    let total = state.db.count_notification_log().unwrap_or(0);
+    let total = state.db.count_notification_log().await.unwrap_or(0);
 
     Ok(Json(serde_json::json!({
         "total": total,

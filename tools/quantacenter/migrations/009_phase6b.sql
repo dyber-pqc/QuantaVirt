@@ -18,14 +18,14 @@ CREATE TABLE IF NOT EXISTS vm_templates (
     vcpus           INTEGER NOT NULL DEFAULT 2,
     memory_mb       INTEGER NOT NULL DEFAULT 2048,
     disk_size_bytes INTEGER NOT NULL DEFAULT 10737418240,  -- 10 GB
-    pqc_enabled     INTEGER NOT NULL DEFAULT 1,
+    pqc_enabled     BOOLEAN NOT NULL DEFAULT TRUE,
     cloud_init      TEXT NOT NULL DEFAULT '',               -- cloud-init userdata (YAML)
     network_ids     TEXT NOT NULL DEFAULT '[]',             -- JSON array of network IDs
     tags            TEXT NOT NULL DEFAULT '[]',             -- JSON array of tags
     project_id      TEXT REFERENCES projects(id) ON DELETE SET NULL,
     created_by      TEXT REFERENCES users(id) ON DELETE SET NULL,
-    created_at      TEXT NOT NULL DEFAULT (datetime('now')),
-    updated_at      TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at      TEXT NOT NULL DEFAULT NOW(),
+    updated_at      TEXT NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX IF NOT EXISTS idx_vm_templates_project ON vm_templates(project_id);

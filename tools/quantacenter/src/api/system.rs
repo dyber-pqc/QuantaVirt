@@ -41,14 +41,14 @@ pub fn routes() -> Router<Arc<AppState>> {
 async fn cluster_status(
     State(state): State<Arc<AppState>>,
 ) -> Json<ClusterStatus> {
-    let hosts = state.db.list_hosts().unwrap_or_default();
+    let hosts = state.db.list_hosts().await.unwrap_or_default();
     let hosts_online = hosts.iter().filter(|h| h.state == "online").count() as i64;
     let vcpus_total: i64 = hosts.iter().map(|h| h.vcpus_total).sum();
     let vcpus_used: i64 = hosts.iter().map(|h| h.vcpus_used).sum();
     let memory_total: i64 = hosts.iter().map(|h| h.memory_mb).sum();
     let memory_used: i64 = hosts.iter().map(|h| h.memory_used).sum();
-    let vms_total = state.db.count_vms().unwrap_or(0);
-    let vms_running = state.db.count_vms_by_state("running").unwrap_or(0);
+    let vms_total = state.db.count_vms().await.unwrap_or(0);
+    let vms_running = state.db.count_vms_by_state("running").await.unwrap_or(0);
 
     Json(ClusterStatus {
         version: env!("CARGO_PKG_VERSION").to_string(),
@@ -75,6 +75,6 @@ async fn cluster_health(State(_state): State<Arc<AppState>>) -> Json<HealthStatu
 async fn cluster_events(
     State(state): State<Arc<AppState>>,
 ) -> Json<Vec<crate::db::events::Event>> {
-    let events = state.db.list_events(50).unwrap_or_default();
+    let events = state.db.list_events(50).await.unwrap_or_default();
     Json(events)
 }

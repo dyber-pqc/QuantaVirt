@@ -29,7 +29,7 @@ pub fn routes() -> Router<Arc<AppState>> {
 async fn dr_status(
     State(state): State<Arc<AppState>>,
 ) -> Json<crate::db::dr::DrStatus> {
-    let status = state.db.get_dr_status().unwrap_or(crate::db::dr::DrStatus {
+    let status = state.db.get_dr_status().await.unwrap_or(crate::db::dr::DrStatus {
         pairs_total: 0,
         pairs_active: 0,
         vms_protected: 0,
@@ -40,7 +40,7 @@ async fn dr_status(
 async fn list_pairs(
     State(state): State<Arc<AppState>>,
 ) -> Json<Vec<crate::db::dr::DrPair>> {
-    let pairs = state.db.list_dr_pairs().unwrap_or_default();
+    let pairs = state.db.list_dr_pairs().await.unwrap_or_default();
     Json(pairs)
 }
 
@@ -54,6 +54,7 @@ async fn create_pair(
     Json(req): Json<CreatePairRequest>,
 ) -> Result<(StatusCode, Json<crate::db::dr::DrPair>), (StatusCode, Json<ErrorResponse>)> {
     crate::dr::create_pair(&state.db, &req.remote_url)
+        .await
         .map(|pair| (StatusCode::CREATED, Json(pair)))
         .map_err(|e| {
             (
@@ -69,7 +70,7 @@ async fn get_pair(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<Json<crate::db::dr::DrPair>, (StatusCode, Json<ErrorResponse>)> {
-    state.db.get_dr_pair(&id).map(Json).map_err(|_| {
+    state.db.get_dr_pair(&id).await.map(Json).map_err(|_| {
         (
             StatusCode::NOT_FOUND,
             Json(ErrorResponse {
@@ -83,7 +84,7 @@ async fn delete_pair(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
-    match state.db.delete_dr_pair(&id) {
+    match state.db.delete_dr_pair(&id).await {
         Ok(true) => Ok(StatusCode::NO_CONTENT),
         Ok(false) => Err((
             StatusCode::NOT_FOUND,
@@ -114,6 +115,7 @@ async fn do_failover(
     Json(req): Json<FailoverRequest>,
 ) -> Result<Json<crate::dr::FailoverResult>, (StatusCode, Json<ErrorResponse>)> {
     crate::dr::failover(&state.db, &id, &req.mode)
+        .await
         .map(Json)
         .map_err(|e| {
             (
@@ -130,6 +132,7 @@ async fn do_failback(
     Path(id): Path<String>,
 ) -> Result<Json<crate::dr::FailoverResult>, (StatusCode, Json<ErrorResponse>)> {
     crate::dr::failback(&state.db, &id)
+        .await
         .map(Json)
         .map_err(|e| {
             (
@@ -146,6 +149,7 @@ async fn test_failover(
     Path(id): Path<String>,
 ) -> Result<Json<crate::dr::FailoverResult>, (StatusCode, Json<ErrorResponse>)> {
     crate::dr::failover(&state.db, &id, "test")
+        .await
         .map(Json)
         .map_err(|e| {
             (

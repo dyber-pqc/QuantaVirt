@@ -7,8 +7,8 @@
 
 -- Audit log — immutable record of every mutating API call
 CREATE TABLE IF NOT EXISTS audit_log (
-    id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    timestamp       TEXT NOT NULL DEFAULT (datetime('now')),
+    id              BIGSERIAL PRIMARY KEY,
+    timestamp       TEXT NOT NULL DEFAULT NOW(),
     user_id         TEXT,
     username        TEXT,
     action          TEXT NOT NULL,           -- e.g. "create", "update", "delete", "login"
@@ -29,4 +29,5 @@ CREATE INDEX IF NOT EXISTS idx_audit_resource ON audit_log(resource_type, resour
 CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_log(action);
 
 -- NOTE: ALTER TABLE events ADD COLUMN user_id/source_ip is handled in Rust
--- (db/mod.rs) because SQLite ALTER TABLE is not idempotent.
+-- (db/mod.rs) because PostgreSQL ALTER TABLE ADD COLUMN IF NOT EXISTS
+-- requires version 9.6+.

@@ -14,10 +14,10 @@ CREATE TABLE IF NOT EXISTS hosts (
     vcpus_used  INTEGER NOT NULL DEFAULT 0,
     memory_mb   INTEGER NOT NULL DEFAULT 0,
     memory_used INTEGER NOT NULL DEFAULT 0,
-    pqc_capable INTEGER NOT NULL DEFAULT 0,
+    pqc_capable BOOLEAN NOT NULL DEFAULT FALSE,
     version     TEXT,
     last_seen   TEXT,
-    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at  TEXT NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS vms (
@@ -27,8 +27,8 @@ CREATE TABLE IF NOT EXISTS vms (
     state       TEXT NOT NULL DEFAULT 'stopped',
     vcpus       INTEGER NOT NULL,
     memory_mb   INTEGER NOT NULL,
-    pqc_enabled INTEGER NOT NULL DEFAULT 0,
-    created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    pqc_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at  TEXT NOT NULL DEFAULT NOW(),
     started_at  TEXT
 );
 
@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS disks (
     format      TEXT NOT NULL DEFAULT 'qcow2',
     size_bytes  INTEGER NOT NULL,
     state       TEXT NOT NULL DEFAULT 'detached',
-    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at  TEXT NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS migrations (
@@ -55,8 +55,8 @@ CREATE TABLE IF NOT EXISTS migrations (
 );
 
 CREATE TABLE IF NOT EXISTS events (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    timestamp   TEXT NOT NULL DEFAULT (datetime('now')),
+    id          BIGSERIAL PRIMARY KEY,
+    timestamp   TEXT NOT NULL DEFAULT NOW(),
     entity_type TEXT NOT NULL,
     entity_id   TEXT NOT NULL,
     action      TEXT NOT NULL,

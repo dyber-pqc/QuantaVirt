@@ -61,6 +61,7 @@ async fn list_users(
     let users = state
         .db
         .list_users()
+        .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
     Ok(Json(users))
 }
@@ -85,7 +86,7 @@ async fn create_user(
     }
 
     // Check for duplicate username
-    if let Ok(Some(_)) = state.db.get_user_by_username(&req.username) {
+    if let Ok(Some(_)) = state.db.get_user_by_username(&req.username).await {
         return Err(err(
             StatusCode::CONFLICT,
             &format!("Username '{}' already exists", req.username),
@@ -96,11 +97,13 @@ async fn create_user(
     let user = state
         .db
         .insert_user(&id, &req)
+        .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("Failed to create user: {}", e)))?;
 
     let _ = state
         .db
-        .insert_event("user", &id, "created", Some(&req.username));
+        .insert_event("user", &id, "created", Some(&req.username))
+        .await;
     tracing::info!("User created: {} (role={})", req.username, req.role);
 
     Ok((StatusCode::CREATED, Json(user)))
@@ -123,6 +126,7 @@ async fn get_user(
     let user = state
         .db
         .get_user(&id)
+        .await
         .map_err(|_| err(StatusCode::NOT_FOUND, &format!("User '{}' not found", id)))?;
     Ok(Json(user))
 }
@@ -161,9 +165,10 @@ async fn update_user(
     let user = state
         .db
         .update_user(&id, &req)
+        .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("Failed to update: {}", e)))?;
 
-    let _ = state.db.insert_event("user", &id, "updated", None);
+    let _ = state.db.insert_event("user", &id, "updated", None).await;
 
     Ok(Json(user))
 }
@@ -187,6 +192,7 @@ async fn delete_user(
     let disabled = state
         .db
         .disable_user(&id)
+        .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
 
     if !disabled {
@@ -194,9 +200,9 @@ async fn delete_user(
     }
 
     // Invalidate all sessions for the disabled user
-    let _ = state.db.delete_sessions_for_user(&id);
+    let _ = state.db.delete_sessions_for_user(&id).await;
 
-    let _ = state.db.insert_event("user", &id, "disabled", None);
+    let _ = state.db.insert_event("user", &id, "disabled", None).await;
     tracing::info!("User disabled: {}", id);
 
     Ok(StatusCode::NO_CONTENT)
@@ -240,11 +246,13 @@ async fn change_password(
             let user = state
                 .db
                 .get_user(&id)
+                .await
                 .map_err(|_| err(StatusCode::NOT_FOUND, "User not found"))?;
 
             let (_, hash) = state
                 .db
                 .get_user_password_hash(&user.username)
+                .await
                 .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB error"))?
                 .ok_or_else(|| err(StatusCode::NOT_FOUND, "User not found"))?;
 
@@ -265,9 +273,10 @@ async fn change_password(
     state
         .db
         .change_password(&id, &req.new_password)
+        .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("Failed: {}", e)))?;
 
-    let _ = state.db.insert_event("user", &id, "password_changed", None);
+    let _ = state.db.insert_event("user", &id, "password_changed", None).await;
 
     Ok(Json(serde_json::json!({"message": "Password changed successfully"})))
 }
@@ -299,6 +308,7 @@ async fn create_api_key(
     let created = state
         .db
         .insert_api_key(&key_id, &user_id, &req.name)
+        .await
         .map_err(|e| {
             err(
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -308,7 +318,8 @@ async fn create_api_key(
 
     let _ = state
         .db
-        .insert_event("api_key", &key_id, "created", Some(&req.name));
+        .insert_event("api_key", &key_id, "created", Some(&req.name))
+        .await;
 
     Ok((StatusCode::CREATED, Json(created)))
 }
@@ -328,6 +339,7 @@ async fn list_api_keys(
     let keys = state
         .db
         .list_api_keys(&user_id)
+        .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
     Ok(Json(keys))
 }
@@ -342,6 +354,7 @@ async fn revoke_api_key(
         let key = state
             .db
             .get_api_key(&key_id)
+            .await
             .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?
             .ok_or_else(|| err(StatusCode::NOT_FOUND, "API key not found"))?;
 
@@ -356,12 +369,13 @@ async fn revoke_api_key(
     let deleted = state
         .db
         .delete_api_key(&key_id)
+        .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
 
     if !deleted {
         return Err(err(StatusCode::NOT_FOUND, "API key not found"));
     }
 
-    let _ = state.db.insert_event("api_key", &key_id, "revoked", None);
+    let _ = state.db.insert_event("api_key", &key_id, "revoked", None).await;
     Ok(StatusCode::NO_CONTENT)
 }

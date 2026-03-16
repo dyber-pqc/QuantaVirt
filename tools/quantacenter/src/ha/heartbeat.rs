@@ -14,8 +14,8 @@ use anyhow::Result;
 use chrono::{DateTime, Utc};
 
 /// Check all host heartbeats and update HA states accordingly.
-pub fn check_heartbeats(db: &Database, config: &HaConfig) -> Result<()> {
-    let hosts = db.list_hosts()?;
+pub async fn check_heartbeats(db: &Database, config: &HaConfig) -> Result<()> {
+    let hosts = db.list_hosts().await?;
     let now = Utc::now();
 
     for host in &hosts {
@@ -25,7 +25,7 @@ pub fn check_heartbeats(db: &Database, config: &HaConfig) -> Result<()> {
         }
 
         // Check HA policy — only process HA-monitored hosts
-        let ha_enabled = db.get_ha_policy_for_host(&host.id).unwrap_or(true);
+        let ha_enabled = db.get_ha_policy_for_host(&host.id).await.unwrap_or(true);
         if !ha_enabled {
             continue;
         }
@@ -52,7 +52,7 @@ pub fn check_heartbeats(db: &Database, config: &HaConfig) -> Result<()> {
                 new_state,
                 missed
             );
-            let _ = db.update_host_state(&host.id, new_state);
+            let _ = db.update_host_state(&host.id, new_state).await;
             let _ = db.insert_event(
                 "host",
                 &host.id,
@@ -61,7 +61,7 @@ pub fn check_heartbeats(db: &Database, config: &HaConfig) -> Result<()> {
                     "missed {} heartbeats, threshold={}",
                     missed, config.faulted_after_missed
                 )),
-            );
+            ).await;
             let _ = db.insert_ha_event(
                 &format!("host_{}", new_state),
                 &host.id,
@@ -69,7 +69,7 @@ pub fn check_heartbeats(db: &Database, config: &HaConfig) -> Result<()> {
                     "Host {} transitioned to {} after {} missed heartbeats",
                     host.name, new_state, missed
                 ),
-            );
+            ).await;
         }
     }
 

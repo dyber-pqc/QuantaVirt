@@ -59,6 +59,7 @@ async fn query_metrics(
     let samples = state
         .db
         .query_metrics(&params.host, &params.metric, &since, params.limit)
+        .await
         .unwrap_or_default();
     Json(samples)
 }
@@ -67,14 +68,14 @@ async fn host_metrics_summary(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Json<Vec<crate::db::metrics::MetricSample>> {
-    let summary = state.db.get_host_metrics_summary(&id).unwrap_or_default();
+    let summary = state.db.get_host_metrics_summary(&id).await.unwrap_or_default();
     Json(summary)
 }
 
 async fn list_alerts(
     State(state): State<Arc<AppState>>,
 ) -> Json<Vec<crate::db::metrics::AlertRule>> {
-    let rules = state.db.list_alert_rules().unwrap_or_default();
+    let rules = state.db.list_alert_rules().await.unwrap_or_default();
     Json(rules)
 }
 
@@ -83,7 +84,7 @@ async fn create_alert(
     Json(req): Json<crate::db::metrics::CreateAlertRule>,
 ) -> Result<(StatusCode, Json<crate::db::metrics::AlertRule>), (StatusCode, Json<ErrorResponse>)> {
     let id = uuid::Uuid::new_v4().to_string();
-    match state.db.insert_alert_rule(&id, &req) {
+    match state.db.insert_alert_rule(&id, &req).await {
         Ok(rule) => Ok((StatusCode::CREATED, Json(rule))),
         Err(e) => Err((
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -98,7 +99,7 @@ async fn get_alert(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<Json<crate::db::metrics::AlertRule>, (StatusCode, Json<ErrorResponse>)> {
-    state.db.get_alert_rule(&id).map(Json).map_err(|e| {
+    state.db.get_alert_rule(&id).await.map(Json).map_err(|e| {
         (
             StatusCode::NOT_FOUND,
             Json(ErrorResponse {
@@ -112,7 +113,7 @@ async fn delete_alert(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
-    match state.db.delete_alert_rule(&id) {
+    match state.db.delete_alert_rule(&id).await {
         Ok(true) => Ok(StatusCode::NO_CONTENT),
         Ok(false) => Err((
             StatusCode::NOT_FOUND,
@@ -132,6 +133,6 @@ async fn delete_alert(
 async fn firing_alerts(
     State(state): State<Arc<AppState>>,
 ) -> Json<Vec<crate::db::metrics::AlertEvent>> {
-    let alerts = state.db.list_firing_alerts().unwrap_or_default();
+    let alerts = state.db.list_firing_alerts().await.unwrap_or_default();
     Json(alerts)
 }

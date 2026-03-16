@@ -127,146 +127,157 @@ fn generate_api_key() -> String {
 }
 
 // ---------------------------------------------------------------------------
+// Row mappers
+// ---------------------------------------------------------------------------
+
+fn map_user(row: &tokio_postgres::Row) -> User {
+    User {
+        id: row.get(0),
+        username: row.get(1),
+        email: row.get(2),
+        role: row.get(3),
+        enabled: row.get(4),
+        last_login: row.get(5),
+        created_at: row.get(6),
+        updated_at: row.get(7),
+    }
+}
+
+fn map_api_key(row: &tokio_postgres::Row) -> ApiKey {
+    ApiKey {
+        id: row.get(0),
+        user_id: row.get(1),
+        name: row.get(2),
+        prefix: row.get(3),
+        permissions: row.get(4),
+        expires_at: row.get(5),
+        last_used: row.get(6),
+        created_at: row.get(7),
+    }
+}
+
+const USER_COLS: &str = "id, username, email, role, enabled, last_login, created_at, updated_at";
+
+const API_KEY_COLS: &str = "id, user_id, name, prefix, permissions, expires_at, last_used, created_at";
+
+// ---------------------------------------------------------------------------
 // User CRUD
 // ---------------------------------------------------------------------------
 
 impl Database {
     /// Create a new user with argon2id-hashed password.
-    pub fn insert_user(&self, id: &str, req: &CreateUser) -> Result<User> {
+    pub async fn insert_user(&self, id: &str, req: &CreateUser) -> Result<User> {
         let password_hash = hash_password(&req.password)?;
-        {
-            let conn = self.conn();
-            conn.execute(
+        let client = self.pool.get().await?;
+        client
+            .execute(
                 "INSERT INTO users (id, username, email, password_hash, role) \
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                rusqlite::params![id, req.username, req.email, password_hash, req.role],
+                 VALUES ($1, $2, $3, $4, $5)",
+                &[
+                    &id,
+                    &req.username.as_str(),
+                    &req.email as &(dyn tokio_postgres::types::ToSql + Sync),
+                    &password_hash.as_str(),
+                    &req.role.as_str(),
+                ],
             )
+            .await
             .with_context(|| format!("Failed to insert user '{}'", req.username))?;
-        } // drop lock before get
-        self.get_user(id)
+        drop(client);
+        self.get_user(id).await
     }
 
     /// Get a user by ID (no password_hash exposed).
-    pub fn get_user(&self, id: &str) -> Result<User> {
-        let conn = self.conn();
-        let user = conn.query_row(
-            "SELECT id, username, email, role, enabled, last_login, created_at, updated_at \
-             FROM users WHERE id = ?1",
-            [id],
-            |row| {
-                Ok(User {
-                    id: row.get(0)?,
-                    username: row.get(1)?,
-                    email: row.get(2)?,
-                    role: row.get(3)?,
-                    enabled: row.get::<_, i64>(4)? != 0,
-                    last_login: row.get(5)?,
-                    created_at: row.get(6)?,
-                    updated_at: row.get(7)?,
-                })
-            },
-        )?;
-        Ok(user)
+    pub async fn get_user(&self, id: &str) -> Result<User> {
+        let client = self.pool.get().await?;
+        let row = client
+            .query_one(
+                &format!("SELECT {} FROM users WHERE id = $1", USER_COLS),
+                &[&id],
+            )
+            .await?;
+        Ok(map_user(&row))
     }
 
     /// Get a user by username — used for login.
-    pub fn get_user_by_username(&self, username: &str) -> Result<Option<User>> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare(
-            "SELECT id, username, email, role, enabled, last_login, created_at, updated_at \
-             FROM users WHERE username = ?1",
-        )?;
-        let user = stmt
-            .query_row([username], |row| {
-                Ok(User {
-                    id: row.get(0)?,
-                    username: row.get(1)?,
-                    email: row.get(2)?,
-                    role: row.get(3)?,
-                    enabled: row.get::<_, i64>(4)? != 0,
-                    last_login: row.get(5)?,
-                    created_at: row.get(6)?,
-                    updated_at: row.get(7)?,
-                })
-            })
-            .ok();
-        Ok(user)
+    pub async fn get_user_by_username(&self, username: &str) -> Result<Option<User>> {
+        let client = self.pool.get().await?;
+        let row = client
+            .query_opt(
+                &format!("SELECT {} FROM users WHERE username = $1", USER_COLS),
+                &[&username],
+            )
+            .await?;
+        Ok(row.as_ref().map(map_user))
     }
 
     /// Get the password hash for a user (internal use only — login flow).
-    pub fn get_user_password_hash(&self, username: &str) -> Result<Option<(String, String)>> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare(
-            "SELECT id, password_hash FROM users WHERE username = ?1 AND enabled = 1",
-        )?;
-        let result = stmt
-            .query_row([username], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })
-            .ok();
-        Ok(result)
+    pub async fn get_user_password_hash(&self, username: &str) -> Result<Option<(String, String)>> {
+        let client = self.pool.get().await?;
+        let row = client
+            .query_opt(
+                "SELECT id, password_hash FROM users WHERE username = $1 AND enabled = true",
+                &[&username],
+            )
+            .await?;
+        Ok(row.map(|r| (r.get::<usize, String>(0), r.get::<usize, String>(1))))
     }
 
     /// List all users (admin).
-    pub fn list_users(&self) -> Result<Vec<User>> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare(
-            "SELECT id, username, email, role, enabled, last_login, created_at, updated_at \
-             FROM users ORDER BY username",
-        )?;
-        let users = stmt
-            .query_map([], |row| {
-                Ok(User {
-                    id: row.get(0)?,
-                    username: row.get(1)?,
-                    email: row.get(2)?,
-                    role: row.get(3)?,
-                    enabled: row.get::<_, i64>(4)? != 0,
-                    last_login: row.get(5)?,
-                    created_at: row.get(6)?,
-                    updated_at: row.get(7)?,
-                })
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(users)
+    pub async fn list_users(&self) -> Result<Vec<User>> {
+        let client = self.pool.get().await?;
+        let rows = client
+            .query(
+                &format!("SELECT {} FROM users ORDER BY username", USER_COLS),
+                &[],
+            )
+            .await?;
+        Ok(rows.iter().map(map_user).collect())
     }
 
     /// Update user fields (admin or self).
-    pub fn update_user(&self, id: &str, req: &UpdateUser) -> Result<User> {
-        {
-            let conn = self.conn();
-            let now = chrono::Utc::now().to_rfc3339();
-            if let Some(ref email) = req.email {
-                conn.execute(
-                    "UPDATE users SET email = ?1, updated_at = ?2 WHERE id = ?3",
-                    rusqlite::params![email, now, id],
-                )?;
-            }
-            if let Some(ref role) = req.role {
-                conn.execute(
-                    "UPDATE users SET role = ?1, updated_at = ?2 WHERE id = ?3",
-                    rusqlite::params![role, now, id],
-                )?;
-            }
-            if let Some(enabled) = req.enabled {
-                conn.execute(
-                    "UPDATE users SET enabled = ?1, updated_at = ?2 WHERE id = ?3",
-                    rusqlite::params![enabled as i64, now, id],
-                )?;
-            }
+    pub async fn update_user(&self, id: &str, req: &UpdateUser) -> Result<User> {
+        let client = self.pool.get().await?;
+        let now = chrono::Utc::now().to_rfc3339();
+        if let Some(ref email) = req.email {
+            client
+                .execute(
+                    "UPDATE users SET email = $1, updated_at = $2 WHERE id = $3",
+                    &[&email.as_str(), &now.as_str(), &id],
+                )
+                .await?;
         }
-        self.get_user(id)
+        if let Some(ref role) = req.role {
+            client
+                .execute(
+                    "UPDATE users SET role = $1, updated_at = $2 WHERE id = $3",
+                    &[&role.as_str(), &now.as_str(), &id],
+                )
+                .await?;
+        }
+        if let Some(enabled) = req.enabled {
+            client
+                .execute(
+                    "UPDATE users SET enabled = $1, updated_at = $2 WHERE id = $3",
+                    &[&enabled, &now.as_str(), &id],
+                )
+                .await?;
+        }
+        drop(client);
+        self.get_user(id).await
     }
 
     /// Change a user's password.
-    pub fn change_password(&self, id: &str, new_password: &str) -> Result<()> {
+    pub async fn change_password(&self, id: &str, new_password: &str) -> Result<()> {
         let password_hash = hash_password(new_password)?;
-        let conn = self.conn();
+        let client = self.pool.get().await?;
         let now = chrono::Utc::now().to_rfc3339();
-        let rows = conn.execute(
-            "UPDATE users SET password_hash = ?1, updated_at = ?2 WHERE id = ?3",
-            rusqlite::params![password_hash, now, id],
-        )?;
+        let rows = client
+            .execute(
+                "UPDATE users SET password_hash = $1, updated_at = $2 WHERE id = $3",
+                &[&password_hash.as_str(), &now.as_str(), &id],
+            )
+            .await?;
         if rows == 0 {
             bail!("User '{}' not found", id);
         }
@@ -274,40 +285,47 @@ impl Database {
     }
 
     /// Soft-delete: disable a user account.
-    pub fn disable_user(&self, id: &str) -> Result<bool> {
-        let conn = self.conn();
+    pub async fn disable_user(&self, id: &str) -> Result<bool> {
+        let client = self.pool.get().await?;
         let now = chrono::Utc::now().to_rfc3339();
-        let rows = conn.execute(
-            "UPDATE users SET enabled = 0, updated_at = ?1 WHERE id = ?2",
-            rusqlite::params![now, id],
-        )?;
+        let rows = client
+            .execute(
+                "UPDATE users SET enabled = false, updated_at = $1 WHERE id = $2",
+                &[&now.as_str(), &id],
+            )
+            .await?;
         Ok(rows > 0)
     }
 
     /// Hard-delete a user (cascades to api_keys and sessions via FK).
-    pub fn delete_user(&self, id: &str) -> Result<bool> {
-        let conn = self.conn();
-        let rows = conn.execute("DELETE FROM users WHERE id = ?1", [id])?;
+    pub async fn delete_user(&self, id: &str) -> Result<bool> {
+        let client = self.pool.get().await?;
+        let rows = client
+            .execute("DELETE FROM users WHERE id = $1", &[&id])
+            .await?;
         Ok(rows > 0)
     }
 
     /// Update last_login timestamp.
-    pub fn touch_user_login(&self, id: &str) -> Result<()> {
-        let conn = self.conn();
+    pub async fn touch_user_login(&self, id: &str) -> Result<()> {
+        let client = self.pool.get().await?;
         let now = chrono::Utc::now().to_rfc3339();
-        conn.execute(
-            "UPDATE users SET last_login = ?1 WHERE id = ?2",
-            rusqlite::params![now, id],
-        )?;
+        client
+            .execute(
+                "UPDATE users SET last_login = $1 WHERE id = $2",
+                &[&now.as_str(), &id],
+            )
+            .await?;
         Ok(())
     }
 
     /// Count users (for bootstrap check).
-    pub fn count_users(&self) -> Result<i64> {
-        let conn = self.conn();
-        let count: i64 =
-            conn.query_row("SELECT COUNT(*) FROM users", [], |row| row.get(0))?;
-        Ok(count)
+    pub async fn count_users(&self) -> Result<i64> {
+        let client = self.pool.get().await?;
+        let row = client
+            .query_one("SELECT COUNT(*) FROM users", &[])
+            .await?;
+        Ok(row.get(0))
     }
 
     // -----------------------------------------------------------------------
@@ -315,23 +333,27 @@ impl Database {
     // -----------------------------------------------------------------------
 
     /// Create an API key — returns the raw key only once.
-    pub fn insert_api_key(&self, id: &str, user_id: &str, name: &str) -> Result<ApiKeyCreated> {
+    pub async fn insert_api_key(&self, id: &str, user_id: &str, name: &str) -> Result<ApiKeyCreated> {
         let raw_key = generate_api_key();
         let key_hash = sha256_hex(&raw_key);
         let prefix = &raw_key[..12]; // "qvk_" + 8 hex chars
 
-        let conn = self.conn();
-        conn.execute(
-            "INSERT INTO api_keys (id, user_id, name, key_hash, prefix) \
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            rusqlite::params![id, user_id, name, key_hash, prefix],
-        )?;
+        let client = self.pool.get().await?;
+        client
+            .execute(
+                "INSERT INTO api_keys (id, user_id, name, key_hash, prefix) \
+                 VALUES ($1, $2, $3, $4, $5)",
+                &[&id, &user_id, &name, &key_hash.as_str(), &prefix],
+            )
+            .await?;
 
-        let created_at: String = conn.query_row(
-            "SELECT created_at FROM api_keys WHERE id = ?1",
-            [id],
-            |row| row.get(0),
-        )?;
+        let row = client
+            .query_one(
+                "SELECT created_at FROM api_keys WHERE id = $1",
+                &[&id],
+            )
+            .await?;
+        let created_at: String = row.get(0);
 
         Ok(ApiKeyCreated {
             id: id.to_string(),
@@ -343,92 +365,77 @@ impl Database {
     }
 
     /// List API keys for a user (never exposes key_hash).
-    pub fn list_api_keys(&self, user_id: &str) -> Result<Vec<ApiKey>> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare(
-            "SELECT id, user_id, name, prefix, permissions, expires_at, last_used, created_at \
-             FROM api_keys WHERE user_id = ?1 ORDER BY created_at DESC",
-        )?;
-        let keys = stmt
-            .query_map([user_id], |row| {
-                Ok(ApiKey {
-                    id: row.get(0)?,
-                    user_id: row.get(1)?,
-                    name: row.get(2)?,
-                    prefix: row.get(3)?,
-                    permissions: row.get(4)?,
-                    expires_at: row.get(5)?,
-                    last_used: row.get(6)?,
-                    created_at: row.get(7)?,
-                })
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(keys)
+    pub async fn list_api_keys(&self, user_id: &str) -> Result<Vec<ApiKey>> {
+        let client = self.pool.get().await?;
+        let rows = client
+            .query(
+                &format!(
+                    "SELECT {} FROM api_keys WHERE user_id = $1 ORDER BY created_at DESC",
+                    API_KEY_COLS
+                ),
+                &[&user_id],
+            )
+            .await?;
+        Ok(rows.iter().map(map_api_key).collect())
     }
 
-    /// Validate an API key — returns (user_id, permissions) if valid.
-    pub fn validate_api_key(&self, raw_key: &str) -> Result<Option<(String, String, String)>> {
+    /// Validate an API key — returns (user_id, permissions, role) if valid.
+    pub async fn validate_api_key(&self, raw_key: &str) -> Result<Option<(String, String, String)>> {
         let key_hash = sha256_hex(raw_key);
-        let conn = self.conn();
-        let mut stmt = conn.prepare(
-            "SELECT ak.user_id, ak.permissions, u.role \
-             FROM api_keys ak \
-             JOIN users u ON u.id = ak.user_id \
-             WHERE ak.key_hash = ?1 AND u.enabled = 1 \
-               AND (ak.expires_at IS NULL OR ak.expires_at > datetime('now'))",
-        )?;
-        let result = stmt
-            .query_row([key_hash.as_str()], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                ))
-            })
-            .ok();
+        let client = self.pool.get().await?;
+        let row = client
+            .query_opt(
+                "SELECT ak.user_id, ak.permissions, u.role \
+                 FROM api_keys ak \
+                 JOIN users u ON u.id = ak.user_id \
+                 WHERE ak.key_hash = $1 AND u.enabled = true \
+                   AND (ak.expires_at IS NULL OR ak.expires_at > NOW())",
+                &[&key_hash.as_str()],
+            )
+            .await?;
+
+        let result = row.map(|r| {
+            (
+                r.get::<usize, String>(0),
+                r.get::<usize, String>(1),
+                r.get::<usize, String>(2),
+            )
+        });
 
         // Touch last_used
         if result.is_some() {
             let now = chrono::Utc::now().to_rfc3339();
             let hash = sha256_hex(raw_key);
-            let _ = conn.execute(
-                "UPDATE api_keys SET last_used = ?1 WHERE key_hash = ?2",
-                rusqlite::params![now, hash],
-            );
+            let _ = client
+                .execute(
+                    "UPDATE api_keys SET last_used = $1 WHERE key_hash = $2",
+                    &[&now.as_str(), &hash.as_str()],
+                )
+                .await;
         }
 
         Ok(result)
     }
 
     /// Delete (revoke) an API key.
-    pub fn delete_api_key(&self, key_id: &str) -> Result<bool> {
-        let conn = self.conn();
-        let rows = conn.execute("DELETE FROM api_keys WHERE id = ?1", [key_id])?;
+    pub async fn delete_api_key(&self, key_id: &str) -> Result<bool> {
+        let client = self.pool.get().await?;
+        let rows = client
+            .execute("DELETE FROM api_keys WHERE id = $1", &[&key_id])
+            .await?;
         Ok(rows > 0)
     }
 
     /// Get an API key by ID (for ownership check before delete).
-    pub fn get_api_key(&self, key_id: &str) -> Result<Option<ApiKey>> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare(
-            "SELECT id, user_id, name, prefix, permissions, expires_at, last_used, created_at \
-             FROM api_keys WHERE id = ?1",
-        )?;
-        let key = stmt
-            .query_row([key_id], |row| {
-                Ok(ApiKey {
-                    id: row.get(0)?,
-                    user_id: row.get(1)?,
-                    name: row.get(2)?,
-                    prefix: row.get(3)?,
-                    permissions: row.get(4)?,
-                    expires_at: row.get(5)?,
-                    last_used: row.get(6)?,
-                    created_at: row.get(7)?,
-                })
-            })
-            .ok();
-        Ok(key)
+    pub async fn get_api_key(&self, key_id: &str) -> Result<Option<ApiKey>> {
+        let client = self.pool.get().await?;
+        let row = client
+            .query_opt(
+                &format!("SELECT {} FROM api_keys WHERE id = $1", API_KEY_COLS),
+                &[&key_id],
+            )
+            .await?;
+        Ok(row.as_ref().map(map_api_key))
     }
 
     // -----------------------------------------------------------------------
@@ -436,7 +443,7 @@ impl Database {
     // -----------------------------------------------------------------------
 
     /// Create a session entry for a JWT (enables explicit logout/revocation).
-    pub fn insert_session(
+    pub async fn insert_session(
         &self,
         id: &str,
         user_id: &str,
@@ -445,61 +452,78 @@ impl Database {
         user_agent: Option<&str>,
         expires_at: &str,
     ) -> Result<()> {
-        let conn = self.conn();
-        conn.execute(
-            "INSERT INTO sessions (id, user_id, token_hash, ip_address, user_agent, expires_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            rusqlite::params![id, user_id, token_hash, ip_address, user_agent, expires_at],
-        )?;
+        let client = self.pool.get().await?;
+        client
+            .execute(
+                "INSERT INTO sessions (id, user_id, token_hash, ip_address, user_agent, expires_at) \
+                 VALUES ($1, $2, $3, $4, $5, $6)",
+                &[
+                    &id,
+                    &user_id,
+                    &token_hash,
+                    &ip_address as &(dyn tokio_postgres::types::ToSql + Sync),
+                    &user_agent as &(dyn tokio_postgres::types::ToSql + Sync),
+                    &expires_at,
+                ],
+            )
+            .await?;
         Ok(())
     }
 
     /// Check if a session (by token hash) is still valid.
-    pub fn is_session_valid(&self, token_hash: &str) -> Result<bool> {
-        let conn = self.conn();
-        let count: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM sessions \
-             WHERE token_hash = ?1 AND expires_at > datetime('now')",
-            [token_hash],
-            |row| row.get(0),
-        )?;
+    pub async fn is_session_valid(&self, token_hash: &str) -> Result<bool> {
+        let client = self.pool.get().await?;
+        let row = client
+            .query_one(
+                "SELECT COUNT(*) FROM sessions \
+                 WHERE token_hash = $1 AND expires_at > NOW()",
+                &[&token_hash],
+            )
+            .await?;
+        let count: i64 = row.get(0);
         Ok(count > 0)
     }
 
     /// Invalidate a session (logout).
-    pub fn delete_session_by_token_hash(&self, token_hash: &str) -> Result<bool> {
-        let conn = self.conn();
-        let rows = conn.execute(
-            "DELETE FROM sessions WHERE token_hash = ?1",
-            [token_hash],
-        )?;
+    pub async fn delete_session_by_token_hash(&self, token_hash: &str) -> Result<bool> {
+        let client = self.pool.get().await?;
+        let rows = client
+            .execute(
+                "DELETE FROM sessions WHERE token_hash = $1",
+                &[&token_hash],
+            )
+            .await?;
         Ok(rows > 0)
     }
 
     /// Invalidate all sessions for a user (force logout everywhere).
-    pub fn delete_sessions_for_user(&self, user_id: &str) -> Result<u64> {
-        let conn = self.conn();
-        let rows = conn.execute(
-            "DELETE FROM sessions WHERE user_id = ?1",
-            [user_id],
-        )?;
-        Ok(rows as u64)
+    pub async fn delete_sessions_for_user(&self, user_id: &str) -> Result<u64> {
+        let client = self.pool.get().await?;
+        let rows = client
+            .execute(
+                "DELETE FROM sessions WHERE user_id = $1",
+                &[&user_id],
+            )
+            .await?;
+        Ok(rows)
     }
 
     /// Clean up expired sessions (called periodically).
-    pub fn purge_expired_sessions(&self) -> Result<u64> {
-        let conn = self.conn();
-        let rows = conn.execute(
-            "DELETE FROM sessions WHERE expires_at <= datetime('now')",
-            [],
-        )?;
-        Ok(rows as u64)
+    pub async fn purge_expired_sessions(&self) -> Result<u64> {
+        let client = self.pool.get().await?;
+        let rows = client
+            .execute(
+                "DELETE FROM sessions WHERE expires_at <= NOW()",
+                &[],
+            )
+            .await?;
+        Ok(rows)
     }
 
     /// Bootstrap: create the default admin user if no users exist.
     /// Returns the generated password (printed to stdout once).
-    pub fn bootstrap_admin(&self) -> Result<Option<String>> {
-        if self.count_users()? > 0 {
+    pub async fn bootstrap_admin(&self) -> Result<Option<String>> {
+        if self.count_users().await? > 0 {
             return Ok(None);
         }
 
@@ -526,7 +550,7 @@ impl Database {
             role: "admin".to_string(),
         };
 
-        self.insert_user(&id, &req)?;
+        self.insert_user(&id, &req).await?;
         tracing::info!("Bootstrap: created default admin user (id={})", id);
 
         Ok(Some(password))
@@ -541,8 +565,8 @@ impl Database {
 mod tests {
     use super::*;
 
-    fn test_db() -> Database {
-        Database::open_in_memory().expect("Failed to open test database")
+    async fn test_db() -> Database {
+        Database::connect_test().await.expect("Failed to open test database")
     }
 
     #[test]
@@ -553,9 +577,9 @@ mod tests {
         assert!(!verify_password("wrong", &hash).unwrap());
     }
 
-    #[test]
-    fn test_create_and_get_user() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_create_and_get_user() {
+        let db = test_db().await;
         let id = uuid::Uuid::new_v4().to_string();
         let req = CreateUser {
             username: "alice".into(),
@@ -563,16 +587,16 @@ mod tests {
             email: Some("alice@example.com".into()),
             role: "operator".into(),
         };
-        let user = db.insert_user(&id, &req).unwrap();
+        let user = db.insert_user(&id, &req).await.unwrap();
         assert_eq!(user.username, "alice");
         assert_eq!(user.role, "operator");
         assert_eq!(user.email, Some("alice@example.com".into()));
         assert!(user.enabled);
     }
 
-    #[test]
-    fn test_duplicate_username_rejected() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_duplicate_username_rejected() {
+        let db = test_db().await;
         let req = CreateUser {
             username: "bob".into(),
             password: "pw1".into(),
@@ -580,16 +604,16 @@ mod tests {
             role: "viewer".into(),
         };
         let id1 = uuid::Uuid::new_v4().to_string();
-        db.insert_user(&id1, &req).unwrap();
+        db.insert_user(&id1, &req).await.unwrap();
 
         let id2 = uuid::Uuid::new_v4().to_string();
-        let result = db.insert_user(&id2, &req);
+        let result = db.insert_user(&id2, &req).await;
         assert!(result.is_err());
     }
 
-    #[test]
-    fn test_list_users() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_list_users() {
+        let db = test_db().await;
         for name in ["alice", "bob", "charlie"] {
             let id = uuid::Uuid::new_v4().to_string();
             let req = CreateUser {
@@ -598,15 +622,15 @@ mod tests {
                 email: None,
                 role: "viewer".into(),
             };
-            db.insert_user(&id, &req).unwrap();
+            db.insert_user(&id, &req).await.unwrap();
         }
-        let users = db.list_users().unwrap();
+        let users = db.list_users().await.unwrap();
         assert_eq!(users.len(), 3);
     }
 
-    #[test]
-    fn test_update_user() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_update_user() {
+        let db = test_db().await;
         let id = uuid::Uuid::new_v4().to_string();
         let req = CreateUser {
             username: "dave".into(),
@@ -614,21 +638,21 @@ mod tests {
             email: None,
             role: "viewer".into(),
         };
-        db.insert_user(&id, &req).unwrap();
+        db.insert_user(&id, &req).await.unwrap();
 
         let update = UpdateUser {
             email: Some("dave@example.com".into()),
             role: Some("operator".into()),
             enabled: None,
         };
-        let user = db.update_user(&id, &update).unwrap();
+        let user = db.update_user(&id, &update).await.unwrap();
         assert_eq!(user.email, Some("dave@example.com".into()));
         assert_eq!(user.role, "operator");
     }
 
-    #[test]
-    fn test_change_password() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_change_password() {
+        let db = test_db().await;
         let id = uuid::Uuid::new_v4().to_string();
         let req = CreateUser {
             username: "eve".into(),
@@ -636,24 +660,24 @@ mod tests {
             email: None,
             role: "viewer".into(),
         };
-        db.insert_user(&id, &req).unwrap();
+        db.insert_user(&id, &req).await.unwrap();
 
         // Verify old password works
-        let (_, hash) = db.get_user_password_hash("eve").unwrap().unwrap();
+        let (_, hash) = db.get_user_password_hash("eve").await.unwrap().unwrap();
         assert!(verify_password("old_pw", &hash).unwrap());
 
         // Change password
-        db.change_password(&id, "new_pw").unwrap();
+        db.change_password(&id, "new_pw").await.unwrap();
 
         // Verify new password works
-        let (_, hash) = db.get_user_password_hash("eve").unwrap().unwrap();
+        let (_, hash) = db.get_user_password_hash("eve").await.unwrap().unwrap();
         assert!(verify_password("new_pw", &hash).unwrap());
         assert!(!verify_password("old_pw", &hash).unwrap());
     }
 
-    #[test]
-    fn test_disable_user() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_disable_user() {
+        let db = test_db().await;
         let id = uuid::Uuid::new_v4().to_string();
         let req = CreateUser {
             username: "frank".into(),
@@ -661,20 +685,20 @@ mod tests {
             email: None,
             role: "viewer".into(),
         };
-        db.insert_user(&id, &req).unwrap();
+        db.insert_user(&id, &req).await.unwrap();
 
-        db.disable_user(&id).unwrap();
-        let user = db.get_user(&id).unwrap();
+        db.disable_user(&id).await.unwrap();
+        let user = db.get_user(&id).await.unwrap();
         assert!(!user.enabled);
 
         // Disabled user can't authenticate
-        let result = db.get_user_password_hash("frank").unwrap();
+        let result = db.get_user_password_hash("frank").await.unwrap();
         assert!(result.is_none());
     }
 
-    #[test]
-    fn test_api_key_lifecycle() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_api_key_lifecycle() {
+        let db = test_db().await;
         let user_id = uuid::Uuid::new_v4().to_string();
         let req = CreateUser {
             username: "grace".into(),
@@ -682,35 +706,35 @@ mod tests {
             email: None,
             role: "admin".into(),
         };
-        db.insert_user(&user_id, &req).unwrap();
+        db.insert_user(&user_id, &req).await.unwrap();
 
         // Create API key
         let key_id = uuid::Uuid::new_v4().to_string();
-        let created = db.insert_api_key(&key_id, &user_id, "ci-deploy").unwrap();
+        let created = db.insert_api_key(&key_id, &user_id, "ci-deploy").await.unwrap();
         assert!(created.key.starts_with("qvk_"));
         assert_eq!(created.name, "ci-deploy");
 
         // List keys
-        let keys = db.list_api_keys(&user_id).unwrap();
+        let keys = db.list_api_keys(&user_id).await.unwrap();
         assert_eq!(keys.len(), 1);
         assert_eq!(keys[0].name, "ci-deploy");
 
         // Validate key
-        let result = db.validate_api_key(&created.key).unwrap();
+        let result = db.validate_api_key(&created.key).await.unwrap();
         assert!(result.is_some());
         let (uid, _perms, role) = result.unwrap();
         assert_eq!(uid, user_id);
         assert_eq!(role, "admin");
 
         // Revoke key
-        assert!(db.delete_api_key(&key_id).unwrap());
-        let result = db.validate_api_key(&created.key).unwrap();
+        assert!(db.delete_api_key(&key_id).await.unwrap());
+        let result = db.validate_api_key(&created.key).await.unwrap();
         assert!(result.is_none());
     }
 
-    #[test]
-    fn test_session_lifecycle() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_session_lifecycle() {
+        let db = test_db().await;
         let user_id = uuid::Uuid::new_v4().to_string();
         let req = CreateUser {
             username: "heidi".into(),
@@ -718,7 +742,7 @@ mod tests {
             email: None,
             role: "viewer".into(),
         };
-        db.insert_user(&user_id, &req).unwrap();
+        db.insert_user(&user_id, &req).await.unwrap();
 
         let session_id = uuid::Uuid::new_v4().to_string();
         let token_hash = sha256_hex("fake-jwt-token");
@@ -726,32 +750,33 @@ mod tests {
 
         // Create session
         db.insert_session(&session_id, &user_id, &token_hash, Some("127.0.0.1"), None, expires)
+            .await
             .unwrap();
 
         // Validate session
-        assert!(db.is_session_valid(&token_hash).unwrap());
+        assert!(db.is_session_valid(&token_hash).await.unwrap());
 
         // Logout
-        assert!(db.delete_session_by_token_hash(&token_hash).unwrap());
-        assert!(!db.is_session_valid(&token_hash).unwrap());
+        assert!(db.delete_session_by_token_hash(&token_hash).await.unwrap());
+        assert!(!db.is_session_valid(&token_hash).await.unwrap());
     }
 
-    #[test]
-    fn test_bootstrap_admin() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_bootstrap_admin() {
+        let db = test_db().await;
 
         // First call creates admin
-        let password = db.bootstrap_admin().unwrap();
+        let password = db.bootstrap_admin().await.unwrap();
         assert!(password.is_some());
         let pw = password.unwrap();
         assert_eq!(pw.len(), 24);
 
         // Verify admin user exists
-        let admin = db.get_user_by_username("admin").unwrap().unwrap();
+        let admin = db.get_user_by_username("admin").await.unwrap().unwrap();
         assert_eq!(admin.role, "admin");
 
         // Second call is a no-op
-        let result = db.bootstrap_admin().unwrap();
+        let result = db.bootstrap_admin().await.unwrap();
         assert!(result.is_none());
     }
 }

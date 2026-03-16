@@ -32,102 +32,122 @@ pub struct MigrationRecord {
 }
 
 impl Database {
-    pub fn insert_event(
+    pub async fn insert_event(
         &self,
         entity_type: &str,
         entity_id: &str,
         action: &str,
         details: Option<&str>,
     ) -> Result<()> {
-        let conn = self.conn();
-        conn.execute(
-            "INSERT INTO events (entity_type, entity_id, action, details) \
-             VALUES (?1, ?2, ?3, ?4)",
-            rusqlite::params![entity_type, entity_id, action, details],
-        )?;
+        let client = self.pool.get().await?;
+        client
+            .execute(
+                "INSERT INTO events (entity_type, entity_id, action, details) \
+                 VALUES ($1, $2, $3, $4)",
+                &[
+                    &entity_type,
+                    &entity_id,
+                    &action,
+                    &details as &(dyn tokio_postgres::types::ToSql + Sync),
+                ],
+            )
+            .await?;
         Ok(())
     }
 
-    pub fn list_events(&self, limit: i64) -> Result<Vec<Event>> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare(
-            "SELECT id, timestamp, entity_type, entity_id, action, details \
-             FROM events ORDER BY id DESC LIMIT ?1",
-        )?;
-        let events = stmt
-            .query_map([limit], |row| {
-                Ok(Event {
-                    id: row.get(0)?,
-                    timestamp: row.get(1)?,
-                    entity_type: row.get(2)?,
-                    entity_id: row.get(3)?,
-                    action: row.get(4)?,
-                    details: row.get(5)?,
-                })
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(events)
+    pub async fn list_events(&self, limit: i64) -> Result<Vec<Event>> {
+        let client = self.pool.get().await?;
+        let rows = client
+            .query(
+                "SELECT id, timestamp, entity_type, entity_id, action, details \
+                 FROM events ORDER BY id DESC LIMIT $1",
+                &[&limit],
+            )
+            .await?;
+        Ok(rows
+            .iter()
+            .map(|row| Event {
+                id: row.get(0),
+                timestamp: row.get(1),
+                entity_type: row.get(2),
+                entity_id: row.get(3),
+                action: row.get(4),
+                details: row.get(5),
+            })
+            .collect())
     }
 
-    pub fn insert_migration(&self, record: &MigrationRecord) -> Result<()> {
-        let conn = self.conn();
-        conn.execute(
-            "INSERT INTO migrations (id, vm_id, src_host, dst_host, state, started_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            rusqlite::params![
-                record.id,
-                record.vm_id,
-                record.src_host,
-                record.dst_host,
-                record.state,
-                record.started_at
-            ],
-        )?;
+    pub async fn insert_migration(&self, record: &MigrationRecord) -> Result<()> {
+        let client = self.pool.get().await?;
+        client
+            .execute(
+                "INSERT INTO migrations (id, vm_id, src_host, dst_host, state, started_at) \
+                 VALUES ($1, $2, $3, $4, $5, $6)",
+                &[
+                    &record.id.as_str(),
+                    &record.vm_id.as_str(),
+                    &record.src_host.as_str(),
+                    &record.dst_host.as_str(),
+                    &record.state.as_str(),
+                    &record.started_at as &(dyn tokio_postgres::types::ToSql + Sync),
+                ],
+            )
+            .await?;
         Ok(())
     }
 
-    pub fn update_migration_state(
+    pub async fn update_migration_state(
         &self,
         id: &str,
         state: &str,
         error: Option<&str>,
     ) -> Result<()> {
-        let conn = self.conn();
+        let client = self.pool.get().await?;
         if state == "completed" || state == "failed" {
             let now = chrono::Utc::now().to_rfc3339();
-            conn.execute(
-                "UPDATE migrations SET state = ?1, completed_at = ?2, error = ?3 WHERE id = ?4",
-                rusqlite::params![state, now, error, id],
-            )?;
+            client
+                .execute(
+                    "UPDATE migrations SET state = $1, completed_at = $2, error = $3 WHERE id = $4",
+                    &[
+                        &state,
+                        &now.as_str(),
+                        &error as &(dyn tokio_postgres::types::ToSql + Sync),
+                        &id,
+                    ],
+                )
+                .await?;
         } else {
-            conn.execute(
-                "UPDATE migrations SET state = ?1 WHERE id = ?2",
-                rusqlite::params![state, id],
-            )?;
+            client
+                .execute(
+                    "UPDATE migrations SET state = $1 WHERE id = $2",
+                    &[&state, &id],
+                )
+                .await?;
         }
         Ok(())
     }
 
-    pub fn list_migrations(&self) -> Result<Vec<MigrationRecord>> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare(
-            "SELECT id, vm_id, src_host, dst_host, state, started_at, completed_at, error \
-             FROM migrations ORDER BY started_at DESC",
-        )?;
-        let records = stmt
-            .query_map([], |row| {
-                Ok(MigrationRecord {
-                    id: row.get(0)?,
-                    vm_id: row.get(1)?,
-                    src_host: row.get(2)?,
-                    dst_host: row.get(3)?,
-                    state: row.get(4)?,
-                    started_at: row.get(5)?,
-                    completed_at: row.get(6)?,
-                    error: row.get(7)?,
-                })
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(records)
+    pub async fn list_migrations(&self) -> Result<Vec<MigrationRecord>> {
+        let client = self.pool.get().await?;
+        let rows = client
+            .query(
+                "SELECT id, vm_id, src_host, dst_host, state, started_at, completed_at, error \
+                 FROM migrations ORDER BY started_at DESC",
+                &[],
+            )
+            .await?;
+        Ok(rows
+            .iter()
+            .map(|row| MigrationRecord {
+                id: row.get(0),
+                vm_id: row.get(1),
+                src_host: row.get(2),
+                dst_host: row.get(3),
+                state: row.get(4),
+                started_at: row.get(5),
+                completed_at: row.get(6),
+                error: row.get(7),
+            })
+            .collect())
     }
 }

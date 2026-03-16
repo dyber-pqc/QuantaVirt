@@ -35,13 +35,13 @@ struct HaStatusResponse {
 async fn ha_status(
     State(state): State<Arc<AppState>>,
 ) -> Json<HaStatusResponse> {
-    let hosts = state.db.list_hosts().unwrap_or_default();
+    let hosts = state.db.list_hosts().await.unwrap_or_default();
     let hosts_protected = hosts.iter().filter(|h| h.state == "online").count() as i64;
     let hosts_faulted = hosts
         .iter()
         .filter(|h| h.state == "faulted" || h.state == "fencing" || h.state == "fenced")
         .count() as i64;
-    let vms_protected = state.db.count_ha_vms().unwrap_or(0);
+    let vms_protected = state.db.count_ha_vms().await.unwrap_or(0);
 
     Json(HaStatusResponse {
         enabled: true,
@@ -54,7 +54,7 @@ async fn ha_status(
 async fn ha_events(
     State(state): State<Arc<AppState>>,
 ) -> Json<Vec<crate::db::ha::HaEvent>> {
-    let events = state.db.list_ha_events(50).unwrap_or_default();
+    let events = state.db.list_ha_events(50).await.unwrap_or_default();
     Json(events)
 }
 
@@ -71,7 +71,7 @@ async fn set_vm_ha(
     Json(req): Json<SetHaRequest>,
 ) -> Result<Json<crate::db::ha::HaPolicy>, (StatusCode, Json<ErrorResponse>)> {
     // Verify VM exists
-    state.db.get_vm(&vm_id).map_err(|_| {
+    state.db.get_vm(&vm_id).await.map_err(|_| {
         (
             StatusCode::NOT_FOUND,
             Json(ErrorResponse {
@@ -83,6 +83,7 @@ async fn set_vm_ha(
     state
         .db
         .set_vm_ha_enabled(&vm_id, req.enabled, req.priority)
+        .await
         .map_err(|e| {
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -95,6 +96,7 @@ async fn set_vm_ha(
     let policy = state
         .db
         .get_vm_ha_policy(&vm_id)
+        .await
         .map_err(|e| {
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -115,7 +117,7 @@ async fn set_vm_ha(
         &vm_id,
         if req.enabled { "ha_enabled" } else { "ha_disabled" },
         Some(&format!("priority={}", req.priority)),
-    );
+    ).await;
 
     Ok(Json(policy))
 }
@@ -127,6 +129,7 @@ async fn get_vm_ha(
     let policy = state
         .db
         .get_vm_ha_policy(&vm_id)
+        .await
         .map_err(|e| {
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -149,7 +152,7 @@ async fn simulate_failover(
     State(state): State<Arc<AppState>>,
     Path(host_id): Path<String>,
 ) -> Result<Json<crate::ha::recovery::RecoverySummary>, (StatusCode, Json<ErrorResponse>)> {
-    crate::ha::recovery::simulate_failover(&state.db, &host_id).map_err(|e| {
+    crate::ha::recovery::simulate_failover(&state.db, &host_id).await.map_err(|e| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(ErrorResponse {

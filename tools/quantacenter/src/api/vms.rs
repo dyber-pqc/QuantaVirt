@@ -33,7 +33,7 @@ async fn create_vm(
     let host_id = if let Some(ref hid) = req.host_id {
         hid.clone()
     } else {
-        match scheduler::pick_host(&state.db, req.vcpus, req.memory_mb) {
+        match scheduler::pick_host(&state.db, req.vcpus, req.memory_mb).await {
             Ok(id) => id,
             Err(e) => {
                 return Err((
@@ -47,14 +47,14 @@ async fn create_vm(
     };
 
     let id = uuid::Uuid::new_v4().to_string();
-    match state.db.insert_vm(&id, &host_id, &req) {
+    match state.db.insert_vm(&id, &host_id, &req).await {
         Ok(vm) => {
             let _ = state.db.insert_event(
                 "vm",
                 &id,
                 "created",
                 Some(&format!("host={}, vcpus={}, mem={}MB", host_id, req.vcpus, req.memory_mb)),
-            );
+            ).await;
             tracing::info!("VM created: {} on host {}", req.name, host_id);
             Ok((StatusCode::CREATED, Json(vm)))
         }
@@ -70,7 +70,7 @@ async fn create_vm(
 async fn list_vms(
     State(state): State<Arc<AppState>>,
 ) -> Json<Vec<crate::db::vms::Vm>> {
-    let vms = state.db.list_vms().unwrap_or_default();
+    let vms = state.db.list_vms().await.unwrap_or_default();
     Json(vms)
 }
 
@@ -78,7 +78,7 @@ async fn get_vm(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<Json<crate::db::vms::Vm>, (StatusCode, Json<ErrorResponse>)> {
-    match state.db.get_vm(&id) {
+    match state.db.get_vm(&id).await {
         Ok(vm) => Ok(Json(vm)),
         Err(_) => Err((
             StatusCode::NOT_FOUND,
@@ -93,7 +93,7 @@ async fn start_vm(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<Json<crate::db::vms::Vm>, (StatusCode, Json<ErrorResponse>)> {
-    let vm = state.db.get_vm(&id).map_err(|_| {
+    let vm = state.db.get_vm(&id).await.map_err(|_| {
         (
             StatusCode::NOT_FOUND,
             Json(ErrorResponse {
@@ -112,7 +112,7 @@ async fn start_vm(
     }
 
     // TODO: proxy start command to host REST API
-    state.db.update_vm_state(&id, "running").map_err(|e| {
+    state.db.update_vm_state(&id, "running").await.map_err(|e| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(ErrorResponse {
@@ -121,8 +121,8 @@ async fn start_vm(
         )
     })?;
 
-    let _ = state.db.insert_event("vm", &id, "started", None);
-    let vm = state.db.get_vm(&id).unwrap();
+    let _ = state.db.insert_event("vm", &id, "started", None).await;
+    let vm = state.db.get_vm(&id).await.unwrap();
     Ok(Json(vm))
 }
 
@@ -130,7 +130,7 @@ async fn stop_vm(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<Json<crate::db::vms::Vm>, (StatusCode, Json<ErrorResponse>)> {
-    let vm = state.db.get_vm(&id).map_err(|_| {
+    let vm = state.db.get_vm(&id).await.map_err(|_| {
         (
             StatusCode::NOT_FOUND,
             Json(ErrorResponse {
@@ -149,7 +149,7 @@ async fn stop_vm(
     }
 
     // TODO: proxy stop command to host REST API
-    state.db.update_vm_state(&id, "stopped").map_err(|e| {
+    state.db.update_vm_state(&id, "stopped").await.map_err(|e| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(ErrorResponse {
@@ -158,8 +158,8 @@ async fn stop_vm(
         )
     })?;
 
-    let _ = state.db.insert_event("vm", &id, "stopped", None);
-    let vm = state.db.get_vm(&id).unwrap();
+    let _ = state.db.insert_event("vm", &id, "stopped", None).await;
+    let vm = state.db.get_vm(&id).await.unwrap();
     Ok(Json(vm))
 }
 
@@ -167,9 +167,9 @@ async fn destroy_vm(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
-    match state.db.delete_vm(&id) {
+    match state.db.delete_vm(&id).await {
         Ok(true) => {
-            let _ = state.db.insert_event("vm", &id, "destroyed", None);
+            let _ = state.db.insert_event("vm", &id, "destroyed", None).await;
             tracing::info!("VM destroyed: {}", id);
             Ok(StatusCode::NO_CONTENT)
         }

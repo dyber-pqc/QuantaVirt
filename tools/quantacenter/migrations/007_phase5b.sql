@@ -14,6 +14,6 @@ CREATE TABLE IF NOT EXISTS quotas (
     resource    TEXT NOT NULL,  -- vcpus, memory_mb, vms, disks, storage_bytes, networks
     hard_limit  INTEGER NOT NULL DEFAULT -1,  -- -1 = unlimited
     used        INTEGER NOT NULL DEFAULT 0,
-    updated_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at  TEXT NOT NULL DEFAULT NOW(),
     PRIMARY KEY (project_id, resource)
 );

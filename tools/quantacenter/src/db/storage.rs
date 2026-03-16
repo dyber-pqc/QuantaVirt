@@ -29,86 +29,90 @@ pub struct CreateDisk {
     pub host_id: Option<String>,
 }
 
+fn map_disk(row: &tokio_postgres::Row) -> Disk {
+    Disk {
+        id: row.get(0),
+        name: row.get(1),
+        host_id: row.get(2),
+        vm_id: row.get(3),
+        format: row.get(4),
+        size_bytes: row.get(5),
+        state: row.get(6),
+        created_at: row.get(7),
+    }
+}
+
+const DISK_COLS: &str = "id, name, host_id, vm_id, format, size_bytes, state, created_at";
+
 impl Database {
-    pub fn insert_disk(&self, id: &str, req: &CreateDisk) -> Result<Disk> {
-        {
-            let conn = self.conn();
-            let format = req.format.as_deref().unwrap_or("qcow2");
-            conn.execute(
+    pub async fn insert_disk(&self, id: &str, req: &CreateDisk) -> Result<Disk> {
+        let client = self.pool.get().await?;
+        let format = req.format.as_deref().unwrap_or("qcow2");
+        client
+            .execute(
                 "INSERT INTO disks (id, name, host_id, format, size_bytes) \
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                rusqlite::params![id, req.name, req.host_id, format, req.size_bytes],
-            )?;
-        } // drop lock before calling get_disk
-        self.get_disk(id)
+                 VALUES ($1, $2, $3, $4, $5)",
+                &[
+                    &id,
+                    &req.name.as_str(),
+                    &req.host_id as &(dyn tokio_postgres::types::ToSql + Sync),
+                    &format,
+                    &req.size_bytes,
+                ],
+            )
+            .await?;
+        self.get_disk(id).await
     }
 
-    pub fn get_disk(&self, id: &str) -> Result<Disk> {
-        let conn = self.conn();
-        let disk = conn.query_row(
-            "SELECT id, name, host_id, vm_id, format, size_bytes, state, created_at \
-             FROM disks WHERE id = ?1",
-            [id],
-            |row| {
-                Ok(Disk {
-                    id: row.get(0)?,
-                    name: row.get(1)?,
-                    host_id: row.get(2)?,
-                    vm_id: row.get(3)?,
-                    format: row.get(4)?,
-                    size_bytes: row.get(5)?,
-                    state: row.get(6)?,
-                    created_at: row.get(7)?,
-                })
-            },
-        )?;
-        Ok(disk)
+    pub async fn get_disk(&self, id: &str) -> Result<Disk> {
+        let client = self.pool.get().await?;
+        let row = client
+            .query_one(
+                &format!("SELECT {} FROM disks WHERE id = $1", DISK_COLS),
+                &[&id],
+            )
+            .await?;
+        Ok(map_disk(&row))
     }
 
-    pub fn list_disks(&self) -> Result<Vec<Disk>> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare(
-            "SELECT id, name, host_id, vm_id, format, size_bytes, state, created_at \
-             FROM disks ORDER BY name",
-        )?;
-        let disks = stmt
-            .query_map([], |row| {
-                Ok(Disk {
-                    id: row.get(0)?,
-                    name: row.get(1)?,
-                    host_id: row.get(2)?,
-                    vm_id: row.get(3)?,
-                    format: row.get(4)?,
-                    size_bytes: row.get(5)?,
-                    state: row.get(6)?,
-                    created_at: row.get(7)?,
-                })
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(disks)
+    pub async fn list_disks(&self) -> Result<Vec<Disk>> {
+        let client = self.pool.get().await?;
+        let rows = client
+            .query(
+                &format!("SELECT {} FROM disks ORDER BY name", DISK_COLS),
+                &[],
+            )
+            .await?;
+        Ok(rows.iter().map(map_disk).collect())
     }
 
-    pub fn delete_disk(&self, id: &str) -> Result<bool> {
-        let conn = self.conn();
-        let rows = conn.execute("DELETE FROM disks WHERE id = ?1", [id])?;
+    pub async fn delete_disk(&self, id: &str) -> Result<bool> {
+        let client = self.pool.get().await?;
+        let rows = client
+            .execute("DELETE FROM disks WHERE id = $1", &[&id])
+            .await?;
         Ok(rows > 0)
     }
 
-    pub fn attach_disk(&self, disk_id: &str, vm_id: &str) -> Result<()> {
-        let conn = self.conn();
-        conn.execute(
-            "UPDATE disks SET vm_id = ?1, state = 'attached' WHERE id = ?2",
-            rusqlite::params![vm_id, disk_id],
-        )?;
+    pub async fn attach_disk(&self, disk_id: &str, vm_id: &str) -> Result<()> {
+        let client = self.pool.get().await?;
+        client
+            .execute(
+                "UPDATE disks SET vm_id = $1, state = 'attached' WHERE id = $2",
+                &[&vm_id, &disk_id],
+            )
+            .await?;
         Ok(())
     }
 
-    pub fn detach_disk(&self, disk_id: &str) -> Result<()> {
-        let conn = self.conn();
-        conn.execute(
-            "UPDATE disks SET vm_id = NULL, state = 'detached' WHERE id = ?1",
-            [disk_id],
-        )?;
+    pub async fn detach_disk(&self, disk_id: &str) -> Result<()> {
+        let client = self.pool.get().await?;
+        client
+            .execute(
+                "UPDATE disks SET vm_id = NULL, state = 'detached' WHERE id = $1",
+                &[&disk_id],
+            )
+            .await?;
         Ok(())
     }
 }

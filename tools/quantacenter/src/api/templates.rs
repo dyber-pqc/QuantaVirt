@@ -61,6 +61,7 @@ async fn list_templates(
     let templates = state
         .db
         .list_templates(None)
+        .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
     Ok(Json(templates))
 }
@@ -83,7 +84,7 @@ async fn create_template(
     }
 
     // Check for duplicate name
-    if let Ok(Some(_)) = state.db.get_template_by_name(&req.name) {
+    if let Ok(Some(_)) = state.db.get_template_by_name(&req.name).await {
         return Err(err(
             StatusCode::CONFLICT,
             &format!("Template '{}' already exists", req.name),
@@ -95,6 +96,7 @@ async fn create_template(
         state
             .db
             .get_vm(vm_id)
+            .await
             .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Source VM '{}' not found", vm_id)))?;
     }
 
@@ -103,6 +105,7 @@ async fn create_template(
         state
             .db
             .get_image(img_id)
+            .await
             .map_err(|_| {
                 err(
                     StatusCode::NOT_FOUND,
@@ -113,13 +116,16 @@ async fn create_template(
 
     // Get project_id from source VM if available, otherwise None
     let project_id = if let Some(ref vm_id) = req.source_vm_id {
-        let conn = state.db.conn();
-        conn.query_row(
-            "SELECT project_id FROM vms WHERE id = ?1",
-            [vm_id.as_str()],
-            |row| row.get::<_, Option<String>>(0),
-        )
-        .unwrap_or(None)
+        let client = state.db.client().await.ok();
+        match client {
+            Some(c) => c
+                .query_opt("SELECT project_id FROM vms WHERE id = $1", &[&vm_id.as_str()])
+                .await
+                .ok()
+                .flatten()
+                .and_then(|row| row.get::<usize, Option<String>>(0)),
+            None => None,
+        }
     } else {
         None
     };
@@ -128,6 +134,7 @@ async fn create_template(
     let template = state
         .db
         .insert_template(&id, &req, Some(&claims.sub), project_id.as_deref())
+        .await
         .map_err(|e| {
             err(
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -140,7 +147,7 @@ async fn create_template(
         &id,
         "created",
         Some(&format!("name={}", req.name)),
-    );
+    ).await;
     tracing::info!(
         "Template created: {} (by {})",
         req.name,
@@ -161,6 +168,7 @@ async fn get_template(
     let template = state
         .db
         .get_template(&id)
+        .await
         .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Template '{}' not found", id)))?;
     Ok(Json(template))
 }
@@ -187,6 +195,7 @@ async fn deploy_template(
     let template = state
         .db
         .get_template(&template_id)
+        .await
         .map_err(|_| {
             err(
                 StatusCode::NOT_FOUND,
@@ -201,7 +210,7 @@ async fn deploy_template(
     let host_id = if let Some(ref hid) = req.host_id {
         hid.clone()
     } else {
-        scheduler::pick_host(&state.db, vcpus, memory_mb).map_err(|e| {
+        scheduler::pick_host(&state.db, vcpus, memory_mb).await.map_err(|e| {
             err(
                 StatusCode::SERVICE_UNAVAILABLE,
                 &format!("No suitable host: {}", e),
@@ -220,6 +229,7 @@ async fn deploy_template(
             Some(&claims.sub),
             template.project_id.as_deref(),
         )
+        .await
         .map_err(|e| {
             err(
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -258,11 +268,13 @@ async fn delete_template(
     let template = state
         .db
         .get_template(&id)
+        .await
         .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Template '{}' not found", id)))?;
 
     let deleted = state
         .db
         .delete_template(&id)
+        .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
 
     if !deleted {
@@ -277,7 +289,7 @@ async fn delete_template(
         &id,
         "deleted",
         Some(&format!("name={}", template.name)),
-    );
+    ).await;
     tracing::info!(
         "Template deleted: {} (by {})",
         template.name,
@@ -309,6 +321,7 @@ async fn clone_vm(
     let source_vm = state
         .db
         .get_vm(&vm_id)
+        .await
         .map_err(|_| err(StatusCode::NOT_FOUND, &format!("VM '{}' not found", vm_id)))?;
 
     // Source VM must be stopped for a consistent clone
@@ -326,6 +339,7 @@ async fn clone_vm(
     let (vm, new_disk_ids) = state
         .db
         .clone_vm(&vm_id, &new_vm_id, &req, Some(&claims.sub))
+        .await
         .map_err(|e| {
             err(
                 StatusCode::INTERNAL_SERVER_ERROR,

@@ -121,7 +121,7 @@ pub async fn auth_middleware(
                 Ok(claims) => {
                     // Verify session is still valid (not logged out)
                     let token_hash = sha256_hex(token);
-                    if !state.db.is_session_valid(&token_hash).unwrap_or(false) {
+                    if !state.db.is_session_valid(&token_hash).await.unwrap_or(false) {
                         return Err((
                             StatusCode::UNAUTHORIZED,
                             Json(serde_json::json!({
@@ -134,9 +134,9 @@ pub async fn auth_middleware(
                 }
                 Err(_) => {
                     // Try as API key
-                    match state.db.validate_api_key(token) {
+                    match state.db.validate_api_key(token).await {
                         Ok(Some((user_id, _permissions, role))) => {
-                            let user = state.db.get_user(&user_id).ok();
+                            let user = state.db.get_user(&user_id).await.ok();
                             let username = user.map(|u| u.username).unwrap_or_default();
                             request.extensions_mut().insert(Claims {
                                 sub: user_id,
@@ -226,6 +226,9 @@ pub fn protected_routes() -> Router<Arc<AppState>> {
 pub struct LoginRequest {
     pub username: String,
     pub password: String,
+    /// Optional: target a specific auth provider by name.
+    /// If omitted, tries all enabled providers in priority order.
+    pub provider: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -243,10 +246,81 @@ async fn login(
     let jwt_secret = state.auth_config.jwt_secret.as_deref().unwrap_or("dev-secret");
     let expiry_hours = state.auth_config.token_expiry_hours;
 
+    // Phase 7A: Provider chain — try providers in priority order
+    let providers = if let Some(ref provider_name) = req.provider {
+        // Target a specific provider
+        match state.db.get_auth_provider_by_name(provider_name).await {
+            Ok(Some(p)) if p.enabled => vec![p],
+            Ok(Some(_)) => {
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({"error": format!("Auth provider '{}' is disabled", provider_name)})),
+                ));
+            }
+            _ => {
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({"error": format!("Auth provider '{}' not found", provider_name)})),
+                ));
+            }
+        }
+    } else {
+        // Try all enabled providers in priority order
+        state.db.list_enabled_providers().await.unwrap_or_default()
+    };
+
+    // If no providers configured, fall back to direct local auth (backward compat)
+    if providers.is_empty() {
+        return try_local_login(&state, &req, jwt_secret, expiry_hours).await;
+    }
+
+    // Try each provider in order
+    for provider in &providers {
+        match provider.provider_type.as_str() {
+            "local" => {
+                if let Ok(response) = try_local_login(&state, &req, jwt_secret, expiry_hours).await {
+                    return Ok(response);
+                }
+                // Local auth failed — try next provider
+            }
+            "ldap" => {
+                // LDAP authentication stub (requires ldap3 integration)
+                // For now, skip LDAP providers gracefully
+                tracing::debug!(
+                    "LDAP provider '{}' skipped (ldap3 not yet integrated)",
+                    provider.name
+                );
+            }
+            "oidc" => {
+                // OIDC providers use redirect-based flow, not password login
+                tracing::debug!(
+                    "OIDC provider '{}' skipped (use /auth/oidc/authorize instead)",
+                    provider.name
+                );
+            }
+            _ => {}
+        }
+    }
+
+    // All providers failed
+    Err((
+        StatusCode::UNAUTHORIZED,
+        Json(serde_json::json!({"error": "Invalid username or password"})),
+    ))
+}
+
+/// Try local (database) username/password authentication.
+async fn try_local_login(
+    state: &Arc<AppState>,
+    req: &LoginRequest,
+    jwt_secret: &str,
+    expiry_hours: u64,
+) -> Result<Json<LoginResponse>, (StatusCode, Json<serde_json::Value>)> {
     // Look up user and verify password
     let (user_id, password_hash) = state
         .db
         .get_user_password_hash(&req.username)
+        .await
         .map_err(|_| {
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -275,7 +349,7 @@ async fn login(
     }
 
     // Get full user record
-    let user = state.db.get_user(&user_id).map_err(|_| {
+    let user = state.db.get_user(&user_id).await.map_err(|_| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!({"error": "Failed to load user"})),
@@ -297,13 +371,13 @@ async fn login(
         None,
         None,
         &expires_at.to_rfc3339(),
-    );
+    ).await;
 
     // Update last_login
-    let _ = state.db.touch_user_login(&user.id);
+    let _ = state.db.touch_user_login(&user.id).await;
 
     // Log event
-    let _ = state.db.insert_event("user", &user.id, "login", Some(&user.username));
+    let _ = state.db.insert_event("user", &user.id, "login", Some(&user.username)).await;
 
     Ok(Json(LoginResponse {
         token,
@@ -347,10 +421,10 @@ async fn refresh_token(
 
     // Invalidate old session
     let old_hash = sha256_hex(&req.token);
-    let _ = state.db.delete_session_by_token_hash(&old_hash);
+    let _ = state.db.delete_session_by_token_hash(&old_hash).await;
 
     // Get fresh user data
-    let user = state.db.get_user(&claims.sub).map_err(|_| {
+    let user = state.db.get_user(&claims.sub).await.map_err(|_| {
         (
             StatusCode::UNAUTHORIZED,
             Json(serde_json::json!({"error": "User no longer exists"})),
@@ -379,7 +453,7 @@ async fn refresh_token(
         None,
         None,
         &expires_at.to_rfc3339(),
-    );
+    ).await;
 
     Ok(Json(LoginResponse {
         token: new_token,
@@ -407,14 +481,14 @@ async fn logout(
         if header_val.starts_with("Bearer ") {
             let token = &header_val[7..];
             let token_hash = sha256_hex(token);
-            let _ = state.db.delete_session_by_token_hash(&token_hash);
+            let _ = state.db.delete_session_by_token_hash(&token_hash).await;
         }
     }
 
     if let Some(claims) = request.extensions().get::<Claims>() {
         let _ = state
             .db
-            .insert_event("user", &claims.sub, "logout", Some(&claims.username));
+            .insert_event("user", &claims.sub, "logout", Some(&claims.username)).await;
     }
 
     Ok(Json(serde_json::json!({"message": "Logged out successfully"})))

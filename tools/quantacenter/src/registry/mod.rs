@@ -24,8 +24,8 @@ pub struct RegistrySummary {
 }
 
 /// Get registry summary.
-pub fn get_summary(db: &Database) -> Result<RegistrySummary> {
-    let all = db.list_images(None)?;
+pub async fn get_summary(db: &Database) -> Result<RegistrySummary> {
+    let all = db.list_images(None).await?;
     let templates = all.iter().filter(|i| i.image_type == "template").count() as i64;
     let isos = all.iter().filter(|i| i.image_type == "iso").count() as i64;
     let snapshots = all.iter().filter(|i| i.image_type == "snapshot").count() as i64;
@@ -41,7 +41,7 @@ pub fn get_summary(db: &Database) -> Result<RegistrySummary> {
 }
 
 /// Register a new image in the registry.
-pub fn register_image(
+pub async fn register_image(
     db: &Database,
     name: &str,
     image_type: &str,
@@ -61,21 +61,21 @@ pub fn register_image(
         file_path: None,
         description: description.map(|s| s.to_string()),
     };
-    db.insert_image(&id, &req)
+    db.insert_image(&id, &req).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn test_register_and_summary() {
-        let db = Database::open_in_memory().unwrap();
+    #[tokio::test]
+    async fn test_register_and_summary() {
+        let db = Database::open_in_memory().await.unwrap();
 
-        register_image(&db, "ubuntu-24.04", "template", "qcow2", 2_000_000_000, Some("Ubuntu 24.04 base")).unwrap();
-        register_image(&db, "debian-12.iso", "iso", "iso", 600_000_000, None).unwrap();
+        register_image(&db, "ubuntu-24.04", "template", "qcow2", 2_000_000_000, Some("Ubuntu 24.04 base")).await.unwrap();
+        register_image(&db, "debian-12.iso", "iso", "iso", 600_000_000, None).await.unwrap();
 
-        let summary = get_summary(&db).unwrap();
+        let summary = get_summary(&db).await.unwrap();
         assert_eq!(summary.total_images, 2);
         assert_eq!(summary.templates, 1);
         assert_eq!(summary.isos, 1);

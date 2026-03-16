@@ -20,127 +20,97 @@ pub struct Stack {
     pub updated_at: String,
 }
 
+fn map_stack(row: &tokio_postgres::Row) -> Stack {
+    Stack {
+        id: row.get(0),
+        name: row.get(1),
+        definition: row.get(2),
+        state: row.get(3),
+        vm_count: row.get(4),
+        created_at: row.get(5),
+        updated_at: row.get(6),
+    }
+}
+
 impl Database {
     /// Insert a stack.
-    pub fn insert_stack(&self, id: &str, name: &str, definition: &str) -> Result<Stack> {
-        {
-            let conn = self.conn();
-            conn.execute(
-                "INSERT INTO stacks (id, name, definition) VALUES (?1, ?2, ?3)",
-                rusqlite::params![id, name, definition],
-            )?;
-        }
-        self.get_stack(id)
+    pub async fn insert_stack(&self, id: &str, name: &str, definition: &str) -> Result<Stack> {
+        let client = self.pool.get().await?;
+        client.execute(
+            "INSERT INTO stacks (id, name, definition) VALUES ($1, $2, $3)",
+            &[&id, &name, &definition],
+        ).await?;
+        self.get_stack(id).await
     }
 
     /// Get a stack by ID.
-    pub fn get_stack(&self, id: &str) -> Result<Stack> {
-        let conn = self.conn();
-        let stack = conn.query_row(
+    pub async fn get_stack(&self, id: &str) -> Result<Stack> {
+        let client = self.pool.get().await?;
+        let row = client.query_one(
             "SELECT id, name, definition, state, vm_count, created_at, updated_at \
-             FROM stacks WHERE id = ?1",
-            [id],
-            |row| {
-                Ok(Stack {
-                    id: row.get(0)?,
-                    name: row.get(1)?,
-                    definition: row.get(2)?,
-                    state: row.get(3)?,
-                    vm_count: row.get(4)?,
-                    created_at: row.get(5)?,
-                    updated_at: row.get(6)?,
-                })
-            },
-        )?;
-        Ok(stack)
+             FROM stacks WHERE id = $1",
+            &[&id],
+        ).await?;
+        Ok(map_stack(&row))
     }
 
     /// Get a stack by name.
-    pub fn get_stack_by_name(&self, name: &str) -> Result<Option<Stack>> {
-        let conn = self.conn();
-        let result = conn.query_row(
+    pub async fn get_stack_by_name(&self, name: &str) -> Result<Option<Stack>> {
+        let client = self.pool.get().await?;
+        let row = client.query_opt(
             "SELECT id, name, definition, state, vm_count, created_at, updated_at \
-             FROM stacks WHERE name = ?1",
-            [name],
-            |row| {
-                Ok(Stack {
-                    id: row.get(0)?,
-                    name: row.get(1)?,
-                    definition: row.get(2)?,
-                    state: row.get(3)?,
-                    vm_count: row.get(4)?,
-                    created_at: row.get(5)?,
-                    updated_at: row.get(6)?,
-                })
-            },
-        );
-        match result {
-            Ok(s) => Ok(Some(s)),
-            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
-            Err(e) => Err(e.into()),
-        }
+             FROM stacks WHERE name = $1",
+            &[&name],
+        ).await?;
+        Ok(row.as_ref().map(map_stack))
     }
 
     /// List all stacks.
-    pub fn list_stacks(&self) -> Result<Vec<Stack>> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare(
+    pub async fn list_stacks(&self) -> Result<Vec<Stack>> {
+        let client = self.pool.get().await?;
+        let rows = client.query(
             "SELECT id, name, definition, state, vm_count, created_at, updated_at \
              FROM stacks ORDER BY name",
-        )?;
-        let stacks = stmt
-            .query_map([], |row| {
-                Ok(Stack {
-                    id: row.get(0)?,
-                    name: row.get(1)?,
-                    definition: row.get(2)?,
-                    state: row.get(3)?,
-                    vm_count: row.get(4)?,
-                    created_at: row.get(5)?,
-                    updated_at: row.get(6)?,
-                })
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(stacks)
+            &[],
+        ).await?;
+        Ok(rows.iter().map(map_stack).collect())
     }
 
     /// Update stack state and VM count.
-    pub fn update_stack(&self, id: &str, definition: &str, vm_count: i64) -> Result<()> {
-        let conn = self.conn();
+    pub async fn update_stack(&self, id: &str, definition: &str, vm_count: i64) -> Result<()> {
+        let client = self.pool.get().await?;
         let now = chrono::Utc::now().to_rfc3339();
-        conn.execute(
-            "UPDATE stacks SET definition = ?1, vm_count = ?2, updated_at = ?3 WHERE id = ?4",
-            rusqlite::params![definition, vm_count, now, id],
-        )?;
+        client.execute(
+            "UPDATE stacks SET definition = $1, vm_count = $2, updated_at = $3 WHERE id = $4",
+            &[&definition, &vm_count, &now, &id],
+        ).await?;
         Ok(())
     }
 
     /// Delete a stack.
-    pub fn delete_stack(&self, id: &str) -> Result<bool> {
-        let conn = self.conn();
-        let rows = conn.execute("DELETE FROM stacks WHERE id = ?1", [id])?;
+    pub async fn delete_stack(&self, id: &str) -> Result<bool> {
+        let client = self.pool.get().await?;
+        let rows = client.execute("DELETE FROM stacks WHERE id = $1", &[&id]).await?;
         Ok(rows > 0)
     }
 
     /// Associate a VM with a stack.
-    pub fn add_stack_vm(&self, stack_id: &str, vm_id: &str) -> Result<()> {
-        let conn = self.conn();
-        conn.execute(
-            "INSERT OR IGNORE INTO stack_vms (stack_id, vm_id) VALUES (?1, ?2)",
-            rusqlite::params![stack_id, vm_id],
-        )?;
+    pub async fn add_stack_vm(&self, stack_id: &str, vm_id: &str) -> Result<()> {
+        let client = self.pool.get().await?;
+        client.execute(
+            "INSERT INTO stack_vms (stack_id, vm_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+            &[&stack_id, &vm_id],
+        ).await?;
         Ok(())
     }
 
     /// List VMs in a stack.
-    pub fn list_stack_vms(&self, stack_id: &str) -> Result<Vec<String>> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare(
-            "SELECT vm_id FROM stack_vms WHERE stack_id = ?1",
-        )?;
-        let vm_ids = stmt
-            .query_map([stack_id], |row| row.get(0))?
-            .collect::<Result<Vec<String>, _>>()?;
-        Ok(vm_ids)
+    pub async fn list_stack_vms(&self, stack_id: &str) -> Result<Vec<String>> {
+        let client = self.pool.get().await?;
+        let rows = client.query(
+            "SELECT vm_id FROM stack_vms WHERE stack_id = $1",
+            &[&stack_id],
+        ).await?;
+        Ok(rows.iter().map(|row| row.get::<usize, String>(0)).collect())
     }
 }

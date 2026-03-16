@@ -34,7 +34,7 @@ async fn trigger_migration(
     Json(req): Json<MigrateRequest>,
 ) -> Result<(StatusCode, Json<MigrationRecord>), (StatusCode, Json<ErrorResponse>)> {
     // Verify VM exists and is running
-    let vm = state.db.get_vm(&req.vm_id).map_err(|_| {
+    let vm = state.db.get_vm(&req.vm_id).await.map_err(|_| {
         (
             StatusCode::NOT_FOUND,
             Json(ErrorResponse {
@@ -63,7 +63,7 @@ async fn trigger_migration(
     }
 
     // Verify destination host exists and is online
-    let dst = state.db.get_host(&req.dst_host_id).map_err(|_| {
+    let dst = state.db.get_host(&req.dst_host_id).await.map_err(|_| {
         (
             StatusCode::NOT_FOUND,
             Json(ErrorResponse {
@@ -94,7 +94,7 @@ async fn trigger_migration(
         error: None,
     };
 
-    state.db.insert_migration(&record).map_err(|e| {
+    state.db.insert_migration(&record).await.map_err(|e| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(ErrorResponse {
@@ -105,15 +105,15 @@ async fn trigger_migration(
 
     // Update VM host assignment (simulated instant migration for now)
     // TODO: Proxy actual migration to source host via REST API
-    let _ = state.db.update_vm_host(&req.vm_id, &req.dst_host_id);
-    let _ = state.db.update_migration_state(&mig_id, "completed", None);
+    let _ = state.db.update_vm_host(&req.vm_id, &req.dst_host_id).await;
+    let _ = state.db.update_migration_state(&mig_id, "completed", None).await;
 
     let _ = state.db.insert_event(
         "migration",
         &mig_id,
         "completed",
         Some(&format!("vm={} {} -> {}", req.vm_id, src_host, req.dst_host_id)),
-    );
+    ).await;
 
     // Return the completed record
     let final_record = MigrationRecord {
@@ -128,5 +128,5 @@ async fn trigger_migration(
 async fn list_migrations(
     State(state): State<Arc<AppState>>,
 ) -> Json<Vec<MigrationRecord>> {
-    Json(state.db.list_migrations().unwrap_or_default())
+    Json(state.db.list_migrations().await.unwrap_or_default())
 }

@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS san_pools (
     state       TEXT NOT NULL DEFAULT 'active',
     total_bytes INTEGER NOT NULL DEFAULT 0,
     used_bytes  INTEGER NOT NULL DEFAULT 0,
-    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at  TEXT NOT NULL DEFAULT NOW()
 );
 
 -- QuantaSAN: Pool Members (host disks contributing to a pool)
@@ -34,9 +34,9 @@ CREATE TABLE IF NOT EXISTS san_volumes (
     size_bytes      INTEGER NOT NULL,
     replicas        INTEGER NOT NULL DEFAULT 3,
     state           TEXT NOT NULL DEFAULT 'healthy',
-    encryption_enabled INTEGER NOT NULL DEFAULT 1,
+    encryption_enabled BOOLEAN NOT NULL DEFAULT TRUE,
     vm_id           TEXT,
-    created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at      TEXT NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX IF NOT EXISTS idx_san_volumes_pool ON san_volumes(pool_id);
@@ -64,9 +64,9 @@ CREATE TABLE IF NOT EXISTS sdn_networks (
     dhcp_start      TEXT,
     dhcp_end        TEXT,
     mtu             INTEGER NOT NULL DEFAULT 1450,
-    pqc_encrypted   INTEGER NOT NULL DEFAULT 1,
+    pqc_encrypted   BOOLEAN NOT NULL DEFAULT TRUE,
     state           TEXT NOT NULL DEFAULT 'active',
-    created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at      TEXT NOT NULL DEFAULT NOW()
 );
 
 -- QuantaNet: Security Groups
@@ -93,7 +93,7 @@ CREATE TABLE IF NOT EXISTS sdn_rules (
 
 CREATE INDEX IF NOT EXISTS idx_sdn_rules_sg ON sdn_rules(sg_id);
 
--- QuantaNet: Port Assignments (VM NIC → network)
+-- QuantaNet: Port Assignments (VM NIC -> network)
 CREATE TABLE IF NOT EXISTS sdn_ports (
     id          TEXT PRIMARY KEY,
     network_id  TEXT NOT NULL REFERENCES sdn_networks(id) ON DELETE CASCADE,

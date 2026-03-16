@@ -32,7 +32,7 @@ pub fn routes() -> Router<Arc<AppState>> {
 async fn crypto_status(
     State(state): State<Arc<AppState>>,
 ) -> Json<CryptoSummary> {
-    let hosts = state.db.list_hosts().unwrap_or_default();
+    let hosts = state.db.list_hosts().await.unwrap_or_default();
     let pqc_capable = hosts.iter().filter(|h| h.pqc_capable).count() as i64;
     Json(CryptoSummary {
         pqc_tls_enabled: true,

@@ -67,7 +67,7 @@ pub fn start_drs_engine(
 
 async fn drs_loop(db: Database, mut shutdown: watch::Receiver<bool>) {
     // Check config for interval
-    let config = db.get_drs_config().unwrap_or_else(|_| crate::db::drs::DrsConfig {
+    let config = db.get_drs_config().await.unwrap_or_else(|_| crate::db::drs::DrsConfig {
         mode: "disabled".into(),
         threshold: 1.0,
         max_migrations_per_cycle: 2,
@@ -81,7 +81,7 @@ async fn drs_loop(db: Database, mut shutdown: watch::Receiver<bool>) {
         tokio::select! {
             _ = tokio::time::sleep(interval) => {
                 // Re-read config each cycle (allows runtime changes)
-                let config = match db.get_drs_config() {
+                let config = match db.get_drs_config().await {
                     Ok(c) => c,
                     Err(e) => {
                         tracing::error!("DRS: Failed to read config: {}", e);
@@ -98,7 +98,7 @@ async fn drs_loop(db: Database, mut shutdown: watch::Receiver<bool>) {
                     continue;
                 }
 
-                match evaluate_cluster(&db, config.threshold) {
+                match evaluate_cluster(&db, config.threshold).await {
                     Ok(eval) => {
                         tracing::info!(
                             "DRS evaluation: CPU mean={:.1}%, mem mean={:.1}%, \
@@ -124,8 +124,8 @@ async fn drs_loop(db: Database, mut shutdown: watch::Receiver<bool>) {
 }
 
 /// Evaluate cluster balance and generate migration recommendations.
-pub fn evaluate_cluster(db: &Database, threshold: f64) -> anyhow::Result<DrsEvaluation> {
-    let hosts = db.list_hosts()?;
+pub async fn evaluate_cluster(db: &Database, threshold: f64) -> anyhow::Result<DrsEvaluation> {
+    let hosts = db.list_hosts().await?;
     let mut loads: Vec<HostLoad> = Vec::new();
 
     // Collect per-host load data
@@ -199,7 +199,7 @@ pub fn evaluate_cluster(db: &Database, threshold: f64) -> anyhow::Result<DrsEval
 
     for overloaded_id in &overloaded {
         // Find VMs on overloaded host that could be migrated
-        let vms = db.list_vms_on_host(overloaded_id)?;
+        let vms = db.list_vms_on_host(overloaded_id).await?;
 
         for vm in &vms {
             if vm.state != "running" {
@@ -208,7 +208,7 @@ pub fn evaluate_cluster(db: &Database, threshold: f64) -> anyhow::Result<DrsEval
 
             // Find best underloaded target
             for target_id in &underloaded {
-                let target = db.get_host(target_id)?;
+                let target = db.get_host(target_id).await?;
                 let free_vcpus = target.vcpus_total - target.vcpus_used;
                 let free_mem = target.memory_mb - target.memory_used;
 
@@ -230,7 +230,7 @@ pub fn evaluate_cluster(db: &Database, threshold: f64) -> anyhow::Result<DrsEval
                             "Host {} overloaded ({:.1}%), move {} to {}",
                             overloaded_id, benefit + combined_mean, vm.name, target.name
                         )),
-                    );
+                    ).await;
                     recs_generated += 1;
                     break; // One recommendation per VM
                 }
@@ -254,9 +254,9 @@ mod tests {
     use super::*;
     use crate::db::hosts::CreateHost;
 
-    #[test]
-    fn test_evaluate_balanced_cluster() {
-        let db = Database::open_in_memory().unwrap();
+    #[tokio::test]
+    async fn test_evaluate_balanced_cluster() {
+        let db = Database::open_in_memory().await.unwrap();
 
         // Two hosts with similar utilization
         db.insert_host("h1", &CreateHost {
@@ -265,8 +265,8 @@ mod tests {
             vcpus_total: Some(16),
             memory_mb: Some(32768),
             pqc_capable: None,
-        }).unwrap();
-        db.update_host_resources("h1", 16, 8, 32768, 16384, true, Some("1.0")).unwrap();
+        }).await.unwrap();
+        db.update_host_resources("h1", 16, 8, 32768, 16384, true, Some("1.0")).await.unwrap();
 
         db.insert_host("h2", &CreateHost {
             name: "host-b".into(),
@@ -274,18 +274,18 @@ mod tests {
             vcpus_total: Some(16),
             memory_mb: Some(32768),
             pqc_capable: None,
-        }).unwrap();
-        db.update_host_resources("h2", 16, 7, 32768, 15000, true, Some("1.0")).unwrap();
+        }).await.unwrap();
+        db.update_host_resources("h2", 16, 7, 32768, 15000, true, Some("1.0")).await.unwrap();
 
-        let eval = evaluate_cluster(&db, 1.0).unwrap();
+        let eval = evaluate_cluster(&db, 1.0).await.unwrap();
         assert!(eval.overloaded_hosts.is_empty());
         assert!(eval.underloaded_hosts.is_empty());
         assert_eq!(eval.recommendations_generated, 0);
     }
 
-    #[test]
-    fn test_evaluate_imbalanced_cluster() {
-        let db = Database::open_in_memory().unwrap();
+    #[tokio::test]
+    async fn test_evaluate_imbalanced_cluster() {
+        let db = Database::open_in_memory().await.unwrap();
 
         // Overloaded host
         db.insert_host("h1", &CreateHost {
@@ -294,8 +294,8 @@ mod tests {
             vcpus_total: Some(16),
             memory_mb: Some(32768),
             pqc_capable: None,
-        }).unwrap();
-        db.update_host_resources("h1", 16, 15, 32768, 30000, true, Some("1.0")).unwrap();
+        }).await.unwrap();
+        db.update_host_resources("h1", 16, 15, 32768, 30000, true, Some("1.0")).await.unwrap();
 
         // Underloaded host
         db.insert_host("h2", &CreateHost {
@@ -304,10 +304,10 @@ mod tests {
             vcpus_total: Some(16),
             memory_mb: Some(32768),
             pqc_capable: None,
-        }).unwrap();
-        db.update_host_resources("h2", 16, 1, 32768, 2000, true, Some("1.0")).unwrap();
+        }).await.unwrap();
+        db.update_host_resources("h2", 16, 1, 32768, 2000, true, Some("1.0")).await.unwrap();
 
-        let eval = evaluate_cluster(&db, 0.5).unwrap();
+        let eval = evaluate_cluster(&db, 0.5).await.unwrap();
         // With threshold 0.5, the heavily loaded host should be detected
         assert!(eval.cluster_cpu_mean > 0.0);
         assert!(eval.cluster_mem_mean > 0.0);

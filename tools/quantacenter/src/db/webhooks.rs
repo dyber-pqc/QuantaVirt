@@ -101,111 +101,131 @@ fn default_limit() -> i64 {
 }
 
 // ---------------------------------------------------------------------------
+// Row mappers
+// ---------------------------------------------------------------------------
+
+fn map_webhook_row(row: &tokio_postgres::Row) -> Webhook {
+    Webhook {
+        id: row.get(0),
+        name: row.get(1),
+        url: row.get(2),
+        secret: row.get(3),
+        events: row.get(4),
+        enabled: row.get::<usize, bool>(5),
+        retry_count: row.get(6),
+        project_id: row.get(7),
+        created_by: row.get(8),
+        created_at: row.get(9),
+        updated_at: row.get(10),
+    }
+}
+
+fn map_delivery_row(row: &tokio_postgres::Row) -> WebhookDelivery {
+    WebhookDelivery {
+        id: row.get(0),
+        webhook_id: row.get(1),
+        event_type: row.get(2),
+        payload: row.get(3),
+        status_code: row.get(4),
+        response: row.get(5),
+        attempt: row.get(6),
+        state: row.get(7),
+        created_at: row.get(8),
+        delivered_at: row.get(9),
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Webhook CRUD
 // ---------------------------------------------------------------------------
 
 impl Database {
     /// Create a webhook.
-    pub fn insert_webhook(
+    pub async fn insert_webhook(
         &self,
         id: &str,
         req: &CreateWebhook,
         created_by: Option<&str>,
         project_id: Option<&str>,
     ) -> Result<Webhook> {
-        {
-            let conn = self.conn();
-            conn.execute(
-                "INSERT INTO webhooks \
-                 (id, name, url, secret, events, retry_count, created_by, project_id) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                rusqlite::params![
-                    id,
-                    req.name,
-                    req.url,
-                    req.secret,
-                    serde_json::to_string(&req.events).unwrap_or_else(|_| "[\"*\"]".to_string()),
-                    req.retry_count,
-                    created_by,
-                    project_id,
-                ],
-            )?;
-        }
-        self.get_webhook(id)
+        let client = self.pool.get().await?;
+        let events_json = serde_json::to_string(&req.events).unwrap_or_else(|_| "[\"*\"]".to_string());
+        client.execute(
+            "INSERT INTO webhooks \
+             (id, name, url, secret, events, retry_count, created_by, project_id) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+            &[
+                &id,
+                &req.name,
+                &req.url,
+                &req.secret,
+                &events_json,
+                &req.retry_count,
+                &created_by as &(dyn tokio_postgres::types::ToSql + Sync),
+                &project_id as &(dyn tokio_postgres::types::ToSql + Sync),
+            ],
+        ).await?;
+        self.get_webhook(id).await
     }
 
     /// Get a webhook by ID.
-    pub fn get_webhook(&self, id: &str) -> Result<Webhook> {
-        let conn = self.conn();
-        let wh = conn.query_row(
+    pub async fn get_webhook(&self, id: &str) -> Result<Webhook> {
+        let client = self.pool.get().await?;
+        let row = client.query_one(
             "SELECT id, name, url, secret, events, enabled, retry_count, \
              project_id, created_by, created_at, updated_at \
-             FROM webhooks WHERE id = ?1",
-            [id],
-            Self::map_webhook_row,
-        )?;
-        Ok(wh)
+             FROM webhooks WHERE id = $1",
+            &[&id],
+        ).await?;
+        Ok(map_webhook_row(&row))
     }
 
     /// Get a webhook by name.
-    pub fn get_webhook_by_name(&self, name: &str) -> Result<Option<Webhook>> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare(
+    pub async fn get_webhook_by_name(&self, name: &str) -> Result<Option<Webhook>> {
+        let client = self.pool.get().await?;
+        let row = client.query_opt(
             "SELECT id, name, url, secret, events, enabled, retry_count, \
              project_id, created_by, created_at, updated_at \
-             FROM webhooks WHERE name = ?1",
-        )?;
-        let mut rows = stmt.query([name])?;
-        match rows.next()? {
-            Some(row) => Ok(Some(Self::map_webhook_row(row)?)),
-            None => Ok(None),
-        }
+             FROM webhooks WHERE name = $1",
+            &[&name],
+        ).await?;
+        Ok(row.as_ref().map(map_webhook_row))
     }
 
     /// List webhooks, optionally filtered by project.
-    pub fn list_webhooks(&self, project_id: Option<&str>) -> Result<Vec<Webhook>> {
-        let conn = self.conn();
-        let (sql, params): (String, Vec<Box<dyn rusqlite::types::ToSql>>) = if let Some(pid) = project_id {
-            (
+    pub async fn list_webhooks(&self, project_id: Option<&str>) -> Result<Vec<Webhook>> {
+        let client = self.pool.get().await?;
+        let rows = if let Some(pid) = project_id {
+            client.query(
                 "SELECT id, name, url, secret, events, enabled, retry_count, \
                  project_id, created_by, created_at, updated_at \
-                 FROM webhooks WHERE project_id = ?1 ORDER BY name"
-                    .to_string(),
-                vec![Box::new(pid.to_string())],
-            )
+                 FROM webhooks WHERE project_id = $1 ORDER BY name",
+                &[&pid],
+            ).await?
         } else {
-            (
+            client.query(
                 "SELECT id, name, url, secret, events, enabled, retry_count, \
                  project_id, created_by, created_at, updated_at \
-                 FROM webhooks ORDER BY name"
-                    .to_string(),
-                vec![],
-            )
+                 FROM webhooks ORDER BY name",
+                &[],
+            ).await?
         };
-
-        let mut stmt = conn.prepare(&sql)?;
-        let params_refs: Vec<&dyn rusqlite::types::ToSql> =
-            params.iter().map(|p| p.as_ref()).collect();
-        let webhooks = stmt
-            .query_map(params_refs.as_slice(), Self::map_webhook_row)?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(webhooks)
+        Ok(rows.iter().map(map_webhook_row).collect())
     }
 
     /// List all enabled webhooks that subscribe to a given event type.
     /// Matches exact event name or wildcard patterns:
     /// - "*" matches everything
     /// - "vm.*" matches "vm.created", "vm.deleted", etc.
-    pub fn list_webhooks_for_event(&self, event_type: &str) -> Result<Vec<Webhook>> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare(
+    pub async fn list_webhooks_for_event(&self, event_type: &str) -> Result<Vec<Webhook>> {
+        let client = self.pool.get().await?;
+        let rows = client.query(
             "SELECT id, name, url, secret, events, enabled, retry_count, \
              project_id, created_by, created_at, updated_at \
-             FROM webhooks WHERE enabled = 1 ORDER BY name",
-        )?;
-        let all = stmt
-            .query_map([], Self::map_webhook_row)?
-            .collect::<Result<Vec<_>, _>>()?;
+             FROM webhooks WHERE enabled = true ORDER BY name",
+            &[],
+        ).await?;
+        let all: Vec<Webhook> = rows.iter().map(map_webhook_row).collect();
 
         let matching: Vec<Webhook> = all
             .into_iter()
@@ -215,62 +235,60 @@ impl Database {
     }
 
     /// Update a webhook.
-    pub fn update_webhook(&self, id: &str, req: &UpdateWebhook) -> Result<Webhook> {
-        let conn = self.conn();
+    pub async fn update_webhook(&self, id: &str, req: &UpdateWebhook) -> Result<Webhook> {
+        let client = self.pool.get().await?;
         if let Some(ref name) = req.name {
-            conn.execute(
-                "UPDATE webhooks SET name = ?1, updated_at = datetime('now') WHERE id = ?2",
-                rusqlite::params![name, id],
-            )?;
+            client.execute(
+                "UPDATE webhooks SET name = $1, updated_at = NOW() WHERE id = $2",
+                &[&name, &id],
+            ).await?;
         }
         if let Some(ref url) = req.url {
-            conn.execute(
-                "UPDATE webhooks SET url = ?1, updated_at = datetime('now') WHERE id = ?2",
-                rusqlite::params![url, id],
-            )?;
+            client.execute(
+                "UPDATE webhooks SET url = $1, updated_at = NOW() WHERE id = $2",
+                &[&url, &id],
+            ).await?;
         }
         if let Some(ref secret) = req.secret {
-            conn.execute(
-                "UPDATE webhooks SET secret = ?1, updated_at = datetime('now') WHERE id = ?2",
-                rusqlite::params![secret, id],
-            )?;
+            client.execute(
+                "UPDATE webhooks SET secret = $1, updated_at = NOW() WHERE id = $2",
+                &[&secret, &id],
+            ).await?;
         }
         if let Some(ref events) = req.events {
             let events_json = serde_json::to_string(events).unwrap_or_else(|_| "[\"*\"]".to_string());
-            conn.execute(
-                "UPDATE webhooks SET events = ?1, updated_at = datetime('now') WHERE id = ?2",
-                rusqlite::params![events_json, id],
-            )?;
+            client.execute(
+                "UPDATE webhooks SET events = $1, updated_at = NOW() WHERE id = $2",
+                &[&events_json, &id],
+            ).await?;
         }
         if let Some(enabled) = req.enabled {
-            conn.execute(
-                "UPDATE webhooks SET enabled = ?1, updated_at = datetime('now') WHERE id = ?2",
-                rusqlite::params![enabled as i64, id],
-            )?;
+            client.execute(
+                "UPDATE webhooks SET enabled = $1, updated_at = NOW() WHERE id = $2",
+                &[&enabled, &id],
+            ).await?;
         }
         if let Some(retry_count) = req.retry_count {
-            conn.execute(
-                "UPDATE webhooks SET retry_count = ?1, updated_at = datetime('now') WHERE id = ?2",
-                rusqlite::params![retry_count, id],
-            )?;
+            client.execute(
+                "UPDATE webhooks SET retry_count = $1, updated_at = NOW() WHERE id = $2",
+                &[&retry_count, &id],
+            ).await?;
         }
-        drop(conn);
-        self.get_webhook(id)
+        self.get_webhook(id).await
     }
 
     /// Delete a webhook. Returns true if deleted.
-    pub fn delete_webhook(&self, id: &str) -> Result<bool> {
-        let conn = self.conn();
-        let rows = conn.execute("DELETE FROM webhooks WHERE id = ?1", [id])?;
+    pub async fn delete_webhook(&self, id: &str) -> Result<bool> {
+        let client = self.pool.get().await?;
+        let rows = client.execute("DELETE FROM webhooks WHERE id = $1", &[&id]).await?;
         Ok(rows > 0)
     }
 
     /// Count webhooks.
-    pub fn count_webhooks(&self) -> Result<i64> {
-        let conn = self.conn();
-        let count: i64 =
-            conn.query_row("SELECT COUNT(*) FROM webhooks", [], |row| row.get(0))?;
-        Ok(count)
+    pub async fn count_webhooks(&self) -> Result<i64> {
+        let client = self.pool.get().await?;
+        let row = client.query_one("SELECT COUNT(*) FROM webhooks", &[]).await?;
+        Ok(row.get(0))
     }
 
     // -----------------------------------------------------------------------
@@ -278,86 +296,88 @@ impl Database {
     // -----------------------------------------------------------------------
 
     /// Enqueue a webhook delivery.
-    pub fn insert_delivery(
+    pub async fn insert_delivery(
         &self,
         webhook_id: &str,
         event_type: &str,
         payload: &str,
     ) -> Result<i64> {
-        let conn = self.conn();
-        conn.execute(
+        let client = self.pool.get().await?;
+        let row = client.query_one(
             "INSERT INTO webhook_deliveries (webhook_id, event_type, payload) \
-             VALUES (?1, ?2, ?3)",
-            rusqlite::params![webhook_id, event_type, payload],
-        )?;
-        Ok(conn.last_insert_rowid())
+             VALUES ($1, $2, $3) RETURNING id",
+            &[&webhook_id, &event_type, &payload],
+        ).await?;
+        Ok(row.get::<usize, i64>(0))
     }
 
     /// Mark a delivery as successfully sent.
-    pub fn mark_delivery_sent(
+    pub async fn mark_delivery_sent(
         &self,
         id: i64,
         status_code: i64,
         response: Option<&str>,
     ) -> Result<()> {
-        let conn = self.conn();
-        conn.execute(
-            "UPDATE webhook_deliveries SET state = 'sent', status_code = ?1, \
-             response = ?2, delivered_at = datetime('now') WHERE id = ?3",
-            rusqlite::params![status_code, response, id],
-        )?;
+        let client = self.pool.get().await?;
+        client.execute(
+            "UPDATE webhook_deliveries SET state = 'sent', status_code = $1, \
+             response = $2, delivered_at = NOW() WHERE id = $3",
+            &[&status_code,
+              &response as &(dyn tokio_postgres::types::ToSql + Sync),
+              &id],
+        ).await?;
         Ok(())
     }
 
     /// Mark a delivery as failed.
-    pub fn mark_delivery_failed(
+    pub async fn mark_delivery_failed(
         &self,
         id: i64,
         status_code: Option<i64>,
         response: Option<&str>,
         attempt: i64,
     ) -> Result<()> {
-        let conn = self.conn();
-        conn.execute(
-            "UPDATE webhook_deliveries SET state = 'failed', status_code = ?1, \
-             response = ?2, attempt = ?3 WHERE id = ?4",
-            rusqlite::params![status_code, response, attempt, id],
-        )?;
+        let client = self.pool.get().await?;
+        client.execute(
+            "UPDATE webhook_deliveries SET state = 'failed', status_code = $1, \
+             response = $2, attempt = $3 WHERE id = $4",
+            &[&status_code as &(dyn tokio_postgres::types::ToSql + Sync),
+              &response as &(dyn tokio_postgres::types::ToSql + Sync),
+              &attempt, &id],
+        ).await?;
         Ok(())
     }
 
     /// Get pending deliveries (for background dispatcher).
-    pub fn list_pending_deliveries(&self) -> Result<Vec<WebhookDelivery>> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare(
+    pub async fn list_pending_deliveries(&self) -> Result<Vec<WebhookDelivery>> {
+        let client = self.pool.get().await?;
+        let rows = client.query(
             "SELECT id, webhook_id, event_type, payload, status_code, response, \
              attempt, state, created_at, delivered_at \
              FROM webhook_deliveries WHERE state = 'pending' \
              ORDER BY created_at ASC LIMIT 100",
-        )?;
-        let entries = stmt
-            .query_map([], Self::map_delivery_row)?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(entries)
+            &[],
+        ).await?;
+        Ok(rows.iter().map(map_delivery_row).collect())
     }
 
     /// Query delivery log with filters and pagination.
-    pub fn query_deliveries(&self, query: &DeliveryQuery) -> Result<Vec<WebhookDelivery>> {
-        let conn = self.conn();
+    pub async fn query_deliveries(&self, query: &DeliveryQuery) -> Result<Vec<WebhookDelivery>> {
+        let client = self.pool.get().await?;
         let mut conditions = vec!["1=1".to_string()];
-        let mut params: Vec<Box<dyn rusqlite::types::ToSql>> = Vec::new();
+        let mut params: Vec<Box<dyn tokio_postgres::types::ToSql + Sync + Send>> = Vec::new();
 
         if let Some(ref wid) = query.webhook_id {
             params.push(Box::new(wid.clone()));
-            conditions.push(format!("webhook_id = ?{}", params.len()));
+            conditions.push(format!("webhook_id = ${}", params.len()));
         }
         if let Some(ref state) = query.state {
             params.push(Box::new(state.clone()));
-            conditions.push(format!("state = ?{}", params.len()));
+            conditions.push(format!("state = ${}", params.len()));
         }
         if let Some(ref et) = query.event_type {
             params.push(Box::new(et.clone()));
-            conditions.push(format!("event_type = ?{}", params.len()));
+            conditions.push(format!("event_type = ${}", params.len()));
         }
 
         params.push(Box::new(query.limit));
@@ -369,75 +389,36 @@ impl Database {
             "SELECT id, webhook_id, event_type, payload, status_code, response, \
              attempt, state, created_at, delivered_at \
              FROM webhook_deliveries WHERE {} \
-             ORDER BY created_at DESC LIMIT ?{} OFFSET ?{}",
+             ORDER BY created_at DESC LIMIT ${} OFFSET ${}",
             conditions.join(" AND "),
             limit_pos,
             offset_pos,
         );
 
-        let mut stmt = conn.prepare(&sql)?;
-        let params_refs: Vec<&dyn rusqlite::types::ToSql> =
-            params.iter().map(|p| p.as_ref()).collect();
-        let entries = stmt
-            .query_map(params_refs.as_slice(), Self::map_delivery_row)?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(entries)
+        let param_refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> =
+            params.iter().map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync)).collect();
+        let rows = client.query(&sql, &param_refs).await?;
+        Ok(rows.iter().map(map_delivery_row).collect())
     }
 
     /// Count deliveries for a webhook.
-    pub fn count_deliveries(&self, webhook_id: &str) -> Result<i64> {
-        let conn = self.conn();
-        let count: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM webhook_deliveries WHERE webhook_id = ?1",
-            [webhook_id],
-            |row| row.get(0),
-        )?;
-        Ok(count)
+    pub async fn count_deliveries(&self, webhook_id: &str) -> Result<i64> {
+        let client = self.pool.get().await?;
+        let row = client.query_one(
+            "SELECT COUNT(*) FROM webhook_deliveries WHERE webhook_id = $1",
+            &[&webhook_id],
+        ).await?;
+        Ok(row.get(0))
     }
 
     /// Delete old deliveries (retention cleanup).
-    pub fn delete_old_deliveries(&self, before: &str) -> Result<usize> {
-        let conn = self.conn();
-        let rows = conn.execute(
-            "DELETE FROM webhook_deliveries WHERE created_at < ?1",
-            [before],
-        )?;
-        Ok(rows)
-    }
-
-    // -----------------------------------------------------------------------
-    // Row mappers
-    // -----------------------------------------------------------------------
-
-    fn map_webhook_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Webhook> {
-        Ok(Webhook {
-            id: row.get(0)?,
-            name: row.get(1)?,
-            url: row.get(2)?,
-            secret: row.get(3)?,
-            events: row.get(4)?,
-            enabled: row.get::<_, i64>(5)? != 0,
-            retry_count: row.get(6)?,
-            project_id: row.get(7)?,
-            created_by: row.get(8)?,
-            created_at: row.get(9)?,
-            updated_at: row.get(10)?,
-        })
-    }
-
-    fn map_delivery_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<WebhookDelivery> {
-        Ok(WebhookDelivery {
-            id: row.get(0)?,
-            webhook_id: row.get(1)?,
-            event_type: row.get(2)?,
-            payload: row.get(3)?,
-            status_code: row.get(4)?,
-            response: row.get(5)?,
-            attempt: row.get(6)?,
-            state: row.get(7)?,
-            created_at: row.get(8)?,
-            delivered_at: row.get(9)?,
-        })
+    pub async fn delete_old_deliveries(&self, before: &str) -> Result<usize> {
+        let client = self.pool.get().await?;
+        let rows = client.execute(
+            "DELETE FROM webhook_deliveries WHERE created_at < $1",
+            &[&before],
+        ).await?;
+        Ok(rows as usize)
     }
 }
 
@@ -629,8 +610,8 @@ fn simple_sha256(data: &[u8]) -> [u8; 32] {
 mod tests {
     use super::*;
 
-    fn test_db() -> Database {
-        let db = Database::open_in_memory().expect("Failed to open test database");
+    async fn test_db() -> Database {
+        let db = Database::connect_test().await.unwrap();
         use crate::db::users::CreateUser;
         db.insert_user(
             "user-1",
@@ -641,6 +622,7 @@ mod tests {
                 role: "admin".to_string(),
             },
         )
+        .await
         .unwrap();
         use crate::db::projects::CreateProject;
         db.insert_project(
@@ -651,13 +633,14 @@ mod tests {
             },
             "user-1",
         )
+        .await
         .unwrap();
         db
     }
 
-    #[test]
-    fn test_create_and_get_webhook() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_create_and_get_webhook() {
+        let db = test_db().await;
         let wh = db
             .insert_webhook(
                 "wh-1",
@@ -671,6 +654,7 @@ mod tests {
                 Some("user-1"),
                 Some("proj-1"),
             )
+            .await
             .unwrap();
 
         assert_eq!(wh.id, "wh-1");
@@ -683,13 +667,13 @@ mod tests {
         assert_eq!(wh.project_id, Some("proj-1".to_string()));
         assert_eq!(wh.created_by, Some("user-1".to_string()));
 
-        let fetched = db.get_webhook("wh-1").unwrap();
+        let fetched = db.get_webhook("wh-1").await.unwrap();
         assert_eq!(fetched.name, "deploy-hook");
     }
 
-    #[test]
-    fn test_get_webhook_by_name() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_get_webhook_by_name() {
+        let db = test_db().await;
         db.insert_webhook(
             "wh-1",
             &CreateWebhook {
@@ -702,19 +686,20 @@ mod tests {
             None,
             None,
         )
+        .await
         .unwrap();
 
-        let found = db.get_webhook_by_name("my-hook").unwrap();
+        let found = db.get_webhook_by_name("my-hook").await.unwrap();
         assert!(found.is_some());
         assert_eq!(found.unwrap().id, "wh-1");
 
-        let missing = db.get_webhook_by_name("nope").unwrap();
+        let missing = db.get_webhook_by_name("nope").await.unwrap();
         assert!(missing.is_none());
     }
 
-    #[test]
-    fn test_list_webhooks() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_list_webhooks() {
+        let db = test_db().await;
         db.insert_webhook(
             "wh-1",
             &CreateWebhook {
@@ -727,6 +712,7 @@ mod tests {
             None,
             Some("proj-1"),
         )
+        .await
         .unwrap();
         db.insert_webhook(
             "wh-2",
@@ -740,19 +726,20 @@ mod tests {
             None,
             None,
         )
+        .await
         .unwrap();
 
-        let all = db.list_webhooks(None).unwrap();
+        let all = db.list_webhooks(None).await.unwrap();
         assert_eq!(all.len(), 2);
 
-        let proj = db.list_webhooks(Some("proj-1")).unwrap();
+        let proj = db.list_webhooks(Some("proj-1")).await.unwrap();
         assert_eq!(proj.len(), 1);
         assert_eq!(proj[0].name, "alpha");
     }
 
-    #[test]
-    fn test_update_webhook() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_update_webhook() {
+        let db = test_db().await;
         db.insert_webhook(
             "wh-1",
             &CreateWebhook {
@@ -765,6 +752,7 @@ mod tests {
             None,
             None,
         )
+        .await
         .unwrap();
 
         let updated = db
@@ -779,6 +767,7 @@ mod tests {
                     retry_count: Some(10),
                 },
             )
+            .await
             .unwrap();
 
         assert_eq!(updated.name, "new-name");
@@ -789,9 +778,9 @@ mod tests {
         assert_eq!(updated.retry_count, 10);
     }
 
-    #[test]
-    fn test_delete_webhook() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_delete_webhook() {
+        let db = test_db().await;
         db.insert_webhook(
             "wh-del",
             &CreateWebhook {
@@ -804,38 +793,49 @@ mod tests {
             None,
             None,
         )
+        .await
         .unwrap();
 
-        assert!(db.delete_webhook("wh-del").unwrap());
-        assert!(!db.delete_webhook("wh-del").unwrap());
-        assert_eq!(db.count_webhooks().unwrap(), 0);
+        assert!(db.delete_webhook("wh-del").await.unwrap());
+        assert!(!db.delete_webhook("wh-del").await.unwrap());
+        assert_eq!(db.count_webhooks().await.unwrap(), 0);
     }
 
-    #[test]
-    fn test_duplicate_webhook_name_rejected() {
-        let db = test_db();
-        let make = |id: &str| {
-            db.insert_webhook(
-                id,
-                &CreateWebhook {
-                    name: "same-name".to_string(),
-                    url: "https://example.com".to_string(),
-                    secret: "".to_string(),
-                    events: vec!["*".to_string()],
-                    retry_count: 3,
-                },
-                None,
-                None,
-            )
-        };
+    #[tokio::test]
+    async fn test_duplicate_webhook_name_rejected() {
+        let db = test_db().await;
+        let r1 = db.insert_webhook(
+            "wh-1",
+            &CreateWebhook {
+                name: "same-name".to_string(),
+                url: "https://example.com".to_string(),
+                secret: "".to_string(),
+                events: vec!["*".to_string()],
+                retry_count: 3,
+            },
+            None,
+            None,
+        ).await;
+        assert!(r1.is_ok());
 
-        assert!(make("wh-1").is_ok());
-        assert!(make("wh-2").is_err());
+        let r2 = db.insert_webhook(
+            "wh-2",
+            &CreateWebhook {
+                name: "same-name".to_string(),
+                url: "https://example.com".to_string(),
+                secret: "".to_string(),
+                events: vec!["*".to_string()],
+                retry_count: 3,
+            },
+            None,
+            None,
+        ).await;
+        assert!(r2.is_err());
     }
 
-    #[test]
-    fn test_delivery_lifecycle() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_delivery_lifecycle() {
+        let db = test_db().await;
         db.insert_webhook(
             "wh-1",
             &CreateWebhook {
@@ -848,23 +848,25 @@ mod tests {
             None,
             None,
         )
+        .await
         .unwrap();
 
         // Insert delivery
         let did = db
             .insert_delivery("wh-1", "vm.created", r#"{"vm_id":"vm-123"}"#)
+            .await
             .unwrap();
         assert!(did > 0);
 
         // Should be pending
-        let pending = db.list_pending_deliveries().unwrap();
+        let pending = db.list_pending_deliveries().await.unwrap();
         assert_eq!(pending.len(), 1);
         assert_eq!(pending[0].event_type, "vm.created");
         assert_eq!(pending[0].state, "pending");
 
         // Mark as sent
-        db.mark_delivery_sent(did, 200, Some("OK")).unwrap();
-        let pending = db.list_pending_deliveries().unwrap();
+        db.mark_delivery_sent(did, 200, Some("OK")).await.unwrap();
+        let pending = db.list_pending_deliveries().await.unwrap();
         assert_eq!(pending.len(), 0);
 
         // Query deliveries
@@ -876,6 +878,7 @@ mod tests {
                 limit: 50,
                 offset: 0,
             })
+            .await
             .unwrap();
         assert_eq!(log.len(), 1);
         assert_eq!(log[0].state, "sent");
@@ -883,9 +886,9 @@ mod tests {
         assert!(log[0].delivered_at.is_some());
     }
 
-    #[test]
-    fn test_delivery_failure() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_delivery_failure() {
+        let db = test_db().await;
         db.insert_webhook(
             "wh-1",
             &CreateWebhook {
@@ -898,12 +901,15 @@ mod tests {
             None,
             None,
         )
+        .await
         .unwrap();
 
         let did = db
             .insert_delivery("wh-1", "host.offline", r#"{}"#)
+            .await
             .unwrap();
         db.mark_delivery_failed(did, Some(500), Some("Internal Server Error"), 2)
+            .await
             .unwrap();
 
         let log = db
@@ -914,14 +920,15 @@ mod tests {
                 limit: 50,
                 offset: 0,
             })
+            .await
             .unwrap();
         assert_eq!(log.len(), 1);
         assert_eq!(log[0].status_code, Some(500));
         assert_eq!(log[0].attempt, 2);
     }
 
-    #[test]
-    fn test_event_matching() {
+    #[tokio::test]
+    async fn test_event_matching() {
         // Wildcard matches everything
         assert!(event_matches(r#"["*"]"#, "vm.created"));
         assert!(event_matches(r#"["*"]"#, "host.offline"));
@@ -944,9 +951,9 @@ mod tests {
         assert!(!event_matches("not-json", "vm.created"));
     }
 
-    #[test]
-    fn test_webhooks_for_event() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_webhooks_for_event() {
+        let db = test_db().await;
         // Hook subscribed to vm.* events
         db.insert_webhook(
             "wh-1",
@@ -960,6 +967,7 @@ mod tests {
             None,
             None,
         )
+        .await
         .unwrap();
         // Hook subscribed to all events
         db.insert_webhook(
@@ -974,6 +982,7 @@ mod tests {
             None,
             None,
         )
+        .await
         .unwrap();
         // Disabled hook
         db.insert_webhook(
@@ -988,6 +997,7 @@ mod tests {
             None,
             None,
         )
+        .await
         .unwrap();
         db.update_webhook(
             "wh-3",
@@ -1000,20 +1010,21 @@ mod tests {
                 retry_count: None,
             },
         )
+        .await
         .unwrap();
 
         // vm.created should match wh-1 (vm.*) and wh-2 (*), not wh-3 (disabled)
-        let vm_hooks = db.list_webhooks_for_event("vm.created").unwrap();
+        let vm_hooks = db.list_webhooks_for_event("vm.created").await.unwrap();
         assert_eq!(vm_hooks.len(), 2);
 
         // host.offline should only match wh-2 (*)
-        let host_hooks = db.list_webhooks_for_event("host.offline").unwrap();
+        let host_hooks = db.list_webhooks_for_event("host.offline").await.unwrap();
         assert_eq!(host_hooks.len(), 1);
         assert_eq!(host_hooks[0].name, "all-hook");
     }
 
-    #[test]
-    fn test_sign_payload() {
+    #[tokio::test]
+    async fn test_sign_payload() {
         // Empty secret → empty signature
         assert_eq!(sign_payload("", "test"), "");
 
@@ -1035,9 +1046,9 @@ mod tests {
         assert_ne!(sig, sig4);
     }
 
-    #[test]
-    fn test_cascade_delete_deliveries() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_cascade_delete_deliveries() {
+        let db = test_db().await;
         db.insert_webhook(
             "wh-1",
             &CreateWebhook {
@@ -1050,16 +1061,17 @@ mod tests {
             None,
             None,
         )
+        .await
         .unwrap();
 
-        db.insert_delivery("wh-1", "vm.created", "{}").unwrap();
-        db.insert_delivery("wh-1", "vm.deleted", "{}").unwrap();
-        assert_eq!(db.count_deliveries("wh-1").unwrap(), 2);
+        db.insert_delivery("wh-1", "vm.created", "{}").await.unwrap();
+        db.insert_delivery("wh-1", "vm.deleted", "{}").await.unwrap();
+        assert_eq!(db.count_deliveries("wh-1").await.unwrap(), 2);
 
         // Deleting webhook should cascade-delete deliveries
-        db.delete_webhook("wh-1").unwrap();
+        db.delete_webhook("wh-1").await.unwrap();
 
-        let pending = db.list_pending_deliveries().unwrap();
+        let pending = db.list_pending_deliveries().await.unwrap();
         assert_eq!(pending.len(), 0);
     }
 }

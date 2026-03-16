@@ -87,82 +87,109 @@ fn default_limit() -> i64 {
 }
 
 // ---------------------------------------------------------------------------
+// Row mappers
+// ---------------------------------------------------------------------------
+
+fn map_channel_row(row: &tokio_postgres::Row) -> NotificationChannel {
+    NotificationChannel {
+        id: row.get(0),
+        name: row.get(1),
+        channel_type: row.get(2),
+        config: row.get(3),
+        enabled: row.get::<usize, bool>(4),
+        created_by: row.get(5),
+        project_id: row.get(6),
+        created_at: row.get(7),
+        updated_at: row.get(8),
+    }
+}
+
+fn map_notification_row(row: &tokio_postgres::Row) -> NotificationEntry {
+    NotificationEntry {
+        id: row.get(0),
+        channel_id: row.get(1),
+        alert_id: row.get(2),
+        subject: row.get(3),
+        body: row.get(4),
+        state: row.get(5),
+        error: row.get(6),
+        attempt: row.get(7),
+        created_at: row.get(8),
+        sent_at: row.get(9),
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Channel CRUD
 // ---------------------------------------------------------------------------
 
 impl Database {
     /// Create a notification channel.
-    pub fn insert_channel(
+    pub async fn insert_channel(
         &self,
         id: &str,
         req: &CreateChannel,
         created_by: Option<&str>,
         project_id: Option<&str>,
     ) -> Result<NotificationChannel> {
-        {
-            let conn = self.conn();
-            conn.execute(
-                "INSERT INTO notification_channels \
-                 (id, name, channel_type, config, created_by, project_id) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                rusqlite::params![
-                    id,
-                    req.name,
-                    req.channel_type,
-                    req.config,
-                    created_by,
-                    project_id,
-                ],
-            )?;
-        }
-        self.get_channel(id)
+        let client = self.pool.get().await?;
+        client.execute(
+            "INSERT INTO notification_channels \
+             (id, name, channel_type, config, created_by, project_id) \
+             VALUES ($1, $2, $3, $4, $5, $6)",
+            &[
+                &id,
+                &req.name,
+                &req.channel_type,
+                &req.config,
+                &created_by as &(dyn tokio_postgres::types::ToSql + Sync),
+                &project_id as &(dyn tokio_postgres::types::ToSql + Sync),
+            ],
+        ).await?;
+        self.get_channel(id).await
     }
 
     /// Get a channel by ID.
-    pub fn get_channel(&self, id: &str) -> Result<NotificationChannel> {
-        let conn = self.conn();
-        let ch = conn.query_row(
+    pub async fn get_channel(&self, id: &str) -> Result<NotificationChannel> {
+        let client = self.pool.get().await?;
+        let row = client.query_one(
             "SELECT id, name, channel_type, config, enabled, \
              created_by, project_id, created_at, updated_at \
-             FROM notification_channels WHERE id = ?1",
-            [id],
-            Self::map_channel_row,
-        )?;
-        Ok(ch)
+             FROM notification_channels WHERE id = $1",
+            &[&id],
+        ).await?;
+        Ok(map_channel_row(&row))
     }
 
     /// Get a channel by name.
-    pub fn get_channel_by_name(&self, name: &str) -> Result<Option<NotificationChannel>> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare(
+    pub async fn get_channel_by_name(&self, name: &str) -> Result<Option<NotificationChannel>> {
+        let client = self.pool.get().await?;
+        let row = client.query_opt(
             "SELECT id, name, channel_type, config, enabled, \
              created_by, project_id, created_at, updated_at \
-             FROM notification_channels WHERE name = ?1",
-        )?;
-        let mut rows = stmt.query([name])?;
-        match rows.next()? {
-            Some(row) => Ok(Some(Self::map_channel_row(row)?)),
-            None => Ok(None),
-        }
+             FROM notification_channels WHERE name = $1",
+            &[&name],
+        ).await?;
+        Ok(row.as_ref().map(map_channel_row))
     }
 
     /// List all channels, optionally filtered by type or project.
-    pub fn list_channels(
+    pub async fn list_channels(
         &self,
         channel_type: Option<&str>,
         project_id: Option<&str>,
     ) -> Result<Vec<NotificationChannel>> {
-        let conn = self.conn();
+        let client = self.pool.get().await?;
         let mut conditions = vec!["1=1".to_string()];
-        let mut params: Vec<Box<dyn rusqlite::types::ToSql>> = Vec::new();
+        let mut params: Vec<Box<dyn tokio_postgres::types::ToSql + Sync + Send>> = Vec::new();
 
         if let Some(ct) = channel_type {
             params.push(Box::new(ct.to_string()));
-            conditions.push(format!("channel_type = ?{}", params.len()));
+            conditions.push(format!("channel_type = ${}", params.len()));
         }
         if let Some(pid) = project_id {
             params.push(Box::new(pid.to_string()));
-            conditions.push(format!("project_id = ?{}", params.len()));
+            conditions.push(format!("project_id = ${}", params.len()));
         }
 
         let sql = format!(
@@ -172,79 +199,72 @@ impl Database {
             conditions.join(" AND ")
         );
 
-        let mut stmt = conn.prepare(&sql)?;
-        let params_refs: Vec<&dyn rusqlite::types::ToSql> =
-            params.iter().map(|p| p.as_ref()).collect();
-        let channels = stmt
-            .query_map(params_refs.as_slice(), Self::map_channel_row)?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(channels)
+        let param_refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> =
+            params.iter().map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync)).collect();
+        let rows = client.query(&sql, &param_refs).await?;
+        Ok(rows.iter().map(map_channel_row).collect())
     }
 
     /// List all enabled channels (for dispatching notifications).
-    pub fn list_enabled_channels(&self) -> Result<Vec<NotificationChannel>> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare(
+    pub async fn list_enabled_channels(&self) -> Result<Vec<NotificationChannel>> {
+        let client = self.pool.get().await?;
+        let rows = client.query(
             "SELECT id, name, channel_type, config, enabled, \
              created_by, project_id, created_at, updated_at \
-             FROM notification_channels WHERE enabled = 1 ORDER BY name",
-        )?;
-        let channels = stmt
-            .query_map([], Self::map_channel_row)?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(channels)
+             FROM notification_channels WHERE enabled = true ORDER BY name",
+            &[],
+        ).await?;
+        Ok(rows.iter().map(map_channel_row).collect())
     }
 
     /// Update a channel.
-    pub fn update_channel(&self, id: &str, req: &UpdateChannel) -> Result<NotificationChannel> {
-        let conn = self.conn();
+    pub async fn update_channel(&self, id: &str, req: &UpdateChannel) -> Result<NotificationChannel> {
+        let client = self.pool.get().await?;
         if let Some(ref name) = req.name {
-            conn.execute(
-                "UPDATE notification_channels SET name = ?1, updated_at = datetime('now') WHERE id = ?2",
-                rusqlite::params![name, id],
-            )?;
+            client.execute(
+                "UPDATE notification_channels SET name = $1, updated_at = NOW() WHERE id = $2",
+                &[&name, &id],
+            ).await?;
         }
         if let Some(ref ct) = req.channel_type {
-            conn.execute(
-                "UPDATE notification_channels SET channel_type = ?1, updated_at = datetime('now') WHERE id = ?2",
-                rusqlite::params![ct, id],
-            )?;
+            client.execute(
+                "UPDATE notification_channels SET channel_type = $1, updated_at = NOW() WHERE id = $2",
+                &[&ct, &id],
+            ).await?;
         }
         if let Some(ref config) = req.config {
-            conn.execute(
-                "UPDATE notification_channels SET config = ?1, updated_at = datetime('now') WHERE id = ?2",
-                rusqlite::params![config, id],
-            )?;
+            client.execute(
+                "UPDATE notification_channels SET config = $1, updated_at = NOW() WHERE id = $2",
+                &[&config, &id],
+            ).await?;
         }
         if let Some(enabled) = req.enabled {
-            conn.execute(
-                "UPDATE notification_channels SET enabled = ?1, updated_at = datetime('now') WHERE id = ?2",
-                rusqlite::params![enabled as i64, id],
-            )?;
+            client.execute(
+                "UPDATE notification_channels SET enabled = $1, updated_at = NOW() WHERE id = $2",
+                &[&enabled, &id],
+            ).await?;
         }
-        drop(conn);
-        self.get_channel(id)
+        self.get_channel(id).await
     }
 
     /// Delete a channel. Returns true if deleted.
-    pub fn delete_channel(&self, id: &str) -> Result<bool> {
-        let conn = self.conn();
-        let rows = conn.execute(
-            "DELETE FROM notification_channels WHERE id = ?1",
-            [id],
-        )?;
+    pub async fn delete_channel(&self, id: &str) -> Result<bool> {
+        let client = self.pool.get().await?;
+        let rows = client.execute(
+            "DELETE FROM notification_channels WHERE id = $1",
+            &[&id],
+        ).await?;
         Ok(rows > 0)
     }
 
     /// Count channels.
-    pub fn count_channels(&self) -> Result<i64> {
-        let conn = self.conn();
-        let count: i64 = conn.query_row(
+    pub async fn count_channels(&self) -> Result<i64> {
+        let client = self.pool.get().await?;
+        let row = client.query_one(
             "SELECT COUNT(*) FROM notification_channels",
-            [],
-            |row| row.get(0),
-        )?;
-        Ok(count)
+            &[],
+        ).await?;
+        Ok(row.get(0))
     }
 
     // -----------------------------------------------------------------------
@@ -252,58 +272,60 @@ impl Database {
     // -----------------------------------------------------------------------
 
     /// Insert a notification delivery entry.
-    pub fn insert_notification(
+    pub async fn insert_notification(
         &self,
         channel_id: &str,
         alert_id: Option<i64>,
         subject: &str,
         body: &str,
     ) -> Result<i64> {
-        let conn = self.conn();
-        conn.execute(
+        let client = self.pool.get().await?;
+        let row = client.query_one(
             "INSERT INTO notification_log (channel_id, alert_id, subject, body) \
-             VALUES (?1, ?2, ?3, ?4)",
-            rusqlite::params![channel_id, alert_id, subject, body],
-        )?;
-        Ok(conn.last_insert_rowid())
+             VALUES ($1, $2, $3, $4) RETURNING id",
+            &[&channel_id,
+              &alert_id as &(dyn tokio_postgres::types::ToSql + Sync),
+              &subject, &body],
+        ).await?;
+        Ok(row.get::<usize, i64>(0))
     }
 
     /// Mark a notification as sent.
-    pub fn mark_notification_sent(&self, id: i64) -> Result<()> {
-        let conn = self.conn();
-        conn.execute(
-            "UPDATE notification_log SET state = 'sent', sent_at = datetime('now') WHERE id = ?1",
-            [id],
-        )?;
+    pub async fn mark_notification_sent(&self, id: i64) -> Result<()> {
+        let client = self.pool.get().await?;
+        client.execute(
+            "UPDATE notification_log SET state = 'sent', sent_at = NOW() WHERE id = $1",
+            &[&id],
+        ).await?;
         Ok(())
     }
 
     /// Mark a notification as failed.
-    pub fn mark_notification_failed(&self, id: i64, error: &str, attempt: i64) -> Result<()> {
-        let conn = self.conn();
-        conn.execute(
-            "UPDATE notification_log SET state = 'failed', error = ?1, attempt = ?2 WHERE id = ?3",
-            rusqlite::params![error, attempt, id],
-        )?;
+    pub async fn mark_notification_failed(&self, id: i64, error: &str, attempt: i64) -> Result<()> {
+        let client = self.pool.get().await?;
+        client.execute(
+            "UPDATE notification_log SET state = 'failed', error = $1, attempt = $2 WHERE id = $3",
+            &[&error, &attempt, &id],
+        ).await?;
         Ok(())
     }
 
     /// Query notification log with filters and pagination.
-    pub fn query_notification_log(
+    pub async fn query_notification_log(
         &self,
         query: &NotificationLogQuery,
     ) -> Result<Vec<NotificationEntry>> {
-        let conn = self.conn();
+        let client = self.pool.get().await?;
         let mut conditions = vec!["1=1".to_string()];
-        let mut params: Vec<Box<dyn rusqlite::types::ToSql>> = Vec::new();
+        let mut params: Vec<Box<dyn tokio_postgres::types::ToSql + Sync + Send>> = Vec::new();
 
         if let Some(ref cid) = query.channel_id {
             params.push(Box::new(cid.clone()));
-            conditions.push(format!("channel_id = ?{}", params.len()));
+            conditions.push(format!("channel_id = ${}", params.len()));
         }
         if let Some(ref state) = query.state {
             params.push(Box::new(state.clone()));
-            conditions.push(format!("state = ?{}", params.len()));
+            conditions.push(format!("state = ${}", params.len()));
         }
 
         params.push(Box::new(query.limit));
@@ -315,88 +337,49 @@ impl Database {
             "SELECT id, channel_id, alert_id, subject, body, state, error, \
              attempt, created_at, sent_at \
              FROM notification_log WHERE {} \
-             ORDER BY created_at DESC LIMIT ?{} OFFSET ?{}",
+             ORDER BY created_at DESC LIMIT ${} OFFSET ${}",
             conditions.join(" AND "),
             limit_pos,
             offset_pos,
         );
 
-        let mut stmt = conn.prepare(&sql)?;
-        let params_refs: Vec<&dyn rusqlite::types::ToSql> =
-            params.iter().map(|p| p.as_ref()).collect();
-        let entries = stmt
-            .query_map(params_refs.as_slice(), Self::map_notification_row)?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(entries)
+        let param_refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> =
+            params.iter().map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync)).collect();
+        let rows = client.query(&sql, &param_refs).await?;
+        Ok(rows.iter().map(map_notification_row).collect())
     }
 
     /// Get pending notifications (for background dispatch).
-    pub fn list_pending_notifications(&self) -> Result<Vec<NotificationEntry>> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare(
+    pub async fn list_pending_notifications(&self) -> Result<Vec<NotificationEntry>> {
+        let client = self.pool.get().await?;
+        let rows = client.query(
             "SELECT id, channel_id, alert_id, subject, body, state, error, \
              attempt, created_at, sent_at \
              FROM notification_log WHERE state = 'pending' \
              ORDER BY created_at ASC LIMIT 100",
-        )?;
-        let entries = stmt
-            .query_map([], Self::map_notification_row)?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(entries)
+            &[],
+        ).await?;
+        Ok(rows.iter().map(map_notification_row).collect())
     }
 
     /// Count notification log entries.
-    pub fn count_notification_log(&self) -> Result<i64> {
-        let conn = self.conn();
-        let count: i64 = conn.query_row(
+    pub async fn count_notification_log(&self) -> Result<i64> {
+        let client = self.pool.get().await?;
+        let row = client.query_one(
             "SELECT COUNT(*) FROM notification_log",
-            [],
-            |row| row.get(0),
-        )?;
-        Ok(count)
+            &[],
+        ).await?;
+        Ok(row.get(0))
     }
 
     /// Delete old notification log entries (retention cleanup).
-    pub fn delete_old_notifications(&self, before: &str) -> Result<usize> {
-        let conn = self.conn();
-        let rows = conn.execute(
-            "DELETE FROM notification_log WHERE created_at < ?1",
-            [before],
-        )?;
-        Ok(rows)
-    }
-
-    // -----------------------------------------------------------------------
-    // Row mappers
-    // -----------------------------------------------------------------------
-
-    fn map_channel_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<NotificationChannel> {
-        Ok(NotificationChannel {
-            id: row.get(0)?,
-            name: row.get(1)?,
-            channel_type: row.get(2)?,
-            config: row.get(3)?,
-            enabled: row.get::<_, i64>(4)? != 0,
-            created_by: row.get(5)?,
-            project_id: row.get(6)?,
-            created_at: row.get(7)?,
-            updated_at: row.get(8)?,
-        })
-    }
-
-    fn map_notification_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<NotificationEntry> {
-        Ok(NotificationEntry {
-            id: row.get(0)?,
-            channel_id: row.get(1)?,
-            alert_id: row.get(2)?,
-            subject: row.get(3)?,
-            body: row.get(4)?,
-            state: row.get(5)?,
-            error: row.get(6)?,
-            attempt: row.get(7)?,
-            created_at: row.get(8)?,
-            sent_at: row.get(9)?,
-        })
+    pub async fn delete_old_notifications(&self, before: &str) -> Result<usize> {
+        let client = self.pool.get().await?;
+        let rows = client.execute(
+            "DELETE FROM notification_log WHERE created_at < $1",
+            &[&before],
+        ).await?;
+        Ok(rows as usize)
     }
 }
 
@@ -408,8 +391,8 @@ impl Database {
 mod tests {
     use super::*;
 
-    fn test_db() -> Database {
-        let db = Database::open_in_memory().expect("Failed to open test database");
+    async fn test_db() -> Database {
+        let db = Database::connect_test().await.unwrap();
         use crate::db::users::CreateUser;
         db.insert_user(
             "user-1",
@@ -420,6 +403,7 @@ mod tests {
                 role: "admin".to_string(),
             },
         )
+        .await
         .unwrap();
         use crate::db::projects::CreateProject;
         db.insert_project(
@@ -430,13 +414,14 @@ mod tests {
             },
             "user-1",
         )
+        .await
         .unwrap();
         db
     }
 
-    #[test]
-    fn test_create_and_get_channel() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_create_and_get_channel() {
+        let db = test_db().await;
         let ch = db
             .insert_channel(
                 "ch-1",
@@ -448,6 +433,7 @@ mod tests {
                 Some("user-1"),
                 Some("proj-1"),
             )
+            .await
             .unwrap();
 
         assert_eq!(ch.id, "ch-1");
@@ -458,13 +444,13 @@ mod tests {
         assert_eq!(ch.created_by, Some("user-1".to_string()));
         assert_eq!(ch.project_id, Some("proj-1".to_string()));
 
-        let fetched = db.get_channel("ch-1").unwrap();
+        let fetched = db.get_channel("ch-1").await.unwrap();
         assert_eq!(fetched.name, "ops-slack");
     }
 
-    #[test]
-    fn test_get_channel_by_name() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_get_channel_by_name() {
+        let db = test_db().await;
         db.insert_channel(
             "ch-1",
             &CreateChannel {
@@ -475,19 +461,20 @@ mod tests {
             None,
             None,
         )
+        .await
         .unwrap();
 
-        let found = db.get_channel_by_name("my-webhook").unwrap();
+        let found = db.get_channel_by_name("my-webhook").await.unwrap();
         assert!(found.is_some());
         assert_eq!(found.unwrap().id, "ch-1");
 
-        let missing = db.get_channel_by_name("nope").unwrap();
+        let missing = db.get_channel_by_name("nope").await.unwrap();
         assert!(missing.is_none());
     }
 
-    #[test]
-    fn test_list_channels() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_list_channels() {
+        let db = test_db().await;
         db.insert_channel(
             "ch-1",
             &CreateChannel {
@@ -498,6 +485,7 @@ mod tests {
             None,
             None,
         )
+        .await
         .unwrap();
         db.insert_channel(
             "ch-2",
@@ -509,23 +497,24 @@ mod tests {
             None,
             None,
         )
+        .await
         .unwrap();
 
-        let all = db.list_channels(None, None).unwrap();
+        let all = db.list_channels(None, None).await.unwrap();
         assert_eq!(all.len(), 2);
 
-        let slack_only = db.list_channels(Some("slack"), None).unwrap();
+        let slack_only = db.list_channels(Some("slack"), None).await.unwrap();
         assert_eq!(slack_only.len(), 1);
         assert_eq!(slack_only[0].name, "alpha-slack");
 
-        let email_only = db.list_channels(Some("email"), None).unwrap();
+        let email_only = db.list_channels(Some("email"), None).await.unwrap();
         assert_eq!(email_only.len(), 1);
         assert_eq!(email_only[0].name, "beta-email");
     }
 
-    #[test]
-    fn test_update_channel() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_update_channel() {
+        let db = test_db().await;
         db.insert_channel(
             "ch-1",
             &CreateChannel {
@@ -536,6 +525,7 @@ mod tests {
             None,
             None,
         )
+        .await
         .unwrap();
 
         let updated = db
@@ -548,6 +538,7 @@ mod tests {
                     enabled: Some(false),
                 },
             )
+            .await
             .unwrap();
 
         assert_eq!(updated.name, "new-name");
@@ -555,9 +546,9 @@ mod tests {
         assert!(updated.config.contains("new.url"));
     }
 
-    #[test]
-    fn test_delete_channel() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_delete_channel() {
+        let db = test_db().await;
         db.insert_channel(
             "ch-del",
             &CreateChannel {
@@ -568,16 +559,17 @@ mod tests {
             None,
             None,
         )
+        .await
         .unwrap();
 
-        assert!(db.delete_channel("ch-del").unwrap());
-        assert!(!db.delete_channel("ch-del").unwrap());
-        assert_eq!(db.count_channels().unwrap(), 0);
+        assert!(db.delete_channel("ch-del").await.unwrap());
+        assert!(!db.delete_channel("ch-del").await.unwrap());
+        assert_eq!(db.count_channels().await.unwrap(), 0);
     }
 
-    #[test]
-    fn test_list_enabled_channels() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_list_enabled_channels() {
+        let db = test_db().await;
         db.insert_channel(
             "ch-1",
             &CreateChannel {
@@ -588,6 +580,7 @@ mod tests {
             None,
             None,
         )
+        .await
         .unwrap();
         db.insert_channel(
             "ch-2",
@@ -599,6 +592,7 @@ mod tests {
             None,
             None,
         )
+        .await
         .unwrap();
         db.update_channel(
             "ch-2",
@@ -609,16 +603,17 @@ mod tests {
                 enabled: Some(false),
             },
         )
+        .await
         .unwrap();
 
-        let enabled = db.list_enabled_channels().unwrap();
+        let enabled = db.list_enabled_channels().await.unwrap();
         assert_eq!(enabled.len(), 1);
         assert_eq!(enabled[0].name, "enabled-one");
     }
 
-    #[test]
-    fn test_notification_log_lifecycle() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_notification_log_lifecycle() {
+        let db = test_db().await;
         // Create channel first
         db.insert_channel(
             "ch-1",
@@ -630,23 +625,25 @@ mod tests {
             None,
             None,
         )
+        .await
         .unwrap();
 
         // Insert notification
         let nid = db
             .insert_notification("ch-1", None, "Alert fired", "CPU > 90%")
+            .await
             .unwrap();
         assert!(nid > 0);
 
         // Should be pending
-        let pending = db.list_pending_notifications().unwrap();
+        let pending = db.list_pending_notifications().await.unwrap();
         assert_eq!(pending.len(), 1);
         assert_eq!(pending[0].subject, "Alert fired");
         assert_eq!(pending[0].state, "pending");
 
         // Mark as sent
-        db.mark_notification_sent(nid).unwrap();
-        let pending = db.list_pending_notifications().unwrap();
+        db.mark_notification_sent(nid).await.unwrap();
+        let pending = db.list_pending_notifications().await.unwrap();
         assert_eq!(pending.len(), 0);
 
         // Query all log entries
@@ -657,15 +654,16 @@ mod tests {
                 limit: 50,
                 offset: 0,
             })
+            .await
             .unwrap();
         assert_eq!(log.len(), 1);
         assert_eq!(log[0].state, "sent");
         assert!(log[0].sent_at.is_some());
     }
 
-    #[test]
-    fn test_notification_failure() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_notification_failure() {
+        let db = test_db().await;
         db.insert_channel(
             "ch-1",
             &CreateChannel {
@@ -676,13 +674,16 @@ mod tests {
             None,
             None,
         )
+        .await
         .unwrap();
 
         let nid = db
             .insert_notification("ch-1", None, "Test", "Body")
+            .await
             .unwrap();
 
         db.mark_notification_failed(nid, "Connection refused", 1)
+            .await
             .unwrap();
 
         let log = db
@@ -692,34 +693,43 @@ mod tests {
                 limit: 50,
                 offset: 0,
             })
+            .await
             .unwrap();
         assert_eq!(log.len(), 1);
         assert_eq!(log[0].error, Some("Connection refused".to_string()));
         assert_eq!(log[0].attempt, 1);
     }
 
-    #[test]
-    fn test_duplicate_channel_name_rejected() {
-        let db = test_db();
-        let make = |id: &str| {
-            db.insert_channel(
-                id,
-                &CreateChannel {
-                    name: "same-name".to_string(),
-                    channel_type: "slack".to_string(),
-                    config: "{}".to_string(),
-                },
-                None,
-                None,
-            )
-        };
+    #[tokio::test]
+    async fn test_duplicate_channel_name_rejected() {
+        let db = test_db().await;
+        let r1 = db.insert_channel(
+            "ch-1",
+            &CreateChannel {
+                name: "same-name".to_string(),
+                channel_type: "slack".to_string(),
+                config: "{}".to_string(),
+            },
+            None,
+            None,
+        ).await;
+        assert!(r1.is_ok());
 
-        assert!(make("ch-1").is_ok());
-        assert!(make("ch-2").is_err());
+        let r2 = db.insert_channel(
+            "ch-2",
+            &CreateChannel {
+                name: "same-name".to_string(),
+                channel_type: "slack".to_string(),
+                config: "{}".to_string(),
+            },
+            None,
+            None,
+        ).await;
+        assert!(r2.is_err());
     }
 
-    #[test]
-    fn test_channel_types_constant() {
+    #[tokio::test]
+    async fn test_channel_types_constant() {
         assert!(CHANNEL_TYPES.contains(&"email"));
         assert!(CHANNEL_TYPES.contains(&"slack"));
         assert!(CHANNEL_TYPES.contains(&"webhook"));
@@ -727,8 +737,8 @@ mod tests {
         assert_eq!(CHANNEL_TYPES.len(), 4);
     }
 
-    #[test]
-    fn test_delivery_states_constant() {
+    #[tokio::test]
+    async fn test_delivery_states_constant() {
         assert!(DELIVERY_STATES.contains(&"pending"));
         assert!(DELIVERY_STATES.contains(&"sent"));
         assert!(DELIVERY_STATES.contains(&"failed"));

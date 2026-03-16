@@ -72,13 +72,13 @@ pub fn parse_stack(yaml: &str) -> Result<StackDefinition> {
 }
 
 /// Apply a stack definition — creates new VMs, updates existing ones.
-pub fn apply_stack(db: &Database, def: &StackDefinition) -> Result<ApplyResult> {
-    let stack_id = match db.get_stack_by_name(&def.stack)? {
+pub async fn apply_stack(db: &Database, def: &StackDefinition) -> Result<ApplyResult> {
+    let stack_id = match db.get_stack_by_name(&def.stack).await? {
         Some(s) => s.id,
         None => {
             let id = uuid::Uuid::new_v4().to_string();
             let json = serde_json::to_string(def)?;
-            db.insert_stack(&id, &def.stack, &json)?;
+            db.insert_stack(&id, &def.stack, &json).await?;
             id
         }
     };
@@ -93,7 +93,7 @@ pub fn apply_stack(db: &Database, def: &StackDefinition) -> Result<ApplyResult> 
 
     for vm_def in &def.vms {
         // Check if VM already exists (by name)
-        let existing_vms = db.list_vms()?;
+        let existing_vms = db.list_vms().await?;
         let existing = existing_vms.iter().find(|v| v.name == vm_def.name);
 
         match existing {
@@ -114,7 +114,7 @@ pub fn apply_stack(db: &Database, def: &StackDefinition) -> Result<ApplyResult> 
                 let host_id = if let Some(ref hid) = vm_def.host_id {
                     hid.clone()
                 } else {
-                    match scheduler::pick_host(db, vm_def.vcpus, vm_def.memory_mb) {
+                    match scheduler::pick_host(db, vm_def.vcpus, vm_def.memory_mb).await {
                         Ok(id) => id,
                         Err(e) => {
                             result.errors.push(format!(
@@ -135,15 +135,15 @@ pub fn apply_stack(db: &Database, def: &StackDefinition) -> Result<ApplyResult> 
                     host_id: Some(host_id.clone()),
                 };
 
-                match db.insert_vm(&vm_id, &host_id, &create_req) {
+                match db.insert_vm(&vm_id, &host_id, &create_req).await {
                     Ok(_) => {
-                        let _ = db.add_stack_vm(&stack_id, &vm_id);
+                        let _ = db.add_stack_vm(&stack_id, &vm_id).await;
                         let _ = db.insert_event(
                             "vm",
                             &vm_id,
                             "stack_created",
                             Some(&format!("stack={}", def.stack)),
-                        );
+                        ).await;
                         result.created.push(vm_def.name.clone());
                     }
                     Err(e) => {
@@ -160,34 +160,34 @@ pub fn apply_stack(db: &Database, def: &StackDefinition) -> Result<ApplyResult> 
     // Update stack VM count
     let vm_count = result.created.len() as i64 + result.unchanged.len() as i64;
     let json = serde_json::to_string(def)?;
-    let _ = db.update_stack(&stack_id, &json, vm_count);
+    let _ = db.update_stack(&stack_id, &json, vm_count).await;
 
     Ok(result)
 }
 
 /// Destroy a stack — deletes all VMs in the stack.
-pub fn destroy_stack(db: &Database, stack_name: &str) -> Result<Vec<String>> {
+pub async fn destroy_stack(db: &Database, stack_name: &str) -> Result<Vec<String>> {
     let stack = db
-        .get_stack_by_name(stack_name)?
+        .get_stack_by_name(stack_name).await?
         .ok_or_else(|| anyhow::anyhow!("Stack '{}' not found", stack_name))?;
 
-    let vm_ids = db.list_stack_vms(&stack.id)?;
+    let vm_ids = db.list_stack_vms(&stack.id).await?;
     let mut destroyed = Vec::new();
 
     for vm_id in &vm_ids {
-        if db.delete_vm(vm_id)? {
-            let _ = db.insert_event("vm", vm_id, "stack_destroyed", Some(&format!("stack={}", stack_name)));
+        if db.delete_vm(vm_id).await? {
+            let _ = db.insert_event("vm", vm_id, "stack_destroyed", Some(&format!("stack={}", stack_name))).await;
             destroyed.push(vm_id.clone());
         }
     }
 
-    db.delete_stack(&stack.id)?;
+    db.delete_stack(&stack.id).await?;
 
     Ok(destroyed)
 }
 
 /// Plan (dry-run) a stack application — shows what would change.
-pub fn plan_stack(db: &Database, def: &StackDefinition) -> Result<ApplyResult> {
+pub async fn plan_stack(db: &Database, def: &StackDefinition) -> Result<ApplyResult> {
     let mut result = ApplyResult {
         stack_name: def.stack.clone(),
         created: vec![],
@@ -196,14 +196,14 @@ pub fn plan_stack(db: &Database, def: &StackDefinition) -> Result<ApplyResult> {
         errors: vec![],
     };
 
-    let existing_vms = db.list_vms()?;
+    let existing_vms = db.list_vms().await?;
 
     for vm_def in &def.vms {
         let existing = existing_vms.iter().find(|v| v.name == vm_def.name);
         match existing {
             Some(_) => result.unchanged.push(vm_def.name.clone()),
             None => {
-                match scheduler::pick_host(db, vm_def.vcpus, vm_def.memory_mb) {
+                match scheduler::pick_host(db, vm_def.vcpus, vm_def.memory_mb).await {
                     Ok(_) => result.created.push(vm_def.name.clone()),
                     Err(e) => result.errors.push(format!(
                         "VM '{}': no suitable host: {}",
@@ -241,9 +241,9 @@ mod tests {
         assert!(!def.vms[1].pqc_enabled);
     }
 
-    #[test]
-    fn test_apply_stack() {
-        let db = Database::open_in_memory().unwrap();
+    #[tokio::test]
+    async fn test_apply_stack() {
+        let db = Database::open_in_memory().await.unwrap();
 
         // Create a host
         db.insert_host("h1", &CreateHost {
@@ -252,8 +252,8 @@ mod tests {
             vcpus_total: Some(32),
             memory_mb: Some(65536),
             pqc_capable: Some(true),
-        }).unwrap();
-        db.update_host_resources("h1", 32, 0, 65536, 0, true, Some("1.0")).unwrap();
+        }).await.unwrap();
+        db.update_host_resources("h1", 32, 0, 65536, 0, true, Some("1.0")).await.unwrap();
 
         let def = StackDefinition {
             version: "1".into(),
@@ -271,15 +271,15 @@ mod tests {
             ],
         };
 
-        let result = apply_stack(&db, &def).unwrap();
+        let result = apply_stack(&db, &def).await.unwrap();
         assert_eq!(result.created.len(), 1);
         assert_eq!(result.created[0], "web-1");
         assert!(result.errors.is_empty());
     }
 
-    #[test]
-    fn test_plan_stack() {
-        let db = Database::open_in_memory().unwrap();
+    #[tokio::test]
+    async fn test_plan_stack() {
+        let db = Database::open_in_memory().await.unwrap();
 
         db.insert_host("h1", &CreateHost {
             name: "plan-host".into(),
@@ -287,8 +287,8 @@ mod tests {
             vcpus_total: Some(32),
             memory_mb: Some(65536),
             pqc_capable: None,
-        }).unwrap();
-        db.update_host_resources("h1", 32, 0, 65536, 0, true, None).unwrap();
+        }).await.unwrap();
+        db.update_host_resources("h1", 32, 0, 65536, 0, true, None).await.unwrap();
 
         let def = StackDefinition {
             version: "1".into(),
@@ -306,7 +306,7 @@ mod tests {
             ],
         };
 
-        let result = plan_stack(&db, &def).unwrap();
+        let result = plan_stack(&db, &def).await.unwrap();
         assert_eq!(result.created.len(), 1);
         assert!(result.errors.is_empty());
     }

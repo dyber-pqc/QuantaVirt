@@ -90,13 +90,38 @@ pub struct CloneVm {
 }
 
 // ---------------------------------------------------------------------------
+// Row mapper
+// ---------------------------------------------------------------------------
+
+fn map_template(row: &tokio_postgres::Row) -> VmTemplate {
+    VmTemplate {
+        id: row.get(0),
+        name: row.get(1),
+        description: row.get(2),
+        source_vm_id: row.get(3),
+        source_image_id: row.get(4),
+        vcpus: row.get(5),
+        memory_mb: row.get(6),
+        disk_size_bytes: row.get(7),
+        pqc_enabled: row.get::<usize, bool>(8),
+        cloud_init: row.get(9),
+        network_ids: row.get(10),
+        tags: row.get(11),
+        project_id: row.get(12),
+        created_by: row.get(13),
+        created_at: row.get(14),
+        updated_at: row.get(15),
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Template CRUD
 // ---------------------------------------------------------------------------
 
 impl Database {
     /// Create a new VM template.
     /// If `source_vm_id` is provided, copies config from the source VM.
-    pub fn insert_template(
+    pub async fn insert_template(
         &self,
         id: &str,
         req: &CreateTemplate,
@@ -105,7 +130,7 @@ impl Database {
     ) -> Result<VmTemplate> {
         // If creating from a source VM, read its config
         let (vcpus, memory_mb, disk_size, pqc) = if let Some(ref vm_id) = req.source_vm_id {
-            let vm = self.get_vm(vm_id)?;
+            let vm = self.get_vm(vm_id).await?;
             (
                 vm.vcpus,
                 vm.memory_mb,
@@ -121,109 +146,93 @@ impl Database {
             )
         };
 
-        {
-            let conn = self.conn();
-            conn.execute(
-                "INSERT INTO vm_templates \
-                 (id, name, description, source_vm_id, source_image_id, \
-                  vcpus, memory_mb, disk_size_bytes, pqc_enabled, \
-                  cloud_init, network_ids, tags, project_id, created_by) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
-                rusqlite::params![
-                    id,
-                    req.name,
-                    req.description,
-                    req.source_vm_id,
-                    req.source_image_id,
-                    vcpus,
-                    memory_mb,
-                    disk_size,
-                    pqc as i64,
-                    req.cloud_init,
-                    req.network_ids,
-                    req.tags,
-                    project_id,
-                    created_by,
-                ],
-            )?;
-        }
-        self.get_template(id)
+        let client = self.pool.get().await?;
+        client.execute(
+            "INSERT INTO vm_templates \
+             (id, name, description, source_vm_id, source_image_id, \
+              vcpus, memory_mb, disk_size_bytes, pqc_enabled, \
+              cloud_init, network_ids, tags, project_id, created_by) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+            &[
+                &id, &req.name, &req.description,
+                &req.source_vm_id as &(dyn tokio_postgres::types::ToSql + Sync),
+                &req.source_image_id as &(dyn tokio_postgres::types::ToSql + Sync),
+                &vcpus, &memory_mb, &disk_size, &pqc,
+                &req.cloud_init, &req.network_ids, &req.tags,
+                &project_id as &(dyn tokio_postgres::types::ToSql + Sync),
+                &created_by as &(dyn tokio_postgres::types::ToSql + Sync),
+            ],
+        ).await?;
+        self.get_template(id).await
     }
 
     /// Get a template by ID.
-    pub fn get_template(&self, id: &str) -> Result<VmTemplate> {
-        let conn = self.conn();
-        let tpl = conn.query_row(
+    pub async fn get_template(&self, id: &str) -> Result<VmTemplate> {
+        let client = self.pool.get().await?;
+        let row = client.query_one(
             "SELECT id, name, description, source_vm_id, source_image_id, \
              vcpus, memory_mb, disk_size_bytes, pqc_enabled, cloud_init, \
              network_ids, tags, project_id, created_by, created_at, updated_at \
-             FROM vm_templates WHERE id = ?1",
-            [id],
-            Self::map_template_row,
-        )?;
-        Ok(tpl)
+             FROM vm_templates WHERE id = $1",
+            &[&id],
+        ).await?;
+        Ok(map_template(&row))
     }
 
     /// Get a template by name (unique).
-    pub fn get_template_by_name(&self, name: &str) -> Result<Option<VmTemplate>> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare(
+    pub async fn get_template_by_name(&self, name: &str) -> Result<Option<VmTemplate>> {
+        let client = self.pool.get().await?;
+        let row = client.query_opt(
             "SELECT id, name, description, source_vm_id, source_image_id, \
              vcpus, memory_mb, disk_size_bytes, pqc_enabled, cloud_init, \
              network_ids, tags, project_id, created_by, created_at, updated_at \
-             FROM vm_templates WHERE name = ?1",
-        )?;
-        let mut rows = stmt.query([name])?;
-        match rows.next()? {
-            Some(row) => Ok(Some(Self::map_template_row(row)?)),
-            None => Ok(None),
-        }
+             FROM vm_templates WHERE name = $1",
+            &[&name],
+        ).await?;
+        Ok(row.as_ref().map(map_template))
     }
 
     /// List all templates, optionally filtered by project.
-    pub fn list_templates(&self, project_id: Option<&str>) -> Result<Vec<VmTemplate>> {
-        let conn = self.conn();
-        let (sql, params): (&str, Vec<Box<dyn rusqlite::types::ToSql>>) = match project_id {
-            Some(pid) => (
-                "SELECT id, name, description, source_vm_id, source_image_id, \
-                 vcpus, memory_mb, disk_size_bytes, pqc_enabled, cloud_init, \
-                 network_ids, tags, project_id, created_by, created_at, updated_at \
-                 FROM vm_templates WHERE project_id = ?1 ORDER BY name",
-                vec![Box::new(pid.to_string())],
-            ),
-            None => (
-                "SELECT id, name, description, source_vm_id, source_image_id, \
-                 vcpus, memory_mb, disk_size_bytes, pqc_enabled, cloud_init, \
-                 network_ids, tags, project_id, created_by, created_at, updated_at \
-                 FROM vm_templates ORDER BY name",
-                vec![],
-            ),
+    pub async fn list_templates(&self, project_id: Option<&str>) -> Result<Vec<VmTemplate>> {
+        let client = self.pool.get().await?;
+        let rows = match project_id {
+            Some(pid) => {
+                client.query(
+                    "SELECT id, name, description, source_vm_id, source_image_id, \
+                     vcpus, memory_mb, disk_size_bytes, pqc_enabled, cloud_init, \
+                     network_ids, tags, project_id, created_by, created_at, updated_at \
+                     FROM vm_templates WHERE project_id = $1 ORDER BY name",
+                    &[&pid],
+                ).await?
+            }
+            None => {
+                client.query(
+                    "SELECT id, name, description, source_vm_id, source_image_id, \
+                     vcpus, memory_mb, disk_size_bytes, pqc_enabled, cloud_init, \
+                     network_ids, tags, project_id, created_by, created_at, updated_at \
+                     FROM vm_templates ORDER BY name",
+                    &[],
+                ).await?
+            }
         };
-        let mut stmt = conn.prepare(sql)?;
-        let params_refs: Vec<&dyn rusqlite::types::ToSql> =
-            params.iter().map(|p| p.as_ref()).collect();
-        let templates = stmt
-            .query_map(params_refs.as_slice(), Self::map_template_row)?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(templates)
+        Ok(rows.iter().map(map_template).collect())
     }
 
     /// Delete a template. Returns true if a row was deleted.
-    pub fn delete_template(&self, id: &str) -> Result<bool> {
-        let conn = self.conn();
-        let rows = conn.execute("DELETE FROM vm_templates WHERE id = ?1", [id])?;
+    pub async fn delete_template(&self, id: &str) -> Result<bool> {
+        let client = self.pool.get().await?;
+        let rows = client.execute("DELETE FROM vm_templates WHERE id = $1", &[&id]).await?;
         Ok(rows > 0)
     }
 
     /// Count templates.
-    pub fn count_templates(&self) -> Result<i64> {
-        let conn = self.conn();
-        let count: i64 = conn.query_row(
+    pub async fn count_templates(&self) -> Result<i64> {
+        let client = self.pool.get().await?;
+        let row = client.query_one(
             "SELECT COUNT(*) FROM vm_templates",
-            [],
-            |row| row.get(0),
-        )?;
-        Ok(count)
+            &[],
+        ).await?;
+        Ok(row.get(0))
     }
 
     // -----------------------------------------------------------------------
@@ -234,14 +243,14 @@ impl Database {
     /// The cloned VM starts in 'stopped' state. Disks are cloned as new
     /// entries referencing the same host.
     /// Returns (new_vm_id, new_disk_ids).
-    pub fn clone_vm(
+    pub async fn clone_vm(
         &self,
         source_vm_id: &str,
         new_vm_id: &str,
         req: &CloneVm,
         created_by: Option<&str>,
     ) -> Result<(crate::db::vms::Vm, Vec<String>)> {
-        let source = self.get_vm(source_vm_id)?;
+        let source = self.get_vm(source_vm_id).await?;
         let host_id = req
             .host_id
             .as_deref()
@@ -249,13 +258,13 @@ impl Database {
 
         // Get project_id from source VM
         let project_id: Option<String> = {
-            let conn = self.conn();
-            conn.query_row(
-                "SELECT project_id FROM vms WHERE id = ?1",
-                [source_vm_id],
-                |row| row.get::<_, Option<String>>(0),
+            let client = self.pool.get().await?;
+            client.query_opt(
+                "SELECT project_id FROM vms WHERE id = $1",
+                &[&source_vm_id],
             )
-            .unwrap_or(None)
+            .await?
+            .and_then(|row| row.get(0))
         };
 
         // Create the new VM
@@ -270,19 +279,19 @@ impl Database {
                 pqc_enabled: source.pqc_enabled,
                 host_id: Some(host_id.to_string()),
             },
-        )?;
+        ).await?;
 
         // Copy project_id to new VM
         if let Some(ref pid) = project_id {
-            let conn = self.conn();
-            let _ = conn.execute(
-                "UPDATE vms SET project_id = ?1 WHERE id = ?2",
-                rusqlite::params![pid, new_vm_id],
-            );
+            let client = self.pool.get().await?;
+            let _ = client.execute(
+                "UPDATE vms SET project_id = $1 WHERE id = $2",
+                &[pid, &new_vm_id],
+            ).await;
         }
 
         // Clone attached disks
-        let source_disks = self.get_vm_disk_ids_for_clone(source_vm_id)?;
+        let source_disks = self.get_vm_disk_ids_for_clone(source_vm_id).await?;
         let mut new_disk_ids = Vec::new();
         for (disk_id, disk_name, disk_size, disk_format) in &source_disks {
             let new_disk_id = uuid::Uuid::new_v4().to_string();
@@ -295,8 +304,8 @@ impl Database {
                     size_bytes: *disk_size,
                     host_id: Some(host_id.to_string()),
                 },
-            )?;
-            self.attach_disk(&new_disk_id, new_vm_id)?;
+            ).await?;
+            self.attach_disk(&new_disk_id, new_vm_id).await?;
             new_disk_ids.push(new_disk_id);
 
             // Record clone relationship (for auditing)
@@ -305,7 +314,7 @@ impl Database {
                 &new_disk_ids.last().unwrap(),
                 "cloned",
                 Some(&format!("source_disk={}", disk_id)),
-            );
+            ).await;
         }
 
         // If source had created_by, record it for audit
@@ -315,32 +324,30 @@ impl Database {
                 new_vm_id,
                 "cloned",
                 Some(&format!("source={}, by={}", source_vm_id, user)),
-            );
+            ).await;
         }
 
         Ok((new_vm, new_disk_ids))
     }
 
     /// Get disk details for cloning: (id, name, size_bytes, format).
-    fn get_vm_disk_ids_for_clone(
+    async fn get_vm_disk_ids_for_clone(
         &self,
         vm_id: &str,
     ) -> Result<Vec<(String, String, i64, String)>> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare(
-            "SELECT id, name, size_bytes, format FROM disks WHERE vm_id = ?1",
-        )?;
-        let disks = stmt
-            .query_map([vm_id], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, i64>(2)?,
-                    row.get::<_, String>(3)?,
-                ))
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(disks)
+        let client = self.pool.get().await?;
+        let rows = client.query(
+            "SELECT id, name, size_bytes, format FROM disks WHERE vm_id = $1",
+            &[&vm_id],
+        ).await?;
+        Ok(rows.iter().map(|row| {
+            (
+                row.get::<usize, String>(0),
+                row.get::<usize, String>(1),
+                row.get::<usize, i64>(2),
+                row.get::<usize, String>(3),
+            )
+        }).collect())
     }
 
     // -----------------------------------------------------------------------
@@ -350,7 +357,7 @@ impl Database {
     /// Deploy a new VM from a template.
     /// Creates the VM and a boot disk sized per template config.
     /// Returns (new_vm, boot_disk_id).
-    pub fn deploy_template(
+    pub async fn deploy_template(
         &self,
         template_id: &str,
         new_vm_id: &str,
@@ -359,7 +366,7 @@ impl Database {
         created_by: Option<&str>,
         project_id: Option<&str>,
     ) -> Result<(crate::db::vms::Vm, String)> {
-        let tpl = self.get_template(template_id)?;
+        let tpl = self.get_template(template_id).await?;
 
         // Apply overrides from deploy request
         let vcpus = req.vcpus.unwrap_or(tpl.vcpus);
@@ -378,15 +385,15 @@ impl Database {
                 pqc_enabled,
                 host_id: Some(host_id.to_string()),
             },
-        )?;
+        ).await?;
 
         // Set project_id on the new VM
         if let Some(pid) = project_id {
-            let conn = self.conn();
-            let _ = conn.execute(
-                "UPDATE vms SET project_id = ?1 WHERE id = ?2",
-                rusqlite::params![pid, new_vm_id],
-            );
+            let client = self.pool.get().await?;
+            let _ = client.execute(
+                "UPDATE vms SET project_id = $1 WHERE id = $2",
+                &[&pid, &new_vm_id],
+            ).await;
         }
 
         // Create boot disk from template spec
@@ -400,8 +407,8 @@ impl Database {
                 size_bytes: tpl.disk_size_bytes,
                 host_id: Some(host_id.to_string()),
             },
-        )?;
-        self.attach_disk(&boot_disk_id, new_vm_id)?;
+        ).await?;
+        self.attach_disk(&boot_disk_id, new_vm_id).await?;
 
         if let Some(user) = created_by {
             let _ = self.insert_event(
@@ -412,35 +419,10 @@ impl Database {
                     "template={}, template_name={}, by={}",
                     template_id, tpl.name, user
                 )),
-            );
+            ).await;
         }
 
         Ok((vm, boot_disk_id))
-    }
-
-    // -----------------------------------------------------------------------
-    // Row mapper
-    // -----------------------------------------------------------------------
-
-    fn map_template_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<VmTemplate> {
-        Ok(VmTemplate {
-            id: row.get(0)?,
-            name: row.get(1)?,
-            description: row.get(2)?,
-            source_vm_id: row.get(3)?,
-            source_image_id: row.get(4)?,
-            vcpus: row.get(5)?,
-            memory_mb: row.get(6)?,
-            disk_size_bytes: row.get(7)?,
-            pqc_enabled: row.get::<_, i64>(8)? != 0,
-            cloud_init: row.get(9)?,
-            network_ids: row.get(10)?,
-            tags: row.get(11)?,
-            project_id: row.get(12)?,
-            created_by: row.get(13)?,
-            created_at: row.get(14)?,
-            updated_at: row.get(15)?,
-        })
     }
 }
 
@@ -452,8 +434,8 @@ impl Database {
 mod tests {
     use super::*;
 
-    fn test_db() -> Database {
-        let db = Database::open_in_memory().expect("Failed to open test database");
+    async fn test_db() -> Database {
+        let db = Database::connect_test().await.unwrap();
         // Create test user
         use crate::db::users::CreateUser;
         db.insert_user(
@@ -465,6 +447,7 @@ mod tests {
                 role: "admin".to_string(),
             },
         )
+        .await
         .unwrap();
         // Create test project
         use crate::db::projects::CreateProject;
@@ -476,6 +459,7 @@ mod tests {
             },
             "user-1",
         )
+        .await
         .unwrap();
         // Create test host
         use crate::db::hosts::CreateHost;
@@ -489,6 +473,7 @@ mod tests {
                 pqc_capable: Some(true),
             },
         )
+        .await
         .unwrap();
         // Create test VM
         use crate::db::vms::CreateVm;
@@ -503,13 +488,14 @@ mod tests {
                 host_id: None,
             },
         )
+        .await
         .unwrap();
         db
     }
 
-    #[test]
-    fn test_create_and_get_template() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_create_and_get_template() {
+        let db = test_db().await;
         let tpl = db
             .insert_template(
                 "tpl-1",
@@ -529,6 +515,7 @@ mod tests {
                 Some("user-1"),
                 Some("proj-1"),
             )
+            .await
             .unwrap();
 
         assert_eq!(tpl.id, "tpl-1");
@@ -540,13 +527,13 @@ mod tests {
         assert_eq!(tpl.created_by, Some("user-1".to_string()));
         assert_eq!(tpl.project_id, Some("proj-1".to_string()));
 
-        let fetched = db.get_template("tpl-1").unwrap();
+        let fetched = db.get_template("tpl-1").await.unwrap();
         assert_eq!(fetched.name, "ubuntu-base");
     }
 
-    #[test]
-    fn test_create_template_from_vm() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_create_template_from_vm() {
+        let db = test_db().await;
         let tpl = db
             .insert_template(
                 "tpl-from-vm",
@@ -566,6 +553,7 @@ mod tests {
                 Some("user-1"),
                 None,
             )
+            .await
             .unwrap();
 
         // Should have inherited VM config: 4 vCPUs, 8192 MB, PQC enabled
@@ -575,9 +563,9 @@ mod tests {
         assert_eq!(tpl.source_vm_id, Some("vm-1".to_string()));
     }
 
-    #[test]
-    fn test_get_template_by_name() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_get_template_by_name() {
+        let db = test_db().await;
         db.insert_template(
             "tpl-1",
             &CreateTemplate {
@@ -596,19 +584,20 @@ mod tests {
             None,
             None,
         )
+        .await
         .unwrap();
 
-        let found = db.get_template_by_name("unique-name").unwrap();
+        let found = db.get_template_by_name("unique-name").await.unwrap();
         assert!(found.is_some());
         assert_eq!(found.unwrap().id, "tpl-1");
 
-        let missing = db.get_template_by_name("nonexistent").unwrap();
+        let missing = db.get_template_by_name("nonexistent").await.unwrap();
         assert!(missing.is_none());
     }
 
-    #[test]
-    fn test_list_templates() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_list_templates() {
+        let db = test_db().await;
         db.insert_template(
             "tpl-1",
             &CreateTemplate {
@@ -627,6 +616,7 @@ mod tests {
             None,
             Some("proj-1"),
         )
+        .await
         .unwrap();
         db.insert_template(
             "tpl-2",
@@ -646,25 +636,26 @@ mod tests {
             None,
             Some("proj-1"),
         )
+        .await
         .unwrap();
 
         // List all
-        let all = db.list_templates(None).unwrap();
+        let all = db.list_templates(None).await.unwrap();
         assert_eq!(all.len(), 2);
         assert_eq!(all[0].name, "alpha"); // sorted by name
         assert_eq!(all[1].name, "beta");
 
         // List by project
-        let proj = db.list_templates(Some("proj-1")).unwrap();
+        let proj = db.list_templates(Some("proj-1")).await.unwrap();
         assert_eq!(proj.len(), 2);
 
-        let empty = db.list_templates(Some("nonexistent")).unwrap();
+        let empty = db.list_templates(Some("nonexistent")).await.unwrap();
         assert_eq!(empty.len(), 0);
     }
 
-    #[test]
-    fn test_delete_template() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_delete_template() {
+        let db = test_db().await;
         db.insert_template(
             "tpl-del",
             &CreateTemplate {
@@ -683,16 +674,17 @@ mod tests {
             None,
             None,
         )
+        .await
         .unwrap();
 
-        assert!(db.delete_template("tpl-del").unwrap());
-        assert!(!db.delete_template("tpl-del").unwrap()); // already deleted
-        assert_eq!(db.count_templates().unwrap(), 0);
+        assert!(db.delete_template("tpl-del").await.unwrap());
+        assert!(!db.delete_template("tpl-del").await.unwrap()); // already deleted
+        assert_eq!(db.count_templates().await.unwrap(), 0);
     }
 
-    #[test]
-    fn test_clone_vm() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_clone_vm() {
+        let db = test_db().await;
         // Attach a disk to the source VM
         use crate::db::storage::CreateDisk;
         db.insert_disk(
@@ -704,8 +696,9 @@ mod tests {
                 host_id: Some("host-1".to_string()),
             },
         )
+        .await
         .unwrap();
-        db.attach_disk("disk-1", "vm-1").unwrap();
+        db.attach_disk("disk-1", "vm-1").await.unwrap();
 
         let (cloned_vm, new_disk_ids) = db
             .clone_vm(
@@ -717,6 +710,7 @@ mod tests {
                 },
                 Some("user-1"),
             )
+            .await
             .unwrap();
 
         assert_eq!(cloned_vm.name, "test-vm-clone");
@@ -728,15 +722,15 @@ mod tests {
 
         // Should have cloned the disk
         assert_eq!(new_disk_ids.len(), 1);
-        let cloned_disk = db.get_disk(&new_disk_ids[0]).unwrap();
+        let cloned_disk = db.get_disk(&new_disk_ids[0]).await.unwrap();
         assert_eq!(cloned_disk.size_bytes, 10_737_418_240);
         assert_eq!(cloned_disk.format, "qcow2");
         assert_eq!(cloned_disk.vm_id, Some("vm-clone-1".to_string()));
     }
 
-    #[test]
-    fn test_clone_vm_different_host() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_clone_vm_different_host() {
+        let db = test_db().await;
         // Create second host
         use crate::db::hosts::CreateHost;
         db.insert_host(
@@ -749,6 +743,7 @@ mod tests {
                 pqc_capable: Some(false),
             },
         )
+        .await
         .unwrap();
 
         let (cloned_vm, _) = db
@@ -761,14 +756,15 @@ mod tests {
                 },
                 None,
             )
+            .await
             .unwrap();
 
         assert_eq!(cloned_vm.host_id, Some("host-2".to_string()));
     }
 
-    #[test]
-    fn test_deploy_template() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_deploy_template() {
+        let db = test_db().await;
         // Create a template
         db.insert_template(
             "tpl-deploy",
@@ -788,6 +784,7 @@ mod tests {
             Some("user-1"),
             Some("proj-1"),
         )
+        .await
         .unwrap();
 
         let (vm, boot_disk_id) = db
@@ -805,6 +802,7 @@ mod tests {
                 Some("user-1"),
                 Some("proj-1"),
             )
+            .await
             .unwrap();
 
         assert_eq!(vm.name, "my-deployed-vm");
@@ -814,16 +812,16 @@ mod tests {
         assert_eq!(vm.state, "stopped");
 
         // Check boot disk
-        let disk = db.get_disk(&boot_disk_id).unwrap();
+        let disk = db.get_disk(&boot_disk_id).await.unwrap();
         assert_eq!(disk.size_bytes, 53_687_091_200);
         assert_eq!(disk.vm_id, Some("vm-deployed-1".to_string()));
         assert!(disk.name.contains("my-deployed-vm"));
     }
 
-    #[test]
-    fn test_count_templates() {
-        let db = test_db();
-        assert_eq!(db.count_templates().unwrap(), 0);
+    #[tokio::test]
+    async fn test_count_templates() {
+        let db = test_db().await;
+        assert_eq!(db.count_templates().await.unwrap(), 0);
 
         db.insert_template(
             "tpl-1",
@@ -843,36 +841,40 @@ mod tests {
             None,
             None,
         )
+        .await
         .unwrap();
 
-        assert_eq!(db.count_templates().unwrap(), 1);
+        assert_eq!(db.count_templates().await.unwrap(), 1);
     }
 
-    #[test]
-    fn test_duplicate_template_name_rejected() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_duplicate_template_name_rejected() {
+        let db = test_db().await;
         let make = |id: &str| {
-            db.insert_template(
-                id,
-                &CreateTemplate {
-                    name: "same-name".to_string(),
-                    description: "".to_string(),
-                    source_vm_id: None,
-                    source_image_id: None,
-                    vcpus: Some(1),
-                    memory_mb: Some(512),
-                    disk_size_bytes: None,
-                    pqc_enabled: true,
-                    cloud_init: "".to_string(),
-                    network_ids: "[]".to_string(),
-                    tags: "[]".to_string(),
-                },
-                None,
-                None,
-            )
+            let db = &db;
+            async move {
+                db.insert_template(
+                    id,
+                    &CreateTemplate {
+                        name: "same-name".to_string(),
+                        description: "".to_string(),
+                        source_vm_id: None,
+                        source_image_id: None,
+                        vcpus: Some(1),
+                        memory_mb: Some(512),
+                        disk_size_bytes: None,
+                        pqc_enabled: true,
+                        cloud_init: "".to_string(),
+                        network_ids: "[]".to_string(),
+                        tags: "[]".to_string(),
+                    },
+                    None,
+                    None,
+                ).await
+            }
         };
 
-        assert!(make("tpl-1").is_ok());
-        assert!(make("tpl-2").is_err()); // duplicate name
+        assert!(make("tpl-1").await.is_ok());
+        assert!(make("tpl-2").await.is_err()); // duplicate name
     }
 }

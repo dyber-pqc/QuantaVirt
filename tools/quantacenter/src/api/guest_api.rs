@@ -73,7 +73,7 @@ struct FsActionResponse {
 async fn list_guest_agents(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<Vec<crate::db::guest::GuestAgentInfo>>, (StatusCode, Json<ErrorResponse>)> {
-    state.db.list_guest_agents().map(Json).map_err(|e| {
+    state.db.list_guest_agents().await.map(Json).map_err(|e| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(ErrorResponse {
@@ -87,7 +87,7 @@ async fn get_guest_agent(
     State(state): State<Arc<AppState>>,
     Path(vm_id): Path<String>,
 ) -> Result<Json<crate::db::guest::GuestAgentInfo>, (StatusCode, Json<ErrorResponse>)> {
-    match state.db.get_guest_agent(&vm_id) {
+    match state.db.get_guest_agent(&vm_id).await {
         Ok(Some(info)) => Ok(Json(info)),
         Ok(None) => Err((
             StatusCode::NOT_FOUND,
@@ -110,7 +110,7 @@ async fn get_guest_info(
 ) -> Result<Json<crate::db::guest::GuestAgentInfo>, (StatusCode, Json<ErrorResponse>)> {
     // In production, this would proxy to the host agent.
     // For now, return cached guest info from the database.
-    match state.db.get_guest_agent(&vm_id) {
+    match state.db.get_guest_agent(&vm_id).await {
         Ok(Some(info)) => Ok(Json(info)),
         Ok(None) => Err((
             StatusCode::NOT_FOUND,
@@ -132,7 +132,7 @@ async fn guest_shutdown(
     Path(vm_id): Path<String>,
 ) -> Result<Json<ShutdownResponse>, (StatusCode, Json<ErrorResponse>)> {
     // Verify guest agent is connected
-    match state.db.get_guest_agent(&vm_id) {
+    match state.db.get_guest_agent(&vm_id).await {
         Ok(Some(info)) if info.state == "connected" => {
             // In production, this sends a shutdown command to the host agent
             // which forwards it to the guest agent via VirtIO console.
@@ -141,7 +141,7 @@ async fn guest_shutdown(
                 &vm_id,
                 "shutdown_requested",
                 Some("graceful shutdown via guest agent"),
-            );
+            ).await;
             Ok(Json(ShutdownResponse {
                 vm_id,
                 status: "sent".into(),
@@ -175,7 +175,7 @@ async fn guest_exec(
     Json(req): Json<ExecRequest>,
 ) -> Result<Json<ExecResponse>, (StatusCode, Json<ErrorResponse>)> {
     // Verify guest agent is connected
-    match state.db.get_guest_agent(&vm_id) {
+    match state.db.get_guest_agent(&vm_id).await {
         Ok(Some(info)) if info.state == "connected" => {
             // In production, this proxies exec to host agent → guest agent
             let _ = state.db.insert_event(
@@ -183,7 +183,7 @@ async fn guest_exec(
                 &vm_id,
                 "exec_requested",
                 Some(&format!("cmd={}", req.command)),
-            );
+            ).await;
             Ok(Json(ExecResponse {
                 vm_id,
                 command: req.command,
@@ -216,14 +216,14 @@ async fn guest_freeze(
     State(state): State<Arc<AppState>>,
     Path(vm_id): Path<String>,
 ) -> Result<Json<FsActionResponse>, (StatusCode, Json<ErrorResponse>)> {
-    match state.db.get_guest_agent(&vm_id) {
+    match state.db.get_guest_agent(&vm_id).await {
         Ok(Some(info)) if info.state == "connected" => {
             let _ = state.db.insert_event(
                 "guest",
                 &vm_id,
                 "fs_freeze_requested",
                 Some("filesystem quiesce for snapshot"),
-            );
+            ).await;
             Ok(Json(FsActionResponse {
                 vm_id,
                 action: "freeze".into(),
@@ -256,14 +256,14 @@ async fn guest_thaw(
     State(state): State<Arc<AppState>>,
     Path(vm_id): Path<String>,
 ) -> Result<Json<FsActionResponse>, (StatusCode, Json<ErrorResponse>)> {
-    match state.db.get_guest_agent(&vm_id) {
+    match state.db.get_guest_agent(&vm_id).await {
         Ok(Some(info)) if info.state == "connected" => {
             let _ = state.db.insert_event(
                 "guest",
                 &vm_id,
                 "fs_thaw_requested",
                 Some("filesystem unquiesce after snapshot"),
-            );
+            ).await;
             Ok(Json(FsActionResponse {
                 vm_id,
                 action: "thaw".into(),

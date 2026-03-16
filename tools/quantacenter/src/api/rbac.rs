@@ -222,6 +222,11 @@ pub async fn get_permissions() -> Json<serde_json::Value> {
                 "description": "Disaster recovery pairs and failover",
                 "read": "viewer",
                 "write": "admin"
+            },
+            "policies": {
+                "description": "Policy engine — admission control and compliance rules",
+                "read": "viewer",
+                "write": "admin"
             }
         }
     }))

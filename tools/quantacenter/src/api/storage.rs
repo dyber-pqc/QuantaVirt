@@ -30,9 +30,9 @@ async fn create_disk(
     Json(req): Json<CreateDisk>,
 ) -> Result<(StatusCode, Json<crate::db::storage::Disk>), (StatusCode, Json<ErrorResponse>)> {
     let id = uuid::Uuid::new_v4().to_string();
-    match state.db.insert_disk(&id, &req) {
+    match state.db.insert_disk(&id, &req).await {
         Ok(disk) => {
-            let _ = state.db.insert_event("disk", &id, "created", Some(&req.name));
+            let _ = state.db.insert_event("disk", &id, "created", Some(&req.name)).await;
             Ok((StatusCode::CREATED, Json(disk)))
         }
         Err(e) => Err((
@@ -47,14 +47,14 @@ async fn create_disk(
 async fn list_disks(
     State(state): State<Arc<AppState>>,
 ) -> Json<Vec<crate::db::storage::Disk>> {
-    Json(state.db.list_disks().unwrap_or_default())
+    Json(state.db.list_disks().await.unwrap_or_default())
 }
 
 async fn get_disk(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<Json<crate::db::storage::Disk>, (StatusCode, Json<ErrorResponse>)> {
-    state.db.get_disk(&id).map(Json).map_err(|_| {
+    state.db.get_disk(&id).await.map(Json).map_err(|_| {
         (
             StatusCode::NOT_FOUND,
             Json(ErrorResponse {
@@ -68,9 +68,9 @@ async fn delete_disk(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
-    match state.db.delete_disk(&id) {
+    match state.db.delete_disk(&id).await {
         Ok(true) => {
-            let _ = state.db.insert_event("disk", &id, "deleted", None);
+            let _ = state.db.insert_event("disk", &id, "deleted", None).await;
             Ok(StatusCode::NO_CONTENT)
         }
         Ok(false) => Err((
@@ -99,7 +99,7 @@ async fn attach_disk(
     Json(req): Json<AttachRequest>,
 ) -> Result<Json<crate::db::storage::Disk>, (StatusCode, Json<ErrorResponse>)> {
     // Verify disk exists
-    let disk = state.db.get_disk(&id).map_err(|_| {
+    let disk = state.db.get_disk(&id).await.map_err(|_| {
         (
             StatusCode::NOT_FOUND,
             Json(ErrorResponse {
@@ -115,7 +115,7 @@ async fn attach_disk(
             }),
         ));
     }
-    state.db.attach_disk(&id, &req.vm_id).map_err(|e| {
+    state.db.attach_disk(&id, &req.vm_id).await.map_err(|e| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(ErrorResponse {
@@ -123,8 +123,8 @@ async fn attach_disk(
             }),
         )
     })?;
-    let _ = state.db.insert_event("disk", &id, "attached", Some(&req.vm_id));
-    state.db.get_disk(&id).map(Json).map_err(|e| {
+    let _ = state.db.insert_event("disk", &id, "attached", Some(&req.vm_id)).await;
+    state.db.get_disk(&id).await.map(Json).map_err(|e| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(ErrorResponse {
@@ -138,7 +138,7 @@ async fn detach_disk(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<Json<crate::db::storage::Disk>, (StatusCode, Json<ErrorResponse>)> {
-    let disk = state.db.get_disk(&id).map_err(|_| {
+    let disk = state.db.get_disk(&id).await.map_err(|_| {
         (
             StatusCode::NOT_FOUND,
             Json(ErrorResponse {
@@ -154,7 +154,7 @@ async fn detach_disk(
             }),
         ));
     }
-    state.db.detach_disk(&id).map_err(|e| {
+    state.db.detach_disk(&id).await.map_err(|e| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(ErrorResponse {
@@ -162,8 +162,8 @@ async fn detach_disk(
             }),
         )
     })?;
-    let _ = state.db.insert_event("disk", &id, "detached", None);
-    state.db.get_disk(&id).map(Json).map_err(|e| {
+    let _ = state.db.insert_event("disk", &id, "detached", None).await;
+    state.db.get_disk(&id).await.map(Json).map_err(|e| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(ErrorResponse {

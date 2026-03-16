@@ -31,7 +31,7 @@ pub fn routes() -> Router<Arc<AppState>> {
 async fn network_summary(
     State(state): State<Arc<AppState>>,
 ) -> Json<NetworkSummary> {
-    let hosts = state.db.list_hosts().unwrap_or_default();
+    let hosts = state.db.list_hosts().await.unwrap_or_default();
     let online = hosts.iter().filter(|h| h.state == "online").count() as i64;
     Json(NetworkSummary {
         hosts_with_networking: online,

@@ -6,7 +6,7 @@
 --
 -- Creates projects and project_members tables.
 -- ALTER TABLE statements to add project_id to existing resource tables
--- are handled in Rust (db/mod.rs) for SQLite idempotency.
+-- are handled in Rust (db/mod.rs) using ADD COLUMN IF NOT EXISTS.
 -- =========================================================================
 
 -- Projects (tenants)
@@ -14,10 +14,10 @@ CREATE TABLE IF NOT EXISTS projects (
     id          TEXT PRIMARY KEY,
     name        TEXT NOT NULL UNIQUE,
     description TEXT NOT NULL DEFAULT '',
-    enabled     INTEGER NOT NULL DEFAULT 1,
+    enabled     BOOLEAN NOT NULL DEFAULT TRUE,
     created_by  TEXT REFERENCES users(id) ON DELETE SET NULL,
-    created_at  TEXT NOT NULL DEFAULT (datetime('now')),
-    updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at  TEXT NOT NULL DEFAULT NOW(),
+    updated_at  TEXT NOT NULL DEFAULT NOW()
 );
 
 -- Project membership with per-project roles
@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS project_members (
     project_id  TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     role        TEXT NOT NULL DEFAULT 'member',  -- owner, admin, member, viewer
-    added_at    TEXT NOT NULL DEFAULT (datetime('now')),
+    added_at    TEXT NOT NULL DEFAULT NOW(),
     PRIMARY KEY (project_id, user_id)
 );
 

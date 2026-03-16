@@ -7,8 +7,8 @@
 //
 // Central management daemon for QuantaVirt hypervisor clusters.
 // Provides REST API with PQC-TLS 1.3 (ML-KEM-768 hybrid key exchange),
-// persistent inventory (SQLite), host health polling, VM placement,
-// and migration orchestration.
+// persistent inventory (FortressQL — PostgreSQL 17 + PQC), host health
+// polling, VM placement, and migration orchestration.
 
 #![allow(dead_code)]
 
@@ -122,11 +122,11 @@ async fn main() -> Result<()> {
         cfg.auth.jwt_secret = Some(secret);
     }
 
-    // Open database
-    let database = db::Database::open(&cfg.database.path)?;
+    // Connect to FortressQL database
+    let database = db::Database::connect(&cfg.database).await?;
 
     // Bootstrap default admin user on first run
-    match database.bootstrap_admin() {
+    match database.bootstrap_admin().await {
         Ok(Some(password)) => {
             tracing::warn!("============================================================");
             tracing::warn!("  FIRST RUN: Default admin user created");
@@ -143,15 +143,51 @@ async fn main() -> Result<()> {
     // Use the admin user as the project creator
     let admin_id = database
         .get_user_by_username("admin")
+        .await
         .ok()
         .flatten()
         .map(|u| u.id)
         .unwrap_or_else(|| "admin".to_string());
-    match database.bootstrap_default_project(&admin_id) {
+    match database.bootstrap_default_project(&admin_id).await {
         Ok(Some(_)) => tracing::info!("Default project created and existing resources assigned"),
         Ok(None) => {} // Projects already exist
         Err(e) => tracing::error!("Failed to bootstrap default project: {}", e),
     }
+
+    // Bootstrap default local auth provider (Phase 7A)
+    match database.bootstrap_local_provider().await {
+        Ok(true) => tracing::info!("Default 'local' auth provider created"),
+        Ok(false) => {} // Providers already exist
+        Err(e) => tracing::error!("Failed to bootstrap local auth provider: {}", e),
+    }
+
+    // Derive vault master key (Phase 7C: Secrets Vault)
+    let vault_key: Option<[u8; 32]> = {
+        let passphrase = cfg
+            .vault
+            .master_passphrase
+            .clone()
+            .or_else(|| std::env::var("QUANTACENTER_VAULT_KEY").ok());
+        match passphrase {
+            Some(ref pass) if !pass.is_empty() => {
+                // Derive 256-bit key using Argon2id with a fixed domain-separation salt.
+                // The salt is not secret — the passphrase provides all the entropy.
+                let salt = b"QuantaCenter-Vault-v1";
+                let mut key = [0u8; 32];
+                argon2::Argon2::default()
+                    .hash_password_into(pass.as_bytes(), salt, &mut key)
+                    .expect("Argon2 vault key derivation failed");
+                tracing::info!("Vault unsealed — master key derived from passphrase");
+                Some(key)
+            }
+            _ => {
+                tracing::warn!(
+                    "No vault passphrase configured — vault is SEALED (secrets metadata only)"
+                );
+                None
+            }
+        }
+    };
 
     // Build app state
     let rate_limiter = api::rate_limit::RateLimiter::new(cfg.rate_limit.clone());
@@ -160,6 +196,7 @@ async fn main() -> Result<()> {
         auth_config: cfg.auth.clone(),
         rate_limit_config: cfg.rate_limit.clone(),
         rate_limiter,
+        vault_key,
     });
 
     // Build router with request tracing and unique request IDs
@@ -183,7 +220,29 @@ async fn main() -> Result<()> {
     let _poller = agent::start_poller(database.clone(), cfg.poller.clone(), shutdown_rx.clone());
     let _ha_monitor = ha::start_ha_monitor(database.clone(), cfg.poller.clone(), shutdown_rx.clone());
     let _metrics_collector = metrics::start_metrics_collector(database.clone(), cfg.poller.interval_secs, shutdown_rx.clone());
-    let _drs_engine = drs::start_drs_engine(database.clone(), shutdown_rx);
+    let _drs_engine = drs::start_drs_engine(database.clone(), shutdown_rx.clone());
+
+    // Phase 7B: Periodic cleanup of expired OIDC states and device grants
+    let oidc_db = database.clone();
+    let mut oidc_shutdown = shutdown_rx.clone();
+    let _oidc_cleanup = tokio::spawn(async move {
+        let mut interval = tokio::time::interval(tokio::time::Duration::from_secs(300));
+        loop {
+            tokio::select! {
+                _ = interval.tick() => {
+                    let states = oidc_db.purge_expired_oidc_states().await.unwrap_or(0);
+                    let grants = oidc_db.purge_expired_device_grants().await.unwrap_or(0);
+                    if states > 0 || grants > 0 {
+                        tracing::debug!(
+                            "OIDC cleanup: purged {} expired states, {} expired device grants",
+                            states, grants
+                        );
+                    }
+                }
+                _ = oidc_shutdown.changed() => break,
+            }
+        }
+    });
 
     if cfg.tls.enabled {
         // PQC-TLS mode

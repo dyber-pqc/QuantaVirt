@@ -57,9 +57,27 @@ pub struct SnapshotTreeNode {
 // Snapshot CRUD
 // ---------------------------------------------------------------------------
 
+/// Row mapper for snapshot queries.
+fn map_snapshot(row: &tokio_postgres::Row) -> Snapshot {
+    Snapshot {
+        id: row.get(0),
+        vm_id: row.get(1),
+        name: row.get(2),
+        description: row.get(3),
+        state: row.get(4),
+        parent_id: row.get(5),
+        size_bytes: row.get(6),
+        disk_refs: row.get(7),
+        memory: row.get::<usize, bool>(8),
+        created_by: row.get(9),
+        project_id: row.get(10),
+        created_at: row.get(11),
+    }
+}
+
 impl Database {
     /// Create a new snapshot.
-    pub fn insert_snapshot(
+    pub async fn insert_snapshot(
         &self,
         id: &str,
         vm_id: &str,
@@ -69,156 +87,130 @@ impl Database {
         project_id: Option<&str>,
     ) -> Result<Snapshot> {
         // Collect disk refs from VM's attached disks
-        let disk_refs = self.get_vm_disk_ids(vm_id)?;
+        let disk_refs = self.get_vm_disk_ids(vm_id).await?;
         let disk_refs_json = serde_json::to_string(&disk_refs)
             .unwrap_or_else(|_| "[]".to_string());
 
-        {
-            let conn = self.conn();
-            conn.execute(
-                "INSERT INTO snapshots \
-                 (id, vm_id, name, description, state, parent_id, disk_refs, memory, created_by, project_id) \
-                 VALUES (?1, ?2, ?3, ?4, 'creating', ?5, ?6, ?7, ?8, ?9)",
-                rusqlite::params![
-                    id,
-                    vm_id,
-                    req.name,
-                    req.description,
-                    parent_id,
-                    disk_refs_json,
-                    req.memory as i64,
-                    created_by,
-                    project_id,
-                ],
-            )?;
-        }
-        self.get_snapshot(id)
+        let client = self.pool.get().await?;
+        client.execute(
+            "INSERT INTO snapshots \
+             (id, vm_id, name, description, state, parent_id, disk_refs, memory, created_by, project_id) \
+             VALUES ($1, $2, $3, $4, 'creating', $5, $6, $7, $8, $9)",
+            &[
+                &id, &vm_id, &req.name, &req.description,
+                &parent_id as &(dyn tokio_postgres::types::ToSql + Sync),
+                &disk_refs_json, &req.memory,
+                &created_by as &(dyn tokio_postgres::types::ToSql + Sync),
+                &project_id as &(dyn tokio_postgres::types::ToSql + Sync),
+            ],
+        ).await?;
+        self.get_snapshot(id).await
     }
 
     /// Get a snapshot by ID.
-    pub fn get_snapshot(&self, id: &str) -> Result<Snapshot> {
-        let conn = self.conn();
-        let snap = conn.query_row(
+    pub async fn get_snapshot(&self, id: &str) -> Result<Snapshot> {
+        let client = self.pool.get().await?;
+        let row = client.query_one(
             "SELECT id, vm_id, name, description, state, parent_id, size_bytes, \
              disk_refs, memory, created_by, project_id, created_at \
-             FROM snapshots WHERE id = ?1",
-            [id],
-            Self::map_snapshot_row,
-        )?;
-        Ok(snap)
+             FROM snapshots WHERE id = $1",
+            &[&id],
+        ).await?;
+        Ok(map_snapshot(&row))
     }
 
     /// List all snapshots for a VM, ordered by creation time.
-    pub fn list_vm_snapshots(&self, vm_id: &str) -> Result<Vec<Snapshot>> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare(
+    pub async fn list_vm_snapshots(&self, vm_id: &str) -> Result<Vec<Snapshot>> {
+        let client = self.pool.get().await?;
+        let rows = client.query(
             "SELECT id, vm_id, name, description, state, parent_id, size_bytes, \
              disk_refs, memory, created_by, project_id, created_at \
-             FROM snapshots WHERE vm_id = ?1 ORDER BY created_at",
-        )?;
-        let snaps = stmt
-            .query_map([vm_id], Self::map_snapshot_row)?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(snaps)
+             FROM snapshots WHERE vm_id = $1 ORDER BY created_at",
+            &[&vm_id],
+        ).await?;
+        Ok(rows.iter().map(map_snapshot).collect())
     }
 
     /// Update snapshot state.
-    pub fn update_snapshot_state(&self, id: &str, state: &str) -> Result<()> {
-        let conn = self.conn();
-        conn.execute(
-            "UPDATE snapshots SET state = ?1 WHERE id = ?2",
-            rusqlite::params![state, id],
-        )?;
+    pub async fn update_snapshot_state(&self, id: &str, state: &str) -> Result<()> {
+        let client = self.pool.get().await?;
+        client.execute(
+            "UPDATE snapshots SET state = $1 WHERE id = $2",
+            &[&state, &id],
+        ).await?;
         Ok(())
     }
 
     /// Update snapshot size (set after creation completes).
-    pub fn update_snapshot_size(&self, id: &str, size_bytes: i64) -> Result<()> {
-        let conn = self.conn();
-        conn.execute(
-            "UPDATE snapshots SET size_bytes = ?1 WHERE id = ?2",
-            rusqlite::params![size_bytes, id],
-        )?;
+    pub async fn update_snapshot_size(&self, id: &str, size_bytes: i64) -> Result<()> {
+        let client = self.pool.get().await?;
+        client.execute(
+            "UPDATE snapshots SET size_bytes = $1 WHERE id = $2",
+            &[&size_bytes, &id],
+        ).await?;
         Ok(())
     }
 
     /// Delete a snapshot. Returns true if a row was deleted.
     /// Also re-parents any children to this snapshot's parent (unlink from chain).
-    pub fn delete_snapshot(&self, id: &str) -> Result<bool> {
-        let conn = self.conn();
+    pub async fn delete_snapshot(&self, id: &str) -> Result<bool> {
+        let client = self.pool.get().await?;
 
         // Get this snapshot's parent before deleting
-        let parent_id: Option<String> = conn
-            .query_row(
-                "SELECT parent_id FROM snapshots WHERE id = ?1",
-                [id],
-                |row| row.get(0),
+        let parent_id: Option<String> = client
+            .query_opt(
+                "SELECT parent_id FROM snapshots WHERE id = $1",
+                &[&id],
             )
-            .ok();
+            .await?
+            .and_then(|row| row.get(0));
 
         // Re-parent children to point to this snapshot's parent
-        conn.execute(
-            "UPDATE snapshots SET parent_id = ?1 WHERE parent_id = ?2",
-            rusqlite::params![parent_id, id],
-        )?;
+        client.execute(
+            "UPDATE snapshots SET parent_id = $1 WHERE parent_id = $2",
+            &[&parent_id as &(dyn tokio_postgres::types::ToSql + Sync), &id],
+        ).await?;
 
-        let rows = conn.execute("DELETE FROM snapshots WHERE id = ?1", [id])?;
+        let rows = client.execute("DELETE FROM snapshots WHERE id = $1", &[&id]).await?;
         Ok(rows > 0)
     }
 
     /// Delete all snapshots for a VM. Returns count deleted.
-    pub fn delete_vm_snapshots(&self, vm_id: &str) -> Result<usize> {
-        let conn = self.conn();
-        let rows = conn.execute(
-            "DELETE FROM snapshots WHERE vm_id = ?1",
-            [vm_id],
-        )?;
+    pub async fn delete_vm_snapshots(&self, vm_id: &str) -> Result<u64> {
+        let client = self.pool.get().await?;
+        let rows = client.execute(
+            "DELETE FROM snapshots WHERE vm_id = $1",
+            &[&vm_id],
+        ).await?;
         Ok(rows)
     }
 
     /// Count snapshots for a VM.
-    pub fn count_vm_snapshots(&self, vm_id: &str) -> Result<i64> {
-        let conn = self.conn();
-        let count: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM snapshots WHERE vm_id = ?1",
-            [vm_id],
-            |row| row.get(0),
-        )?;
-        Ok(count)
+    pub async fn count_vm_snapshots(&self, vm_id: &str) -> Result<i64> {
+        let client = self.pool.get().await?;
+        let row = client.query_one(
+            "SELECT COUNT(*) FROM snapshots WHERE vm_id = $1",
+            &[&vm_id],
+        ).await?;
+        Ok(row.get(0))
     }
 
     /// Get the latest (most recent) snapshot for a VM.
-    pub fn get_latest_snapshot(&self, vm_id: &str) -> Result<Option<Snapshot>> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare(
+    pub async fn get_latest_snapshot(&self, vm_id: &str) -> Result<Option<Snapshot>> {
+        let client = self.pool.get().await?;
+        let row = client.query_opt(
             "SELECT id, vm_id, name, description, state, parent_id, size_bytes, \
              disk_refs, memory, created_by, project_id, created_at \
-             FROM snapshots WHERE vm_id = ?1 AND state = 'ready' \
-             ORDER BY created_at DESC, rowid DESC LIMIT 1",
-        )?;
-        let mut rows = stmt.query([vm_id])?;
-        match rows.next()? {
-            Some(row) => Ok(Some(Snapshot {
-                id: row.get(0)?,
-                vm_id: row.get(1)?,
-                name: row.get(2)?,
-                description: row.get(3)?,
-                state: row.get(4)?,
-                parent_id: row.get(5)?,
-                size_bytes: row.get(6)?,
-                disk_refs: row.get(7)?,
-                memory: row.get::<_, i64>(8)? != 0,
-                created_by: row.get(9)?,
-                project_id: row.get(10)?,
-                created_at: row.get(11)?,
-            })),
-            None => Ok(None),
-        }
+             FROM snapshots WHERE vm_id = $1 AND state = 'ready' \
+             ORDER BY created_at DESC LIMIT 1",
+            &[&vm_id],
+        ).await?;
+        Ok(row.as_ref().map(map_snapshot))
     }
 
     /// Build a snapshot tree for a VM (root nodes + recursive children).
-    pub fn get_snapshot_tree(&self, vm_id: &str) -> Result<Vec<SnapshotTreeNode>> {
-        let all = self.list_vm_snapshots(vm_id)?;
+    pub async fn get_snapshot_tree(&self, vm_id: &str) -> Result<Vec<SnapshotTreeNode>> {
+        let all = self.list_vm_snapshots(vm_id).await?;
         let roots: Vec<&Snapshot> = all.iter().filter(|s| s.parent_id.is_none()).collect();
 
         fn build_children(parent_id: &str, all: &[Snapshot]) -> Vec<SnapshotTreeNode> {
@@ -242,14 +234,13 @@ impl Database {
     }
 
     /// Get total snapshot storage for a VM.
-    pub fn get_vm_snapshot_size(&self, vm_id: &str) -> Result<i64> {
-        let conn = self.conn();
-        let size: i64 = conn.query_row(
-            "SELECT COALESCE(SUM(size_bytes), 0) FROM snapshots WHERE vm_id = ?1",
-            [vm_id],
-            |row| row.get(0),
-        )?;
-        Ok(size)
+    pub async fn get_vm_snapshot_size(&self, vm_id: &str) -> Result<i64> {
+        let client = self.pool.get().await?;
+        let row = client.query_one(
+            "SELECT COALESCE(SUM(size_bytes), 0) FROM snapshots WHERE vm_id = $1",
+            &[&vm_id],
+        ).await?;
+        Ok(row.get(0))
     }
 
     // -----------------------------------------------------------------------
@@ -257,33 +248,13 @@ impl Database {
     // -----------------------------------------------------------------------
 
     /// Get disk IDs attached to a VM.
-    fn get_vm_disk_ids(&self, vm_id: &str) -> Result<Vec<String>> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare(
-            "SELECT id FROM disks WHERE vm_id = ?1",
-        )?;
-        let ids = stmt
-            .query_map([vm_id], |row| row.get(0))?
-            .collect::<Result<Vec<String>, _>>()?;
-        Ok(ids)
-    }
-
-    /// Row mapper for snapshot queries.
-    fn map_snapshot_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Snapshot> {
-        Ok(Snapshot {
-            id: row.get(0)?,
-            vm_id: row.get(1)?,
-            name: row.get(2)?,
-            description: row.get(3)?,
-            state: row.get(4)?,
-            parent_id: row.get(5)?,
-            size_bytes: row.get(6)?,
-            disk_refs: row.get(7)?,
-            memory: row.get::<_, i64>(8)? != 0,
-            created_by: row.get(9)?,
-            project_id: row.get(10)?,
-            created_at: row.get(11)?,
-        })
+    async fn get_vm_disk_ids(&self, vm_id: &str) -> Result<Vec<String>> {
+        let client = self.pool.get().await?;
+        let rows = client.query(
+            "SELECT id FROM disks WHERE vm_id = $1",
+            &[&vm_id],
+        ).await?;
+        Ok(rows.iter().map(|row| row.get(0)).collect())
     }
 }
 
@@ -295,8 +266,8 @@ impl Database {
 mod tests {
     use super::*;
 
-    fn test_db() -> Database {
-        let db = Database::open_in_memory().expect("Failed to open test database");
+    async fn test_db() -> Database {
+        let db = Database::connect_test().await.unwrap();
         // Create test user
         use crate::db::users::CreateUser;
         db.insert_user(
@@ -308,6 +279,7 @@ mod tests {
                 role: "admin".to_string(),
             },
         )
+        .await
         .unwrap();
         // Create test project
         use crate::db::projects::CreateProject;
@@ -319,6 +291,7 @@ mod tests {
             },
             "user-1",
         )
+        .await
         .unwrap();
         // Create test host
         use crate::db::hosts::CreateHost;
@@ -332,6 +305,7 @@ mod tests {
                 pqc_capable: Some(true),
             },
         )
+        .await
         .unwrap();
         // Create test VM
         use crate::db::vms::CreateVm;
@@ -346,13 +320,14 @@ mod tests {
                 host_id: None,
             },
         )
+        .await
         .unwrap();
         db
     }
 
-    #[test]
-    fn test_create_and_get_snapshot() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_create_and_get_snapshot() {
+        let db = test_db().await;
         let snap = db
             .insert_snapshot(
                 "snap-1",
@@ -366,6 +341,7 @@ mod tests {
                 Some("user-1"),
                 Some("proj-1"),
             )
+            .await
             .unwrap();
 
         assert_eq!(snap.id, "snap-1");
@@ -377,173 +353,173 @@ mod tests {
         assert_eq!(snap.created_by, Some("user-1".to_string()));
         assert_eq!(snap.project_id, Some("proj-1".to_string()));
 
-        let fetched = db.get_snapshot("snap-1").unwrap();
+        let fetched = db.get_snapshot("snap-1").await.unwrap();
         assert_eq!(fetched.name, "initial");
     }
 
-    #[test]
-    fn test_list_vm_snapshots() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_list_vm_snapshots() {
+        let db = test_db().await;
         db.insert_snapshot(
             "snap-1", "vm-1",
             &CreateSnapshot { name: "s1".to_string(), description: "".to_string(), memory: false },
             None, Some("user-1"), None,
-        ).unwrap();
+        ).await.unwrap();
         db.insert_snapshot(
             "snap-2", "vm-1",
             &CreateSnapshot { name: "s2".to_string(), description: "".to_string(), memory: true },
             Some("snap-1"), Some("user-1"), None,
-        ).unwrap();
+        ).await.unwrap();
 
-        let snaps = db.list_vm_snapshots("vm-1").unwrap();
+        let snaps = db.list_vm_snapshots("vm-1").await.unwrap();
         assert_eq!(snaps.len(), 2);
         assert_eq!(snaps[0].name, "s1");
         assert_eq!(snaps[1].name, "s2");
         assert_eq!(snaps[1].parent_id, Some("snap-1".to_string()));
     }
 
-    #[test]
-    fn test_update_snapshot_state() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_update_snapshot_state() {
+        let db = test_db().await;
         db.insert_snapshot(
             "snap-1", "vm-1",
             &CreateSnapshot { name: "s1".to_string(), description: "".to_string(), memory: false },
             None, None, None,
-        ).unwrap();
+        ).await.unwrap();
 
-        db.update_snapshot_state("snap-1", "ready").unwrap();
-        let snap = db.get_snapshot("snap-1").unwrap();
+        db.update_snapshot_state("snap-1", "ready").await.unwrap();
+        let snap = db.get_snapshot("snap-1").await.unwrap();
         assert_eq!(snap.state, "ready");
 
-        db.update_snapshot_state("snap-1", "error").unwrap();
-        let snap = db.get_snapshot("snap-1").unwrap();
+        db.update_snapshot_state("snap-1", "error").await.unwrap();
+        let snap = db.get_snapshot("snap-1").await.unwrap();
         assert_eq!(snap.state, "error");
     }
 
-    #[test]
-    fn test_update_snapshot_size() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_update_snapshot_size() {
+        let db = test_db().await;
         db.insert_snapshot(
             "snap-1", "vm-1",
             &CreateSnapshot { name: "s1".to_string(), description: "".to_string(), memory: false },
             None, None, None,
-        ).unwrap();
+        ).await.unwrap();
 
-        db.update_snapshot_size("snap-1", 1_073_741_824).unwrap(); // 1 GB
-        let snap = db.get_snapshot("snap-1").unwrap();
+        db.update_snapshot_size("snap-1", 1_073_741_824).await.unwrap(); // 1 GB
+        let snap = db.get_snapshot("snap-1").await.unwrap();
         assert_eq!(snap.size_bytes, 1_073_741_824);
     }
 
-    #[test]
-    fn test_delete_snapshot_reparents_children() {
-        let db = test_db();
-        // Create chain: snap-1 → snap-2 → snap-3
+    #[tokio::test]
+    async fn test_delete_snapshot_reparents_children() {
+        let db = test_db().await;
+        // Create chain: snap-1 -> snap-2 -> snap-3
         db.insert_snapshot(
             "snap-1", "vm-1",
             &CreateSnapshot { name: "root".to_string(), description: "".to_string(), memory: false },
             None, None, None,
-        ).unwrap();
+        ).await.unwrap();
         db.insert_snapshot(
             "snap-2", "vm-1",
             &CreateSnapshot { name: "middle".to_string(), description: "".to_string(), memory: false },
             Some("snap-1"), None, None,
-        ).unwrap();
+        ).await.unwrap();
         db.insert_snapshot(
             "snap-3", "vm-1",
             &CreateSnapshot { name: "leaf".to_string(), description: "".to_string(), memory: false },
             Some("snap-2"), None, None,
-        ).unwrap();
+        ).await.unwrap();
 
-        // Delete middle → snap-3 should be re-parented to snap-1
-        assert!(db.delete_snapshot("snap-2").unwrap());
-        let snap3 = db.get_snapshot("snap-3").unwrap();
+        // Delete middle -> snap-3 should be re-parented to snap-1
+        assert!(db.delete_snapshot("snap-2").await.unwrap());
+        let snap3 = db.get_snapshot("snap-3").await.unwrap();
         assert_eq!(snap3.parent_id, Some("snap-1".to_string()));
     }
 
-    #[test]
-    fn test_delete_all_vm_snapshots() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_delete_all_vm_snapshots() {
+        let db = test_db().await;
         db.insert_snapshot(
             "snap-1", "vm-1",
             &CreateSnapshot { name: "s1".to_string(), description: "".to_string(), memory: false },
             None, None, None,
-        ).unwrap();
+        ).await.unwrap();
         db.insert_snapshot(
             "snap-2", "vm-1",
             &CreateSnapshot { name: "s2".to_string(), description: "".to_string(), memory: false },
             None, None, None,
-        ).unwrap();
+        ).await.unwrap();
 
-        let deleted = db.delete_vm_snapshots("vm-1").unwrap();
+        let deleted = db.delete_vm_snapshots("vm-1").await.unwrap();
         assert_eq!(deleted, 2);
-        assert_eq!(db.count_vm_snapshots("vm-1").unwrap(), 0);
+        assert_eq!(db.count_vm_snapshots("vm-1").await.unwrap(), 0);
     }
 
-    #[test]
-    fn test_count_vm_snapshots() {
-        let db = test_db();
-        assert_eq!(db.count_vm_snapshots("vm-1").unwrap(), 0);
+    #[tokio::test]
+    async fn test_count_vm_snapshots() {
+        let db = test_db().await;
+        assert_eq!(db.count_vm_snapshots("vm-1").await.unwrap(), 0);
 
         db.insert_snapshot(
             "snap-1", "vm-1",
             &CreateSnapshot { name: "s1".to_string(), description: "".to_string(), memory: false },
             None, None, None,
-        ).unwrap();
-        assert_eq!(db.count_vm_snapshots("vm-1").unwrap(), 1);
+        ).await.unwrap();
+        assert_eq!(db.count_vm_snapshots("vm-1").await.unwrap(), 1);
     }
 
-    #[test]
-    fn test_get_latest_snapshot() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_get_latest_snapshot() {
+        let db = test_db().await;
 
         // No snapshots
-        assert!(db.get_latest_snapshot("vm-1").unwrap().is_none());
+        assert!(db.get_latest_snapshot("vm-1").await.unwrap().is_none());
 
         db.insert_snapshot(
             "snap-1", "vm-1",
             &CreateSnapshot { name: "older".to_string(), description: "".to_string(), memory: false },
             None, None, None,
-        ).unwrap();
-        db.update_snapshot_state("snap-1", "ready").unwrap();
+        ).await.unwrap();
+        db.update_snapshot_state("snap-1", "ready").await.unwrap();
 
         db.insert_snapshot(
             "snap-2", "vm-1",
             &CreateSnapshot { name: "newer".to_string(), description: "".to_string(), memory: false },
             Some("snap-1"), None, None,
-        ).unwrap();
-        db.update_snapshot_state("snap-2", "ready").unwrap();
+        ).await.unwrap();
+        db.update_snapshot_state("snap-2", "ready").await.unwrap();
 
-        let latest = db.get_latest_snapshot("vm-1").unwrap().unwrap();
+        let latest = db.get_latest_snapshot("vm-1").await.unwrap().unwrap();
         assert_eq!(latest.name, "newer");
     }
 
-    #[test]
-    fn test_snapshot_tree() {
-        let db = test_db();
-        // root → child1
-        //      → child2 → grandchild
+    #[tokio::test]
+    async fn test_snapshot_tree() {
+        let db = test_db().await;
+        // root -> child1
+        //      -> child2 -> grandchild
         db.insert_snapshot(
             "snap-root", "vm-1",
             &CreateSnapshot { name: "root".to_string(), description: "".to_string(), memory: false },
             None, None, None,
-        ).unwrap();
+        ).await.unwrap();
         db.insert_snapshot(
             "snap-child1", "vm-1",
             &CreateSnapshot { name: "child1".to_string(), description: "".to_string(), memory: false },
             Some("snap-root"), None, None,
-        ).unwrap();
+        ).await.unwrap();
         db.insert_snapshot(
             "snap-child2", "vm-1",
             &CreateSnapshot { name: "child2".to_string(), description: "".to_string(), memory: false },
             Some("snap-root"), None, None,
-        ).unwrap();
+        ).await.unwrap();
         db.insert_snapshot(
             "snap-grandchild", "vm-1",
             &CreateSnapshot { name: "grandchild".to_string(), description: "".to_string(), memory: false },
             Some("snap-child2"), None, None,
-        ).unwrap();
+        ).await.unwrap();
 
-        let tree = db.get_snapshot_tree("vm-1").unwrap();
+        let tree = db.get_snapshot_tree("vm-1").await.unwrap();
         assert_eq!(tree.len(), 1); // one root
         assert_eq!(tree[0].snapshot.name, "root");
         assert_eq!(tree[0].children.len(), 2); // two children
@@ -553,30 +529,30 @@ mod tests {
         assert_eq!(child2.children[0].snapshot.name, "grandchild");
     }
 
-    #[test]
-    fn test_vm_snapshot_total_size() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_vm_snapshot_total_size() {
+        let db = test_db().await;
         db.insert_snapshot(
             "snap-1", "vm-1",
             &CreateSnapshot { name: "s1".to_string(), description: "".to_string(), memory: false },
             None, None, None,
-        ).unwrap();
-        db.update_snapshot_size("snap-1", 500_000_000).unwrap();
+        ).await.unwrap();
+        db.update_snapshot_size("snap-1", 500_000_000).await.unwrap();
 
         db.insert_snapshot(
             "snap-2", "vm-1",
             &CreateSnapshot { name: "s2".to_string(), description: "".to_string(), memory: true },
             Some("snap-1"), None, None,
-        ).unwrap();
-        db.update_snapshot_size("snap-2", 300_000_000).unwrap();
+        ).await.unwrap();
+        db.update_snapshot_size("snap-2", 300_000_000).await.unwrap();
 
-        let total = db.get_vm_snapshot_size("vm-1").unwrap();
+        let total = db.get_vm_snapshot_size("vm-1").await.unwrap();
         assert_eq!(total, 800_000_000);
     }
 
-    #[test]
-    fn test_snapshot_disk_refs() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_snapshot_disk_refs() {
+        let db = test_db().await;
         // Create and attach a disk to the VM
         use crate::db::storage::CreateDisk;
         db.insert_disk(
@@ -587,21 +563,21 @@ mod tests {
                 format: None,
                 host_id: Some("host-1".to_string()),
             },
-        ).unwrap();
-        db.attach_disk("disk-1", "vm-1").unwrap();
+        ).await.unwrap();
+        db.attach_disk("disk-1", "vm-1").await.unwrap();
 
         let snap = db.insert_snapshot(
             "snap-1", "vm-1",
             &CreateSnapshot { name: "with-disk".to_string(), description: "".to_string(), memory: false },
             None, None, None,
-        ).unwrap();
+        ).await.unwrap();
 
         let refs: Vec<String> = serde_json::from_str(&snap.disk_refs).unwrap();
         assert_eq!(refs, vec!["disk-1".to_string()]);
     }
 
-    #[test]
-    fn test_snapshot_states_constant() {
+    #[tokio::test]
+    async fn test_snapshot_states_constant() {
         assert!(SNAPSHOT_STATES.contains(&"creating"));
         assert!(SNAPSHOT_STATES.contains(&"ready"));
         assert!(SNAPSHOT_STATES.contains(&"reverting"));

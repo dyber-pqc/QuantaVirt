@@ -72,6 +72,25 @@ pub struct AuditPage {
     pub offset: i64,
 }
 
+fn map_audit_entry(row: &tokio_postgres::Row) -> AuditEntry {
+    AuditEntry {
+        id: row.get(0),
+        timestamp: row.get(1),
+        user_id: row.get(2),
+        username: row.get(3),
+        action: row.get(4),
+        resource_type: row.get(5),
+        resource_id: row.get(6),
+        source_ip: row.get(7),
+        user_agent: row.get(8),
+        request_method: row.get(9),
+        request_path: row.get(10),
+        status_code: row.get(11),
+        old_value: row.get(12),
+        new_value: row.get(13),
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Database operations
 // ---------------------------------------------------------------------------
@@ -79,75 +98,76 @@ pub struct AuditPage {
 impl Database {
     /// Insert an audit log entry. This is called by the audit middleware
     /// after every mutating request completes.
-    pub fn insert_audit(&self, entry: &AuditInsert<'_>) -> Result<i64> {
-        let conn = self.conn();
-        conn.execute(
+    pub async fn insert_audit(&self, entry: &AuditInsert<'_>) -> Result<i64> {
+        let client = self.pool.get().await?;
+        let row = client.query_one(
             "INSERT INTO audit_log \
              (user_id, username, action, resource_type, resource_id, \
               source_ip, user_agent, request_method, request_path, \
               status_code, old_value, new_value) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
-            rusqlite::params![
-                entry.user_id,
-                entry.username,
-                entry.action,
-                entry.resource_type,
-                entry.resource_id,
-                entry.source_ip,
-                entry.user_agent,
-                entry.request_method,
-                entry.request_path,
-                entry.status_code,
-                entry.old_value,
-                entry.new_value,
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) \
+             RETURNING id",
+            &[
+                &entry.user_id as &(dyn tokio_postgres::types::ToSql + Sync),
+                &entry.username as &(dyn tokio_postgres::types::ToSql + Sync),
+                &entry.action,
+                &entry.resource_type,
+                &entry.resource_id as &(dyn tokio_postgres::types::ToSql + Sync),
+                &entry.source_ip as &(dyn tokio_postgres::types::ToSql + Sync),
+                &entry.user_agent as &(dyn tokio_postgres::types::ToSql + Sync),
+                &entry.request_method as &(dyn tokio_postgres::types::ToSql + Sync),
+                &entry.request_path as &(dyn tokio_postgres::types::ToSql + Sync),
+                &entry.status_code as &(dyn tokio_postgres::types::ToSql + Sync),
+                &entry.old_value as &(dyn tokio_postgres::types::ToSql + Sync),
+                &entry.new_value as &(dyn tokio_postgres::types::ToSql + Sync),
             ],
-        )?;
-        Ok(conn.last_insert_rowid())
+        ).await?;
+        Ok(row.get::<usize, i64>(0))
     }
 
     /// Query audit log with filters and pagination.
-    pub fn query_audit(&self, q: &AuditQuery) -> Result<AuditPage> {
-        let conn = self.conn();
+    pub async fn query_audit(&self, q: &AuditQuery) -> Result<AuditPage> {
+        let client = self.pool.get().await?;
         let limit = q.limit.unwrap_or(50).min(1000);
         let offset = q.offset.unwrap_or(0);
 
         // Build WHERE clause dynamically
         let mut conditions: Vec<String> = Vec::new();
-        let mut params: Vec<Box<dyn rusqlite::types::ToSql>> = Vec::new();
+        let mut params: Vec<Box<dyn tokio_postgres::types::ToSql + Sync + Send>> = Vec::new();
         let mut idx = 1;
 
         if let Some(ref uid) = q.user_id {
-            conditions.push(format!("user_id = ?{}", idx));
+            conditions.push(format!("user_id = ${}", idx));
             params.push(Box::new(uid.clone()));
             idx += 1;
         }
         if let Some(ref uname) = q.username {
-            conditions.push(format!("username LIKE ?{}", idx));
+            conditions.push(format!("username LIKE ${}", idx));
             params.push(Box::new(format!("%{}%", uname)));
             idx += 1;
         }
         if let Some(ref action) = q.action {
-            conditions.push(format!("action = ?{}", idx));
+            conditions.push(format!("action = ${}", idx));
             params.push(Box::new(action.clone()));
             idx += 1;
         }
         if let Some(ref rt) = q.resource_type {
-            conditions.push(format!("resource_type = ?{}", idx));
+            conditions.push(format!("resource_type = ${}", idx));
             params.push(Box::new(rt.clone()));
             idx += 1;
         }
         if let Some(ref rid) = q.resource_id {
-            conditions.push(format!("resource_id = ?{}", idx));
+            conditions.push(format!("resource_id = ${}", idx));
             params.push(Box::new(rid.clone()));
             idx += 1;
         }
         if let Some(ref since) = q.since {
-            conditions.push(format!("timestamp >= ?{}", idx));
+            conditions.push(format!("timestamp >= ${}", idx));
             params.push(Box::new(since.clone()));
             idx += 1;
         }
         if let Some(ref until) = q.until {
-            conditions.push(format!("timestamp <= ?{}", idx));
+            conditions.push(format!("timestamp <= ${}", idx));
             params.push(Box::new(until.clone()));
             idx += 1;
         }
@@ -160,44 +180,26 @@ impl Database {
 
         // Count total matching entries
         let count_sql = format!("SELECT COUNT(*) FROM audit_log {}", where_clause);
-        let param_refs: Vec<&dyn rusqlite::types::ToSql> = params.iter().map(|p| p.as_ref()).collect();
-        let total: i64 = conn.query_row(&count_sql, param_refs.as_slice(), |row| row.get(0))?;
+        let param_refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> = params.iter().map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync)).collect();
+        let row = client.query_one(&count_sql, &param_refs).await?;
+        let total: i64 = row.get(0);
 
         // Fetch page
         let query_sql = format!(
             "SELECT id, timestamp, user_id, username, action, resource_type, resource_id, \
              source_ip, user_agent, request_method, request_path, status_code, \
              old_value, new_value \
-             FROM audit_log {} ORDER BY id DESC LIMIT ?{} OFFSET ?{}",
+             FROM audit_log {} ORDER BY id DESC LIMIT ${} OFFSET ${}",
             where_clause, idx, idx + 1
         );
         let mut full_params = params;
         full_params.push(Box::new(limit));
         full_params.push(Box::new(offset));
-        let param_refs: Vec<&dyn rusqlite::types::ToSql> =
-            full_params.iter().map(|p| p.as_ref()).collect();
+        let param_refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> =
+            full_params.iter().map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync)).collect();
 
-        let mut stmt = conn.prepare(&query_sql)?;
-        let entries = stmt
-            .query_map(param_refs.as_slice(), |row| {
-                Ok(AuditEntry {
-                    id: row.get(0)?,
-                    timestamp: row.get(1)?,
-                    user_id: row.get(2)?,
-                    username: row.get(3)?,
-                    action: row.get(4)?,
-                    resource_type: row.get(5)?,
-                    resource_id: row.get(6)?,
-                    source_ip: row.get(7)?,
-                    user_agent: row.get(8)?,
-                    request_method: row.get(9)?,
-                    request_path: row.get(10)?,
-                    status_code: row.get(11)?,
-                    old_value: row.get(12)?,
-                    new_value: row.get(13)?,
-                })
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
+        let rows = client.query(&query_sql, &param_refs).await?;
+        let entries: Vec<AuditEntry> = rows.iter().map(map_audit_entry).collect();
 
         Ok(AuditPage {
             entries,
@@ -208,7 +210,7 @@ impl Database {
     }
 
     /// Export all audit entries matching filters (no pagination limit).
-    pub fn export_audit(&self, q: &AuditQuery) -> Result<Vec<AuditEntry>> {
+    pub async fn export_audit(&self, q: &AuditQuery) -> Result<Vec<AuditEntry>> {
         // Reuse query_audit with large safety-cap limit
         let page = self.query_audit(&AuditQuery {
             user_id: q.user_id.clone(),
@@ -220,15 +222,15 @@ impl Database {
             until: q.until.clone(),
             limit: Some(100_000),
             offset: Some(0),
-        })?;
+        }).await?;
         Ok(page.entries)
     }
 
     /// Count audit entries (for dashboard stats).
-    pub fn count_audit_entries(&self) -> Result<i64> {
-        let conn = self.conn();
-        let count: i64 =
-            conn.query_row("SELECT COUNT(*) FROM audit_log", [], |row| row.get(0))?;
+    pub async fn count_audit_entries(&self) -> Result<i64> {
+        let client = self.pool.get().await?;
+        let row = client.query_one("SELECT COUNT(*) FROM audit_log", &[]).await?;
+        let count: i64 = row.get(0);
         Ok(count)
     }
 }
@@ -241,13 +243,13 @@ impl Database {
 mod tests {
     use super::*;
 
-    fn test_db() -> Database {
-        Database::open_in_memory().expect("Failed to open test database")
+    async fn test_db() -> Database {
+        Database::connect_test().await.unwrap()
     }
 
-    #[test]
-    fn test_insert_and_query_audit() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_insert_and_query_audit() {
+        let db = test_db().await;
 
         // Insert a few audit entries
         db.insert_audit(&AuditInsert {
@@ -264,6 +266,7 @@ mod tests {
             old_value: None,
             new_value: Some(r#"{"name":"test-vm"}"#),
         })
+        .await
         .unwrap();
 
         db.insert_audit(&AuditInsert {
@@ -280,10 +283,11 @@ mod tests {
             old_value: Some(r#"{"name":"node-1"}"#),
             new_value: None,
         })
+        .await
         .unwrap();
 
         // Query all
-        let page = db.query_audit(&AuditQuery::default()).unwrap();
+        let page = db.query_audit(&AuditQuery::default()).await.unwrap();
         assert_eq!(page.total, 2);
         assert_eq!(page.entries.len(), 2);
         // Newest first (ORDER BY id DESC)
@@ -291,9 +295,9 @@ mod tests {
         assert_eq!(page.entries[1].action, "create");
     }
 
-    #[test]
-    fn test_query_audit_filters() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_query_audit_filters() {
+        let db = test_db().await;
 
         for i in 0..5 {
             let action = if i % 2 == 0 { "create" } else { "delete" };
@@ -312,6 +316,7 @@ mod tests {
                 old_value: None,
                 new_value: None,
             })
+            .await
             .unwrap();
         }
 
@@ -321,6 +326,7 @@ mod tests {
                 action: Some("create".into()),
                 ..Default::default()
             })
+            .await
             .unwrap();
         assert_eq!(page.total, 3); // i=0,2,4
 
@@ -330,13 +336,14 @@ mod tests {
                 resource_type: Some("host".into()),
                 ..Default::default()
             })
+            .await
             .unwrap();
         assert_eq!(page.total, 2); // i=3,4
     }
 
-    #[test]
-    fn test_query_audit_pagination() {
-        let db = test_db();
+    #[tokio::test]
+    async fn test_query_audit_pagination() {
+        let db = test_db().await;
 
         for i in 0..10 {
             db.insert_audit(&AuditInsert {
@@ -353,6 +360,7 @@ mod tests {
                 old_value: None,
                 new_value: None,
             })
+            .await
             .unwrap();
         }
 
@@ -363,6 +371,7 @@ mod tests {
                 offset: Some(0),
                 ..Default::default()
             })
+            .await
             .unwrap();
         assert_eq!(page.total, 10);
         assert_eq!(page.entries.len(), 3);
@@ -376,14 +385,15 @@ mod tests {
                 offset: Some(3),
                 ..Default::default()
             })
+            .await
             .unwrap();
         assert_eq!(page.entries.len(), 3);
     }
 
-    #[test]
-    fn test_count_audit_entries() {
-        let db = test_db();
-        assert_eq!(db.count_audit_entries().unwrap(), 0);
+    #[tokio::test]
+    async fn test_count_audit_entries() {
+        let db = test_db().await;
+        assert_eq!(db.count_audit_entries().await.unwrap(), 0);
 
         db.insert_audit(&AuditInsert {
             user_id: None,
@@ -399,8 +409,9 @@ mod tests {
             old_value: None,
             new_value: None,
         })
+        .await
         .unwrap();
 
-        assert_eq!(db.count_audit_entries().unwrap(), 1);
+        assert_eq!(db.count_audit_entries().await.unwrap(), 1);
     }
 }

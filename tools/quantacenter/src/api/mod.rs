@@ -7,6 +7,7 @@
 
 pub mod audit;
 pub mod auth;
+pub mod auth_providers;
 pub mod crypto;
 pub mod dr_api;
 pub mod drs_api;
@@ -30,7 +31,10 @@ pub mod storage;
 pub mod system;
 pub mod users;
 pub mod vms;
+pub mod oidc;
+pub mod vault;
 pub mod webhooks;
+pub mod policies;
 
 use crate::config::{AuthConfig, RateLimitConfig};
 use crate::db::Database;
@@ -44,6 +48,9 @@ pub struct AppState {
     pub auth_config: AuthConfig,
     pub rate_limit_config: RateLimitConfig,
     pub rate_limiter: rate_limit::RateLimiter,
+    /// AES-256-GCM master key for the secrets vault.
+    /// None = vault is sealed (no encrypt/decrypt).
+    pub vault_key: Option<[u8; 32]>,
 }
 
 /// Build the full API router.
@@ -58,7 +65,9 @@ fn api_routes(state: Arc<AppState>) -> Router<Arc<AppState>> {
     // Public routes — no authentication required
     // -----------------------------------------------------------------------
     let public = Router::new()
-        .nest("/auth", auth::public_routes());
+        .nest("/auth", auth::public_routes())
+        // Phase 7B: OIDC SSO public endpoints (no auth required)
+        .nest("/auth/oidc", oidc::public_routes());
 
     // -----------------------------------------------------------------------
     // RBAC Group 1: Per-handler checks (users already enforce admin/self)
@@ -72,7 +81,11 @@ fn api_routes(state: Arc<AppState>) -> Router<Arc<AppState>> {
         // Phase 4C: Audit log queries (admin only, per-handler checks)
         .nest("/audit", audit::routes())
         // Phase 5A: Projects / multi-tenancy (per-handler project-level RBAC)
-        .nest("/projects", projects::routes());
+        .nest("/projects", projects::routes())
+        // Phase 7A: Auth provider management (admin only, per-handler checks)
+        .nest("/auth-providers", auth_providers::routes())
+        // Phase 7B: OIDC device approval (requires auth — user approves device code)
+        .nest("/auth/oidc", oidc::protected_routes());
 
     // -----------------------------------------------------------------------
     // RBAC Group 2: Operator+ for writes, Viewer+ for reads
@@ -102,6 +115,8 @@ fn api_routes(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .nest("/notifications", notifications::routes())
         // Phase 6E: Webhooks / Event subscriptions
         .nest("/webhooks", webhooks::routes())
+        // Phase 7C: Secrets vault
+        .nest("/secrets", vault::routes())
         .layer(middleware::from_fn(rbac::operator_write_viewer_read));
 
     // -----------------------------------------------------------------------
@@ -112,6 +127,8 @@ fn api_routes(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .nest("/ha", ha::routes())
         .nest("/drs", drs_api::routes())
         .nest("/dr", dr_api::routes())
+        // Phase 8A: Policy Engine
+        .nest("/policies", policies::routes())
         .layer(middleware::from_fn(rbac::admin_write_viewer_read));
 
     // -----------------------------------------------------------------------

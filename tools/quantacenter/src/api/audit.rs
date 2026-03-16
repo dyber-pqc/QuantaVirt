@@ -90,7 +90,7 @@ pub async fn audit_middleware(
         status_code: Some(status_code),
         old_value: None, // Would require cloning response body — skipped for performance
         new_value: None,
-    });
+    }).await;
 
     response
 }
@@ -120,7 +120,9 @@ fn parse_resource_from_path(path: &str) -> (String, Option<String>) {
         "logout", "refresh", "password", "api-keys", "export", "stats",
         "test", "revert", "clone", "deploy", "evaluate", "scan",
         "status", "health", "events", "config", "members", "quotas",
-        "permissions", "recalculate", "deliveries",
+        "permissions", "recalculate", "deliveries", "versions", "rotate",
+        "sync", "test", "mappings", "groups", "authorize", "callback",
+        "device", "poll", "complete", "violations",
     ];
     let resource_id = segments.get(1).and_then(|s| {
         if KNOWN_ACTIONS.contains(s) {
@@ -163,7 +165,10 @@ fn singularize(plural: &str) -> String {
         "notifications" => "notification".to_string(),
         "channels" => "notification_channel".to_string(),
         "webhooks" => "webhook".to_string(),
+        "secrets" => "secret".to_string(),
         "api-keys" => "api_key".to_string(),
+        "auth-providers" => "auth_provider".to_string(),
+        "policies" => "policy".to_string(),
         other => other.to_string(),
     }
 }
@@ -230,6 +235,9 @@ fn method_to_action(method: &Method, path: &str) -> String {
     if path_lower.contains("/deploy") {
         return "deploy".to_string();
     }
+    if path_lower.contains("/rotate") {
+        return "rotate".to_string();
+    }
 
     // Generic action from HTTP method
     match *method {
@@ -261,6 +269,7 @@ async fn query_audit(
     let page = state
         .db
         .query_audit(&q)
+        .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
     Ok(Json(page))
 }
@@ -276,6 +285,7 @@ async fn export_audit(
     let entries = state
         .db
         .export_audit(&q)
+        .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
     Ok(Json(entries))
 }
@@ -290,6 +300,7 @@ async fn audit_stats(
     let total = state
         .db
         .count_audit_entries()
+        .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
 
     Ok(Json(serde_json::json!({

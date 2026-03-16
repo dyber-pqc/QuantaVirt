@@ -10,7 +10,7 @@ use crate::api::hosts::ErrorResponse;
 use axum::{
     extract::{Path, State},
     http::StatusCode,
-    routing::{delete, get, post},
+    routing::{delete, get},
     Json, Router,
 };
 use serde::Deserialize;
@@ -95,7 +95,7 @@ async fn list_networks(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<Vec<crate::sdn::network_manager::SdnNetwork>>, (StatusCode, Json<ErrorResponse>)>
 {
-    state.db.list_sdn_networks().map(Json).map_err(|e| {
+    state.db.list_sdn_networks().await.map(Json).map_err(|e| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(ErrorResponse {
@@ -122,6 +122,7 @@ async fn create_network(
             req.dhcp_start.as_deref(),
             req.dhcp_end.as_deref(),
         )
+        .await
         .map_err(|e| {
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -133,7 +134,8 @@ async fn create_network(
 
     let _ = state
         .db
-        .insert_event("sdn", &net.id, "network_created", Some(&req.name));
+        .insert_event("sdn", &net.id, "network_created", Some(&req.name))
+        .await;
     Ok((StatusCode::CREATED, Json(net)))
 }
 
@@ -141,7 +143,7 @@ async fn get_network(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<Json<crate::sdn::network_manager::SdnNetwork>, (StatusCode, Json<ErrorResponse>)> {
-    state.db.get_sdn_network(&id).map(Json).map_err(|e| {
+    state.db.get_sdn_network(&id).await.map(Json).map_err(|e| {
         (
             StatusCode::NOT_FOUND,
             Json(ErrorResponse {
@@ -155,7 +157,7 @@ async fn delete_network(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
-    let deleted = state.db.delete_sdn_network(&id).map_err(|e| {
+    let deleted = state.db.delete_sdn_network(&id).await.map_err(|e| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(ErrorResponse {
@@ -165,7 +167,7 @@ async fn delete_network(
     })?;
 
     if deleted {
-        let _ = state.db.insert_event("sdn", &id, "network_deleted", None);
+        let _ = state.db.insert_event("sdn", &id, "network_deleted", None).await;
         Ok(Json(serde_json::json!({"deleted": true})))
     } else {
         Err((
@@ -184,6 +186,7 @@ async fn get_used_ips(
     state
         .db
         .get_used_ips_for_network(&id)
+        .await
         .map(Json)
         .map_err(|e| {
             (
@@ -200,7 +203,7 @@ async fn get_used_ips(
 async fn list_ports(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<Vec<crate::sdn::network_manager::SdnPort>>, (StatusCode, Json<ErrorResponse>)> {
-    state.db.list_sdn_ports().map(Json).map_err(|e| {
+    state.db.list_sdn_ports().await.map(Json).map_err(|e| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(ErrorResponse {
@@ -226,6 +229,7 @@ async fn create_port(
             req.ip.as_deref(),
             &req.host_id,
         )
+        .await
         .map_err(|e| {
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -237,7 +241,8 @@ async fn create_port(
 
     let _ = state
         .db
-        .insert_event("sdn", &port.id, "port_created", Some(&req.vm_id));
+        .insert_event("sdn", &port.id, "port_created", Some(&req.vm_id))
+        .await;
     Ok((StatusCode::CREATED, Json(port)))
 }
 
@@ -245,7 +250,7 @@ async fn get_port(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<Json<crate::sdn::network_manager::SdnPort>, (StatusCode, Json<ErrorResponse>)> {
-    state.db.get_sdn_port(&id).map(Json).map_err(|e| {
+    state.db.get_sdn_port(&id).await.map(Json).map_err(|e| {
         (
             StatusCode::NOT_FOUND,
             Json(ErrorResponse {
@@ -259,7 +264,7 @@ async fn delete_port(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
-    let deleted = state.db.delete_sdn_port(&id).map_err(|e| {
+    let deleted = state.db.delete_sdn_port(&id).await.map_err(|e| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(ErrorResponse {
@@ -269,7 +274,7 @@ async fn delete_port(
     })?;
 
     if deleted {
-        let _ = state.db.insert_event("sdn", &id, "port_deleted", None);
+        let _ = state.db.insert_event("sdn", &id, "port_deleted", None).await;
         Ok(Json(serde_json::json!({"deleted": true})))
     } else {
         Err((
@@ -288,6 +293,7 @@ async fn list_ports_for_network(
     state
         .db
         .list_sdn_ports_for_network(&network_id)
+        .await
         .map(Json)
         .map_err(|e| {
             (
@@ -307,7 +313,7 @@ async fn list_security_groups(
     Json<Vec<crate::sdn::network_manager::SecurityGroup>>,
     (StatusCode, Json<ErrorResponse>),
 > {
-    state.db.list_security_groups().map(Json).map_err(|e| {
+    state.db.list_security_groups().await.map(Json).map_err(|e| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(ErrorResponse {
@@ -327,6 +333,7 @@ async fn create_security_group(
     let sg = state
         .db
         .insert_security_group(&req.name, &req.network_id, &req.description)
+        .await
         .map_err(|e| {
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -338,7 +345,8 @@ async fn create_security_group(
 
     let _ = state
         .db
-        .insert_event("sdn", &sg.id, "sg_created", Some(&req.name));
+        .insert_event("sdn", &sg.id, "sg_created", Some(&req.name))
+        .await;
     Ok((StatusCode::CREATED, Json(sg)))
 }
 
@@ -346,7 +354,7 @@ async fn get_security_group(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<Json<crate::sdn::network_manager::SecurityGroup>, (StatusCode, Json<ErrorResponse>)> {
-    state.db.get_security_group(&id).map(Json).map_err(|e| {
+    state.db.get_security_group(&id).await.map(Json).map_err(|e| {
         (
             StatusCode::NOT_FOUND,
             Json(ErrorResponse {
@@ -360,7 +368,7 @@ async fn delete_security_group(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
-    let deleted = state.db.delete_security_group(&id).map_err(|e| {
+    let deleted = state.db.delete_security_group(&id).await.map_err(|e| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(ErrorResponse {
@@ -370,7 +378,7 @@ async fn delete_security_group(
     })?;
 
     if deleted {
-        let _ = state.db.insert_event("sdn", &id, "sg_deleted", None);
+        let _ = state.db.insert_event("sdn", &id, "sg_deleted", None).await;
         Ok(Json(serde_json::json!({"deleted": true})))
     } else {
         Err((
@@ -392,6 +400,7 @@ async fn list_rules(
     state
         .db
         .list_firewall_rules_for_sg(&sg_id)
+        .await
         .map(Json)
         .map_err(|e| {
             (
@@ -422,6 +431,7 @@ async fn create_rule(
             &req.action,
             req.priority,
         )
+        .await
         .map_err(|e| {
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -433,7 +443,8 @@ async fn create_rule(
 
     let _ = state
         .db
-        .insert_event("sdn", &rule.id, "rule_created", Some(&sg_id));
+        .insert_event("sdn", &rule.id, "rule_created", Some(&sg_id))
+        .await;
     Ok((StatusCode::CREATED, Json(rule)))
 }
 
@@ -441,7 +452,7 @@ async fn delete_rule(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
-    let deleted = state.db.delete_firewall_rule(&id).map_err(|e| {
+    let deleted = state.db.delete_firewall_rule(&id).await.map_err(|e| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(ErrorResponse {
@@ -467,7 +478,7 @@ async fn delete_rule(
 async fn sdn_status(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<crate::sdn::SdnStatus>, (StatusCode, Json<ErrorResponse>)> {
-    state.db.get_sdn_status().map(Json).map_err(|e| {
+    state.db.get_sdn_status().await.map(Json).map_err(|e| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(ErrorResponse {

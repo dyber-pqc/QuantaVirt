@@ -18,10 +18,10 @@ CREATE TABLE IF NOT EXISTS snapshots (
     parent_id   TEXT REFERENCES snapshots(id) ON DELETE SET NULL,
     size_bytes  INTEGER NOT NULL DEFAULT 0,
     disk_refs   TEXT NOT NULL DEFAULT '[]',  -- JSON array of disk IDs included
-    memory      INTEGER NOT NULL DEFAULT 0,  -- 1 = includes memory state
+    memory      BOOLEAN NOT NULL DEFAULT FALSE,  -- TRUE = includes memory state
     created_by  TEXT REFERENCES users(id) ON DELETE SET NULL,
     project_id  TEXT REFERENCES projects(id) ON DELETE SET NULL,
-    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at  TEXT NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX IF NOT EXISTS idx_snapshots_vm ON snapshots(vm_id);
