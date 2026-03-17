@@ -106,14 +106,23 @@ async fn trigger_migration(
     // Update VM host assignment (simulated instant migration for now)
     // TODO: Proxy actual migration to source host via REST API
     let _ = state.db.update_vm_host(&req.vm_id, &req.dst_host_id).await;
-    let _ = state.db.update_migration_state(&mig_id, "completed", None).await;
+    let _ = state
+        .db
+        .update_migration_state(&mig_id, "completed", None)
+        .await;
 
-    let _ = state.db.insert_event(
-        "migration",
-        &mig_id,
-        "completed",
-        Some(&format!("vm={} {} -> {}", req.vm_id, src_host, req.dst_host_id)),
-    ).await;
+    let _ = state
+        .db
+        .insert_event(
+            "migration",
+            &mig_id,
+            "completed",
+            Some(&format!(
+                "vm={} {} -> {}",
+                req.vm_id, src_host, req.dst_host_id
+            )),
+        )
+        .await;
 
     // Return the completed record
     let final_record = MigrationRecord {
@@ -125,8 +134,6 @@ async fn trigger_migration(
     Ok((StatusCode::CREATED, Json(final_record)))
 }
 
-async fn list_migrations(
-    State(state): State<Arc<AppState>>,
-) -> Json<Vec<MigrationRecord>> {
+async fn list_migrations(State(state): State<Arc<AppState>>) -> Json<Vec<MigrationRecord>> {
     Json(state.db.list_migrations().await.unwrap_or_default())
 }

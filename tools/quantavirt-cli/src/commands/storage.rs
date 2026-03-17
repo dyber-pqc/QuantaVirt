@@ -243,10 +243,7 @@ async fn handle_attach(
             disk_path: disk.to_string(),
         };
         let resp = client
-            .post::<_, serde_json::Value>(
-                &format!("/api/v1/vms/{}/disks", vm_name),
-                &req,
-            )
+            .post::<_, serde_json::Value>(&format!("/api/v1/vms/{}/disks", vm_name), &req)
             .await
             .context("Failed to attach disk")?;
 
@@ -278,10 +275,7 @@ async fn handle_detach(
     if reachable {
         let body = serde_json::json!({ "disk_path": disk });
         let resp = client
-            .post::<_, serde_json::Value>(
-                &format!("/api/v1/vms/{}/disks/detach", vm_name),
-                &body,
-            )
+            .post::<_, serde_json::Value>(&format!("/api/v1/vms/{}/disks/detach", vm_name), &body)
             .await
             .context("Failed to detach disk")?;
 
@@ -303,7 +297,12 @@ async fn handle_detach(
     Ok(())
 }
 
-async fn handle_info(ctx: &CliContext, client: &ApiClient, reachable: bool, path: &str) -> Result<()> {
+async fn handle_info(
+    ctx: &CliContext,
+    client: &ApiClient,
+    reachable: bool,
+    path: &str,
+) -> Result<()> {
     let info: DiskImageInfo = if reachable {
         let encoded = urlencoding_encode(path);
         let resp = client

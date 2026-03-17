@@ -59,13 +59,11 @@ impl VxlanHeader {
 
     /// Extract the VNI from the header.
     pub fn get_vni(&self) -> u32 {
-        ((self.vni[0] as u32) << 16)
-            | ((self.vni[1] as u32) << 8)
-            | (self.vni[2] as u32)
+        ((self.vni[0] as u32) << 16) | ((self.vni[1] as u32) << 8) | (self.vni[2] as u32)
     }
 
     /// Serialize to bytes.
-    pub fn to_bytes(&self) -> [u8; VXLAN_HEADER_SIZE] {
+    pub fn to_bytes(self) -> [u8; VXLAN_HEADER_SIZE] {
         let mut buf = [0u8; VXLAN_HEADER_SIZE];
         buf[0] = self.flags;
         buf[4] = self.vni[0];

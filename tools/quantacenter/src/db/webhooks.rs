@@ -149,46 +149,53 @@ impl Database {
         project_id: Option<&str>,
     ) -> Result<Webhook> {
         let client = self.pool.get().await?;
-        let events_json = serde_json::to_string(&req.events).unwrap_or_else(|_| "[\"*\"]".to_string());
-        client.execute(
-            "INSERT INTO webhooks \
+        let events_json =
+            serde_json::to_string(&req.events).unwrap_or_else(|_| "[\"*\"]".to_string());
+        client
+            .execute(
+                "INSERT INTO webhooks \
              (id, name, url, secret, events, retry_count, created_by, project_id) \
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
-            &[
-                &id,
-                &req.name,
-                &req.url,
-                &req.secret,
-                &events_json,
-                &req.retry_count,
-                &created_by as &(dyn tokio_postgres::types::ToSql + Sync),
-                &project_id as &(dyn tokio_postgres::types::ToSql + Sync),
-            ],
-        ).await?;
+                &[
+                    &id,
+                    &req.name,
+                    &req.url,
+                    &req.secret,
+                    &events_json,
+                    &req.retry_count,
+                    &created_by as &(dyn tokio_postgres::types::ToSql + Sync),
+                    &project_id as &(dyn tokio_postgres::types::ToSql + Sync),
+                ],
+            )
+            .await?;
         self.get_webhook(id).await
     }
 
     /// Get a webhook by ID.
     pub async fn get_webhook(&self, id: &str) -> Result<Webhook> {
         let client = self.pool.get().await?;
-        let row = client.query_one(
-            "SELECT id, name, url, secret, events, enabled, retry_count, \
+        let row = client
+            .query_one(
+                "SELECT id, name, url, secret, events, enabled, retry_count, \
              project_id, created_by, created_at, updated_at \
              FROM webhooks WHERE id = $1",
-            &[&id],
-        ).await?;
+                &[&id],
+            )
+            .await?;
         Ok(map_webhook_row(&row))
     }
 
     /// Get a webhook by name.
     pub async fn get_webhook_by_name(&self, name: &str) -> Result<Option<Webhook>> {
         let client = self.pool.get().await?;
-        let row = client.query_opt(
-            "SELECT id, name, url, secret, events, enabled, retry_count, \
+        let row = client
+            .query_opt(
+                "SELECT id, name, url, secret, events, enabled, retry_count, \
              project_id, created_by, created_at, updated_at \
              FROM webhooks WHERE name = $1",
-            &[&name],
-        ).await?;
+                &[&name],
+            )
+            .await?;
         Ok(row.as_ref().map(map_webhook_row))
     }
 
@@ -196,19 +203,23 @@ impl Database {
     pub async fn list_webhooks(&self, project_id: Option<&str>) -> Result<Vec<Webhook>> {
         let client = self.pool.get().await?;
         let rows = if let Some(pid) = project_id {
-            client.query(
-                "SELECT id, name, url, secret, events, enabled, retry_count, \
+            client
+                .query(
+                    "SELECT id, name, url, secret, events, enabled, retry_count, \
                  project_id, created_by, created_at, updated_at \
                  FROM webhooks WHERE project_id = $1 ORDER BY name",
-                &[&pid],
-            ).await?
+                    &[&pid],
+                )
+                .await?
         } else {
-            client.query(
-                "SELECT id, name, url, secret, events, enabled, retry_count, \
+            client
+                .query(
+                    "SELECT id, name, url, secret, events, enabled, retry_count, \
                  project_id, created_by, created_at, updated_at \
                  FROM webhooks ORDER BY name",
-                &[],
-            ).await?
+                    &[],
+                )
+                .await?
         };
         Ok(rows.iter().map(map_webhook_row).collect())
     }
@@ -224,25 +235,34 @@ impl Database {
         let offset = page.offset();
         let (total, rows) = if let Some(pid) = project_id {
             let total: i64 = client
-                .query_one("SELECT COUNT(*) FROM webhooks WHERE project_id = $1", &[&pid])
-                .await?.get(0);
-            let rows = client.query(
-                "SELECT id, name, url, secret, events, enabled, retry_count, \
+                .query_one(
+                    "SELECT COUNT(*) FROM webhooks WHERE project_id = $1",
+                    &[&pid],
+                )
+                .await?
+                .get(0);
+            let rows = client
+                .query(
+                    "SELECT id, name, url, secret, events, enabled, retry_count, \
                  project_id, created_by, created_at, updated_at \
                  FROM webhooks WHERE project_id = $1 ORDER BY name LIMIT $2 OFFSET $3",
-                &[&pid, &limit, &offset],
-            ).await?;
+                    &[&pid, &limit, &offset],
+                )
+                .await?;
             (total, rows)
         } else {
             let total: i64 = client
                 .query_one("SELECT COUNT(*) FROM webhooks", &[])
-                .await?.get(0);
-            let rows = client.query(
-                "SELECT id, name, url, secret, events, enabled, retry_count, \
+                .await?
+                .get(0);
+            let rows = client
+                .query(
+                    "SELECT id, name, url, secret, events, enabled, retry_count, \
                  project_id, created_by, created_at, updated_at \
                  FROM webhooks ORDER BY name LIMIT $1 OFFSET $2",
-                &[&limit, &offset],
-            ).await?;
+                    &[&limit, &offset],
+                )
+                .await?;
             (total, rows)
         };
         Ok(super::pagination::PaginatedResponse::new(
@@ -258,12 +278,14 @@ impl Database {
     /// - "vm.*" matches "vm.created", "vm.deleted", etc.
     pub async fn list_webhooks_for_event(&self, event_type: &str) -> Result<Vec<Webhook>> {
         let client = self.pool.get().await?;
-        let rows = client.query(
-            "SELECT id, name, url, secret, events, enabled, retry_count, \
+        let rows = client
+            .query(
+                "SELECT id, name, url, secret, events, enabled, retry_count, \
              project_id, created_by, created_at, updated_at \
              FROM webhooks WHERE enabled = true ORDER BY name",
-            &[],
-        ).await?;
+                &[],
+            )
+            .await?;
         let all: Vec<Webhook> = rows.iter().map(map_webhook_row).collect();
 
         let matching: Vec<Webhook> = all
@@ -277,41 +299,54 @@ impl Database {
     pub async fn update_webhook(&self, id: &str, req: &UpdateWebhook) -> Result<Webhook> {
         let client = self.pool.get().await?;
         if let Some(ref name) = req.name {
-            client.execute(
-                "UPDATE webhooks SET name = $1, updated_at = NOW() WHERE id = $2",
-                &[&name, &id],
-            ).await?;
+            client
+                .execute(
+                    "UPDATE webhooks SET name = $1, updated_at = NOW() WHERE id = $2",
+                    &[&name, &id],
+                )
+                .await?;
         }
         if let Some(ref url) = req.url {
-            client.execute(
-                "UPDATE webhooks SET url = $1, updated_at = NOW() WHERE id = $2",
-                &[&url, &id],
-            ).await?;
+            client
+                .execute(
+                    "UPDATE webhooks SET url = $1, updated_at = NOW() WHERE id = $2",
+                    &[&url, &id],
+                )
+                .await?;
         }
         if let Some(ref secret) = req.secret {
-            client.execute(
-                "UPDATE webhooks SET secret = $1, updated_at = NOW() WHERE id = $2",
-                &[&secret, &id],
-            ).await?;
+            client
+                .execute(
+                    "UPDATE webhooks SET secret = $1, updated_at = NOW() WHERE id = $2",
+                    &[&secret, &id],
+                )
+                .await?;
         }
         if let Some(ref events) = req.events {
-            let events_json = serde_json::to_string(events).unwrap_or_else(|_| "[\"*\"]".to_string());
-            client.execute(
-                "UPDATE webhooks SET events = $1, updated_at = NOW() WHERE id = $2",
-                &[&events_json, &id],
-            ).await?;
+            let events_json =
+                serde_json::to_string(events).unwrap_or_else(|_| "[\"*\"]".to_string());
+            client
+                .execute(
+                    "UPDATE webhooks SET events = $1, updated_at = NOW() WHERE id = $2",
+                    &[&events_json, &id],
+                )
+                .await?;
         }
         if let Some(enabled) = req.enabled {
-            client.execute(
-                "UPDATE webhooks SET enabled = $1, updated_at = NOW() WHERE id = $2",
-                &[&enabled, &id],
-            ).await?;
+            client
+                .execute(
+                    "UPDATE webhooks SET enabled = $1, updated_at = NOW() WHERE id = $2",
+                    &[&enabled, &id],
+                )
+                .await?;
         }
         if let Some(retry_count) = req.retry_count {
-            client.execute(
-                "UPDATE webhooks SET retry_count = $1, updated_at = NOW() WHERE id = $2",
-                &[&retry_count, &id],
-            ).await?;
+            client
+                .execute(
+                    "UPDATE webhooks SET retry_count = $1, updated_at = NOW() WHERE id = $2",
+                    &[&retry_count, &id],
+                )
+                .await?;
         }
         self.get_webhook(id).await
     }
@@ -319,14 +354,18 @@ impl Database {
     /// Delete a webhook. Returns true if deleted.
     pub async fn delete_webhook(&self, id: &str) -> Result<bool> {
         let client = self.pool.get().await?;
-        let rows = client.execute("DELETE FROM webhooks WHERE id = $1", &[&id]).await?;
+        let rows = client
+            .execute("DELETE FROM webhooks WHERE id = $1", &[&id])
+            .await?;
         Ok(rows > 0)
     }
 
     /// Count webhooks.
     pub async fn count_webhooks(&self) -> Result<i64> {
         let client = self.pool.get().await?;
-        let row = client.query_one("SELECT COUNT(*) FROM webhooks", &[]).await?;
+        let row = client
+            .query_one("SELECT COUNT(*) FROM webhooks", &[])
+            .await?;
         Ok(row.get(0))
     }
 
@@ -342,11 +381,13 @@ impl Database {
         payload: &str,
     ) -> Result<i64> {
         let client = self.pool.get().await?;
-        let row = client.query_one(
-            "INSERT INTO webhook_deliveries (webhook_id, event_type, payload) \
+        let row = client
+            .query_one(
+                "INSERT INTO webhook_deliveries (webhook_id, event_type, payload) \
              VALUES ($1, $2, $3) RETURNING id",
-            &[&webhook_id, &event_type, &payload],
-        ).await?;
+                &[&webhook_id, &event_type, &payload],
+            )
+            .await?;
         Ok(row.get::<usize, i64>(0))
     }
 
@@ -358,13 +399,17 @@ impl Database {
         response: Option<&str>,
     ) -> Result<()> {
         let client = self.pool.get().await?;
-        client.execute(
-            "UPDATE webhook_deliveries SET state = 'sent', status_code = $1, \
+        client
+            .execute(
+                "UPDATE webhook_deliveries SET state = 'sent', status_code = $1, \
              response = $2, delivered_at = NOW() WHERE id = $3",
-            &[&status_code,
-              &response as &(dyn tokio_postgres::types::ToSql + Sync),
-              &id],
-        ).await?;
+                &[
+                    &status_code,
+                    &response as &(dyn tokio_postgres::types::ToSql + Sync),
+                    &id,
+                ],
+            )
+            .await?;
         Ok(())
     }
 
@@ -377,26 +422,33 @@ impl Database {
         attempt: i64,
     ) -> Result<()> {
         let client = self.pool.get().await?;
-        client.execute(
-            "UPDATE webhook_deliveries SET state = 'failed', status_code = $1, \
+        client
+            .execute(
+                "UPDATE webhook_deliveries SET state = 'failed', status_code = $1, \
              response = $2, attempt = $3 WHERE id = $4",
-            &[&status_code as &(dyn tokio_postgres::types::ToSql + Sync),
-              &response as &(dyn tokio_postgres::types::ToSql + Sync),
-              &attempt, &id],
-        ).await?;
+                &[
+                    &status_code as &(dyn tokio_postgres::types::ToSql + Sync),
+                    &response as &(dyn tokio_postgres::types::ToSql + Sync),
+                    &attempt,
+                    &id,
+                ],
+            )
+            .await?;
         Ok(())
     }
 
     /// Get pending deliveries (for background dispatcher).
     pub async fn list_pending_deliveries(&self) -> Result<Vec<WebhookDelivery>> {
         let client = self.pool.get().await?;
-        let rows = client.query(
-            "SELECT id, webhook_id, event_type, payload, status_code, response, \
+        let rows = client
+            .query(
+                "SELECT id, webhook_id, event_type, payload, status_code, response, \
              attempt, state, created_at, delivered_at \
              FROM webhook_deliveries WHERE state = 'pending' \
              ORDER BY created_at ASC LIMIT 100",
-            &[],
-        ).await?;
+                &[],
+            )
+            .await?;
         Ok(rows.iter().map(map_delivery_row).collect())
     }
 
@@ -434,8 +486,10 @@ impl Database {
             offset_pos,
         );
 
-        let param_refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> =
-            params.iter().map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync)).collect();
+        let param_refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> = params
+            .iter()
+            .map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync))
+            .collect();
         let rows = client.query(&sql, &param_refs).await?;
         Ok(rows.iter().map(map_delivery_row).collect())
     }
@@ -443,20 +497,24 @@ impl Database {
     /// Count deliveries for a webhook.
     pub async fn count_deliveries(&self, webhook_id: &str) -> Result<i64> {
         let client = self.pool.get().await?;
-        let row = client.query_one(
-            "SELECT COUNT(*) FROM webhook_deliveries WHERE webhook_id = $1",
-            &[&webhook_id],
-        ).await?;
+        let row = client
+            .query_one(
+                "SELECT COUNT(*) FROM webhook_deliveries WHERE webhook_id = $1",
+                &[&webhook_id],
+            )
+            .await?;
         Ok(row.get(0))
     }
 
     /// Delete old deliveries (retention cleanup).
     pub async fn delete_old_deliveries(&self, before: &str) -> Result<usize> {
         let client = self.pool.get().await?;
-        let rows = client.execute(
-            "DELETE FROM webhook_deliveries WHERE created_at < $1",
-            &[&before],
-        ).await?;
+        let rows = client
+            .execute(
+                "DELETE FROM webhook_deliveries WHERE created_at < $1",
+                &[&before],
+            )
+            .await?;
         Ok(rows as usize)
     }
 }
@@ -547,27 +605,21 @@ pub fn sign_payload(secret: &str, payload: &str) -> String {
 /// Uses the standard NIST algorithm (FIPS 180-4).
 fn simple_sha256(data: &[u8]) -> [u8; 32] {
     const K: [u32; 64] = [
-        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5,
-        0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-        0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
-        0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc,
-        0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
-        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
-        0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-        0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3,
-        0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5,
-        0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
-        0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
+        0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
+        0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
+        0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
+        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
+        0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+        0xc67178f2,
     ];
 
     let mut h: [u32; 8] = [
-        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
-        0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+        0x5be0cd19,
     ];
 
     // Pre-processing: padding
@@ -843,32 +895,36 @@ mod tests {
     #[tokio::test]
     async fn test_duplicate_webhook_name_rejected() {
         let db = test_db().await;
-        let r1 = db.insert_webhook(
-            "wh-1",
-            &CreateWebhook {
-                name: "same-name".to_string(),
-                url: "https://example.com".to_string(),
-                secret: "".to_string(),
-                events: vec!["*".to_string()],
-                retry_count: 3,
-            },
-            None,
-            None,
-        ).await;
+        let r1 = db
+            .insert_webhook(
+                "wh-1",
+                &CreateWebhook {
+                    name: "same-name".to_string(),
+                    url: "https://example.com".to_string(),
+                    secret: "".to_string(),
+                    events: vec!["*".to_string()],
+                    retry_count: 3,
+                },
+                None,
+                None,
+            )
+            .await;
         assert!(r1.is_ok());
 
-        let r2 = db.insert_webhook(
-            "wh-2",
-            &CreateWebhook {
-                name: "same-name".to_string(),
-                url: "https://example.com".to_string(),
-                secret: "".to_string(),
-                events: vec!["*".to_string()],
-                retry_count: 3,
-            },
-            None,
-            None,
-        ).await;
+        let r2 = db
+            .insert_webhook(
+                "wh-2",
+                &CreateWebhook {
+                    name: "same-name".to_string(),
+                    url: "https://example.com".to_string(),
+                    secret: "".to_string(),
+                    events: vec!["*".to_string()],
+                    retry_count: 3,
+                },
+                None,
+                None,
+            )
+            .await;
         assert!(r2.is_err());
     }
 
@@ -984,7 +1040,10 @@ mod tests {
         // Multiple patterns
         assert!(event_matches(r#"["vm.created","host.*"]"#, "host.offline"));
         assert!(event_matches(r#"["vm.created","host.*"]"#, "vm.created"));
-        assert!(!event_matches(r#"["vm.created","host.*"]"#, "disk.attached"));
+        assert!(!event_matches(
+            r#"["vm.created","host.*"]"#,
+            "disk.attached"
+        ));
 
         // Invalid JSON → no match
         assert!(!event_matches("not-json", "vm.created"));
@@ -1103,8 +1162,12 @@ mod tests {
         .await
         .unwrap();
 
-        db.insert_delivery("wh-1", "vm.created", "{}").await.unwrap();
-        db.insert_delivery("wh-1", "vm.deleted", "{}").await.unwrap();
+        db.insert_delivery("wh-1", "vm.created", "{}")
+            .await
+            .unwrap();
+        db.insert_delivery("wh-1", "vm.deleted", "{}")
+            .await
+            .unwrap();
         assert_eq!(db.count_deliveries("wh-1").await.unwrap(), 2);
 
         // Deleting webhook should cascade-delete deliveries

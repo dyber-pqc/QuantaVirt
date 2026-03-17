@@ -30,12 +30,18 @@ use std::sync::Arc;
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/", get(list_projects).post(create_project))
-        .route("/:id", get(get_project).put(update_project).delete(delete_project))
+        .route(
+            "/:id",
+            get(get_project).put(update_project).delete(delete_project),
+        )
         .route("/:id/members", get(list_members).post(add_member))
         .route("/:id/members/:uid", axum::routing::delete(remove_member))
         // Phase 5B: Resource quotas
         .route("/:id/quotas", get(get_quotas).put(set_quotas))
-        .route("/:id/quotas/recalculate", axum::routing::post(recalculate_quotas))
+        .route(
+            "/:id/quotas/recalculate",
+            axum::routing::post(recalculate_quotas),
+        )
 }
 
 // ---------------------------------------------------------------------------
@@ -83,10 +89,7 @@ async fn require_project_role(
                 ))
             }
         }
-        None => Err(err(
-            StatusCode::FORBIDDEN,
-            "Not a member of this project",
-        )),
+        None => Err(err(StatusCode::FORBIDDEN, "Not a member of this project")),
     }
 }
 
@@ -101,11 +104,12 @@ async fn list_projects(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     if claims.role == "admin" {
         // Admins see all projects (paginated)
-        let result = state
-            .db
-            .list_projects_paged(&page)
-            .await
-            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+        let result = state.db.list_projects_paged(&page).await.map_err(|e| {
+            err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &format!("DB error: {}", e),
+            )
+        })?;
         Ok(Json(serde_json::to_value(result).unwrap()))
     } else {
         // Non-admins see only their projects (no pagination — bounded by membership)
@@ -113,7 +117,12 @@ async fn list_projects(
             .db
             .list_projects_for_user(&claims.sub)
             .await
-            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+            .map_err(|e| {
+                err(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    &format!("DB error: {}", e),
+                )
+            })?;
         Ok(Json(serde_json::json!({
             "data": projects,
             "total": projects.len(),
@@ -186,11 +195,12 @@ async fn get_project(
     // Must be a member or admin
     require_project_role(&state.db, &claims, &id, "viewer").await?;
 
-    let summary = state
-        .db
-        .get_project_summary(&id)
-        .await
-        .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Project '{}' not found", id)))?;
+    let summary = state.db.get_project_summary(&id).await.map_err(|_| {
+        err(
+            StatusCode::NOT_FOUND,
+            &format!("Project '{}' not found", id),
+        )
+    })?;
     Ok(Json(summary))
 }
 
@@ -234,16 +244,12 @@ async fn update_project(
         ));
     }
 
-    let project = state
-        .db
-        .update_project(&id, &req)
-        .await
-        .map_err(|e| {
-            err(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                &format!("Failed to update: {}", e),
-            )
-        })?;
+    let project = state.db.update_project(&id, &req).await.map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("Failed to update: {}", e),
+        )
+    })?;
 
     let _ = state.db.insert_event("project", &id, "updated", None).await;
     Ok(Json(project))
@@ -269,11 +275,7 @@ async fn delete_project(
     }
 
     // Check for remaining resources
-    let vm_count = state
-        .db
-        .count_project_vms(&id)
-        .await
-        .unwrap_or(0);
+    let vm_count = state.db.count_project_vms(&id).await.unwrap_or(0);
     if vm_count > 0 {
         return Err(err(
             StatusCode::CONFLICT,
@@ -284,14 +286,18 @@ async fn delete_project(
         ));
     }
 
-    let deleted = state
-        .db
-        .delete_project(&id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+    let deleted = state.db.delete_project(&id).await.map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("DB error: {}", e),
+        )
+    })?;
 
     if !deleted {
-        return Err(err(StatusCode::NOT_FOUND, &format!("Project '{}' not found", id)));
+        return Err(err(
+            StatusCode::NOT_FOUND,
+            &format!("Project '{}' not found", id),
+        ));
     }
 
     let _ = state.db.insert_event("project", &id, "deleted", None).await;
@@ -311,11 +317,12 @@ async fn list_members(
 ) -> Result<Json<Vec<crate::db::projects::ProjectMember>>, ApiError> {
     require_project_role(&state.db, &claims, &id, "viewer").await?;
 
-    let members = state
-        .db
-        .list_project_members(&id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+    let members = state.db.list_project_members(&id).await.map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("DB error: {}", e),
+        )
+    })?;
     Ok(Json(members))
 }
 
@@ -356,18 +363,20 @@ async fn add_member(
     }
 
     // Verify user exists
-    state
-        .db
-        .get_user(&req.user_id)
-        .await
-        .map_err(|_| err(StatusCode::NOT_FOUND, &format!("User '{}' not found", req.user_id)))?;
+    state.db.get_user(&req.user_id).await.map_err(|_| {
+        err(
+            StatusCode::NOT_FOUND,
+            &format!("User '{}' not found", req.user_id),
+        )
+    })?;
 
     // Verify project exists
-    state
-        .db
-        .get_project(&id)
-        .await
-        .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Project '{}' not found", id)))?;
+    state.db.get_project(&id).await.map_err(|_| {
+        err(
+            StatusCode::NOT_FOUND,
+            &format!("Project '{}' not found", id),
+        )
+    })?;
 
     state
         .db
@@ -380,12 +389,15 @@ async fn add_member(
             )
         })?;
 
-    let _ = state.db.insert_event(
-        "project_member",
-        &id,
-        "member_added",
-        Some(&format!("{}:{}", req.user_id, req.role)),
-    ).await;
+    let _ = state
+        .db
+        .insert_event(
+            "project_member",
+            &id,
+            "member_added",
+            Some(&format!("{}:{}", req.user_id, req.role)),
+        )
+        .await;
 
     Ok((
         StatusCode::CREATED,
@@ -414,11 +426,7 @@ async fn remove_member(
     if let Ok(Some(role)) = state.db.get_project_member_role(&id, &uid).await {
         if role == "owner" {
             // Count remaining owners
-            let members = state
-                .db
-                .list_project_members(&id)
-                .await
-                .unwrap_or_default();
+            let members = state.db.list_project_members(&id).await.unwrap_or_default();
             let owner_count = members.iter().filter(|m| m.role == "owner").count();
             if owner_count <= 1 {
                 return Err(err(
@@ -433,7 +441,12 @@ async fn remove_member(
         .db
         .remove_project_member(&id, &uid)
         .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+        .map_err(|e| {
+            err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &format!("DB error: {}", e),
+            )
+        })?;
 
     if !removed {
         return Err(err(
@@ -462,11 +475,12 @@ async fn get_quotas(
     // Any project member can view quotas
     require_project_role(&state.db, &claims, &id, "viewer").await?;
 
-    let quotas = state
-        .db
-        .get_project_quotas(&id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+    let quotas = state.db.get_project_quotas(&id).await.map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("DB error: {}", e),
+        )
+    })?;
     Ok(Json(quotas))
 }
 
@@ -484,11 +498,12 @@ async fn set_quotas(
     require_role(&claims, "admin")?;
 
     // Verify project exists
-    state
-        .db
-        .get_project(&id)
-        .await
-        .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Project '{}' not found", id)))?;
+    state.db.get_project(&id).await.map_err(|_| {
+        err(
+            StatusCode::NOT_FOUND,
+            &format!("Project '{}' not found", id),
+        )
+    })?;
 
     // Validate limits (must be >= -1)
     for (name, value) in [
@@ -509,18 +524,17 @@ async fn set_quotas(
         }
     }
 
-    let quotas = state
-        .db
-        .set_project_quotas(&id, &req)
-        .await
-        .map_err(|e| {
-            err(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                &format!("Failed to set quotas: {}", e),
-            )
-        })?;
+    let quotas = state.db.set_project_quotas(&id, &req).await.map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("Failed to set quotas: {}", e),
+        )
+    })?;
 
-    let _ = state.db.insert_event("quota", &id, "quotas_updated", None).await;
+    let _ = state
+        .db
+        .insert_event("quota", &id, "quotas_updated", None)
+        .await;
     tracing::info!("Quotas updated for project {} (by {})", id, claims.username);
 
     Ok(Json(quotas))
@@ -538,28 +552,26 @@ async fn recalculate_quotas(
     require_role(&claims, "admin")?;
 
     // Verify project exists
-    state
-        .db
-        .get_project(&id)
-        .await
-        .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Project '{}' not found", id)))?;
+    state.db.get_project(&id).await.map_err(|_| {
+        err(
+            StatusCode::NOT_FOUND,
+            &format!("Project '{}' not found", id),
+        )
+    })?;
 
-    state
-        .db
-        .recalculate_quota_usage(&id)
-        .await
-        .map_err(|e| {
-            err(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                &format!("Failed to recalculate: {}", e),
-            )
-        })?;
+    state.db.recalculate_quota_usage(&id).await.map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("Failed to recalculate: {}", e),
+        )
+    })?;
 
-    let quotas = state
-        .db
-        .get_project_quotas(&id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+    let quotas = state.db.get_project_quotas(&id).await.map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("DB error: {}", e),
+        )
+    })?;
 
     let _ = state
         .db

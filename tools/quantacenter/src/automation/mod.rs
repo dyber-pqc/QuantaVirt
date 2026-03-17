@@ -8,8 +8,8 @@
 // YAML-based VM stack definitions with desired-state reconciliation.
 // Similar to docker-compose or Terraform — declare VMs, apply, reconcile.
 
-use crate::db::Database;
 use crate::db::vms::CreateVm;
+use crate::db::Database;
 use crate::scheduler;
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
@@ -24,7 +24,9 @@ pub struct StackDefinition {
     pub vms: Vec<VmDefinition>,
 }
 
-fn default_version() -> String { "1".to_string() }
+fn default_version() -> String {
+    "1".to_string()
+}
 
 /// VM definition within a stack.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -41,8 +43,12 @@ pub struct VmDefinition {
     pub host_id: Option<String>,
 }
 
-fn default_vcpus() -> i64 { 2 }
-fn default_memory() -> i64 { 2048 }
+fn default_vcpus() -> i64 {
+    2
+}
+fn default_memory() -> i64 {
+    2048
+}
 
 /// Result of applying a stack.
 #[derive(Debug, Serialize)]
@@ -117,10 +123,9 @@ pub async fn apply_stack(db: &Database, def: &StackDefinition) -> Result<ApplyRe
                     match scheduler::pick_host(db, vm_def.vcpus, vm_def.memory_mb).await {
                         Ok(id) => id,
                         Err(e) => {
-                            result.errors.push(format!(
-                                "VM '{}': no suitable host: {}",
-                                vm_def.name, e
-                            ));
+                            result
+                                .errors
+                                .push(format!("VM '{}': no suitable host: {}", vm_def.name, e));
                             continue;
                         }
                     }
@@ -138,19 +143,20 @@ pub async fn apply_stack(db: &Database, def: &StackDefinition) -> Result<ApplyRe
                 match db.insert_vm(&vm_id, &host_id, &create_req).await {
                     Ok(_) => {
                         let _ = db.add_stack_vm(&stack_id, &vm_id).await;
-                        let _ = db.insert_event(
-                            "vm",
-                            &vm_id,
-                            "stack_created",
-                            Some(&format!("stack={}", def.stack)),
-                        ).await;
+                        let _ = db
+                            .insert_event(
+                                "vm",
+                                &vm_id,
+                                "stack_created",
+                                Some(&format!("stack={}", def.stack)),
+                            )
+                            .await;
                         result.created.push(vm_def.name.clone());
                     }
                     Err(e) => {
-                        result.errors.push(format!(
-                            "VM '{}': creation failed: {}",
-                            vm_def.name, e
-                        ));
+                        result
+                            .errors
+                            .push(format!("VM '{}': creation failed: {}", vm_def.name, e));
                     }
                 }
             }
@@ -168,7 +174,8 @@ pub async fn apply_stack(db: &Database, def: &StackDefinition) -> Result<ApplyRe
 /// Destroy a stack — deletes all VMs in the stack.
 pub async fn destroy_stack(db: &Database, stack_name: &str) -> Result<Vec<String>> {
     let stack = db
-        .get_stack_by_name(stack_name).await?
+        .get_stack_by_name(stack_name)
+        .await?
         .ok_or_else(|| anyhow::anyhow!("Stack '{}' not found", stack_name))?;
 
     let vm_ids = db.list_stack_vms(&stack.id).await?;
@@ -176,7 +183,14 @@ pub async fn destroy_stack(db: &Database, stack_name: &str) -> Result<Vec<String
 
     for vm_id in &vm_ids {
         if db.delete_vm(vm_id).await? {
-            let _ = db.insert_event("vm", vm_id, "stack_destroyed", Some(&format!("stack={}", stack_name))).await;
+            let _ = db
+                .insert_event(
+                    "vm",
+                    vm_id,
+                    "stack_destroyed",
+                    Some(&format!("stack={}", stack_name)),
+                )
+                .await;
             destroyed.push(vm_id.clone());
         }
     }
@@ -202,15 +216,12 @@ pub async fn plan_stack(db: &Database, def: &StackDefinition) -> Result<ApplyRes
         let existing = existing_vms.iter().find(|v| v.name == vm_def.name);
         match existing {
             Some(_) => result.unchanged.push(vm_def.name.clone()),
-            None => {
-                match scheduler::pick_host(db, vm_def.vcpus, vm_def.memory_mb).await {
-                    Ok(_) => result.created.push(vm_def.name.clone()),
-                    Err(e) => result.errors.push(format!(
-                        "VM '{}': no suitable host: {}",
-                        vm_def.name, e
-                    )),
-                }
-            }
+            None => match scheduler::pick_host(db, vm_def.vcpus, vm_def.memory_mb).await {
+                Ok(_) => result.created.push(vm_def.name.clone()),
+                Err(e) => result
+                    .errors
+                    .push(format!("VM '{}': no suitable host: {}", vm_def.name, e)),
+            },
         }
     }
 
@@ -246,29 +257,34 @@ mod tests {
         let db = Database::open_in_memory().await.unwrap();
 
         // Create a host
-        db.insert_host("h1", &CreateHost {
-            name: "stack-host".into(),
-            address: "http://h:8080".into(),
-            vcpus_total: Some(32),
-            memory_mb: Some(65536),
-            pqc_capable: Some(true),
-        }).await.unwrap();
-        db.update_host_resources("h1", 32, 0, 65536, 0, true, Some("1.0")).await.unwrap();
+        db.insert_host(
+            "h1",
+            &CreateHost {
+                name: "stack-host".into(),
+                address: "http://h:8080".into(),
+                vcpus_total: Some(32),
+                memory_mb: Some(65536),
+                pqc_capable: Some(true),
+            },
+        )
+        .await
+        .unwrap();
+        db.update_host_resources("h1", 32, 0, 65536, 0, true, Some("1.0"))
+            .await
+            .unwrap();
 
         let def = StackDefinition {
             version: "1".into(),
             stack: "test-stack".into(),
-            vms: vec![
-                VmDefinition {
-                    name: "web-1".into(),
-                    vcpus: 2,
-                    memory_mb: 2048,
-                    pqc_enabled: true,
-                    template: None,
-                    network: None,
-                    host_id: None,
-                },
-            ],
+            vms: vec![VmDefinition {
+                name: "web-1".into(),
+                vcpus: 2,
+                memory_mb: 2048,
+                pqc_enabled: true,
+                template: None,
+                network: None,
+                host_id: None,
+            }],
         };
 
         let result = apply_stack(&db, &def).await.unwrap();
@@ -281,29 +297,34 @@ mod tests {
     async fn test_plan_stack() {
         let db = Database::open_in_memory().await.unwrap();
 
-        db.insert_host("h1", &CreateHost {
-            name: "plan-host".into(),
-            address: "http://h:8080".into(),
-            vcpus_total: Some(32),
-            memory_mb: Some(65536),
-            pqc_capable: None,
-        }).await.unwrap();
-        db.update_host_resources("h1", 32, 0, 65536, 0, true, None).await.unwrap();
+        db.insert_host(
+            "h1",
+            &CreateHost {
+                name: "plan-host".into(),
+                address: "http://h:8080".into(),
+                vcpus_total: Some(32),
+                memory_mb: Some(65536),
+                pqc_capable: None,
+            },
+        )
+        .await
+        .unwrap();
+        db.update_host_resources("h1", 32, 0, 65536, 0, true, None)
+            .await
+            .unwrap();
 
         let def = StackDefinition {
             version: "1".into(),
             stack: "plan-test".into(),
-            vms: vec![
-                VmDefinition {
-                    name: "planned-vm".into(),
-                    vcpus: 4,
-                    memory_mb: 8192,
-                    pqc_enabled: false,
-                    template: None,
-                    network: None,
-                    host_id: None,
-                },
-            ],
+            vms: vec![VmDefinition {
+                name: "planned-vm".into(),
+                vcpus: 4,
+                memory_mb: 8192,
+                pqc_enabled: false,
+                template: None,
+                network: None,
+                host_id: None,
+            }],
         };
 
         let result = plan_stack(&db, &def).await.unwrap();

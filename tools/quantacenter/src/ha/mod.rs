@@ -9,8 +9,8 @@
 // (online → suspect → faulted → fencing → fenced → recovering → recovered),
 // coordinates fencing, and orchestrates VM recovery on surviving hosts.
 
-pub mod heartbeat;
 pub mod fence;
+pub mod heartbeat;
 pub mod recovery;
 
 use crate::config::PollerConfig;
@@ -143,11 +143,7 @@ pub fn start_ha_monitor(
     })
 }
 
-async fn ha_monitor_loop(
-    db: Database,
-    config: HaConfig,
-    mut shutdown: watch::Receiver<bool>,
-) {
+async fn ha_monitor_loop(db: Database, config: HaConfig, mut shutdown: watch::Receiver<bool>) {
     let interval_duration = std::time::Duration::from_secs(config.heartbeat_interval_secs);
 
     loop {

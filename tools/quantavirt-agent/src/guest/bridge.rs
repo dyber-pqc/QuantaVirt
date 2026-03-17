@@ -9,7 +9,7 @@
 // agent HTTP API and guest agent instances running inside VMs via VirtIO
 // console ports.
 
-use super::registry::{GuestAgentRegistry, GuestAgentStatus};
+use super::registry::GuestAgentRegistry;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -136,11 +136,16 @@ impl GuestBridge {
     /// Returns the guest info if the agent responds.
     pub async fn ping(&self, vm_id: &str) -> Result<GuestInfo, String> {
         // Verify agent is registered
-        let status = self.registry.get_agent(vm_id)
+        let status = self
+            .registry
+            .get_agent(vm_id)
             .ok_or_else(|| format!("No guest agent registered for VM '{}'", vm_id))?;
 
         if status.state != "connected" {
-            return Err(format!("Guest agent for VM '{}' is {}", vm_id, status.state));
+            return Err(format!(
+                "Guest agent for VM '{}' is {}",
+                vm_id, status.state
+            ));
         }
 
         // In production: send MessageType::PingRequest via VirtIO console,
@@ -155,30 +160,55 @@ impl GuestBridge {
 
     /// Request graceful shutdown of a guest VM.
     pub async fn shutdown(&self, vm_id: &str, mode: ShutdownMode) -> Result<String, String> {
-        let status = self.registry.get_agent(vm_id)
+        let status = self
+            .registry
+            .get_agent(vm_id)
             .ok_or_else(|| format!("No guest agent for VM '{}'", vm_id))?;
 
         if status.state != "connected" {
-            return Err(format!("Guest agent for VM '{}' is {}", vm_id, status.state));
+            return Err(format!(
+                "Guest agent for VM '{}' is {}",
+                vm_id, status.state
+            ));
         }
 
         // In production: send MessageType::ShutdownRequest with mode via VirtIO console
-        tracing::info!("Sending {:?} shutdown to VM '{}' via guest agent", mode, vm_id);
-        Ok(format!("{:?} shutdown request sent to VM '{}'", mode, vm_id))
+        tracing::info!(
+            "Sending {:?} shutdown to VM '{}' via guest agent",
+            mode,
+            vm_id
+        );
+        Ok(format!(
+            "{:?} shutdown request sent to VM '{}'",
+            mode, vm_id
+        ))
     }
 
     /// Execute a command inside a guest VM.
-    pub async fn exec(&self, vm_id: &str, request: &GuestExecRequest) -> Result<GuestExecResponse, String> {
-        let status = self.registry.get_agent(vm_id)
+    pub async fn exec(
+        &self,
+        vm_id: &str,
+        request: &GuestExecRequest,
+    ) -> Result<GuestExecResponse, String> {
+        let status = self
+            .registry
+            .get_agent(vm_id)
             .ok_or_else(|| format!("No guest agent for VM '{}'", vm_id))?;
 
         if status.state != "connected" {
-            return Err(format!("Guest agent for VM '{}' is {}", vm_id, status.state));
+            return Err(format!(
+                "Guest agent for VM '{}' is {}",
+                vm_id, status.state
+            ));
         }
 
         // In production: send MessageType::ExecRequest via VirtIO console,
         // wait for ExecResponse with output.
-        tracing::info!("Sending exec '{}' to VM '{}' via guest agent", request.command, vm_id);
+        tracing::info!(
+            "Sending exec '{}' to VM '{}' via guest agent",
+            request.command,
+            vm_id
+        );
         Ok(GuestExecResponse {
             vm_id: vm_id.to_string(),
             command: request.command.clone(),
@@ -191,11 +221,16 @@ impl GuestBridge {
 
     /// Request filesystem freeze for snapshot quiesce.
     pub async fn freeze(&self, vm_id: &str) -> Result<String, String> {
-        let status = self.registry.get_agent(vm_id)
+        let status = self
+            .registry
+            .get_agent(vm_id)
             .ok_or_else(|| format!("No guest agent for VM '{}'", vm_id))?;
 
         if status.state != "connected" {
-            return Err(format!("Guest agent for VM '{}' is {}", vm_id, status.state));
+            return Err(format!(
+                "Guest agent for VM '{}' is {}",
+                vm_id, status.state
+            ));
         }
 
         tracing::info!("Sending freeze request to VM '{}' via guest agent", vm_id);
@@ -204,11 +239,16 @@ impl GuestBridge {
 
     /// Request filesystem thaw after snapshot.
     pub async fn thaw(&self, vm_id: &str) -> Result<String, String> {
-        let status = self.registry.get_agent(vm_id)
+        let status = self
+            .registry
+            .get_agent(vm_id)
             .ok_or_else(|| format!("No guest agent for VM '{}'", vm_id))?;
 
         if status.state != "connected" {
-            return Err(format!("Guest agent for VM '{}' is {}", vm_id, status.state));
+            return Err(format!(
+                "Guest agent for VM '{}' is {}",
+                vm_id, status.state
+            ));
         }
 
         tracing::info!("Sending thaw request to VM '{}' via guest agent", vm_id);

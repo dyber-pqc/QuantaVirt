@@ -122,31 +122,33 @@ impl Database {
         .await
         .context("Failed to insert secret")?;
 
-        client.execute(
-            "INSERT INTO secret_versions (secret_id, version, encrypted_value, created_by)
+        client
+            .execute(
+                "INSERT INTO secret_versions (secret_id, version, encrypted_value, created_by)
              VALUES ($1, 1, $2, $3)",
-            &[
-                &id,
-                &encrypted_value,
-                &created_by as &(dyn tokio_postgres::types::ToSql + Sync),
-            ],
-        )
-        .await
-        .context("Failed to insert initial secret version")?;
+                &[
+                    &id,
+                    &encrypted_value,
+                    &created_by as &(dyn tokio_postgres::types::ToSql + Sync),
+                ],
+            )
+            .await
+            .context("Failed to insert initial secret version")?;
         self.get_secret(id).await
     }
 
     /// Get secret metadata by ID.
     pub async fn get_secret(&self, id: &str) -> Result<Secret> {
         let client = self.pool.get().await?;
-        let row = client.query_one(
-            "SELECT id, name, description, project_id, created_by, current_version,
+        let row = client
+            .query_one(
+                "SELECT id, name, description, project_id, created_by, current_version,
                     created_at, updated_at
              FROM secrets WHERE id = $1",
-            &[&id],
-        )
-        .await
-        .context("Secret not found")?;
+                &[&id],
+            )
+            .await
+            .context("Secret not found")?;
         Ok(map_secret(&row))
     }
 
@@ -158,18 +160,26 @@ impl Database {
     ) -> Result<Option<Secret>> {
         let client = self.pool.get().await?;
         let row = match project_id {
-            Some(pid) => client.query_opt(
-                "SELECT id, name, description, project_id, created_by, current_version,
+            Some(pid) => {
+                client
+                    .query_opt(
+                        "SELECT id, name, description, project_id, created_by, current_version,
                         created_at, updated_at
                  FROM secrets WHERE name = $1 AND project_id = $2",
-                &[&name, &pid],
-            ).await?,
-            None => client.query_opt(
-                "SELECT id, name, description, project_id, created_by, current_version,
+                        &[&name, &pid],
+                    )
+                    .await?
+            }
+            None => {
+                client
+                    .query_opt(
+                        "SELECT id, name, description, project_id, created_by, current_version,
                         created_at, updated_at
                  FROM secrets WHERE name = $1 AND project_id IS NULL",
-                &[&name],
-            ).await?,
+                        &[&name],
+                    )
+                    .await?
+            }
         };
         Ok(row.as_ref().map(map_secret))
     }
@@ -178,18 +188,26 @@ impl Database {
     pub async fn list_secrets(&self, project_id: Option<&str>) -> Result<Vec<Secret>> {
         let client = self.pool.get().await?;
         let rows = match project_id {
-            Some(pid) => client.query(
-                "SELECT id, name, description, project_id, created_by, current_version,
+            Some(pid) => {
+                client
+                    .query(
+                        "SELECT id, name, description, project_id, created_by, current_version,
                         created_at, updated_at
                  FROM secrets WHERE project_id = $1 ORDER BY name",
-                &[&pid],
-            ).await?,
-            None => client.query(
-                "SELECT id, name, description, project_id, created_by, current_version,
+                        &[&pid],
+                    )
+                    .await?
+            }
+            None => {
+                client
+                    .query(
+                        "SELECT id, name, description, project_id, created_by, current_version,
                         created_at, updated_at
                  FROM secrets ORDER BY name",
-                &[],
-            ).await?,
+                        &[],
+                    )
+                    .await?
+            }
         };
         Ok(rows.iter().map(map_secret).collect())
     }
@@ -206,26 +224,35 @@ impl Database {
         let (total, rows) = match project_id {
             Some(pid) => {
                 let total: i64 = client
-                    .query_one("SELECT COUNT(*) FROM secrets WHERE project_id = $1", &[&pid])
-                    .await?.get(0);
-                let rows = client.query(
-                    "SELECT id, name, description, project_id, created_by, current_version,
+                    .query_one(
+                        "SELECT COUNT(*) FROM secrets WHERE project_id = $1",
+                        &[&pid],
+                    )
+                    .await?
+                    .get(0);
+                let rows = client
+                    .query(
+                        "SELECT id, name, description, project_id, created_by, current_version,
                             created_at, updated_at
                      FROM secrets WHERE project_id = $1 ORDER BY name LIMIT $2 OFFSET $3",
-                    &[&pid, &limit, &offset],
-                ).await?;
+                        &[&pid, &limit, &offset],
+                    )
+                    .await?;
                 (total, rows)
             }
             None => {
                 let total: i64 = client
                     .query_one("SELECT COUNT(*) FROM secrets", &[])
-                    .await?.get(0);
-                let rows = client.query(
-                    "SELECT id, name, description, project_id, created_by, current_version,
+                    .await?
+                    .get(0);
+                let rows = client
+                    .query(
+                        "SELECT id, name, description, project_id, created_by, current_version,
                             created_at, updated_at
                      FROM secrets ORDER BY name LIMIT $1 OFFSET $2",
-                    &[&limit, &offset],
-                ).await?;
+                        &[&limit, &offset],
+                    )
+                    .await?;
                 (total, rows)
             }
         };
@@ -240,10 +267,12 @@ impl Database {
     pub async fn update_secret(&self, id: &str, req: &UpdateSecret) -> Result<Secret> {
         let client = self.pool.get().await?;
         if let Some(ref desc) = req.description {
-            client.execute(
-                "UPDATE secrets SET description = $1, updated_at = NOW() WHERE id = $2",
-                &[&desc, &id],
-            ).await?;
+            client
+                .execute(
+                    "UPDATE secrets SET description = $1, updated_at = NOW() WHERE id = $2",
+                    &[&desc, &id],
+                )
+                .await?;
         }
         self.get_secret(id).await
     }
@@ -251,14 +280,17 @@ impl Database {
     /// Delete a secret and all its versions (CASCADE).
     pub async fn delete_secret(&self, id: &str) -> Result<bool> {
         let client = self.pool.get().await?;
-        let rows = client.execute("DELETE FROM secrets WHERE id = $1", &[&id]).await?;
+        let rows = client
+            .execute("DELETE FROM secrets WHERE id = $1", &[&id])
+            .await?;
         Ok(rows > 0)
     }
 
     /// Count total secrets.
     pub async fn count_secrets(&self) -> Result<i64> {
         let client = self.pool.get().await?;
-        let row = client.query_one("SELECT COUNT(*) FROM secrets", &[])
+        let row = client
+            .query_one("SELECT COUNT(*) FROM secrets", &[])
             .await
             .context("Failed to count secrets")?;
         Ok(row.get(0))
@@ -277,25 +309,28 @@ impl Database {
         created_by: Option<&str>,
     ) -> Result<SecretVersion> {
         let client = self.pool.get().await?;
-        let row = client.query_one(
-            "INSERT INTO secret_versions (secret_id, version, encrypted_value, created_by)
+        let row = client
+            .query_one(
+                "INSERT INTO secret_versions (secret_id, version, encrypted_value, created_by)
              VALUES ($1, $2, $3, $4)
              RETURNING id, secret_id, version, created_by, created_at",
-            &[
-                &secret_id,
-                &version,
-                &encrypted_value,
-                &created_by as &(dyn tokio_postgres::types::ToSql + Sync),
-            ],
-        )
-        .await
-        .context("Failed to insert secret version")?;
+                &[
+                    &secret_id,
+                    &version,
+                    &encrypted_value,
+                    &created_by as &(dyn tokio_postgres::types::ToSql + Sync),
+                ],
+            )
+            .await
+            .context("Failed to insert secret version")?;
 
         // Update the current_version on the parent secret
-        client.execute(
-            "UPDATE secrets SET current_version = $1, updated_at = NOW() WHERE id = $2",
-            &[&version, &secret_id],
-        ).await?;
+        client
+            .execute(
+                "UPDATE secrets SET current_version = $1, updated_at = NOW() WHERE id = $2",
+                &[&version, &secret_id],
+            )
+            .await?;
 
         Ok(map_secret_version(&row))
     }
@@ -307,39 +342,42 @@ impl Database {
         version: i64,
     ) -> Result<Option<Vec<u8>>> {
         let client = self.pool.get().await?;
-        let row = client.query_opt(
-            "SELECT encrypted_value FROM secret_versions
+        let row = client
+            .query_opt(
+                "SELECT encrypted_value FROM secret_versions
              WHERE secret_id = $1 AND version = $2",
-            &[&secret_id, &version],
-        )
-        .await?;
+                &[&secret_id, &version],
+            )
+            .await?;
         Ok(row.map(|r| r.get::<usize, Vec<u8>>(0)))
     }
 
     /// Get the encrypted blob for the current (latest) version.
     pub async fn get_current_version_encrypted(&self, secret_id: &str) -> Result<Option<Vec<u8>>> {
         let client = self.pool.get().await?;
-        let row = client.query_opt(
-            "SELECT sv.encrypted_value
+        let row = client
+            .query_opt(
+                "SELECT sv.encrypted_value
              FROM secret_versions sv
              JOIN secrets s ON s.id = sv.secret_id AND sv.version = s.current_version
              WHERE sv.secret_id = $1",
-            &[&secret_id],
-        )
-        .await?;
+                &[&secret_id],
+            )
+            .await?;
         Ok(row.map(|r| r.get::<usize, Vec<u8>>(0)))
     }
 
     /// List all versions of a secret (metadata only, no encrypted values).
     pub async fn list_secret_versions(&self, secret_id: &str) -> Result<Vec<SecretVersion>> {
         let client = self.pool.get().await?;
-        let rows = client.query(
-            "SELECT id, secret_id, version, created_by, created_at
+        let rows = client
+            .query(
+                "SELECT id, secret_id, version, created_by, created_at
              FROM secret_versions WHERE secret_id = $1
              ORDER BY version DESC",
-            &[&secret_id],
-        )
-        .await?;
+                &[&secret_id],
+            )
+            .await?;
         Ok(rows.iter().map(map_secret_version).collect())
     }
 }
@@ -394,9 +432,15 @@ mod tests {
     async fn test_list_secrets() {
         let db = test_db().await;
         let e = b"enc".to_vec();
-        db.insert_secret("s1", "alpha", "", None, &e, None).await.unwrap();
-        db.insert_secret("s2", "beta", "", None, &e, None).await.unwrap();
-        db.insert_secret("s3", "gamma", "", None, &e, None).await.unwrap();
+        db.insert_secret("s1", "alpha", "", None, &e, None)
+            .await
+            .unwrap();
+        db.insert_secret("s2", "beta", "", None, &e, None)
+            .await
+            .unwrap();
+        db.insert_secret("s3", "gamma", "", None, &e, None)
+            .await
+            .unwrap();
 
         let all = db.list_secrets(None).await.unwrap();
         assert_eq!(all.len(), 3);
@@ -422,7 +466,9 @@ mod tests {
         db.insert_secret("s1", "key1", "", Some("p1"), &e, None)
             .await
             .unwrap();
-        db.insert_secret("s2", "key2", "", None, &e, None).await.unwrap();
+        db.insert_secret("s2", "key2", "", None, &e, None)
+            .await
+            .unwrap();
 
         let project_secrets = db.list_secrets(Some("p1")).await.unwrap();
         assert_eq!(project_secrets.len(), 1);
@@ -453,7 +499,9 @@ mod tests {
     async fn test_delete_secret_cascades() {
         let db = test_db().await;
         let e = b"enc".to_vec();
-        db.insert_secret("s1", "temp", "", None, &e, None).await.unwrap();
+        db.insert_secret("s1", "temp", "", None, &e, None)
+            .await
+            .unwrap();
 
         // Add a second version
         db.insert_secret_version("s1", 2, b"encrypted-v2", None)
@@ -510,7 +558,11 @@ mod tests {
         assert_eq!(v2_data, b"encrypted-v2");
 
         // Get current version encrypted data
-        let current = db.get_current_version_encrypted("s1").await.unwrap().unwrap();
+        let current = db
+            .get_current_version_encrypted("s1")
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(current, b"encrypted-v2");
     }
 
@@ -520,8 +572,12 @@ mod tests {
         assert_eq!(db.count_secrets().await.unwrap(), 0);
 
         let e = b"enc".to_vec();
-        db.insert_secret("s1", "first", "", None, &e, None).await.unwrap();
-        db.insert_secret("s2", "second", "", None, &e, None).await.unwrap();
+        db.insert_secret("s1", "first", "", None, &e, None)
+            .await
+            .unwrap();
+        db.insert_secret("s2", "second", "", None, &e, None)
+            .await
+            .unwrap();
         assert_eq!(db.count_secrets().await.unwrap(), 2);
     }
 

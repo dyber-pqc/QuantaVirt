@@ -41,9 +41,17 @@ async fn list_images(
         limit: filter.limit,
         offset: filter.offset,
     };
-    match state.db.list_images_paged(filter.image_type.as_deref(), &page).await {
+    match state
+        .db
+        .list_images_paged(filter.image_type.as_deref(), &page)
+        .await
+    {
         Ok(result) => Json(result),
-        Err(_) => Json(crate::db::pagination::PaginatedResponse::new(vec![], 0, &page)),
+        Err(_) => Json(crate::db::pagination::PaginatedResponse::new(
+            vec![],
+            0,
+            &page,
+        )),
     }
 }
 
@@ -54,12 +62,15 @@ async fn create_image(
     let id = uuid::Uuid::new_v4().to_string();
     match state.db.insert_image(&id, &req).await {
         Ok(image) => {
-            let _ = state.db.insert_event(
-                "image",
-                &id,
-                "created",
-                Some(&format!("{} ({})", req.name, req.image_type)),
-            ).await;
+            let _ = state
+                .db
+                .insert_event(
+                    "image",
+                    &id,
+                    "created",
+                    Some(&format!("{} ({})", req.name, req.image_type)),
+                )
+                .await;
             Ok((StatusCode::CREATED, Json(image)))
         }
         Err(e) => Err((
@@ -119,14 +130,18 @@ async fn update_tags(
     Path(id): Path<String>,
     Json(req): Json<UpdateTagsRequest>,
 ) -> Result<Json<crate::db::registry::Image>, (StatusCode, Json<ErrorResponse>)> {
-    state.db.update_image_tags(&id, &req.tags).await.map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ErrorResponse {
-                error: format!("Failed to update tags: {}", e),
-            }),
-        )
-    })?;
+    state
+        .db
+        .update_image_tags(&id, &req.tags)
+        .await
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ErrorResponse {
+                    error: format!("Failed to update tags: {}", e),
+                }),
+            )
+        })?;
     state.db.get_image(&id).await.map(Json).map_err(|_| {
         (
             StatusCode::NOT_FOUND,
@@ -137,15 +152,16 @@ async fn update_tags(
     })
 }
 
-async fn summary(
-    State(state): State<Arc<AppState>>,
-) -> Json<crate::registry::RegistrySummary> {
-    let summary = crate::registry::get_summary(&state.db).await.unwrap_or(crate::registry::RegistrySummary {
-        total_images: 0,
-        templates: 0,
-        isos: 0,
-        snapshots: 0,
-        total_size_bytes: 0,
-    });
+async fn summary(State(state): State<Arc<AppState>>) -> Json<crate::registry::RegistrySummary> {
+    let summary =
+        crate::registry::get_summary(&state.db)
+            .await
+            .unwrap_or(crate::registry::RegistrySummary {
+                total_images: 0,
+                templates: 0,
+                isos: 0,
+                snapshots: 0,
+                total_size_bytes: 0,
+            });
     Json(summary)
 }

@@ -12,15 +12,15 @@
 
 #![allow(dead_code)]
 
-mod protocol;
+mod exec;
+mod file_transfer;
+mod freeze;
 mod heartbeat;
+mod memory;
+mod network;
+mod protocol;
 mod shutdown;
 mod time_sync;
-mod network;
-mod memory;
-mod file_transfer;
-mod exec;
-mod freeze;
 
 use anyhow::Result;
 use clap::Parser;
@@ -55,11 +55,12 @@ fn main() -> Result<()> {
 
     // Initialize logging
     let log_level = if cli.verbose { "debug" } else { "info" };
-    tracing_subscriber::fmt()
-        .with_env_filter(log_level)
-        .init();
+    tracing_subscriber::fmt().with_env_filter(log_level).init();
 
-    tracing::info!("QuantaVirt Guest Agent v{} starting", env!("CARGO_PKG_VERSION"));
+    tracing::info!(
+        "QuantaVirt Guest Agent v{} starting",
+        env!("CARGO_PKG_VERSION")
+    );
     tracing::info!("Device: {}", cli.device);
     tracing::info!("Heartbeat interval: {}s", cli.heartbeat_interval);
 

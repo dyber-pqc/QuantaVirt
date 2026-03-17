@@ -95,16 +95,23 @@ fn default_priority() -> i64 {
 async fn list_networks(
     State(state): State<Arc<AppState>>,
     Query(page): Query<PaginationParams>,
-) -> Result<Json<crate::db::pagination::PaginatedResponse<crate::sdn::network_manager::SdnNetwork>>, (StatusCode, Json<ErrorResponse>)>
-{
-    state.db.list_sdn_networks_paged(&page).await.map(Json).map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ErrorResponse {
-                error: format!("Failed to list networks: {}", e),
-            }),
-        )
-    })
+) -> Result<
+    Json<crate::db::pagination::PaginatedResponse<crate::sdn::network_manager::SdnNetwork>>,
+    (StatusCode, Json<ErrorResponse>),
+> {
+    state
+        .db
+        .list_sdn_networks_paged(&page)
+        .await
+        .map(Json)
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ErrorResponse {
+                    error: format!("Failed to list networks: {}", e),
+                }),
+            )
+        })
 }
 
 async fn create_network(
@@ -169,7 +176,10 @@ async fn delete_network(
     })?;
 
     if deleted {
-        let _ = state.db.insert_event("sdn", &id, "network_deleted", None).await;
+        let _ = state
+            .db
+            .insert_event("sdn", &id, "network_deleted", None)
+            .await;
         Ok(Json(serde_json::json!({"deleted": true})))
     } else {
         Err((
@@ -276,7 +286,10 @@ async fn delete_port(
     })?;
 
     if deleted {
-        let _ = state.db.insert_event("sdn", &id, "port_deleted", None).await;
+        let _ = state
+            .db
+            .insert_event("sdn", &id, "port_deleted", None)
+            .await;
         Ok(Json(serde_json::json!({"deleted": true})))
     } else {
         Err((
@@ -311,18 +324,21 @@ async fn list_ports_for_network(
 
 async fn list_security_groups(
     State(state): State<Arc<AppState>>,
-) -> Result<
-    Json<Vec<crate::sdn::network_manager::SecurityGroup>>,
-    (StatusCode, Json<ErrorResponse>),
-> {
-    state.db.list_security_groups().await.map(Json).map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ErrorResponse {
-                error: format!("Failed to list security groups: {}", e),
-            }),
-        )
-    })
+) -> Result<Json<Vec<crate::sdn::network_manager::SecurityGroup>>, (StatusCode, Json<ErrorResponse>)>
+{
+    state
+        .db
+        .list_security_groups()
+        .await
+        .map(Json)
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ErrorResponse {
+                    error: format!("Failed to list security groups: {}", e),
+                }),
+            )
+        })
 }
 
 async fn create_security_group(
@@ -356,14 +372,19 @@ async fn get_security_group(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<Json<crate::sdn::network_manager::SecurityGroup>, (StatusCode, Json<ErrorResponse>)> {
-    state.db.get_security_group(&id).await.map(Json).map_err(|e| {
-        (
-            StatusCode::NOT_FOUND,
-            Json(ErrorResponse {
-                error: format!("Security group not found: {}", e),
-            }),
-        )
-    })
+    state
+        .db
+        .get_security_group(&id)
+        .await
+        .map(Json)
+        .map_err(|e| {
+            (
+                StatusCode::NOT_FOUND,
+                Json(ErrorResponse {
+                    error: format!("Security group not found: {}", e),
+                }),
+            )
+        })
 }
 
 async fn delete_security_group(

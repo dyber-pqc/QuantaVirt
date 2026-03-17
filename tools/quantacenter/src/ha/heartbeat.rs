@@ -53,23 +53,27 @@ pub async fn check_heartbeats(db: &Database, config: &HaConfig) -> Result<()> {
                 missed
             );
             let _ = db.update_host_state(&host.id, new_state).await;
-            let _ = db.insert_event(
-                "host",
-                &host.id,
-                &format!("ha_{}", new_state),
-                Some(&format!(
-                    "missed {} heartbeats, threshold={}",
-                    missed, config.faulted_after_missed
-                )),
-            ).await;
-            let _ = db.insert_ha_event(
-                &format!("host_{}", new_state),
-                &host.id,
-                &format!(
-                    "Host {} transitioned to {} after {} missed heartbeats",
-                    host.name, new_state, missed
-                ),
-            ).await;
+            let _ = db
+                .insert_event(
+                    "host",
+                    &host.id,
+                    &format!("ha_{}", new_state),
+                    Some(&format!(
+                        "missed {} heartbeats, threshold={}",
+                        missed, config.faulted_after_missed
+                    )),
+                )
+                .await;
+            let _ = db
+                .insert_ha_event(
+                    &format!("host_{}", new_state),
+                    &host.id,
+                    &format!(
+                        "Host {} transitioned to {} after {} missed heartbeats",
+                        host.name, new_state, missed
+                    ),
+                )
+                .await;
         }
     }
 
@@ -171,18 +175,12 @@ mod tests {
 
     #[test]
     fn test_state_transition_online_to_suspect() {
-        assert_eq!(
-            determine_ha_state("online", 1, 1, 3),
-            Some("suspect")
-        );
+        assert_eq!(determine_ha_state("online", 1, 1, 3), Some("suspect"));
     }
 
     #[test]
     fn test_state_transition_online_to_faulted() {
-        assert_eq!(
-            determine_ha_state("online", 3, 1, 3),
-            Some("faulted")
-        );
+        assert_eq!(determine_ha_state("online", 3, 1, 3), Some("faulted"));
     }
 
     #[test]
@@ -192,18 +190,12 @@ mod tests {
 
     #[test]
     fn test_state_transition_suspect_to_online() {
-        assert_eq!(
-            determine_ha_state("suspect", 0, 1, 3),
-            Some("online")
-        );
+        assert_eq!(determine_ha_state("suspect", 0, 1, 3), Some("online"));
     }
 
     #[test]
     fn test_state_transition_suspect_to_faulted() {
-        assert_eq!(
-            determine_ha_state("suspect", 3, 1, 3),
-            Some("faulted")
-        );
+        assert_eq!(determine_ha_state("suspect", 3, 1, 3), Some("faulted"));
     }
 
     #[test]

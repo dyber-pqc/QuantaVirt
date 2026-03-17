@@ -128,19 +128,14 @@ impl Database {
 
     pub async fn count_hosts(&self) -> Result<i64> {
         let client = self.pool.get().await?;
-        let row = client
-            .query_one("SELECT COUNT(*) FROM hosts", &[])
-            .await?;
+        let row = client.query_one("SELECT COUNT(*) FROM hosts", &[]).await?;
         Ok(row.get(0))
     }
 
     pub async fn update_host_state(&self, id: &str, state: &str) -> Result<()> {
         let client = self.pool.get().await?;
         client
-            .execute(
-                "UPDATE hosts SET state = $1 WHERE id = $2",
-                &[&state, &id],
-            )
+            .execute("UPDATE hosts SET state = $1 WHERE id = $2", &[&state, &id])
             .await?;
         Ok(())
     }
@@ -210,10 +205,7 @@ impl Database {
     pub async fn count_hosts_by_state(&self, state: &str) -> Result<i64> {
         let client = self.pool.get().await?;
         let row = client
-            .query_one(
-                "SELECT COUNT(*) FROM hosts WHERE state = $1",
-                &[&state],
-            )
+            .query_one("SELECT COUNT(*) FROM hosts WHERE state = $1", &[&state])
             .await?;
         Ok(row.get(0))
     }

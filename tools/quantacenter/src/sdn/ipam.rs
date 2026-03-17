@@ -16,7 +16,9 @@ pub fn parse_cidr(cidr: &str) -> Result<(u32, u32)> {
         bail!("Invalid CIDR: {}", cidr);
     }
     let ip = parse_ipv4(parts[0])?;
-    let prefix: u32 = parts[1].parse().map_err(|_| anyhow::anyhow!("Invalid prefix length"))?;
+    let prefix: u32 = parts[1]
+        .parse()
+        .map_err(|_| anyhow::anyhow!("Invalid prefix length"))?;
     if prefix > 32 {
         bail!("Invalid prefix length: {}", prefix);
     }
@@ -27,7 +29,10 @@ pub fn parse_cidr(cidr: &str) -> Result<(u32, u32)> {
 pub fn parse_ipv4(s: &str) -> Result<u32> {
     let octets: Vec<u8> = s
         .split('.')
-        .map(|o| o.parse::<u8>().map_err(|_| anyhow::anyhow!("Invalid octet")))
+        .map(|o| {
+            o.parse::<u8>()
+                .map_err(|_| anyhow::anyhow!("Invalid octet"))
+        })
         .collect::<Result<Vec<_>>>()?;
     if octets.len() != 4 {
         bail!("Invalid IPv4 address: {}", s);

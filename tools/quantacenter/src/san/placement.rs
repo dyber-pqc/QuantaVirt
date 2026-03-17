@@ -14,10 +14,7 @@ use anyhow::{bail, Result};
 /// Select N hosts from the pool members to place volume replicas on.
 /// Hosts are selected by spreading across unique host_ids, preferring
 /// those with the most available capacity.
-pub fn select_replica_hosts(
-    members: &[PoolMember],
-    replicas: usize,
-) -> Result<Vec<PoolMember>> {
+pub fn select_replica_hosts(members: &[PoolMember], replicas: usize) -> Result<Vec<PoolMember>> {
     if members.is_empty() {
         bail!("No pool members available for placement");
     }
@@ -30,9 +27,7 @@ pub fn select_replica_hosts(
             continue;
         }
         let entry = host_map.entry(member.host_id.clone()).or_insert(member);
-        if member.capacity_bytes - member.used_bytes
-            > entry.capacity_bytes - entry.used_bytes
-        {
+        if member.capacity_bytes - member.used_bytes > entry.capacity_bytes - entry.used_bytes {
             host_map.insert(member.host_id.clone(), member);
         }
     }

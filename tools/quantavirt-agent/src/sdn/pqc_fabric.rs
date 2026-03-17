@@ -105,14 +105,19 @@ impl PqcFabric {
 
         let mut sessions = self.sessions.lock().unwrap();
         sessions.insert(session_id.clone(), session);
-        tracing::info!("PQC tunnel handshake initiated: {} → {}", self.local_host, remote_host);
+        tracing::info!(
+            "PQC tunnel handshake initiated: {} → {}",
+            self.local_host,
+            remote_host
+        );
         session_id
     }
 
     /// Complete handshake (called after ML-KEM exchange succeeds).
     pub fn handshake_complete(&self, session_id: &str) -> Result<(), String> {
         let mut sessions = self.sessions.lock().unwrap();
-        let session = sessions.get_mut(session_id)
+        let session = sessions
+            .get_mut(session_id)
             .ok_or_else(|| format!("Session '{}' not found", session_id))?;
 
         if session.state != TunnelState::Handshaking {
@@ -128,7 +133,8 @@ impl PqcFabric {
     /// Triggers key rotation when the threshold is reached.
     pub fn record_packet(&self, session_id: &str, bytes: u64) -> Result<bool, String> {
         let mut sessions = self.sessions.lock().unwrap();
-        let session = sessions.get_mut(session_id)
+        let session = sessions
+            .get_mut(session_id)
             .ok_or_else(|| format!("Session '{}' not found", session_id))?;
 
         if session.state != TunnelState::Established && session.state != TunnelState::Rekeying {
@@ -144,7 +150,8 @@ impl PqcFabric {
             session.state = TunnelState::Rekeying;
             tracing::info!(
                 "PQC tunnel key rotation triggered: {} (epoch {} packets)",
-                session_id, session.packets_in_epoch
+                session_id,
+                session.packets_in_epoch
             );
             return Ok(true); // Needs rekey
         }
@@ -154,7 +161,8 @@ impl PqcFabric {
     /// Complete key rotation.
     pub fn rekey_complete(&self, session_id: &str) -> Result<(), String> {
         let mut sessions = self.sessions.lock().unwrap();
-        let session = sessions.get_mut(session_id)
+        let session = sessions
+            .get_mut(session_id)
             .ok_or_else(|| format!("Session '{}' not found", session_id))?;
 
         session.state = TunnelState::Established;
@@ -162,7 +170,8 @@ impl PqcFabric {
         session.key_rotations += 1;
         tracing::info!(
             "PQC tunnel rekeyed: {} (rotation #{})",
-            session_id, session.key_rotations
+            session_id,
+            session.key_rotations
         );
         Ok(())
     }
@@ -170,7 +179,8 @@ impl PqcFabric {
     /// Disconnect a tunnel.
     pub fn disconnect(&self, session_id: &str) -> Result<(), String> {
         let mut sessions = self.sessions.lock().unwrap();
-        let session = sessions.get_mut(session_id)
+        let session = sessions
+            .get_mut(session_id)
             .ok_or_else(|| format!("Session '{}' not found", session_id))?;
         session.state = TunnelState::Disconnected;
         tracing::info!("PQC tunnel disconnected: {}", session_id);
@@ -192,7 +202,8 @@ impl PqcFabric {
     /// Get count of established tunnels.
     pub fn established_count(&self) -> usize {
         let sessions = self.sessions.lock().unwrap();
-        sessions.values()
+        sessions
+            .values()
             .filter(|s| s.state == TunnelState::Established || s.state == TunnelState::Rekeying)
             .count()
     }

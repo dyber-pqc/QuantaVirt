@@ -22,7 +22,10 @@ pub fn routes() -> Router<Arc<AppState>> {
         // Pool management
         .route("/pools", get(list_pools).post(create_pool))
         .route("/pools/:id", get(get_pool).delete(delete_pool))
-        .route("/pools/:id/members", post(add_pool_member).get(list_pool_members))
+        .route(
+            "/pools/:id/members",
+            post(add_pool_member).get(list_pool_members),
+        )
         // Volume management
         .route("/volumes", get(list_volumes).post(create_volume))
         .route("/volumes/:id", get(get_volume).delete(delete_volume))
@@ -70,15 +73,23 @@ struct AttachRequest {
 async fn list_pools(
     State(state): State<Arc<AppState>>,
     Query(page): Query<PaginationParams>,
-) -> Result<Json<crate::db::pagination::PaginatedResponse<crate::san::metadata::SanPool>>, (StatusCode, Json<ErrorResponse>)> {
-    state.db.list_san_pools_paged(&page).await.map(Json).map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ErrorResponse {
-                error: format!("Failed to list pools: {}", e),
-            }),
-        )
-    })
+) -> Result<
+    Json<crate::db::pagination::PaginatedResponse<crate::san::metadata::SanPool>>,
+    (StatusCode, Json<ErrorResponse>),
+> {
+    state
+        .db
+        .list_san_pools_paged(&page)
+        .await
+        .map(Json)
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ErrorResponse {
+                    error: format!("Failed to list pools: {}", e),
+                }),
+            )
+        })
 }
 
 async fn create_pool(
@@ -94,7 +105,10 @@ async fn create_pool(
         )
     })?;
 
-    let _ = state.db.insert_event("san", &pool.id, "pool_created", Some(&req.name)).await;
+    let _ = state
+        .db
+        .insert_event("san", &pool.id, "pool_created", Some(&req.name))
+        .await;
     Ok((StatusCode::CREATED, Json(pool)))
 }
 
@@ -126,7 +140,10 @@ async fn delete_pool(
     })?;
 
     if deleted {
-        let _ = state.db.insert_event("san", &id, "pool_deleted", None).await;
+        let _ = state
+            .db
+            .insert_event("san", &id, "pool_deleted", None)
+            .await;
         Ok(Json(serde_json::json!({"deleted": true})))
     } else {
         Err((
@@ -156,12 +173,15 @@ async fn add_pool_member(
             )
         })?;
 
-    let _ = state.db.insert_event(
-        "san",
-        &id,
-        "pool_member_added",
-        Some(&format!("{}:{}", req.host_id, req.disk_path)),
-    ).await;
+    let _ = state
+        .db
+        .insert_event(
+            "san",
+            &id,
+            "pool_member_added",
+            Some(&format!("{}:{}", req.host_id, req.disk_path)),
+        )
+        .await;
     Ok(StatusCode::CREATED)
 }
 
@@ -169,14 +189,19 @@ async fn list_pool_members(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<Json<Vec<crate::san::metadata::PoolMember>>, (StatusCode, Json<ErrorResponse>)> {
-    state.db.list_san_pool_members(&id).await.map(Json).map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ErrorResponse {
-                error: format!("Failed to list members: {}", e),
-            }),
-        )
-    })
+    state
+        .db
+        .list_san_pool_members(&id)
+        .await
+        .map(Json)
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ErrorResponse {
+                    error: format!("Failed to list members: {}", e),
+                }),
+            )
+        })
 }
 
 // --- Volume handlers ---
@@ -212,7 +237,10 @@ async fn create_volume(
             )
         })?;
 
-    let _ = state.db.insert_event("san", &vol.id, "volume_created", Some(&req.name)).await;
+    let _ = state
+        .db
+        .insert_event("san", &vol.id, "volume_created", Some(&req.name))
+        .await;
     Ok((StatusCode::CREATED, Json(vol)))
 }
 
@@ -244,7 +272,10 @@ async fn delete_volume(
     })?;
 
     if deleted {
-        let _ = state.db.insert_event("san", &id, "volume_deleted", None).await;
+        let _ = state
+            .db
+            .insert_event("san", &id, "volume_deleted", None)
+            .await;
         Ok(Json(serde_json::json!({"deleted": true})))
     } else {
         Err((
@@ -274,7 +305,10 @@ async fn attach_volume(
             )
         })?;
 
-    let _ = state.db.insert_event("san", &id, "volume_attached", Some(&req.vm_id)).await;
+    let _ = state
+        .db
+        .insert_event("san", &id, "volume_attached", Some(&req.vm_id))
+        .await;
     state.db.get_san_volume(&id).await.map(Json).map_err(|e| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -298,7 +332,10 @@ async fn detach_volume(
         )
     })?;
 
-    let _ = state.db.insert_event("san", &id, "volume_detached", None).await;
+    let _ = state
+        .db
+        .insert_event("san", &id, "volume_detached", None)
+        .await;
     state.db.get_san_volume(&id).await.map(Json).map_err(|e| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -313,14 +350,19 @@ async fn volume_health(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<Json<crate::san::metadata::VolumeHealth>, (StatusCode, Json<ErrorResponse>)> {
-    state.db.get_volume_health(&id).await.map(Json).map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ErrorResponse {
-                error: format!("Failed to get health: {}", e),
-            }),
-        )
-    })
+    state
+        .db
+        .get_volume_health(&id)
+        .await
+        .map(Json)
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ErrorResponse {
+                    error: format!("Failed to get health: {}", e),
+                }),
+            )
+        })
 }
 
 async fn san_status(

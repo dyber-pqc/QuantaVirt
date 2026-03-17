@@ -213,7 +213,10 @@ async fn handle_create_switch(
             .context("Failed to create switch")?;
 
         if resp.success {
-            print_success(&format!("Virtual switch '{}' created ({})", name, switch_type));
+            print_success(&format!(
+                "Virtual switch '{}' created ({})",
+                name, switch_type
+            ));
         } else {
             print_error(&format!(
                 "Failed to create switch: {}",
@@ -283,10 +286,7 @@ async fn handle_attach(
             switch_name: switch.to_string(),
         };
         let resp = client
-            .post::<_, serde_json::Value>(
-                &format!("/api/v1/vms/{}/nics", vm_name),
-                &req,
-            )
+            .post::<_, serde_json::Value>(&format!("/api/v1/vms/{}/nics", vm_name), &req)
             .await
             .context("Failed to attach NIC")?;
 
@@ -321,10 +321,7 @@ async fn handle_detach(
     if reachable {
         let body = serde_json::json!({ "switch_name": switch });
         let resp = client
-            .post::<_, serde_json::Value>(
-                &format!("/api/v1/vms/{}/nics/detach", vm_name),
-                &body,
-            )
+            .post::<_, serde_json::Value>(&format!("/api/v1/vms/{}/nics/detach", vm_name), &body)
             .await
             .context("Failed to detach NIC")?;
 

@@ -76,10 +76,7 @@ pub struct SanAgent {
 impl SanAgent {
     /// Create a new SAN agent with the given configuration.
     pub fn new(config: SanAgentConfig) -> Self {
-        let block_store = block_store::BlockStore::new(
-            &config.data_dir,
-            config.chunk_size,
-        );
+        let block_store = block_store::BlockStore::new(&config.data_dir, config.chunk_size);
         Self {
             config,
             block_store,

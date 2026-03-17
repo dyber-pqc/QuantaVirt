@@ -98,7 +98,10 @@ pub fn decode_header(header: &[u8; HEADER_SIZE]) -> Option<(u32, MessageType)> {
 }
 
 /// Encode a JSON-serializable payload into a typed frame.
-pub fn encode_json_frame<T: Serialize>(msg_type: MessageType, payload: &T) -> anyhow::Result<Vec<u8>> {
+pub fn encode_json_frame<T: Serialize>(
+    msg_type: MessageType,
+    payload: &T,
+) -> anyhow::Result<Vec<u8>> {
     let json = serde_json::to_vec(payload)?;
     Ok(encode_frame(msg_type, &json))
 }

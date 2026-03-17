@@ -136,12 +136,15 @@ async fn guest_shutdown(
         Ok(Some(info)) if info.state == "connected" => {
             // In production, this sends a shutdown command to the host agent
             // which forwards it to the guest agent via VirtIO console.
-            let _ = state.db.insert_event(
-                "guest",
-                &vm_id,
-                "shutdown_requested",
-                Some("graceful shutdown via guest agent"),
-            ).await;
+            let _ = state
+                .db
+                .insert_event(
+                    "guest",
+                    &vm_id,
+                    "shutdown_requested",
+                    Some("graceful shutdown via guest agent"),
+                )
+                .await;
             Ok(Json(ShutdownResponse {
                 vm_id,
                 status: "sent".into(),
@@ -178,12 +181,15 @@ async fn guest_exec(
     match state.db.get_guest_agent(&vm_id).await {
         Ok(Some(info)) if info.state == "connected" => {
             // In production, this proxies exec to host agent → guest agent
-            let _ = state.db.insert_event(
-                "guest",
-                &vm_id,
-                "exec_requested",
-                Some(&format!("cmd={}", req.command)),
-            ).await;
+            let _ = state
+                .db
+                .insert_event(
+                    "guest",
+                    &vm_id,
+                    "exec_requested",
+                    Some(&format!("cmd={}", req.command)),
+                )
+                .await;
             Ok(Json(ExecResponse {
                 vm_id,
                 command: req.command,
@@ -218,12 +224,15 @@ async fn guest_freeze(
 ) -> Result<Json<FsActionResponse>, (StatusCode, Json<ErrorResponse>)> {
     match state.db.get_guest_agent(&vm_id).await {
         Ok(Some(info)) if info.state == "connected" => {
-            let _ = state.db.insert_event(
-                "guest",
-                &vm_id,
-                "fs_freeze_requested",
-                Some("filesystem quiesce for snapshot"),
-            ).await;
+            let _ = state
+                .db
+                .insert_event(
+                    "guest",
+                    &vm_id,
+                    "fs_freeze_requested",
+                    Some("filesystem quiesce for snapshot"),
+                )
+                .await;
             Ok(Json(FsActionResponse {
                 vm_id,
                 action: "freeze".into(),
@@ -258,12 +267,15 @@ async fn guest_thaw(
 ) -> Result<Json<FsActionResponse>, (StatusCode, Json<ErrorResponse>)> {
     match state.db.get_guest_agent(&vm_id).await {
         Ok(Some(info)) if info.state == "connected" => {
-            let _ = state.db.insert_event(
-                "guest",
-                &vm_id,
-                "fs_thaw_requested",
-                Some("filesystem unquiesce after snapshot"),
-            ).await;
+            let _ = state
+                .db
+                .insert_event(
+                    "guest",
+                    &vm_id,
+                    "fs_thaw_requested",
+                    Some("filesystem unquiesce after snapshot"),
+                )
+                .await;
             Ok(Json(FsActionResponse {
                 vm_id,
                 action: "thaw".into(),

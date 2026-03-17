@@ -31,7 +31,7 @@ pub const QUOTA_RESOURCES: &[&str] = &[
 pub struct Quota {
     pub project_id: String,
     pub resource: String,
-    pub hard_limit: i64,  // -1 = unlimited
+    pub hard_limit: i64, // -1 = unlimited
     pub used: i64,
     pub updated_at: String,
 }
@@ -165,7 +165,11 @@ impl Database {
     }
 
     /// Set multiple quota limits at once from a SetQuotas request.
-    pub async fn set_project_quotas(&self, project_id: &str, req: &SetQuotas) -> Result<ProjectQuotas> {
+    pub async fn set_project_quotas(
+        &self,
+        project_id: &str,
+        req: &SetQuotas,
+    ) -> Result<ProjectQuotas> {
         if let Some(v) = req.vcpus {
             self.set_quota_limit(project_id, "vcpus", v).await?;
         }
@@ -393,10 +397,7 @@ impl Database {
     pub async fn delete_project_quotas(&self, project_id: &str) -> Result<()> {
         let client = self.pool.get().await?;
         client
-            .execute(
-                "DELETE FROM quotas WHERE project_id = $1",
-                &[&project_id],
-            )
+            .execute("DELETE FROM quotas WHERE project_id = $1", &[&project_id])
             .await?;
         Ok(())
     }
@@ -411,7 +412,9 @@ mod tests {
     use super::*;
 
     async fn test_db() -> Database {
-        let db = Database::connect_test().await.expect("Failed to open test database");
+        let db = Database::connect_test()
+            .await
+            .expect("Failed to open test database");
         use crate::db::users::CreateUser;
         db.insert_user(
             "user-1",
@@ -545,7 +548,9 @@ mod tests {
         assert_eq!(q.used, 2);
 
         // Cannot go below zero
-        db.increment_quota_usage("proj-1", "vms", -100).await.unwrap();
+        db.increment_quota_usage("proj-1", "vms", -100)
+            .await
+            .unwrap();
         let q = db.get_quota("proj-1", "vms").await.unwrap().unwrap();
         assert_eq!(q.used, 0);
     }
@@ -581,7 +586,9 @@ mod tests {
         db.init_project_quotas("proj-1").await.unwrap();
 
         // Manually set wrong usage values
-        db.increment_quota_usage("proj-1", "vms", 999).await.unwrap();
+        db.increment_quota_usage("proj-1", "vms", 999)
+            .await
+            .unwrap();
 
         // Recalculate from actual DB state (no VMs exist)
         db.recalculate_quota_usage("proj-1").await.unwrap();
@@ -594,10 +601,20 @@ mod tests {
     async fn test_delete_project_quotas() {
         let db = test_db().await;
         db.init_project_quotas("proj-1").await.unwrap();
-        assert!(!db.get_project_quotas("proj-1").await.unwrap().quotas.is_empty());
+        assert!(!db
+            .get_project_quotas("proj-1")
+            .await
+            .unwrap()
+            .quotas
+            .is_empty());
 
         db.delete_project_quotas("proj-1").await.unwrap();
-        assert!(db.get_project_quotas("proj-1").await.unwrap().quotas.is_empty());
+        assert!(db
+            .get_project_quotas("proj-1")
+            .await
+            .unwrap()
+            .quotas
+            .is_empty());
     }
 
     #[test]

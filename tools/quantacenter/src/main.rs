@@ -12,8 +12,8 @@
 
 #![allow(dead_code)]
 
-mod api;
 mod agent;
+mod api;
 mod automation;
 mod compliance;
 mod config;
@@ -79,13 +79,12 @@ async fn main() -> Result<()> {
 
     // Initialize structured logging — must happen before any tracing calls
     let log_level = if cli.verbose { "debug" } else { "info" };
-    let env_filter = tracing_subscriber::EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| {
-            tracing_subscriber::EnvFilter::new(format!(
-                "quantacenterd={level},quantacenter={level},tower_http={level}",
-                level = log_level
-            ))
-        });
+    let env_filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+        tracing_subscriber::EnvFilter::new(format!(
+            "quantacenterd={level},quantacenter={level},tower_http={level}",
+            level = log_level
+        ))
+    });
 
     let registry = tracing_subscriber::registry().with(env_filter);
 
@@ -212,8 +211,12 @@ async fn main() -> Result<()> {
         // HTTP trace layer — logs method, path, status, latency
         .layer(
             TraceLayer::new_for_http()
-                .make_span_with(tower_http::trace::DefaultMakeSpan::new().level(tracing::Level::INFO))
-                .on_response(tower_http::trace::DefaultOnResponse::new().level(tracing::Level::INFO)),
+                .make_span_with(
+                    tower_http::trace::DefaultMakeSpan::new().level(tracing::Level::INFO),
+                )
+                .on_response(
+                    tower_http::trace::DefaultOnResponse::new().level(tracing::Level::INFO),
+                ),
         )
         // Assign a UUID to every incoming request
         .layer(SetRequestIdLayer::new(x_request_id, MakeRequestUuid));
@@ -233,7 +236,11 @@ async fn main() -> Result<()> {
     );
     service_registry.register(
         "metrics_collector",
-        metrics::start_metrics_collector(database.clone(), cfg.poller.interval_secs, shutdown_rx.clone()),
+        metrics::start_metrics_collector(
+            database.clone(),
+            cfg.poller.interval_secs,
+            shutdown_rx.clone(),
+        ),
     );
     service_registry.register(
         "drs_engine",

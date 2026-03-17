@@ -19,7 +19,11 @@ pub struct ExecResult {
 }
 
 /// Execute a command in the guest OS with optional timeout.
-pub fn execute_command(command: &str, args: &[String], timeout_secs: Option<u64>) -> Result<ExecResult> {
+pub fn execute_command(
+    command: &str,
+    args: &[String],
+    timeout_secs: Option<u64>,
+) -> Result<ExecResult> {
     tracing::info!("Executing: {} {}", command, args.join(" "));
 
     let mut cmd = std::process::Command::new(command);

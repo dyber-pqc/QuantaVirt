@@ -8,7 +8,6 @@
 // API key authentication, and RBAC role extraction.
 // ===========================================================================
 
-
 use super::AppState;
 use crate::db::users;
 use axum::{
@@ -30,11 +29,11 @@ use std::sync::Arc;
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Claims {
-    pub sub: String,        // user ID (uuid)
-    pub username: String,   // display name
-    pub role: String,       // admin, operator, viewer
-    pub exp: usize,         // expiry (unix timestamp)
-    pub iat: usize,         // issued at
+    pub sub: String,      // user ID (uuid)
+    pub username: String, // display name
+    pub role: String,     // admin, operator, viewer
+    pub exp: usize,       // expiry (unix timestamp)
+    pub iat: usize,       // issued at
 }
 
 /// Generate a JWT token.
@@ -121,7 +120,12 @@ pub async fn auth_middleware(
                 Ok(claims) => {
                     // Verify session is still valid (not logged out)
                     let token_hash = sha256_hex(token);
-                    if !state.db.is_session_valid(&token_hash).await.unwrap_or(false) {
+                    if !state
+                        .db
+                        .is_session_valid(&token_hash)
+                        .await
+                        .unwrap_or(false)
+                    {
                         return Err((
                             StatusCode::UNAUTHORIZED,
                             Json(serde_json::json!({
@@ -187,7 +191,10 @@ fn role_level(role: &str) -> u8 {
 }
 
 /// Check if the request has at least the required role.
-pub fn require_role(claims: &Claims, min_role: &str) -> Result<(), (StatusCode, Json<serde_json::Value>)> {
+pub fn require_role(
+    claims: &Claims,
+    min_role: &str,
+) -> Result<(), (StatusCode, Json<serde_json::Value>)> {
     if role_level(&claims.role) >= role_level(min_role) {
         Ok(())
     } else {
@@ -243,7 +250,11 @@ async fn login(
     State(state): State<Arc<AppState>>,
     Json(req): Json<LoginRequest>,
 ) -> Result<Json<LoginResponse>, (StatusCode, Json<serde_json::Value>)> {
-    let jwt_secret = state.auth_config.jwt_secret.as_deref().unwrap_or("dev-secret");
+    let jwt_secret = state
+        .auth_config
+        .jwt_secret
+        .as_deref()
+        .unwrap_or("dev-secret");
     let expiry_hours = state.auth_config.token_expiry_hours;
 
     // Phase 7A: Provider chain — try providers in priority order
@@ -254,13 +265,17 @@ async fn login(
             Ok(Some(_)) => {
                 return Err((
                     StatusCode::BAD_REQUEST,
-                    Json(serde_json::json!({"error": format!("Auth provider '{}' is disabled", provider_name)})),
+                    Json(
+                        serde_json::json!({"error": format!("Auth provider '{}' is disabled", provider_name)}),
+                    ),
                 ));
             }
             _ => {
                 return Err((
                     StatusCode::BAD_REQUEST,
-                    Json(serde_json::json!({"error": format!("Auth provider '{}' not found", provider_name)})),
+                    Json(
+                        serde_json::json!({"error": format!("Auth provider '{}' not found", provider_name)}),
+                    ),
                 ));
             }
         }
@@ -278,7 +293,8 @@ async fn login(
     for provider in &providers {
         match provider.provider_type.as_str() {
             "local" => {
-                if let Ok(response) = try_local_login(&state, &req, jwt_secret, expiry_hours).await {
+                if let Ok(response) = try_local_login(&state, &req, jwt_secret, expiry_hours).await
+                {
                     return Ok(response);
                 }
                 // Local auth failed — try next provider
@@ -357,27 +373,38 @@ async fn try_local_login(
     })?;
 
     // Generate JWT
-    let token = generate_token(jwt_secret, &user.id, &user.username, &user.role, expiry_hours);
+    let token = generate_token(
+        jwt_secret,
+        &user.id,
+        &user.username,
+        &user.role,
+        expiry_hours,
+    );
 
     // Create session record
     let session_id = uuid::Uuid::new_v4().to_string();
     let token_hash = sha256_hex(&token);
-    let expires_at = chrono::Utc::now()
-        + chrono::Duration::hours(expiry_hours as i64);
-    let _ = state.db.insert_session(
-        &session_id,
-        &user.id,
-        &token_hash,
-        None,
-        None,
-        &expires_at.to_rfc3339(),
-    ).await;
+    let expires_at = chrono::Utc::now() + chrono::Duration::hours(expiry_hours as i64);
+    let _ = state
+        .db
+        .insert_session(
+            &session_id,
+            &user.id,
+            &token_hash,
+            None,
+            None,
+            &expires_at.to_rfc3339(),
+        )
+        .await;
 
     // Update last_login
     let _ = state.db.touch_user_login(&user.id).await;
 
     // Log event
-    let _ = state.db.insert_event("user", &user.id, "login", Some(&user.username)).await;
+    let _ = state
+        .db
+        .insert_event("user", &user.id, "login", Some(&user.username))
+        .await;
 
     Ok(Json(LoginResponse {
         token,
@@ -400,7 +427,11 @@ async fn refresh_token(
     State(state): State<Arc<AppState>>,
     Json(req): Json<RefreshRequest>,
 ) -> Result<Json<LoginResponse>, (StatusCode, Json<serde_json::Value>)> {
-    let jwt_secret = state.auth_config.jwt_secret.as_deref().unwrap_or("dev-secret");
+    let jwt_secret = state
+        .auth_config
+        .jwt_secret
+        .as_deref()
+        .unwrap_or("dev-secret");
     let expiry_hours = state.auth_config.token_expiry_hours;
 
     // Validate the old token (allow slightly expired for refresh window)
@@ -439,21 +470,29 @@ async fn refresh_token(
     }
 
     // Generate new token with fresh user data
-    let new_token = generate_token(jwt_secret, &user.id, &user.username, &user.role, expiry_hours);
+    let new_token = generate_token(
+        jwt_secret,
+        &user.id,
+        &user.username,
+        &user.role,
+        expiry_hours,
+    );
 
     // Create new session
     let session_id = uuid::Uuid::new_v4().to_string();
     let token_hash = sha256_hex(&new_token);
-    let expires_at = chrono::Utc::now()
-        + chrono::Duration::hours(expiry_hours as i64);
-    let _ = state.db.insert_session(
-        &session_id,
-        &user.id,
-        &token_hash,
-        None,
-        None,
-        &expires_at.to_rfc3339(),
-    ).await;
+    let expires_at = chrono::Utc::now() + chrono::Duration::hours(expiry_hours as i64);
+    let _ = state
+        .db
+        .insert_session(
+            &session_id,
+            &user.id,
+            &token_hash,
+            None,
+            None,
+            &expires_at.to_rfc3339(),
+        )
+        .await;
 
     Ok(Json(LoginResponse {
         token: new_token,
@@ -488,10 +527,13 @@ async fn logout(
     if let Some(claims) = request.extensions().get::<Claims>() {
         let _ = state
             .db
-            .insert_event("user", &claims.sub, "logout", Some(&claims.username)).await;
+            .insert_event("user", &claims.sub, "logout", Some(&claims.username))
+            .await;
     }
 
-    Ok(Json(serde_json::json!({"message": "Logged out successfully"})))
+    Ok(Json(
+        serde_json::json!({"message": "Logged out successfully"}),
+    ))
 }
 
 // ---------------------------------------------------------------------------

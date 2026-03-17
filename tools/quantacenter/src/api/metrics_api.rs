@@ -35,8 +35,12 @@ struct MetricQuery {
     limit: i64,
 }
 
-fn default_range() -> String { "1h".to_string() }
-fn default_limit() -> i64 { 100 }
+fn default_range() -> String {
+    "1h".to_string()
+}
+fn default_limit() -> i64 {
+    100
+}
 
 fn range_to_since(range: &str) -> String {
     let duration = match range {
@@ -68,7 +72,11 @@ async fn host_metrics_summary(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Json<Vec<crate::db::metrics::MetricSample>> {
-    let summary = state.db.get_host_metrics_summary(&id).await.unwrap_or_default();
+    let summary = state
+        .db
+        .get_host_metrics_summary(&id)
+        .await
+        .unwrap_or_default();
     Json(summary)
 }
 

@@ -9,8 +9,8 @@
 // The heartbeat registers/updates this host in QuantaCenter's inventory
 // so the HA manager (3B.1) can detect host failures.
 
-use crate::state::AgentState;
 use crate::metrics;
+use crate::state::AgentState;
 use serde::Serialize;
 use std::sync::Arc;
 use tokio::sync::watch;
@@ -65,10 +65,8 @@ pub fn start_heartbeat(
 
 /// Send a single heartbeat to QuantaCenter.
 async fn send_heartbeat(state: &AgentState, client: &reqwest::Client) {
-    let sys_info = metrics::collect_system_info_with_vms(
-        &state.config.system,
-        &state.vm_controller,
-    );
+    let sys_info =
+        metrics::collect_system_info_with_vms(&state.config.system, &state.vm_controller);
 
     let payload = HeartbeatPayload {
         node_name: state.node_name.clone(),

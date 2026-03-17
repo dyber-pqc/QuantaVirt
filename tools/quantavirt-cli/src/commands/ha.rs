@@ -90,7 +90,14 @@ async fn handle_status(ctx: &CliContext) -> Result<()> {
         OutputFormat::Table => {
             println!("{}", "HA Status".bold().underline());
             println!();
-            println!("  Enabled:           {}", if status.enabled { "Yes".green() } else { "No".red() });
+            println!(
+                "  Enabled:           {}",
+                if status.enabled {
+                    "Yes".green()
+                } else {
+                    "No".red()
+                }
+            );
             println!("  Hosts Protected:   {}", status.hosts_protected);
             println!("  VMs Protected:     {}", status.vms_protected);
             println!(
@@ -114,15 +121,13 @@ async fn handle_events(ctx: &CliContext) -> Result<()> {
         Ok(resp) => resp.json().await.context("Failed to parse HA events")?,
         Err(_) => {
             print_demo_warning();
-            vec![
-                HaEvent {
-                    id: 1,
-                    timestamp: "2026-03-11T10:00:00Z".into(),
-                    event_type: "host_faulted".into(),
-                    entity_id: "node-03".into(),
-                    details: "Missed 3 heartbeats".into(),
-                },
-            ]
+            vec![HaEvent {
+                id: 1,
+                timestamp: "2026-03-11T10:00:00Z".into(),
+                event_type: "host_faulted".into(),
+                entity_id: "node-03".into(),
+                details: "Missed 3 heartbeats".into(),
+            }]
         }
     };
 
@@ -133,12 +138,15 @@ async fn handle_events(ctx: &CliContext) -> Result<()> {
                 println!("No HA events.");
                 return Ok(());
             }
-            let rows: Vec<HaEventRow> = events.iter().map(|e| HaEventRow {
-                timestamp: e.timestamp.clone(),
-                event_type: e.event_type.clone(),
-                entity_id: e.entity_id.clone(),
-                details: e.details.clone(),
-            }).collect();
+            let rows: Vec<HaEventRow> = events
+                .iter()
+                .map(|e| HaEventRow {
+                    timestamp: e.timestamp.clone(),
+                    event_type: e.event_type.clone(),
+                    entity_id: e.entity_id.clone(),
+                    details: e.details.clone(),
+                })
+                .collect();
             println!("{}", Table::new(&rows));
         }
     }

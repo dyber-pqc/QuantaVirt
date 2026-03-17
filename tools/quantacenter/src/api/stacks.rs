@@ -31,7 +31,11 @@ async fn list_stacks(
 ) -> Json<crate::db::pagination::PaginatedResponse<crate::db::automation::Stack>> {
     match state.db.list_stacks_paged(&page).await {
         Ok(result) => Json(result),
-        Err(_) => Json(crate::db::pagination::PaginatedResponse::new(vec![], 0, &page)),
+        Err(_) => Json(crate::db::pagination::PaginatedResponse::new(
+            vec![],
+            0,
+            &page,
+        )),
     }
 }
 

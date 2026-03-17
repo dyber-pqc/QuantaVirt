@@ -102,13 +102,12 @@ impl RateLimiter {
         }
 
         let rate_per_sec = self.config.requests_per_minute as f64 / 60.0;
-        let max_tokens =
-            (self.config.requests_per_minute + self.config.burst) as f64;
+        let max_tokens = (self.config.requests_per_minute + self.config.burst) as f64;
 
         let mut buckets = self.buckets.lock().await;
-        let bucket = buckets
-            .entry(user_key.to_string())
-            .or_insert_with(|| TokenBucket::new(self.config.requests_per_minute + self.config.burst));
+        let bucket = buckets.entry(user_key.to_string()).or_insert_with(|| {
+            TokenBucket::new(self.config.requests_per_minute + self.config.burst)
+        });
 
         if bucket.try_consume(rate_per_sec, max_tokens) {
             Ok(())
@@ -122,9 +121,8 @@ impl RateLimiter {
     pub async fn cleanup_stale(&self, max_idle_secs: u64) {
         let mut buckets = self.buckets.lock().await;
         let now = std::time::Instant::now();
-        buckets.retain(|_, bucket| {
-            now.duration_since(bucket.last_refill).as_secs() < max_idle_secs
-        });
+        buckets
+            .retain(|_, bucket| now.duration_since(bucket.last_refill).as_secs() < max_idle_secs);
     }
 
     /// Number of tracked users (for metrics/debugging).
@@ -170,14 +168,12 @@ pub async fn rate_limit_middleware(
             *response.status_mut() = StatusCode::TOO_MANY_REQUESTS;
             response.headers_mut().insert(
                 "retry-after",
-                HeaderValue::from_str(&retry_after.to_string()).unwrap_or_else(|_| {
-                    HeaderValue::from_static("60")
-                }),
+                HeaderValue::from_str(&retry_after.to_string())
+                    .unwrap_or_else(|_| HeaderValue::from_static("60")),
             );
-            response.headers_mut().insert(
-                "content-type",
-                HeaderValue::from_static("application/json"),
-            );
+            response
+                .headers_mut()
+                .insert("content-type", HeaderValue::from_static("application/json"));
             response
         }
     }

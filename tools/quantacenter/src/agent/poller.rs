@@ -49,15 +49,17 @@ pub async fn poll_all_hosts(db: &Database, config: &PollerConfig) {
         match client.get(&url).send().await {
             Ok(resp) if resp.status().is_success() => {
                 if let Ok(health) = resp.json::<HostHealthResponse>().await {
-                    let _ = db.update_host_resources(
-                        &host.id,
-                        health.vcpus_total,
-                        health.vcpus_used,
-                        health.memory_mb,
-                        health.memory_used,
-                        health.pqc_capable,
-                        health.version.as_deref(),
-                    ).await;
+                    let _ = db
+                        .update_host_resources(
+                            &host.id,
+                            health.vcpus_total,
+                            health.vcpus_used,
+                            health.memory_mb,
+                            health.memory_used,
+                            health.pqc_capable,
+                            health.version.as_deref(),
+                        )
+                        .await;
                     tracing::debug!("Polled host {} — online", host.name);
                 }
             }
@@ -72,7 +74,11 @@ pub async fn poll_all_hosts(db: &Database, config: &PollerConfig) {
                     );
                     let _ = db.update_host_state(&host.id, "offline").await;
                 } else {
-                    tracing::debug!("Host {} returned {} (never polled, keeping state)", host.name, resp.status());
+                    tracing::debug!(
+                        "Host {} returned {} (never polled, keeping state)",
+                        host.name,
+                        resp.status()
+                    );
                 }
             }
             Err(e) => {
@@ -80,7 +86,11 @@ pub async fn poll_all_hosts(db: &Database, config: &PollerConfig) {
                     tracing::warn!("Host {} unreachable: {}, marking offline", host.name, e);
                     let _ = db.update_host_state(&host.id, "offline").await;
                 } else {
-                    tracing::debug!("Host {} unreachable (never polled, keeping state): {}", host.name, e);
+                    tracing::debug!(
+                        "Host {} unreachable (never polled, keeping state): {}",
+                        host.name,
+                        e
+                    );
                 }
             }
         }

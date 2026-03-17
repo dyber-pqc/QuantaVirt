@@ -33,7 +33,10 @@ async fn create_disk(
     let id = uuid::Uuid::new_v4().to_string();
     match state.db.insert_disk(&id, &req).await {
         Ok(disk) => {
-            let _ = state.db.insert_event("disk", &id, "created", Some(&req.name)).await;
+            let _ = state
+                .db
+                .insert_event("disk", &id, "created", Some(&req.name))
+                .await;
             Ok((StatusCode::CREATED, Json(disk)))
         }
         Err(e) => Err((
@@ -51,7 +54,11 @@ async fn list_disks(
 ) -> Json<crate::db::pagination::PaginatedResponse<crate::db::storage::Disk>> {
     match state.db.list_disks_paged(&page).await {
         Ok(result) => Json(result),
-        Err(_) => Json(crate::db::pagination::PaginatedResponse::new(vec![], 0, &page)),
+        Err(_) => Json(crate::db::pagination::PaginatedResponse::new(
+            vec![],
+            0,
+            &page,
+        )),
     }
 }
 
@@ -128,7 +135,10 @@ async fn attach_disk(
             }),
         )
     })?;
-    let _ = state.db.insert_event("disk", &id, "attached", Some(&req.vm_id)).await;
+    let _ = state
+        .db
+        .insert_event("disk", &id, "attached", Some(&req.vm_id))
+        .await;
     state.db.get_disk(&id).await.map(Json).map_err(|e| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,

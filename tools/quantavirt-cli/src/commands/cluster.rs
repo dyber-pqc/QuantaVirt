@@ -275,7 +275,7 @@ async fn handle_health(ctx: &CliContext) -> Result<()> {
                 "  Hosts online:    {}/{}",
                 health.hosts_online, health.hosts_total
             );
-            println!("  {}",  health.message);
+            println!("  {}", health.message);
         }
     }
     Ok(())

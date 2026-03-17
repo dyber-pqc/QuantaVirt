@@ -26,20 +26,20 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/test/:id", post(test_failover))
 }
 
-async fn dr_status(
-    State(state): State<Arc<AppState>>,
-) -> Json<crate::db::dr::DrStatus> {
-    let status = state.db.get_dr_status().await.unwrap_or(crate::db::dr::DrStatus {
-        pairs_total: 0,
-        pairs_active: 0,
-        vms_protected: 0,
-    });
+async fn dr_status(State(state): State<Arc<AppState>>) -> Json<crate::db::dr::DrStatus> {
+    let status = state
+        .db
+        .get_dr_status()
+        .await
+        .unwrap_or(crate::db::dr::DrStatus {
+            pairs_total: 0,
+            pairs_active: 0,
+            vms_protected: 0,
+        });
     Json(status)
 }
 
-async fn list_pairs(
-    State(state): State<Arc<AppState>>,
-) -> Json<Vec<crate::db::dr::DrPair>> {
+async fn list_pairs(State(state): State<Arc<AppState>>) -> Json<Vec<crate::db::dr::DrPair>> {
     let pairs = state.db.list_dr_pairs().await.unwrap_or_default();
     Json(pairs)
 }
@@ -107,7 +107,9 @@ struct FailoverRequest {
     mode: String,
 }
 
-fn default_mode() -> String { "planned".to_string() }
+fn default_mode() -> String {
+    "planned".to_string()
+}
 
 async fn do_failover(
     State(state): State<Arc<AppState>>,

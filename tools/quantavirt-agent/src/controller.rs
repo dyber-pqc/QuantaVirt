@@ -72,8 +72,12 @@ pub struct RegisterVmRequest {
     pub pqc_enabled: bool,
 }
 
-fn default_vcpus() -> i64 { 1 }
-fn default_memory() -> i64 { 1024 }
+fn default_vcpus() -> i64 {
+    1
+}
+fn default_memory() -> i64 {
+    1024
+}
 
 /// The VM controller — manages VM lifecycle on this host.
 pub struct VmController {
@@ -109,8 +113,13 @@ impl VmController {
         };
 
         vms.insert(req.id.clone(), record.clone());
-        tracing::info!("VM registered: {} ({}) — {} vCPUs, {} MB",
-            req.name, req.id, req.vcpus, req.memory_mb);
+        tracing::info!(
+            "VM registered: {} ({}) — {} vCPUs, {} MB",
+            req.name,
+            req.id,
+            req.vcpus,
+            req.memory_mb
+        );
         Ok(record)
     }
 
@@ -119,7 +128,9 @@ impl VmController {
         // Update state to Starting
         {
             let mut vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
-            let vm = vms.get_mut(id).ok_or_else(|| format!("VM {} not found", id))?;
+            let vm = vms
+                .get_mut(id)
+                .ok_or_else(|| format!("VM {} not found", id))?;
             if vm.state == VmState::Running {
                 return Err(format!("VM {} is already running", id));
             }
@@ -154,7 +165,9 @@ impl VmController {
 
         // Update state to Running
         let mut vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
-        let vm = vms.get_mut(id).ok_or_else(|| format!("VM {} not found", id))?;
+        let vm = vms
+            .get_mut(id)
+            .ok_or_else(|| format!("VM {} not found", id))?;
         vm.state = VmState::Running;
         vm.started_at = Some(chrono::Utc::now().to_rfc3339());
         Ok(vm.clone())
@@ -165,7 +178,9 @@ impl VmController {
         // Update state to Stopping
         {
             let mut vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
-            let vm = vms.get_mut(id).ok_or_else(|| format!("VM {} not found", id))?;
+            let vm = vms
+                .get_mut(id)
+                .ok_or_else(|| format!("VM {} not found", id))?;
             if vm.state == VmState::Stopped {
                 return Err(format!("VM {} is already stopped", id));
             }
@@ -197,7 +212,9 @@ impl VmController {
 
         // Update state to Stopped
         let mut vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
-        let vm = vms.get_mut(id).ok_or_else(|| format!("VM {} not found", id))?;
+        let vm = vms
+            .get_mut(id)
+            .ok_or_else(|| format!("VM {} not found", id))?;
         vm.state = VmState::Stopped;
         vm.started_at = None;
         Ok(vm.clone())
@@ -217,7 +234,9 @@ impl VmController {
     /// Get a single VM record.
     pub fn get_vm(&self, id: &str) -> Result<VmRecord, String> {
         let vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
-        vms.get(id).cloned().ok_or_else(|| format!("VM {} not found", id))
+        vms.get(id)
+            .cloned()
+            .ok_or_else(|| format!("VM {} not found", id))
     }
 
     /// List all VMs.
@@ -231,11 +250,13 @@ impl VmController {
         let vms = self.vms.lock().unwrap_or_else(|e| e.into_inner());
         let total = vms.len() as i64;
         let running = vms.values().filter(|v| v.state == VmState::Running).count() as i64;
-        let vcpus: i64 = vms.values()
+        let vcpus: i64 = vms
+            .values()
             .filter(|v| v.state == VmState::Running)
             .map(|v| v.vcpus)
             .sum();
-        let memory: i64 = vms.values()
+        let memory: i64 = vms
+            .values()
             .filter(|v| v.state == VmState::Running)
             .map(|v| v.memory_mb)
             .sum();
@@ -282,8 +303,10 @@ mod tests {
     #[test]
     fn test_list_vms() {
         let ctrl = make_controller();
-        ctrl.register_vm(&make_vm_req("vm-1", "web-1", 2, 4096)).unwrap();
-        ctrl.register_vm(&make_vm_req("vm-2", "web-2", 4, 8192)).unwrap();
+        ctrl.register_vm(&make_vm_req("vm-1", "web-1", 2, 4096))
+            .unwrap();
+        ctrl.register_vm(&make_vm_req("vm-2", "web-2", 4, 8192))
+            .unwrap();
         let vms = ctrl.list_vms();
         assert_eq!(vms.len(), 2);
     }
@@ -291,7 +314,8 @@ mod tests {
     #[test]
     fn test_unregister_vm() {
         let ctrl = make_controller();
-        ctrl.register_vm(&make_vm_req("vm-1", "test", 1, 1024)).unwrap();
+        ctrl.register_vm(&make_vm_req("vm-1", "test", 1, 1024))
+            .unwrap();
         assert_eq!(ctrl.list_vms().len(), 1);
         ctrl.unregister_vm("vm-1").unwrap();
         assert_eq!(ctrl.list_vms().len(), 0);
@@ -306,7 +330,8 @@ mod tests {
     #[tokio::test]
     async fn test_start_stop_vm() {
         let ctrl = make_controller();
-        ctrl.register_vm(&make_vm_req("vm-1", "test", 2, 2048)).unwrap();
+        ctrl.register_vm(&make_vm_req("vm-1", "test", 2, 2048))
+            .unwrap();
 
         let vm = ctrl.start_vm("vm-1").await.unwrap();
         assert_eq!(vm.state, VmState::Running);
@@ -320,7 +345,8 @@ mod tests {
     #[tokio::test]
     async fn test_start_already_running() {
         let ctrl = make_controller();
-        ctrl.register_vm(&make_vm_req("vm-1", "test", 1, 1024)).unwrap();
+        ctrl.register_vm(&make_vm_req("vm-1", "test", 1, 1024))
+            .unwrap();
         ctrl.start_vm("vm-1").await.unwrap();
         let err = ctrl.start_vm("vm-1").await.unwrap_err();
         assert!(err.contains("already running"));
@@ -329,7 +355,8 @@ mod tests {
     #[tokio::test]
     async fn test_stop_already_stopped() {
         let ctrl = make_controller();
-        ctrl.register_vm(&make_vm_req("vm-1", "test", 1, 1024)).unwrap();
+        ctrl.register_vm(&make_vm_req("vm-1", "test", 1, 1024))
+            .unwrap();
         let err = ctrl.stop_vm("vm-1").await.unwrap_err();
         assert!(err.contains("already stopped"));
     }
@@ -337,9 +364,12 @@ mod tests {
     #[tokio::test]
     async fn test_resource_summary() {
         let ctrl = make_controller();
-        ctrl.register_vm(&make_vm_req("vm-1", "web-1", 4, 8192)).unwrap();
-        ctrl.register_vm(&make_vm_req("vm-2", "web-2", 2, 4096)).unwrap();
-        ctrl.register_vm(&make_vm_req("vm-3", "db-1", 8, 16384)).unwrap();
+        ctrl.register_vm(&make_vm_req("vm-1", "web-1", 4, 8192))
+            .unwrap();
+        ctrl.register_vm(&make_vm_req("vm-2", "web-2", 2, 4096))
+            .unwrap();
+        ctrl.register_vm(&make_vm_req("vm-3", "db-1", 8, 16384))
+            .unwrap();
 
         ctrl.start_vm("vm-1").await.unwrap();
         ctrl.start_vm("vm-3").await.unwrap();

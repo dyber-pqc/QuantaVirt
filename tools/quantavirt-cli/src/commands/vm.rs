@@ -16,6 +16,7 @@ use super::{print_demo_warning, print_error, print_success, ApiClient, CliContex
 // ---------------------------------------------------------------------------
 
 /// VM state as reported by the hypervisor.
+#[allow(dead_code)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum VmState {
@@ -444,10 +445,7 @@ async fn handle_info(
                 println!("\n  {}", "Disks:".bold());
                 for d in &info.disks {
                     let ro = if d.readonly { " (ro)" } else { "" };
-                    println!(
-                        "    - {} [{}, {:.1} GB{}]",
-                        d.path, d.format, d.size_gb, ro
-                    );
+                    println!("    - {} [{}, {:.1} GB{}]", d.path, d.format, d.size_gb, ro);
                 }
             }
 
@@ -511,8 +509,7 @@ async fn handle_console(
         println!("(Use Ctrl+] to detach)\n");
         println!(
             "{}",
-            "Console attachment requires a running management daemon."
-                .yellow()
+            "Console attachment requires a running management daemon.".yellow()
         );
     }
     Ok(())
@@ -531,10 +528,7 @@ async fn handle_snapshot(
             snapshot_name: snap_name.to_string(),
         };
         let resp = client
-            .post::<_, serde_json::Value>(
-                &format!("/api/v1/vms/{}/snapshots", vm_name),
-                &req,
-            )
+            .post::<_, serde_json::Value>(&format!("/api/v1/vms/{}/snapshots", vm_name), &req)
             .await
             .context("Failed to create snapshot")?;
 

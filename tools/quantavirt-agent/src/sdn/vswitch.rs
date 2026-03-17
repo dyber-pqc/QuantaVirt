@@ -27,7 +27,7 @@ pub type PortId = u32;
 pub type Vni = u32;
 
 /// Flow match criteria.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct FlowMatch {
     /// Input port (0 = any)
     pub in_port: PortId,
@@ -49,21 +49,7 @@ pub struct FlowMatch {
     pub dst_cidr: String,
 }
 
-impl Default for FlowMatch {
-    fn default() -> Self {
-        Self {
-            in_port: 0,
-            vni: 0,
-            src_mac: String::new(),
-            dst_mac: String::new(),
-            ethertype: 0,
-            ip_proto: 0,
-            dst_port: 0,
-            src_cidr: String::new(),
-            dst_cidr: String::new(),
-        }
-    }
-}
+// Default is derived via #[derive(Default)] on FlowMatch
 
 /// Flow action to apply when a rule matches.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -168,7 +154,8 @@ impl VirtualSwitch {
         if new_flows.len() > self.max_flows {
             return Err(format!(
                 "Flow table too large: {} > {}",
-                new_flows.len(), self.max_flows
+                new_flows.len(),
+                self.max_flows
             ));
         }
         let mut flows = self.flows.lock().unwrap();
@@ -197,7 +184,7 @@ impl VirtualSwitch {
     /// Process a packet through the switch pipeline.
     /// Returns the action to apply.
     pub fn process_packet(&self, packet_match: &FlowMatch) -> FlowAction {
-        let mut stats = self.stats.lock().unwrap();
+        let stats = self.stats.lock().unwrap();
 
         if let Some(action) = {
             drop(stats);
@@ -253,7 +240,8 @@ impl VirtualSwitch {
     /// Remove a virtual port.
     pub fn remove_port(&self, port_id: PortId) -> Result<(), String> {
         let mut ports = self.ports.lock().unwrap();
-        ports.remove(&port_id)
+        ports
+            .remove(&port_id)
             .map(|_| ())
             .ok_or_else(|| format!("Port {} not found", port_id))
     }
@@ -336,7 +324,8 @@ mod tests {
             action: FlowAction::Output(2),
             packet_count: 0,
             byte_count: 0,
-        }).unwrap();
+        })
+        .unwrap();
 
         // Matching packet
         let result = sw.lookup_flow(&FlowMatch {
@@ -371,7 +360,8 @@ mod tests {
             action: FlowAction::Drop,
             packet_count: 0,
             byte_count: 0,
-        }).unwrap();
+        })
+        .unwrap();
 
         // High priority: allow port 80
         sw.install_flow(FlowRule {
@@ -384,7 +374,8 @@ mod tests {
             action: FlowAction::Output(1),
             packet_count: 0,
             byte_count: 0,
-        }).unwrap();
+        })
+        .unwrap();
 
         // Port 80 → allowed (high priority)
         let result = sw.lookup_flow(&FlowMatch {
@@ -411,18 +402,18 @@ mod tests {
             action: FlowAction::Drop,
             packet_count: 0,
             byte_count: 0,
-        }).unwrap();
+        })
+        .unwrap();
 
-        sw.replace_flow_table(vec![
-            FlowRule {
-                id: "new1".to_string(),
-                priority: 200,
-                match_criteria: FlowMatch::default(),
-                action: FlowAction::Output(1),
-                packet_count: 0,
-                byte_count: 0,
-            },
-        ]).unwrap();
+        sw.replace_flow_table(vec![FlowRule {
+            id: "new1".to_string(),
+            priority: 200,
+            match_criteria: FlowMatch::default(),
+            action: FlowAction::Output(1),
+            packet_count: 0,
+            byte_count: 0,
+        }])
+        .unwrap();
 
         assert_eq!(sw.flow_count(), 1);
         let result = sw.lookup_flow(&FlowMatch::default());
@@ -450,14 +441,24 @@ mod tests {
         sw.install_flow(FlowRule {
             id: "allow".to_string(),
             priority: 100,
-            match_criteria: FlowMatch { dst_port: 80, ..Default::default() },
+            match_criteria: FlowMatch {
+                dst_port: 80,
+                ..Default::default()
+            },
             action: FlowAction::Output(1),
             packet_count: 0,
             byte_count: 0,
-        }).unwrap();
+        })
+        .unwrap();
 
-        sw.process_packet(&FlowMatch { dst_port: 80, ..Default::default() });
-        sw.process_packet(&FlowMatch { dst_port: 443, ..Default::default() });
+        sw.process_packet(&FlowMatch {
+            dst_port: 80,
+            ..Default::default()
+        });
+        sw.process_packet(&FlowMatch {
+            dst_port: 443,
+            ..Default::default()
+        });
 
         let stats = sw.stats();
         assert_eq!(stats.packets_forwarded, 1);

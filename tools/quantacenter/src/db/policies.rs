@@ -156,8 +156,7 @@ pub struct ComplianceScan {
 
 fn map_policy(row: &tokio_postgres::Row) -> Policy {
     let rules_json: serde_json::Value = row.get(5);
-    let rules: Vec<PolicyRule> =
-        serde_json::from_value(rules_json).unwrap_or_default();
+    let rules: Vec<PolicyRule> = serde_json::from_value(rules_json).unwrap_or_default();
     Policy {
         id: row.get(0),
         name: row.get(1),
@@ -295,8 +294,10 @@ impl Database {
         }
         sql.push_str(" ORDER BY priority ASC, name ASC");
 
-        let param_refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> =
-            params.iter().map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync)).collect();
+        let param_refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> = params
+            .iter()
+            .map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync))
+            .collect();
         let rows = client.query(&sql, &param_refs).await?;
         Ok(rows.iter().map(map_policy).collect())
     }
@@ -339,8 +340,10 @@ impl Database {
 
         // Count query
         let count_sql = format!("SELECT COUNT(*) FROM policies {}", where_clause);
-        let param_refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> =
-            params.iter().map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync)).collect();
+        let param_refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> = params
+            .iter()
+            .map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync))
+            .collect();
         let total: i64 = client.query_one(&count_sql, &param_refs).await?.get(0);
 
         // Data query with LIMIT/OFFSET
@@ -352,10 +355,15 @@ impl Database {
 
         let data_sql = format!(
             "SELECT {} FROM policies {} ORDER BY priority ASC, name ASC LIMIT ${} OFFSET ${}",
-            POLICY_COLS, where_clause, limit_idx, limit_idx + 1
+            POLICY_COLS,
+            where_clause,
+            limit_idx,
+            limit_idx + 1
         );
-        let param_refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> =
-            params.iter().map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync)).collect();
+        let param_refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> = params
+            .iter()
+            .map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync))
+            .collect();
         let rows = client.query(&data_sql, &param_refs).await?;
 
         Ok(super::pagination::PaginatedResponse::new(
@@ -473,7 +481,10 @@ impl Database {
             .await?;
         let row = client
             .query_one(
-                &format!("SELECT {} FROM policy_violations WHERE id = $1", VIOLATION_COLS),
+                &format!(
+                    "SELECT {} FROM policy_violations WHERE id = $1",
+                    VIOLATION_COLS
+                ),
                 &[&id],
             )
             .await?;
@@ -523,8 +534,10 @@ impl Database {
         sql.push_str(&format!(" OFFSET ${}", idx));
         params.push(Box::new(offset));
 
-        let param_refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> =
-            params.iter().map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync)).collect();
+        let param_refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> = params
+            .iter()
+            .map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync))
+            .collect();
         let rows = client.query(&sql, &param_refs).await?;
         Ok(rows.iter().map(map_violation).collect())
     }
@@ -569,8 +582,10 @@ impl Database {
 
         // Count
         let count_sql = format!("SELECT COUNT(*) FROM policy_violations {}", where_clause);
-        let param_refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> =
-            params.iter().map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync)).collect();
+        let param_refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> = params
+            .iter()
+            .map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync))
+            .collect();
         let total: i64 = client.query_one(&count_sql, &param_refs).await?.get(0);
 
         // Data with pagination
@@ -582,10 +597,15 @@ impl Database {
 
         let data_sql = format!(
             "SELECT {} FROM policy_violations {} ORDER BY created_at DESC LIMIT ${} OFFSET ${}",
-            VIOLATION_COLS, where_clause, limit_idx, limit_idx + 1
+            VIOLATION_COLS,
+            where_clause,
+            limit_idx,
+            limit_idx + 1
         );
-        let param_refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> =
-            params.iter().map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync)).collect();
+        let param_refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> = params
+            .iter()
+            .map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync))
+            .collect();
         let rows = client.query(&data_sql, &param_refs).await?;
 
         Ok(super::pagination::PaginatedResponse::new(
@@ -894,10 +914,7 @@ fn map_compliance_scan(row: &tokio_postgres::Row) -> ComplianceScan {
 
 /// Evaluate a set of rules against a resource JSON object.
 /// Returns a list of violated rules with details.
-pub fn evaluate_rules(
-    rules: &[PolicyRule],
-    resource: &serde_json::Value,
-) -> Vec<RuleViolation> {
+pub fn evaluate_rules(rules: &[PolicyRule], resource: &serde_json::Value) -> Vec<RuleViolation> {
     let mut violations = Vec::new();
 
     for rule in rules {
@@ -1083,10 +1100,16 @@ mod tests {
             .await
             .unwrap();
 
-        let admission = db.list_policies(Some("admission"), None, None, None).await.unwrap();
+        let admission = db
+            .list_policies(Some("admission"), None, None, None)
+            .await
+            .unwrap();
         assert_eq!(admission.len(), 2);
 
-        let vm_only = db.list_policies(None, Some("vm"), None, None).await.unwrap();
+        let vm_only = db
+            .list_policies(None, Some("vm"), None, None)
+            .await
+            .unwrap();
         assert_eq!(vm_only.len(), 2);
     }
 
@@ -1350,7 +1373,13 @@ mod tests {
             },
         ];
         let v2 = db
-            .insert_policy_version("pol-ver", &rules_v2, "enforce", None, "Added vcpu limit, switched to enforce")
+            .insert_policy_version(
+                "pol-ver",
+                &rules_v2,
+                "enforce",
+                None,
+                "Added vcpu limit, switched to enforce",
+            )
             .await
             .unwrap();
         assert_eq!(v2.version, 2);
@@ -1439,7 +1468,9 @@ mod tests {
     async fn test_compliance_scan_failure() {
         let db = test_db().await;
 
-        db.insert_compliance_scan("scan-fail", "scheduled").await.unwrap();
+        db.insert_compliance_scan("scan-fail", "scheduled")
+            .await
+            .unwrap();
         db.fail_compliance_scan("scan-fail", "connection timeout")
             .await
             .unwrap();

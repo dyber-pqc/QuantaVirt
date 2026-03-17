@@ -213,11 +213,7 @@ impl NvmeofTargetManager {
     }
 
     /// Handle a Fabric Connect request.
-    pub fn connect(
-        &self,
-        host_nqn: &str,
-        subsys_nqn: &str,
-    ) -> Result<u16, String> {
+    pub fn connect(&self, host_nqn: &str, subsys_nqn: &str) -> Result<u16, String> {
         let subsystems = self.subsystems.lock().unwrap();
         let subsys = subsystems
             .get(subsys_nqn)
@@ -344,7 +340,9 @@ mod tests {
         assert_eq!(mgr.subsystem_count(), 1);
 
         // Connect
-        let cntlid = mgr.connect("host-nqn-1", &format!("{}:test-subsys", SUBSYS_NQN_PREFIX)).unwrap();
+        let cntlid = mgr
+            .connect("host-nqn-1", &format!("{}:test-subsys", SUBSYS_NQN_PREFIX))
+            .unwrap();
         assert_eq!(mgr.active_controllers(), 1);
 
         // Disconnect

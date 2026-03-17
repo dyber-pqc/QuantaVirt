@@ -48,11 +48,7 @@ pub fn start_metrics_collector(
     })
 }
 
-async fn metrics_loop(
-    db: Database,
-    interval_secs: u64,
-    mut shutdown: watch::Receiver<bool>,
-) {
+async fn metrics_loop(db: Database, interval_secs: u64, mut shutdown: watch::Receiver<bool>) {
     let interval = std::time::Duration::from_secs(interval_secs);
 
     loop {
@@ -103,11 +99,15 @@ async fn collect_all_metrics(db: &Database) -> anyhow::Result<()> {
                 // Compute metrics from poller data as fallback
                 if host.vcpus_total > 0 {
                     let cpu_pct = (host.vcpus_used as f64 / host.vcpus_total as f64) * 100.0;
-                    let _ = db.insert_metric(&host.id, METRIC_CPU_USAGE, cpu_pct, None).await;
+                    let _ = db
+                        .insert_metric(&host.id, METRIC_CPU_USAGE, cpu_pct, None)
+                        .await;
                 }
                 if host.memory_mb > 0 {
                     let mem_pct = (host.memory_used as f64 / host.memory_mb as f64) * 100.0;
-                    let _ = db.insert_metric(&host.id, METRIC_MEM_USAGE, mem_pct, None).await;
+                    let _ = db
+                        .insert_metric(&host.id, METRIC_MEM_USAGE, mem_pct, None)
+                        .await;
                 }
             }
         }
@@ -118,12 +118,24 @@ async fn collect_all_metrics(db: &Database) -> anyhow::Result<()> {
 
 /// Store host metrics in the time-series database.
 async fn store_host_metrics(db: &Database, host_id: &str, metrics: &HostMetrics) {
-    let _ = db.insert_metric(host_id, METRIC_CPU_USAGE, metrics.cpu_usage_pct, None).await;
-    let _ = db.insert_metric(host_id, METRIC_MEM_USAGE, metrics.memory_usage_pct, None).await;
-    let _ = db.insert_metric(host_id, METRIC_DISK_READ, metrics.disk_read_mbps, None).await;
-    let _ = db.insert_metric(host_id, METRIC_DISK_WRITE, metrics.disk_write_mbps, None).await;
-    let _ = db.insert_metric(host_id, METRIC_NET_RX, metrics.net_rx_mbps, None).await;
-    let _ = db.insert_metric(host_id, METRIC_NET_TX, metrics.net_tx_mbps, None).await;
+    let _ = db
+        .insert_metric(host_id, METRIC_CPU_USAGE, metrics.cpu_usage_pct, None)
+        .await;
+    let _ = db
+        .insert_metric(host_id, METRIC_MEM_USAGE, metrics.memory_usage_pct, None)
+        .await;
+    let _ = db
+        .insert_metric(host_id, METRIC_DISK_READ, metrics.disk_read_mbps, None)
+        .await;
+    let _ = db
+        .insert_metric(host_id, METRIC_DISK_WRITE, metrics.disk_write_mbps, None)
+        .await;
+    let _ = db
+        .insert_metric(host_id, METRIC_NET_RX, metrics.net_rx_mbps, None)
+        .await;
+    let _ = db
+        .insert_metric(host_id, METRIC_NET_TX, metrics.net_tx_mbps, None)
+        .await;
 }
 
 /// Evaluate all enabled alert rules against current metrics.
@@ -161,16 +173,20 @@ async fn evaluate_alerts(db: &Database) -> anyhow::Result<()> {
                         host.name,
                         value
                     );
-                    let _ = db.insert_firing_alert(&rule.id, Some(&host.id), value).await;
-                    let _ = db.insert_event(
-                        "alert",
-                        &rule.id,
-                        "fired",
-                        Some(&format!(
-                            "{} {} {} on {} (value={})",
-                            rule.metric_name, rule.operator, rule.threshold, host.name, value
-                        )),
-                    ).await;
+                    let _ = db
+                        .insert_firing_alert(&rule.id, Some(&host.id), value)
+                        .await;
+                    let _ = db
+                        .insert_event(
+                            "alert",
+                            &rule.id,
+                            "fired",
+                            Some(&format!(
+                                "{} {} {} on {} (value={})",
+                                rule.metric_name, rule.operator, rule.threshold, host.name, value
+                            )),
+                        )
+                        .await;
                 }
             }
         }
@@ -225,10 +241,13 @@ mod tests {
         };
         db.insert_host("ha1", &host_req).await.unwrap();
         db.update_host_resources("ha1", 16, 8, 32768, 16384, false, Some("1.0"))
-            .await.unwrap();
+            .await
+            .unwrap();
 
         // Insert a metric above threshold
-        db.insert_metric("ha1", METRIC_CPU_USAGE, 95.0, None).await.unwrap();
+        db.insert_metric("ha1", METRIC_CPU_USAGE, 95.0, None)
+            .await
+            .unwrap();
 
         // Create an alert rule
         let rule = crate::db::metrics::CreateAlertRule {

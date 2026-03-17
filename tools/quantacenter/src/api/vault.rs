@@ -68,8 +68,12 @@ fn encrypt_value(master_key: &[u8; 32], plaintext: &[u8]) -> Result<Vec<u8>, Api
     use aes_gcm::aead::{Aead, KeyInit};
     use aes_gcm::{Aes256Gcm, Nonce};
 
-    let cipher = Aes256Gcm::new_from_slice(master_key)
-        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "Failed to initialize cipher"))?;
+    let cipher = Aes256Gcm::new_from_slice(master_key).map_err(|_| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to initialize cipher",
+        )
+    })?;
 
     // Generate random 96-bit nonce
     let nonce_bytes: [u8; 12] = {
@@ -104,8 +108,12 @@ fn decrypt_value(master_key: &[u8; 32], encrypted: &[u8]) -> Result<Vec<u8>, Api
     }
 
     let (nonce_bytes, ciphertext) = encrypted.split_at(12);
-    let cipher = Aes256Gcm::new_from_slice(master_key)
-        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "Failed to initialize cipher"))?;
+    let cipher = Aes256Gcm::new_from_slice(master_key).map_err(|_| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to initialize cipher",
+        )
+    })?;
     let nonce = Nonce::from_slice(nonce_bytes);
 
     cipher.decrypt(nonce, ciphertext).map_err(|_| {
@@ -120,9 +128,7 @@ fn decrypt_value(master_key: &[u8; 32], encrypted: &[u8]) -> Result<Vec<u8>, Api
 // GET /api/v1/secrets/status — vault seal status
 // ---------------------------------------------------------------------------
 
-async fn vault_status(
-    State(state): State<Arc<AppState>>,
-) -> Json<serde_json::Value> {
+async fn vault_status(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
     let count = state.db.count_secrets().await.unwrap_or(0);
     Json(serde_json::json!({
         "sealed": state.vault_key.is_none(),
@@ -142,7 +148,12 @@ async fn list_secrets(
         .db
         .list_secrets_paged(None, &page)
         .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+        .map_err(|e| {
+            err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &format!("DB error: {}", e),
+            )
+        })?;
     Ok(Json(result))
 }
 
@@ -155,8 +166,7 @@ async fn create_secret(
     Extension(claims): Extension<Claims>,
     Json(req): Json<CreateSecret>,
 ) -> Result<(StatusCode, Json<crate::db::secrets::Secret>), ApiError> {
-    require_role(&claims, "operator")
-        .map_err(|e| (e.0, e.1))?;
+    require_role(&claims, "operator").map_err(|e| (e.0, e.1))?;
 
     let master_key = state.vault_key.as_ref().ok_or_else(vault_sealed)?;
 
@@ -174,13 +184,14 @@ async fn create_secret(
     }
 
     // Check for duplicate name in same project scope
-    if let Ok(Some(_)) = state.db.get_secret_by_name(&req.name, req.project_id.as_deref()).await {
+    if let Ok(Some(_)) = state
+        .db
+        .get_secret_by_name(&req.name, req.project_id.as_deref())
+        .await
+    {
         return Err(err(
             StatusCode::CONFLICT,
-            &format!(
-                "Secret '{}' already exists in this project scope",
-                req.name
-            ),
+            &format!("Secret '{}' already exists in this project scope", req.name),
         ));
     }
 
@@ -206,17 +217,16 @@ async fn create_secret(
             )
         })?;
 
-    let _ = state.db.insert_event(
-        "secret",
-        &id,
-        "created",
-        Some(&format!("name={}", req.name)),
-    ).await;
-    tracing::info!(
-        "Secret created: {} (by {})",
-        req.name,
-        claims.username
-    );
+    let _ = state
+        .db
+        .insert_event(
+            "secret",
+            &id,
+            "created",
+            Some(&format!("name={}", req.name)),
+        )
+        .await;
+    tracing::info!("Secret created: {} (by {})", req.name, claims.username);
 
     Ok((StatusCode::CREATED, Json(secret)))
 }
@@ -237,8 +247,7 @@ async fn get_secret(
     Extension(claims): Extension<Claims>,
     Path(id): Path<String>,
 ) -> Result<Json<SecretResponse>, ApiError> {
-    require_role(&claims, "operator")
-        .map_err(|e| (e.0, e.1))?;
+    require_role(&claims, "operator").map_err(|e| (e.0, e.1))?;
 
     let master_key = state.vault_key.as_ref().ok_or_else(vault_sealed)?;
 
@@ -252,7 +261,12 @@ async fn get_secret(
         .db
         .get_current_version_encrypted(&id)
         .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?
+        .map_err(|e| {
+            err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &format!("DB error: {}", e),
+            )
+        })?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "No version data found"))?;
 
     let decrypted = decrypt_value(master_key, &encrypted)?;
@@ -264,12 +278,15 @@ async fn get_secret(
     })?;
 
     // Audit: secret read events are always logged
-    let _ = state.db.insert_event(
-        "secret",
-        &id,
-        "read",
-        Some(&format!("name={}, by={}", secret.name, claims.username)),
-    ).await;
+    let _ = state
+        .db
+        .insert_event(
+            "secret",
+            &id,
+            "read",
+            Some(&format!("name={}, by={}", secret.name, claims.username)),
+        )
+        .await;
 
     Ok(Json(SecretResponse { secret, value }))
 }
@@ -284,8 +301,7 @@ async fn update_secret(
     Path(id): Path<String>,
     Json(req): Json<UpdateSecret>,
 ) -> Result<Json<crate::db::secrets::Secret>, ApiError> {
-    require_role(&claims, "operator")
-        .map_err(|e| (e.0, e.1))?;
+    require_role(&claims, "operator").map_err(|e| (e.0, e.1))?;
 
     // Verify exists
     state
@@ -294,23 +310,15 @@ async fn update_secret(
         .await
         .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Secret '{}' not found", id)))?;
 
-    let secret = state
-        .db
-        .update_secret(&id, &req)
-        .await
-        .map_err(|e| {
-            err(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                &format!("Failed to update secret: {}", e),
-            )
-        })?;
+    let secret = state.db.update_secret(&id, &req).await.map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("Failed to update secret: {}", e),
+        )
+    })?;
 
     let _ = state.db.insert_event("secret", &id, "updated", None).await;
-    tracing::info!(
-        "Secret updated: {} (by {})",
-        secret.name,
-        claims.username
-    );
+    tracing::info!("Secret updated: {} (by {})", secret.name, claims.username);
 
     Ok(Json(secret))
 }
@@ -324,8 +332,7 @@ async fn delete_secret(
     Extension(claims): Extension<Claims>,
     Path(id): Path<String>,
 ) -> Result<StatusCode, ApiError> {
-    require_role(&claims, "admin")
-        .map_err(|e| (e.0, e.1))?;
+    require_role(&claims, "admin").map_err(|e| (e.0, e.1))?;
 
     let secret = state
         .db
@@ -333,11 +340,12 @@ async fn delete_secret(
         .await
         .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Secret '{}' not found", id)))?;
 
-    let deleted = state
-        .db
-        .delete_secret(&id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+    let deleted = state.db.delete_secret(&id).await.map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("DB error: {}", e),
+        )
+    })?;
 
     if !deleted {
         return Err(err(
@@ -346,17 +354,16 @@ async fn delete_secret(
         ));
     }
 
-    let _ = state.db.insert_event(
-        "secret",
-        &id,
-        "deleted",
-        Some(&format!("name={}", secret.name)),
-    ).await;
-    tracing::info!(
-        "Secret deleted: {} (by {})",
-        secret.name,
-        claims.username
-    );
+    let _ = state
+        .db
+        .insert_event(
+            "secret",
+            &id,
+            "deleted",
+            Some(&format!("name={}", secret.name)),
+        )
+        .await;
+    tracing::info!("Secret deleted: {} (by {})", secret.name, claims.username);
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -376,11 +383,12 @@ async fn list_versions(
         .await
         .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Secret '{}' not found", id)))?;
 
-    let versions = state
-        .db
-        .list_secret_versions(&id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+    let versions = state.db.list_secret_versions(&id).await.map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("DB error: {}", e),
+        )
+    })?;
 
     Ok(Json(serde_json::json!({
         "secret_id": id,
@@ -400,8 +408,7 @@ async fn get_version(
     Extension(claims): Extension<Claims>,
     Path((id, version)): Path<(String, i64)>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_role(&claims, "operator")
-        .map_err(|e| (e.0, e.1))?;
+    require_role(&claims, "operator").map_err(|e| (e.0, e.1))?;
 
     let master_key = state.vault_key.as_ref().ok_or_else(vault_sealed)?;
 
@@ -415,7 +422,12 @@ async fn get_version(
         .db
         .get_secret_version_encrypted(&id, version)
         .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?
+        .map_err(|e| {
+            err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &format!("DB error: {}", e),
+            )
+        })?
         .ok_or_else(|| {
             err(
                 StatusCode::NOT_FOUND,
@@ -432,15 +444,18 @@ async fn get_version(
     })?;
 
     // Audit
-    let _ = state.db.insert_event(
-        "secret",
-        &id,
-        "read",
-        Some(&format!(
-            "name={}, version={}, by={}",
-            secret.name, version, claims.username
-        )),
-    ).await;
+    let _ = state
+        .db
+        .insert_event(
+            "secret",
+            &id,
+            "read",
+            Some(&format!(
+                "name={}, version={}, by={}",
+                secret.name, version, claims.username
+            )),
+        )
+        .await;
 
     Ok(Json(serde_json::json!({
         "secret_id": id,
@@ -460,8 +475,7 @@ async fn rotate_secret(
     Path(id): Path<String>,
     Json(req): Json<RotateSecret>,
 ) -> Result<Json<crate::db::secrets::Secret>, ApiError> {
-    require_role(&claims, "operator")
-        .map_err(|e| (e.0, e.1))?;
+    require_role(&claims, "operator").map_err(|e| (e.0, e.1))?;
 
     let master_key = state.vault_key.as_ref().ok_or_else(vault_sealed)?;
 
@@ -496,15 +510,18 @@ async fn rotate_secret(
         )
     })?;
 
-    let _ = state.db.insert_event(
-        "secret",
-        &id,
-        "rotated",
-        Some(&format!(
-            "name={}, version={}, by={}",
-            updated.name, new_version, claims.username
-        )),
-    ).await;
+    let _ = state
+        .db
+        .insert_event(
+            "secret",
+            &id,
+            "rotated",
+            Some(&format!(
+                "name={}, version={}, by={}",
+                updated.name, new_version, claims.username
+            )),
+        )
+        .await;
     tracing::info!(
         "Secret rotated: {} -> v{} (by {})",
         updated.name,

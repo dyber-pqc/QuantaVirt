@@ -12,9 +12,7 @@
 
 use super::AppState;
 use crate::api::auth::Claims;
-use crate::db::notifications::{
-    CreateChannel, NotificationLogQuery, UpdateChannel, CHANNEL_TYPES,
-};
+use crate::db::notifications::{CreateChannel, NotificationLogQuery, UpdateChannel, CHANNEL_TYPES};
 use crate::db::pagination::PaginationParams;
 use axum::{
     extract::{Path, Query, State},
@@ -56,12 +54,20 @@ fn err(status: StatusCode, msg: &str) -> ApiError {
 async fn list_channels(
     State(state): State<Arc<AppState>>,
     Query(page): Query<PaginationParams>,
-) -> Result<Json<crate::db::pagination::PaginatedResponse<crate::db::notifications::NotificationChannel>>, ApiError> {
+) -> Result<
+    Json<crate::db::pagination::PaginatedResponse<crate::db::notifications::NotificationChannel>>,
+    ApiError,
+> {
     let result = state
         .db
         .list_channels_paged(None, None, &page)
         .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+        .map_err(|e| {
+            err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &format!("DB error: {}", e),
+            )
+        })?;
     Ok(Json(result))
 }
 
@@ -73,7 +79,13 @@ async fn create_channel(
     State(state): State<Arc<AppState>>,
     Extension(claims): Extension<Claims>,
     Json(req): Json<CreateChannel>,
-) -> Result<(StatusCode, Json<crate::db::notifications::NotificationChannel>), ApiError> {
+) -> Result<
+    (
+        StatusCode,
+        Json<crate::db::notifications::NotificationChannel>,
+    ),
+    ApiError,
+> {
     // Validate name
     if req.name.is_empty() || req.name.len() > 128 {
         return Err(err(
@@ -119,12 +131,15 @@ async fn create_channel(
             )
         })?;
 
-    let _ = state.db.insert_event(
-        "notification_channel",
-        &id,
-        "created",
-        Some(&format!("name={}, type={}", req.name, req.channel_type)),
-    ).await;
+    let _ = state
+        .db
+        .insert_event(
+            "notification_channel",
+            &id,
+            "created",
+            Some(&format!("name={}, type={}", req.name, req.channel_type)),
+        )
+        .await;
     tracing::info!(
         "Notification channel created: {} ({}) by {}",
         req.name,
@@ -143,11 +158,12 @@ async fn get_channel(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<Json<crate::db::notifications::NotificationChannel>, ApiError> {
-    let channel = state
-        .db
-        .get_channel(&id)
-        .await
-        .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Channel '{}' not found", id)))?;
+    let channel = state.db.get_channel(&id).await.map_err(|_| {
+        err(
+            StatusCode::NOT_FOUND,
+            &format!("Channel '{}' not found", id),
+        )
+    })?;
     Ok(Json(channel))
 }
 
@@ -162,11 +178,12 @@ async fn update_channel(
     Json(req): Json<UpdateChannel>,
 ) -> Result<Json<crate::db::notifications::NotificationChannel>, ApiError> {
     // Verify channel exists
-    state
-        .db
-        .get_channel(&id)
-        .await
-        .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Channel '{}' not found", id)))?;
+    state.db.get_channel(&id).await.map_err(|_| {
+        err(
+            StatusCode::NOT_FOUND,
+            &format!("Channel '{}' not found", id),
+        )
+    })?;
 
     // Validate name if changing
     if let Some(ref name) = req.name {
@@ -208,16 +225,12 @@ async fn update_channel(
         }
     }
 
-    let channel = state
-        .db
-        .update_channel(&id, &req)
-        .await
-        .map_err(|e| {
-            err(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                &format!("Failed to update channel: {}", e),
-            )
-        })?;
+    let channel = state.db.update_channel(&id, &req).await.map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("Failed to update channel: {}", e),
+        )
+    })?;
 
     let _ = state
         .db
@@ -241,17 +254,19 @@ async fn delete_channel(
     Path(id): Path<String>,
     Extension(claims): Extension<Claims>,
 ) -> Result<StatusCode, ApiError> {
-    let channel = state
-        .db
-        .get_channel(&id)
-        .await
-        .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Channel '{}' not found", id)))?;
+    let channel = state.db.get_channel(&id).await.map_err(|_| {
+        err(
+            StatusCode::NOT_FOUND,
+            &format!("Channel '{}' not found", id),
+        )
+    })?;
 
-    let deleted = state
-        .db
-        .delete_channel(&id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+    let deleted = state.db.delete_channel(&id).await.map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("DB error: {}", e),
+        )
+    })?;
 
     if !deleted {
         return Err(err(
@@ -260,12 +275,15 @@ async fn delete_channel(
         ));
     }
 
-    let _ = state.db.insert_event(
-        "notification_channel",
-        &id,
-        "deleted",
-        Some(&format!("name={}", channel.name)),
-    ).await;
+    let _ = state
+        .db
+        .insert_event(
+            "notification_channel",
+            &id,
+            "deleted",
+            Some(&format!("name={}", channel.name)),
+        )
+        .await;
     tracing::info!(
         "Notification channel deleted: {} (by {})",
         channel.name,
@@ -284,11 +302,12 @@ async fn test_channel(
     Path(id): Path<String>,
     Extension(claims): Extension<Claims>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let channel = state
-        .db
-        .get_channel(&id)
-        .await
-        .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Channel '{}' not found", id)))?;
+    let channel = state.db.get_channel(&id).await.map_err(|_| {
+        err(
+            StatusCode::NOT_FOUND,
+            &format!("Channel '{}' not found", id),
+        )
+    })?;
 
     if !channel.enabled {
         return Err(err(StatusCode::CONFLICT, "Channel is disabled"));
@@ -345,11 +364,12 @@ async fn query_log(
     State(state): State<Arc<AppState>>,
     Query(q): Query<NotificationLogQuery>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let entries = state
-        .db
-        .query_notification_log(&q)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+    let entries = state.db.query_notification_log(&q).await.map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("DB error: {}", e),
+        )
+    })?;
 
     let total = state.db.count_notification_log().await.unwrap_or(0);
 

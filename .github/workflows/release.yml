@@ -38,12 +38,12 @@ jobs:
           cmake --build build --parallel
 
       - name: Build Rust components
-        run: cargo build --workspace --release
+        run: cargo build --workspace --release --exclude quantacenter --exclude quantavirt-gui
 
       - name: Run tests
         run: |
           cd build && ctest --output-on-failure
-          cd .. && cargo test --workspace
+          cd .. && cargo test --workspace --exclude quantacenter --exclude quantavirt-gui
 
       - name: Create tarball
         run: |

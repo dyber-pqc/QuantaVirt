@@ -33,9 +33,7 @@ struct ErrorResponse {
 }
 
 /// GET /api/v1/metrics — Detailed metrics snapshot.
-async fn metrics_endpoint(
-    State(state): State<Arc<AgentState>>,
-) -> Json<metrics::MetricsSnapshot> {
+async fn metrics_endpoint(State(state): State<Arc<AgentState>>) -> Json<metrics::MetricsSnapshot> {
     Json(metrics::snapshot(&state.config.system))
 }
 
@@ -117,8 +115,7 @@ pub fn router(state: Arc<AgentState>) -> Router {
         .route("/:id/stop", post(stop_vm));
 
     // Guest agent routes use their own state (Arc<GuestBridge>)
-    let guest_routes = crate::guest::api::routes()
-        .with_state(state.guest_bridge.clone());
+    let guest_routes = crate::guest::api::routes().with_state(state.guest_bridge.clone());
 
     let api = Router::new()
         .route("/system/health", get(health::system_health))

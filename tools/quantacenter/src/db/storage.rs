@@ -115,9 +115,7 @@ impl Database {
 
     pub async fn count_disks(&self) -> Result<i64> {
         let client = self.pool.get().await?;
-        let row = client
-            .query_one("SELECT COUNT(*) FROM disks", &[])
-            .await?;
+        let row = client.query_one("SELECT COUNT(*) FROM disks", &[]).await?;
         Ok(row.get(0))
     }
 

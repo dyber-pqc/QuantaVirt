@@ -87,7 +87,10 @@ impl GuestAgentRegistry {
     /// List all tracked guest agents.
     pub fn list_agents(&self) -> Vec<GuestAgentStatus> {
         let agents = self.agents.lock().unwrap();
-        agents.values().map(|entry| self.entry_to_status(entry)).collect()
+        agents
+            .values()
+            .map(|entry| self.entry_to_status(entry))
+            .collect()
     }
 
     /// Get a summary of guest agent status.
@@ -149,7 +152,9 @@ impl GuestAgentRegistry {
             os_name: entry.info.as_ref().map(|i| i.os_name.clone()),
             hostname: entry.info.as_ref().map(|i| i.hostname.clone()),
             last_heartbeat_secs_ago: secs_ago,
-            capabilities: entry.info.as_ref()
+            capabilities: entry
+                .info
+                .as_ref()
                 .map(|i| i.agent_capabilities.clone())
                 .unwrap_or_default(),
             last_heartbeat_at: entry.last_heartbeat,
@@ -166,8 +171,8 @@ impl Default for GuestAgentRegistry {
 
 #[cfg(test)]
 mod tests {
+    use super::super::bridge::{GuestInfo, MemoryInfo};
     use super::*;
-    use super::super::bridge::{MemoryInfo, GuestInfo};
 
     fn sample_info(hostname: &str) -> GuestInfo {
         GuestInfo {

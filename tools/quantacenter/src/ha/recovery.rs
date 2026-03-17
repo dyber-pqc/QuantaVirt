@@ -39,7 +39,10 @@ pub struct RecoverySummary {
 }
 
 /// Process all faulted hosts and attempt VM recovery.
-pub async fn recover_faulted_hosts(db: &Database, config: &HaConfig) -> Result<Vec<RecoverySummary>> {
+pub async fn recover_faulted_hosts(
+    db: &Database,
+    config: &HaConfig,
+) -> Result<Vec<RecoverySummary>> {
     let hosts = db.list_hosts().await?;
     let mut summaries = Vec::new();
 
@@ -58,11 +61,7 @@ pub async fn recover_faulted_hosts(db: &Database, config: &HaConfig) -> Result<V
                     }
                 }
                 Err(e) => {
-                    tracing::error!(
-                        "HA Recovery: Fence error for host {}: {}",
-                        host.name,
-                        e
-                    );
+                    tracing::error!("HA Recovery: Fence error for host {}: {}", host.name, e);
                     continue;
                 }
             }
@@ -136,23 +135,27 @@ async fn recover_host_vms(
                 // Move VM to new host
                 let _ = db.update_vm_host(&vm.id, &target_id).await;
                 let _ = db.update_vm_state(&vm.id, "running").await;
-                let _ = db.insert_event(
-                    "vm",
-                    &vm.id,
-                    "ha_recovered",
-                    Some(&format!(
-                        "Relocated from {} to {} (host {} faulted)",
-                        host_id, target_id, host_name
-                    )),
-                ).await;
-                let _ = db.insert_ha_event(
-                    "vm_recovered",
-                    &vm.id,
-                    &format!(
-                        "VM {} relocated from host {} to {}",
-                        vm.name, host_name, target_id
-                    ),
-                ).await;
+                let _ = db
+                    .insert_event(
+                        "vm",
+                        &vm.id,
+                        "ha_recovered",
+                        Some(&format!(
+                            "Relocated from {} to {} (host {} faulted)",
+                            host_id, target_id, host_name
+                        )),
+                    )
+                    .await;
+                let _ = db
+                    .insert_ha_event(
+                        "vm_recovered",
+                        &vm.id,
+                        &format!(
+                            "VM {} relocated from host {} to {}",
+                            vm.name, host_name, target_id
+                        ),
+                    )
+                    .await;
 
                 tracing::info!(
                     "HA Recovery: VM {} ({}) relocated to host {}",
@@ -179,12 +182,14 @@ async fn recover_host_vms(
                     e
                 );
                 let _ = db.update_vm_state(&vm.id, "ha_failed").await;
-                let _ = db.insert_event(
-                    "vm",
-                    &vm.id,
-                    "ha_failed",
-                    Some(&format!("No capacity on surviving hosts: {}", e)),
-                ).await;
+                let _ = db
+                    .insert_event(
+                        "vm",
+                        &vm.id,
+                        "ha_failed",
+                        Some(&format!("No capacity on surviving hosts: {}", e)),
+                    )
+                    .await;
 
                 plans.push(VmRecoveryPlan {
                     vm_id: vm.id.clone(),
@@ -201,15 +206,14 @@ async fn recover_host_vms(
 
     // Mark host as recovered
     db.update_host_state(host_id, "recovered").await?;
-    let _ = db.insert_event(
-        "host",
-        host_id,
-        "ha_recovered",
-        Some(&format!(
-            "{} VMs recovered, {} failed",
-            recovered, failed
-        )),
-    ).await;
+    let _ = db
+        .insert_event(
+            "host",
+            host_id,
+            "ha_recovered",
+            Some(&format!("{} VMs recovered, {} failed", recovered, failed)),
+        )
+        .await;
 
     Ok(RecoverySummary {
         host_id: host_id.to_string(),
@@ -298,9 +302,11 @@ mod tests {
                 pqc_capable: Some(true),
             },
         )
-        .await.unwrap();
+        .await
+        .unwrap();
         db.update_host_resources("h1", 16, 4, 32768, 8192, true, Some("1.0"))
-            .await.unwrap();
+            .await
+            .unwrap();
 
         db.insert_host(
             "h2",
@@ -312,9 +318,11 @@ mod tests {
                 pqc_capable: Some(true),
             },
         )
-        .await.unwrap();
+        .await
+        .unwrap();
         db.update_host_resources("h2", 32, 2, 65536, 4096, true, Some("1.0"))
-            .await.unwrap();
+            .await
+            .unwrap();
 
         // Create a VM on host-a with HA enabled
         db.insert_vm(
@@ -328,7 +336,8 @@ mod tests {
                 host_id: None,
             },
         )
-        .await.unwrap();
+        .await
+        .unwrap();
         db.set_vm_ha_enabled("vm1", true, 1).await.unwrap();
 
         // Simulate failover of host-a
@@ -337,10 +346,7 @@ mod tests {
         assert_eq!(summary.vms_failed, 0);
         assert_eq!(summary.plans.len(), 1);
         assert_eq!(summary.plans[0].status, "would_recover");
-        assert_eq!(
-            summary.plans[0].target_host_id.as_deref(),
-            Some("h2")
-        );
+        assert_eq!(summary.plans[0].target_host_id.as_deref(), Some("h2"));
     }
 
     #[tokio::test]
@@ -357,7 +363,8 @@ mod tests {
                 pqc_capable: Some(true),
             },
         )
-        .await.unwrap();
+        .await
+        .unwrap();
 
         db.insert_host(
             "h2",
@@ -369,9 +376,11 @@ mod tests {
                 pqc_capable: Some(true),
             },
         )
-        .await.unwrap();
+        .await
+        .unwrap();
         db.update_host_resources("h2", 32, 0, 65536, 0, true, Some("1.0"))
-            .await.unwrap();
+            .await
+            .unwrap();
 
         // VM without HA
         db.insert_vm(
@@ -385,7 +394,8 @@ mod tests {
                 host_id: None,
             },
         )
-        .await.unwrap();
+        .await
+        .unwrap();
         // Don't enable HA
 
         let summary = simulate_failover(&db, "h1").await.unwrap();

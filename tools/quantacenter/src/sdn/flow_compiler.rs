@@ -45,11 +45,7 @@ pub enum FlowAction {
 }
 
 /// Compile security group rules into flow entries for a given port.
-pub fn compile_sg_rules(
-    port: &SdnPort,
-    rules: &[FirewallRule],
-    vni: i64,
-) -> Vec<FlowEntry> {
+pub fn compile_sg_rules(port: &SdnPort, rules: &[FirewallRule], vni: i64) -> Vec<FlowEntry> {
     let mut flows = Vec::new();
 
     // Default ARP flood (high priority)

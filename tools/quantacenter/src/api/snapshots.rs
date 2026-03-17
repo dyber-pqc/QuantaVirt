@@ -27,8 +27,7 @@ use std::sync::Arc;
 
 /// VM-scoped snapshot routes: nested under /vms/:vm_id/snapshots
 pub fn vm_routes() -> Router<Arc<AppState>> {
-    Router::new()
-        .route("/", get(list_snapshots).post(create_snapshot))
+    Router::new().route("/", get(list_snapshots).post(create_snapshot))
 }
 
 /// Snapshot-scoped routes: nested under /snapshots
@@ -63,23 +62,21 @@ async fn list_snapshots(
         .await
         .map_err(|_| err(StatusCode::NOT_FOUND, &format!("VM '{}' not found", vm_id)))?;
 
-    let snapshots = state
-        .db
-        .list_vm_snapshots(&vm_id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+    let snapshots = state.db.list_vm_snapshots(&vm_id).await.map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("DB error: {}", e),
+        )
+    })?;
 
-    let tree = state
-        .db
-        .get_snapshot_tree(&vm_id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+    let tree = state.db.get_snapshot_tree(&vm_id).await.map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("DB error: {}", e),
+        )
+    })?;
 
-    let total_size = state
-        .db
-        .get_vm_snapshot_size(&vm_id)
-        .await
-        .unwrap_or(0);
+    let total_size = state.db.get_vm_snapshot_size(&vm_id).await.unwrap_or(0);
 
     Ok(Json(serde_json::json!({
         "vm_id": vm_id,
@@ -185,12 +182,15 @@ async fn create_snapshot(
         )
     })?;
 
-    let _ = state.db.insert_event(
-        "snapshot",
-        &id,
-        "created",
-        Some(&format!("vm={}, name={}", vm_id, req.name)),
-    ).await;
+    let _ = state
+        .db
+        .insert_event(
+            "snapshot",
+            &id,
+            "created",
+            Some(&format!("vm={}, name={}", vm_id, req.name)),
+        )
+        .await;
     tracing::info!(
         "Snapshot created: {} for VM {} (by {})",
         req.name,
@@ -209,11 +209,12 @@ async fn get_snapshot(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<Json<crate::db::snapshots::Snapshot>, ApiError> {
-    let snapshot = state
-        .db
-        .get_snapshot(&id)
-        .await
-        .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Snapshot '{}' not found", id)))?;
+    let snapshot = state.db.get_snapshot(&id).await.map_err(|_| {
+        err(
+            StatusCode::NOT_FOUND,
+            &format!("Snapshot '{}' not found", id),
+        )
+    })?;
     Ok(Json(snapshot))
 }
 
@@ -226,31 +227,31 @@ async fn revert_snapshot(
     Path(id): Path<String>,
     Extension(claims): Extension<Claims>,
 ) -> Result<Json<crate::db::snapshots::Snapshot>, ApiError> {
-    let snapshot = state
-        .db
-        .get_snapshot(&id)
-        .await
-        .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Snapshot '{}' not found", id)))?;
+    let snapshot = state.db.get_snapshot(&id).await.map_err(|_| {
+        err(
+            StatusCode::NOT_FOUND,
+            &format!("Snapshot '{}' not found", id),
+        )
+    })?;
 
     // Snapshot must be ready
     if snapshot.state != "ready" {
         return Err(err(
             StatusCode::CONFLICT,
-            &format!("Snapshot is '{}', must be 'ready' to revert", snapshot.state),
+            &format!(
+                "Snapshot is '{}', must be 'ready' to revert",
+                snapshot.state
+            ),
         ));
     }
 
     // VM must be stopped to revert
-    let vm = state
-        .db
-        .get_vm(&snapshot.vm_id)
-        .await
-        .map_err(|_| {
-            err(
-                StatusCode::NOT_FOUND,
-                &format!("VM '{}' not found", snapshot.vm_id),
-            )
-        })?;
+    let vm = state.db.get_vm(&snapshot.vm_id).await.map_err(|_| {
+        err(
+            StatusCode::NOT_FOUND,
+            &format!("VM '{}' not found", snapshot.vm_id),
+        )
+    })?;
 
     if vm.state != "stopped" {
         return Err(err(
@@ -273,12 +274,15 @@ async fn revert_snapshot(
         )
     })?;
 
-    let _ = state.db.insert_event(
-        "snapshot",
-        &id,
-        "reverted",
-        Some(&format!("vm={}", snapshot.vm_id)),
-    ).await;
+    let _ = state
+        .db
+        .insert_event(
+            "snapshot",
+            &id,
+            "reverted",
+            Some(&format!("vm={}", snapshot.vm_id)),
+        )
+        .await;
     tracing::info!(
         "VM {} reverted to snapshot {} (by {})",
         snapshot.vm_id,
@@ -298,11 +302,12 @@ async fn delete_snapshot(
     Path(id): Path<String>,
     Extension(claims): Extension<Claims>,
 ) -> Result<StatusCode, ApiError> {
-    let snapshot = state
-        .db
-        .get_snapshot(&id)
-        .await
-        .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Snapshot '{}' not found", id)))?;
+    let snapshot = state.db.get_snapshot(&id).await.map_err(|_| {
+        err(
+            StatusCode::NOT_FOUND,
+            &format!("Snapshot '{}' not found", id),
+        )
+    })?;
 
     // Cannot delete a snapshot that is being created or reverted
     if snapshot.state == "creating" || snapshot.state == "reverting" {
@@ -315,11 +320,12 @@ async fn delete_snapshot(
         ));
     }
 
-    let deleted = state
-        .db
-        .delete_snapshot(&id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+    let deleted = state.db.delete_snapshot(&id).await.map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("DB error: {}", e),
+        )
+    })?;
 
     if !deleted {
         return Err(err(
@@ -328,12 +334,15 @@ async fn delete_snapshot(
         ));
     }
 
-    let _ = state.db.insert_event(
-        "snapshot",
-        &id,
-        "deleted",
-        Some(&format!("vm={}, name={}", snapshot.vm_id, snapshot.name)),
-    ).await;
+    let _ = state
+        .db
+        .insert_event(
+            "snapshot",
+            &id,
+            "deleted",
+            Some(&format!("vm={}, name={}", snapshot.vm_id, snapshot.name)),
+        )
+        .await;
     tracing::info!(
         "Snapshot deleted: {} from VM {} (by {})",
         snapshot.name,

@@ -70,7 +70,11 @@ fn http_client() -> reqwest::Client {
 }
 
 fn center_url(ctx: &CliContext) -> String {
-    if ctx.api_url.starts_with("unix://") { "https://localhost:8443".into() } else { ctx.api_url.clone() }
+    if ctx.api_url.starts_with("unix://") {
+        "https://localhost:8443".into()
+    } else {
+        ctx.api_url.clone()
+    }
 }
 
 async fn handle_status(ctx: &CliContext) -> Result<()> {
@@ -81,7 +85,11 @@ async fn handle_status(ctx: &CliContext) -> Result<()> {
         Ok(resp) => resp.json().await.context("Failed to parse DR status")?,
         Err(_) => {
             print_demo_warning();
-            DrStatus { pairs_total: 1, pairs_active: 1, vms_protected: 4 }
+            DrStatus {
+                pairs_total: 1,
+                pairs_active: 1,
+                vms_protected: 4,
+            }
         }
     };
 
@@ -90,7 +98,10 @@ async fn handle_status(ctx: &CliContext) -> Result<()> {
         OutputFormat::Table => {
             println!("{}", "Disaster Recovery Status".bold().underline());
             println!();
-            println!("  DR Pairs:          {}/{} active", status.pairs_active, status.pairs_total);
+            println!(
+                "  DR Pairs:          {}/{} active",
+                status.pairs_active, status.pairs_total
+            );
             println!("  VMs Protected:     {}", status.vms_protected);
         }
     }
@@ -103,16 +114,23 @@ async fn handle_pairs(ctx: &CliContext) -> Result<()> {
 
     let pairs: Vec<DrPair> = match http_client().get(&url).send().await {
         Ok(resp) => resp.json().await.context("Failed to parse DR pairs")?,
-        Err(_) => { print_demo_warning(); vec![] }
+        Err(_) => {
+            print_demo_warning();
+            vec![]
+        }
     };
 
     match ctx.format {
         OutputFormat::Json => println!("{}", serde_json::to_string_pretty(&pairs)?),
         OutputFormat::Table => {
-            if pairs.is_empty() { println!("No DR pairs configured."); return Ok(()); }
+            if pairs.is_empty() {
+                println!("No DR pairs configured.");
+                return Ok(());
+            }
             for pair in &pairs {
-                println!("  {} → {} [{}]",
-                    pair.id[..8.min(pair.id.len())].to_string(),
+                println!(
+                    "  {} → {} [{}]",
+                    &pair.id[..8.min(pair.id.len())],
                     pair.remote_url,
                     match pair.state.as_str() {
                         "paired" => pair.state.green().to_string(),
@@ -143,7 +161,12 @@ async fn handle_failover(ctx: &CliContext, pair_id: &str, mode: &str) -> Result<
         }
         _ => {
             print_demo_warning();
-            println!("{} {} failover initiated for pair {}", "OK".green().bold(), mode, pair_id);
+            println!(
+                "{} {} failover initiated for pair {}",
+                "OK".green().bold(),
+                mode,
+                pair_id
+            );
         }
     }
     Ok(())

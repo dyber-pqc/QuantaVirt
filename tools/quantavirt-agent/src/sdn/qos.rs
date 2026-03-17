@@ -119,7 +119,7 @@ impl QosEnforcer {
 
         policies.insert(port_id, policy);
         buckets.insert(port_id, bucket);
-        stats.entry(port_id).or_insert_with(QosStats::default);
+        stats.entry(port_id).or_default();
     }
 
     /// Remove a QoS policy from a port.
@@ -137,7 +137,7 @@ impl QosEnforcer {
         let mut stats = self.stats.lock().unwrap();
 
         if let Some(bucket) = buckets.get_mut(&port_id) {
-            let port_stats = stats.entry(port_id).or_insert_with(QosStats::default);
+            let port_stats = stats.entry(port_id).or_default();
             if bucket.consume(packet_bytes) {
                 port_stats.packets_passed += 1;
                 port_stats.bytes_passed += packet_bytes;

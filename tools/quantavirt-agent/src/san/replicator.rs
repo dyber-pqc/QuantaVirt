@@ -124,17 +124,23 @@ impl Replicator {
     /// Start syncing a queued replication task.
     pub fn start_sync(&self, task_id: &str) -> Result<(), String> {
         let mut tasks = self.tasks.lock().unwrap();
-        let task = tasks.get_mut(task_id)
+        let task = tasks
+            .get_mut(task_id)
             .ok_or_else(|| format!("Task '{}' not found", task_id))?;
 
         if task.state != ReplicationState::Idle {
-            return Err(format!("Task '{}' is not idle (state: {:?})", task_id, task.state));
+            return Err(format!(
+                "Task '{}' is not idle (state: {:?})",
+                task_id, task.state
+            ));
         }
 
         task.state = ReplicationState::Syncing;
         tracing::info!(
             "Starting replication: {} chunk {} → {}",
-            task.volume_id, task.chunk_idx, task.dst_host
+            task.volume_id,
+            task.chunk_idx,
+            task.dst_host
         );
         Ok(())
     }
@@ -142,7 +148,8 @@ impl Replicator {
     /// Report progress on a replication task.
     pub fn update_progress(&self, task_id: &str, bytes_synced: u64) -> Result<(), String> {
         let mut tasks = self.tasks.lock().unwrap();
-        let task = tasks.get_mut(task_id)
+        let task = tasks
+            .get_mut(task_id)
             .ok_or_else(|| format!("Task '{}' not found", task_id))?;
 
         task.bytes_synced = bytes_synced;
@@ -150,7 +157,9 @@ impl Replicator {
             task.state = ReplicationState::InSync;
             tracing::info!(
                 "Replication complete: {} chunk {} → {}",
-                task.volume_id, task.chunk_idx, task.dst_host
+                task.volume_id,
+                task.chunk_idx,
+                task.dst_host
             );
         }
         Ok(())
@@ -159,14 +168,18 @@ impl Replicator {
     /// Mark a replication task as failed.
     pub fn mark_failed(&self, task_id: &str, error: &str) -> Result<(), String> {
         let mut tasks = self.tasks.lock().unwrap();
-        let task = tasks.get_mut(task_id)
+        let task = tasks
+            .get_mut(task_id)
             .ok_or_else(|| format!("Task '{}' not found", task_id))?;
 
         task.state = ReplicationState::Failed;
         task.error = Some(error.to_string());
         tracing::error!(
             "Replication failed: {} chunk {} → {}: {}",
-            task.volume_id, task.chunk_idx, task.dst_host, error
+            task.volume_id,
+            task.chunk_idx,
+            task.dst_host,
+            error
         );
         Ok(())
     }
@@ -194,13 +207,7 @@ impl Replicator {
     }
 
     /// Write a journal entry for write ordering.
-    pub fn journal_write(
-        &self,
-        volume_id: &str,
-        chunk_idx: u64,
-        offset: u64,
-        length: u64,
-    ) -> u64 {
+    pub fn journal_write(&self, volume_id: &str, chunk_idx: u64, offset: u64, length: u64) -> u64 {
         let mut seq = self.sequence.lock().unwrap();
         *seq += 1;
         let sequence = *seq;
@@ -268,10 +275,16 @@ mod tests {
         repl.start_sync(&task_id).unwrap();
 
         repl.update_progress(&task_id, 500).unwrap();
-        assert_eq!(repl.get_task(&task_id).unwrap().state, ReplicationState::Syncing);
+        assert_eq!(
+            repl.get_task(&task_id).unwrap().state,
+            ReplicationState::Syncing
+        );
 
         repl.update_progress(&task_id, 1000).unwrap();
-        assert_eq!(repl.get_task(&task_id).unwrap().state, ReplicationState::InSync);
+        assert_eq!(
+            repl.get_task(&task_id).unwrap().state,
+            ReplicationState::InSync
+        );
     }
 
     #[test]

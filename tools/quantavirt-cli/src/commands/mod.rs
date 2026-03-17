@@ -4,27 +4,28 @@
 //! and communicates with the QuantaVirt management API. When the API is unreachable,
 //! commands fall back to displaying demo data with a warning.
 
-pub mod vm;
-pub mod crypto;
-pub mod storage;
-pub mod network;
-pub mod system;
 pub mod cluster;
-pub mod ha;
-pub mod drs;
-pub mod images;
-pub mod stack;
+pub mod crypto;
 pub mod dr;
+pub mod drs;
+pub mod ha;
+pub mod images;
+pub mod network;
+pub mod stack;
+pub mod storage;
+pub mod system;
+pub mod vm;
 // Phase 3C: Platform Services
-pub mod san;
-pub mod net;
 pub mod guest;
+pub mod net;
+pub mod san;
 
 use crate::OutputFormat;
 use colored::Colorize;
 use serde::{Deserialize, Serialize};
 
 /// Shared context passed to all command handlers.
+#[allow(dead_code)]
 pub struct CliContext {
     pub api_url: String,
     pub format: OutputFormat,

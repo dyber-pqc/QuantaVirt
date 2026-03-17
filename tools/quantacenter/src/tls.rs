@@ -38,9 +38,7 @@ pub fn build_server_config(config: &TlsConfig) -> Result<Arc<rustls::ServerConfi
         .with_single_cert(certs, key)
         .context("Failed to build TLS server config")?;
 
-    tracing::info!(
-        "PQC-TLS 1.3 configured (aws-lc-rs provider with X25519MLKEM768 key exchange)"
-    );
+    tracing::info!("PQC-TLS 1.3 configured (aws-lc-rs provider with X25519MLKEM768 key exchange)");
 
     Ok(Arc::new(server_config))
 }
@@ -78,18 +76,14 @@ fn load_or_generate_certs(config: &TlsConfig) -> Result<(String, String)> {
 
 /// Generate a self-signed certificate and save to cert_dir.
 fn generate_self_signed(cert_dir: &Path) -> Result<(String, String)> {
-    let mut params = rcgen::CertificateParams::new(vec![
-        "localhost".to_string(),
-        "quantacenter".to_string(),
-    ])?;
-    params.distinguished_name.push(
-        rcgen::DnType::OrganizationName,
-        "Dyber, Inc.",
-    );
-    params.distinguished_name.push(
-        rcgen::DnType::CommonName,
-        "QuantaCenter",
-    );
+    let mut params =
+        rcgen::CertificateParams::new(vec!["localhost".to_string(), "quantacenter".to_string()])?;
+    params
+        .distinguished_name
+        .push(rcgen::DnType::OrganizationName, "Dyber, Inc.");
+    params
+        .distinguished_name
+        .push(rcgen::DnType::CommonName, "QuantaCenter");
 
     // Add SAN for IP addresses
     params

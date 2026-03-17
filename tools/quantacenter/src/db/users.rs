@@ -62,7 +62,7 @@ pub struct ApiKey {
     pub user_id: String,
     pub name: String,
     pub prefix: String,
-    pub permissions: String,        // JSON array string
+    pub permissions: String, // JSON array string
     pub expires_at: Option<String>,
     pub last_used: Option<String>,
     pub created_at: String,
@@ -74,7 +74,7 @@ pub struct ApiKeyCreated {
     pub id: String,
     pub name: String,
     pub prefix: String,
-    pub key: String,                // full raw key, shown ONCE
+    pub key: String, // full raw key, shown ONCE
     pub created_at: String,
 }
 
@@ -158,7 +158,8 @@ fn map_api_key(row: &tokio_postgres::Row) -> ApiKey {
 
 const USER_COLS: &str = "id, username, email, role, enabled, last_login, created_at, updated_at";
 
-const API_KEY_COLS: &str = "id, user_id, name, prefix, permissions, expires_at, last_used, created_at";
+const API_KEY_COLS: &str =
+    "id, user_id, name, prefix, permissions, expires_at, last_used, created_at";
 
 // ---------------------------------------------------------------------------
 // User CRUD
@@ -350,9 +351,7 @@ impl Database {
     /// Count users (for bootstrap check).
     pub async fn count_users(&self) -> Result<i64> {
         let client = self.pool.get().await?;
-        let row = client
-            .query_one("SELECT COUNT(*) FROM users", &[])
-            .await?;
+        let row = client.query_one("SELECT COUNT(*) FROM users", &[]).await?;
         Ok(row.get(0))
     }
 
@@ -361,7 +360,12 @@ impl Database {
     // -----------------------------------------------------------------------
 
     /// Create an API key — returns the raw key only once.
-    pub async fn insert_api_key(&self, id: &str, user_id: &str, name: &str) -> Result<ApiKeyCreated> {
+    pub async fn insert_api_key(
+        &self,
+        id: &str,
+        user_id: &str,
+        name: &str,
+    ) -> Result<ApiKeyCreated> {
         let raw_key = generate_api_key();
         let key_hash = sha256_hex(&raw_key);
         let prefix = &raw_key[..12]; // "qvk_" + 8 hex chars
@@ -376,10 +380,7 @@ impl Database {
             .await?;
 
         let row = client
-            .query_one(
-                "SELECT created_at FROM api_keys WHERE id = $1",
-                &[&id],
-            )
+            .query_one("SELECT created_at FROM api_keys WHERE id = $1", &[&id])
             .await?;
         let created_at: String = row.get(0);
 
@@ -408,7 +409,10 @@ impl Database {
     }
 
     /// Validate an API key — returns (user_id, permissions, role) if valid.
-    pub async fn validate_api_key(&self, raw_key: &str) -> Result<Option<(String, String, String)>> {
+    pub async fn validate_api_key(
+        &self,
+        raw_key: &str,
+    ) -> Result<Option<(String, String, String)>> {
         let key_hash = sha256_hex(raw_key);
         let client = self.pool.get().await?;
         let row = client
@@ -516,10 +520,7 @@ impl Database {
     pub async fn delete_session_by_token_hash(&self, token_hash: &str) -> Result<bool> {
         let client = self.pool.get().await?;
         let rows = client
-            .execute(
-                "DELETE FROM sessions WHERE token_hash = $1",
-                &[&token_hash],
-            )
+            .execute("DELETE FROM sessions WHERE token_hash = $1", &[&token_hash])
             .await?;
         Ok(rows > 0)
     }
@@ -528,10 +529,7 @@ impl Database {
     pub async fn delete_sessions_for_user(&self, user_id: &str) -> Result<u64> {
         let client = self.pool.get().await?;
         let rows = client
-            .execute(
-                "DELETE FROM sessions WHERE user_id = $1",
-                &[&user_id],
-            )
+            .execute("DELETE FROM sessions WHERE user_id = $1", &[&user_id])
             .await?;
         Ok(rows)
     }
@@ -540,10 +538,7 @@ impl Database {
     pub async fn purge_expired_sessions(&self) -> Result<u64> {
         let client = self.pool.get().await?;
         let rows = client
-            .execute(
-                "DELETE FROM sessions WHERE expires_at <= NOW()",
-                &[],
-            )
+            .execute("DELETE FROM sessions WHERE expires_at <= NOW()", &[])
             .await?;
         Ok(rows)
     }
@@ -594,7 +589,9 @@ mod tests {
     use super::*;
 
     async fn test_db() -> Database {
-        Database::connect_test().await.expect("Failed to open test database")
+        Database::connect_test()
+            .await
+            .expect("Failed to open test database")
     }
 
     #[test]
@@ -738,7 +735,10 @@ mod tests {
 
         // Create API key
         let key_id = uuid::Uuid::new_v4().to_string();
-        let created = db.insert_api_key(&key_id, &user_id, "ci-deploy").await.unwrap();
+        let created = db
+            .insert_api_key(&key_id, &user_id, "ci-deploy")
+            .await
+            .unwrap();
         assert!(created.key.starts_with("qvk_"));
         assert_eq!(created.name, "ci-deploy");
 
@@ -777,9 +777,16 @@ mod tests {
         let expires = "2099-12-31T23:59:59Z";
 
         // Create session
-        db.insert_session(&session_id, &user_id, &token_hash, Some("127.0.0.1"), None, expires)
-            .await
-            .unwrap();
+        db.insert_session(
+            &session_id,
+            &user_id,
+            &token_hash,
+            Some("127.0.0.1"),
+            None,
+            expires,
+        )
+        .await
+        .unwrap();
 
         // Validate session
         assert!(db.is_session_valid(&token_hash).await.unwrap());

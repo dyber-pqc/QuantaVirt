@@ -100,7 +100,11 @@ mod tests {
 
     #[test]
     fn network_state_round_trip() {
-        let states = [NetworkState::Active, NetworkState::Degraded, NetworkState::Offline];
+        let states = [
+            NetworkState::Active,
+            NetworkState::Degraded,
+            NetworkState::Offline,
+        ];
         for state in &states {
             let s = state.as_str();
             let parsed = NetworkState::from_str(s).unwrap();

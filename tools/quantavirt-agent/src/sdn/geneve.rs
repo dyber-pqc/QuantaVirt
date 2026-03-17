@@ -76,7 +76,7 @@ impl GeneveOption {
     pub fn new(class: u16, opt_type: u8, critical: bool, data: Vec<u8>) -> Self {
         // Data must be padded to 4-byte boundary
         let mut padded = data;
-        while padded.len() % 4 != 0 {
+        while !padded.len().is_multiple_of(4) {
             padded.push(0);
         }
         Self {
@@ -212,7 +212,11 @@ impl GeneveHeader {
             buf.extend_from_slice(&opt.class.to_be_bytes());
             buf.push(opt.opt_type);
             let len_and_flags = ((opt.data.len() / 4) as u8) & 0x1F;
-            let flags_byte = if opt.critical { 0x80 | len_and_flags } else { len_and_flags };
+            let flags_byte = if opt.critical {
+                0x80 | len_and_flags
+            } else {
+                len_and_flags
+            };
             buf.push(flags_byte);
             buf.extend_from_slice(&opt.data);
         }

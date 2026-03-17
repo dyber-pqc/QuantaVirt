@@ -32,9 +32,7 @@ struct HaStatusResponse {
     hosts_faulted: i64,
 }
 
-async fn ha_status(
-    State(state): State<Arc<AppState>>,
-) -> Json<HaStatusResponse> {
+async fn ha_status(State(state): State<Arc<AppState>>) -> Json<HaStatusResponse> {
     let hosts = state.db.list_hosts().await.unwrap_or_default();
     let hosts_protected = hosts.iter().filter(|h| h.state == "online").count() as i64;
     let hosts_faulted = hosts
@@ -51,9 +49,7 @@ async fn ha_status(
     })
 }
 
-async fn ha_events(
-    State(state): State<Arc<AppState>>,
-) -> Json<Vec<crate::db::ha::HaEvent>> {
+async fn ha_events(State(state): State<Arc<AppState>>) -> Json<Vec<crate::db::ha::HaEvent>> {
     let events = state.db.list_ha_events(50).await.unwrap_or_default();
     Json(events)
 }
@@ -112,12 +108,19 @@ async fn set_vm_ha(
             restart_order: 0,
         });
 
-    let _ = state.db.insert_event(
-        "vm",
-        &vm_id,
-        if req.enabled { "ha_enabled" } else { "ha_disabled" },
-        Some(&format!("priority={}", req.priority)),
-    ).await;
+    let _ = state
+        .db
+        .insert_event(
+            "vm",
+            &vm_id,
+            if req.enabled {
+                "ha_enabled"
+            } else {
+                "ha_disabled"
+            },
+            Some(&format!("priority={}", req.priority)),
+        )
+        .await;
 
     Ok(Json(policy))
 }
@@ -152,12 +155,15 @@ async fn simulate_failover(
     State(state): State<Arc<AppState>>,
     Path(host_id): Path<String>,
 ) -> Result<Json<crate::ha::recovery::RecoverySummary>, (StatusCode, Json<ErrorResponse>)> {
-    crate::ha::recovery::simulate_failover(&state.db, &host_id).await.map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ErrorResponse {
-                error: format!("Simulation failed: {}", e),
-            }),
-        )
-    }).map(Json)
+    crate::ha::recovery::simulate_failover(&state.db, &host_id)
+        .await
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ErrorResponse {
+                    error: format!("Simulation failed: {}", e),
+                }),
+            )
+        })
+        .map(Json)
 }

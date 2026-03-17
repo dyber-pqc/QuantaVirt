@@ -58,19 +58,31 @@ impl Database {
     // --- Network operations ---
 
     pub async fn insert_sdn_network(
-        &self, name: &str, vni: i64, subnet: &str,
-        gateway: Option<&str>, dhcp_start: Option<&str>, dhcp_end: Option<&str>,
+        &self,
+        name: &str,
+        vni: i64,
+        subnet: &str,
+        gateway: Option<&str>,
+        dhcp_start: Option<&str>,
+        dhcp_end: Option<&str>,
     ) -> Result<SdnNetwork> {
         let id = uuid::Uuid::new_v4().to_string();
         let client = self.pool.get().await?;
-        client.execute(
-            "INSERT INTO sdn_networks (id, name, vni, subnet, gateway, dhcp_start, dhcp_end) \
+        client
+            .execute(
+                "INSERT INTO sdn_networks (id, name, vni, subnet, gateway, dhcp_start, dhcp_end) \
              VALUES ($1, $2, $3, $4, $5, $6, $7)",
-            &[&id, &name, &vni, &subnet,
-              &gateway as &(dyn tokio_postgres::types::ToSql + Sync),
-              &dhcp_start as &(dyn tokio_postgres::types::ToSql + Sync),
-              &dhcp_end as &(dyn tokio_postgres::types::ToSql + Sync)],
-        ).await?;
+                &[
+                    &id,
+                    &name,
+                    &vni,
+                    &subnet,
+                    &gateway as &(dyn tokio_postgres::types::ToSql + Sync),
+                    &dhcp_start as &(dyn tokio_postgres::types::ToSql + Sync),
+                    &dhcp_end as &(dyn tokio_postgres::types::ToSql + Sync),
+                ],
+            )
+            .await?;
         self.get_sdn_network(&id).await
     }
 
@@ -101,7 +113,8 @@ impl Database {
         let client = self.pool.get().await?;
         let total: i64 = client
             .query_one("SELECT COUNT(*) FROM sdn_networks", &[])
-            .await?.get(0);
+            .await?
+            .get(0);
         let limit = page.limit();
         let offset = page.offset();
         let rows = client.query(
@@ -118,13 +131,20 @@ impl Database {
 
     pub async fn delete_sdn_network(&self, id: &str) -> Result<bool> {
         let client = self.pool.get().await?;
-        let rows = client.execute("DELETE FROM sdn_networks WHERE id = $1", &[&id]).await?;
+        let rows = client
+            .execute("DELETE FROM sdn_networks WHERE id = $1", &[&id])
+            .await?;
         Ok(rows > 0)
     }
 
     // --- Security Group operations ---
 
-    pub async fn insert_security_group(&self, name: &str, network_id: &str, description: &str) -> Result<SecurityGroup> {
+    pub async fn insert_security_group(
+        &self,
+        name: &str,
+        network_id: &str,
+        description: &str,
+    ) -> Result<SecurityGroup> {
         let id = uuid::Uuid::new_v4().to_string();
         let client = self.pool.get().await?;
         client.execute(
@@ -136,10 +156,12 @@ impl Database {
 
     pub async fn get_security_group(&self, id: &str) -> Result<SecurityGroup> {
         let client = self.pool.get().await?;
-        let row = client.query_one(
-            "SELECT id, name, network_id, description FROM sdn_security_groups WHERE id = $1",
-            &[&id],
-        ).await?;
+        let row = client
+            .query_one(
+                "SELECT id, name, network_id, description FROM sdn_security_groups WHERE id = $1",
+                &[&id],
+            )
+            .await?;
         Ok(SecurityGroup {
             id: row.get(0),
             name: row.get(1),
@@ -150,29 +172,42 @@ impl Database {
 
     pub async fn list_security_groups(&self) -> Result<Vec<SecurityGroup>> {
         let client = self.pool.get().await?;
-        let rows = client.query(
-            "SELECT id, name, network_id, description FROM sdn_security_groups ORDER BY name",
-            &[],
-        ).await?;
-        Ok(rows.iter().map(|row| SecurityGroup {
-            id: row.get(0),
-            name: row.get(1),
-            network_id: row.get(2),
-            description: row.get(3),
-        }).collect())
+        let rows = client
+            .query(
+                "SELECT id, name, network_id, description FROM sdn_security_groups ORDER BY name",
+                &[],
+            )
+            .await?;
+        Ok(rows
+            .iter()
+            .map(|row| SecurityGroup {
+                id: row.get(0),
+                name: row.get(1),
+                network_id: row.get(2),
+                description: row.get(3),
+            })
+            .collect())
     }
 
     pub async fn delete_security_group(&self, id: &str) -> Result<bool> {
         let client = self.pool.get().await?;
-        let rows = client.execute("DELETE FROM sdn_security_groups WHERE id = $1", &[&id]).await?;
+        let rows = client
+            .execute("DELETE FROM sdn_security_groups WHERE id = $1", &[&id])
+            .await?;
         Ok(rows > 0)
     }
 
     // --- Firewall Rule operations ---
 
     pub async fn insert_firewall_rule(
-        &self, sg_id: &str, direction: &str, protocol: Option<&str>,
-        port_min: Option<i64>, port_max: Option<i64>, action: &str, priority: i64,
+        &self,
+        sg_id: &str,
+        direction: &str,
+        protocol: Option<&str>,
+        port_min: Option<i64>,
+        port_max: Option<i64>,
+        action: &str,
+        priority: i64,
     ) -> Result<FirewallRule> {
         let id = uuid::Uuid::new_v4().to_string();
         let client = self.pool.get().await?;
@@ -210,14 +245,21 @@ impl Database {
 
     pub async fn delete_firewall_rule(&self, id: &str) -> Result<bool> {
         let client = self.pool.get().await?;
-        let rows = client.execute("DELETE FROM sdn_rules WHERE id = $1", &[&id]).await?;
+        let rows = client
+            .execute("DELETE FROM sdn_rules WHERE id = $1", &[&id])
+            .await?;
         Ok(rows > 0)
     }
 
     // --- Port operations ---
 
     pub async fn insert_sdn_port(
-        &self, network_id: &str, vm_id: &str, mac: &str, ip: Option<&str>, host_id: &str,
+        &self,
+        network_id: &str,
+        vm_id: &str,
+        mac: &str,
+        ip: Option<&str>,
+        host_id: &str,
     ) -> Result<SdnPort> {
         let id = uuid::Uuid::new_v4().to_string();
         let client = self.pool.get().await?;
@@ -259,7 +301,9 @@ impl Database {
 
     pub async fn delete_sdn_port(&self, id: &str) -> Result<bool> {
         let client = self.pool.get().await?;
-        let rows = client.execute("DELETE FROM sdn_ports WHERE id = $1", &[&id]).await?;
+        let rows = client
+            .execute("DELETE FROM sdn_ports WHERE id = $1", &[&id])
+            .await?;
         Ok(rows > 0)
     }
 
@@ -267,21 +311,28 @@ impl Database {
 
     pub async fn get_sdn_status(&self) -> Result<SdnStatus> {
         let client = self.pool.get().await?;
-        let row = client.query_one("SELECT COUNT(*) FROM sdn_networks", &[]).await?;
+        let row = client
+            .query_one("SELECT COUNT(*) FROM sdn_networks", &[])
+            .await?;
         let nets: i64 = row.get(0);
-        let row = client.query_one(
-            "SELECT COUNT(*) FROM sdn_networks WHERE state = 'active'",
-            &[],
-        ).await?;
+        let row = client
+            .query_one(
+                "SELECT COUNT(*) FROM sdn_networks WHERE state = 'active'",
+                &[],
+            )
+            .await?;
         let active: i64 = row.get(0);
-        let row = client.query_one("SELECT COUNT(*) FROM sdn_ports", &[]).await?;
+        let row = client
+            .query_one("SELECT COUNT(*) FROM sdn_ports", &[])
+            .await?;
         let ports: i64 = row.get(0);
-        let row = client.query_one("SELECT COUNT(*) FROM sdn_security_groups", &[]).await?;
+        let row = client
+            .query_one("SELECT COUNT(*) FROM sdn_security_groups", &[])
+            .await?;
         let sgs: i64 = row.get(0);
-        let row = client.query_one(
-            "SELECT COUNT(*) FROM sdn_tunnels WHERE state = 'up'",
-            &[],
-        ).await?;
+        let row = client
+            .query_one("SELECT COUNT(*) FROM sdn_tunnels WHERE state = 'up'", &[])
+            .await?;
         let tunnels: i64 = row.get(0);
         Ok(SdnStatus {
             networks_total: nets,
@@ -295,10 +346,12 @@ impl Database {
     /// Get used IPs for a network (for IPAM allocation).
     pub async fn get_used_ips_for_network(&self, network_id: &str) -> Result<Vec<String>> {
         let client = self.pool.get().await?;
-        let rows = client.query(
-            "SELECT ip FROM sdn_ports WHERE network_id = $1 AND ip IS NOT NULL",
-            &[&network_id],
-        ).await?;
+        let rows = client
+            .query(
+                "SELECT ip FROM sdn_ports WHERE network_id = $1 AND ip IS NOT NULL",
+                &[&network_id],
+            )
+            .await?;
         Ok(rows.iter().map(|row| row.get::<usize, String>(0)).collect())
     }
 }

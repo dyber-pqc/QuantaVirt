@@ -107,10 +107,7 @@ pub async fn operator_write_viewer_read(
 // ---------------------------------------------------------------------------
 
 /// RBAC layer: admin required for write operations, viewer+ for reads.
-pub async fn admin_write_viewer_read(
-    request: Request,
-    next: Next,
-) -> Result<Response, RbacError> {
+pub async fn admin_write_viewer_read(request: Request, next: Next) -> Result<Response, RbacError> {
     let claims = request
         .extensions()
         .get::<Claims>()
@@ -309,9 +306,9 @@ mod tests {
         assert!(check_role(&admin, "viewer").is_ok());
 
         // Write: operator+ required
-        assert!(check_role(&viewer, "operator").is_err());   // viewer denied
-        assert!(check_role(&operator, "operator").is_ok());   // operator allowed
-        assert!(check_role(&admin, "operator").is_ok());      // admin allowed
+        assert!(check_role(&viewer, "operator").is_err()); // viewer denied
+        assert!(check_role(&operator, "operator").is_ok()); // operator allowed
+        assert!(check_role(&admin, "operator").is_ok()); // admin allowed
     }
 
     #[test]
@@ -327,8 +324,8 @@ mod tests {
         assert!(check_role(&admin, "viewer").is_ok());
 
         // Write: admin required
-        assert!(check_role(&viewer, "admin").is_err());       // viewer denied
-        assert!(check_role(&operator, "admin").is_err());     // operator denied
-        assert!(check_role(&admin, "admin").is_ok());         // admin allowed
+        assert!(check_role(&viewer, "admin").is_err()); // viewer denied
+        assert!(check_role(&operator, "admin").is_err()); // operator denied
+        assert!(check_role(&admin, "admin").is_ok()); // admin allowed
     }
 }

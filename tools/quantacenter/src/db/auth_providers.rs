@@ -21,8 +21,8 @@ use serde::{Deserialize, Serialize};
 pub struct AuthProvider {
     pub id: String,
     pub name: String,
-    pub provider_type: String,  // "local", "ldap", "oidc"
-    pub config: String,         // JSON blob
+    pub provider_type: String, // "local", "ldap", "oidc"
+    pub config: String,        // JSON blob
     pub enabled: bool,
     pub priority: i64,
     pub jit_provisioning: bool,
@@ -49,11 +49,21 @@ pub struct CreateProvider {
     pub sync_interval_secs: i64,
 }
 
-fn default_config() -> String { "{}".to_string() }
-fn default_priority() -> i64 { 100 }
-fn default_jit() -> bool { true }
-fn default_role() -> String { "viewer".to_string() }
-fn default_sync_interval() -> i64 { 3600 }
+fn default_config() -> String {
+    "{}".to_string()
+}
+fn default_priority() -> i64 {
+    100
+}
+fn default_jit() -> bool {
+    true
+}
+fn default_role() -> String {
+    "viewer".to_string()
+}
+fn default_sync_interval() -> i64 {
+    3600
+}
 
 #[derive(Debug, Deserialize)]
 pub struct UpdateProvider {
@@ -108,12 +118,24 @@ pub struct LdapConfig {
     pub group_name_attr: String,
 }
 
-fn default_ldap_port() -> u16 { 389 }
-fn default_user_search_filter() -> String { "(sAMAccountName={username})".to_string() }
-fn default_username_attr() -> String { "sAMAccountName".to_string() }
-fn default_email_attr() -> String { "mail".to_string() }
-fn default_group_search_filter() -> String { "(member={dn})".to_string() }
-fn default_group_name_attr() -> String { "cn".to_string() }
+fn default_ldap_port() -> u16 {
+    389
+}
+fn default_user_search_filter() -> String {
+    "(sAMAccountName={username})".to_string()
+}
+fn default_username_attr() -> String {
+    "sAMAccountName".to_string()
+}
+fn default_email_attr() -> String {
+    "mail".to_string()
+}
+fn default_group_search_filter() -> String {
+    "(member={dn})".to_string()
+}
+fn default_group_name_attr() -> String {
+    "cn".to_string()
+}
 
 // ---------------------------------------------------------------------------
 // Row mapping helpers
@@ -163,110 +185,127 @@ impl Database {
         req: &CreateProvider,
     ) -> Result<AuthProvider> {
         let client = self.pool.get().await?;
-        client.execute(
-            "INSERT INTO auth_providers (id, name, provider_type, config, priority,
+        client
+            .execute(
+                "INSERT INTO auth_providers (id, name, provider_type, config, priority,
              jit_provisioning, default_role, sync_interval_secs)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
-            &[
-                &id,
-                &req.name,
-                &req.provider_type,
-                &req.config,
-                &req.priority,
-                &req.jit_provisioning,
-                &req.default_role,
-                &req.sync_interval_secs,
-            ],
-        )
-        .await
-        .with_context(|| format!("Failed to insert auth provider '{}'", req.name))?;
+                &[
+                    &id,
+                    &req.name,
+                    &req.provider_type,
+                    &req.config,
+                    &req.priority,
+                    &req.jit_provisioning,
+                    &req.default_role,
+                    &req.sync_interval_secs,
+                ],
+            )
+            .await
+            .with_context(|| format!("Failed to insert auth provider '{}'", req.name))?;
         self.get_auth_provider(id).await
     }
 
     /// Get an auth provider by ID.
     pub async fn get_auth_provider(&self, id: &str) -> Result<AuthProvider> {
         let client = self.pool.get().await?;
-        let row = client.query_one(
-            "SELECT id, name, provider_type, config, enabled, priority,
+        let row = client
+            .query_one(
+                "SELECT id, name, provider_type, config, enabled, priority,
                     jit_provisioning, default_role, sync_interval_secs,
                     last_sync_at, created_at, updated_at
              FROM auth_providers WHERE id = $1",
-            &[&id],
-        )
-        .await
-        .context("Auth provider not found")?;
+                &[&id],
+            )
+            .await
+            .context("Auth provider not found")?;
         Ok(map_auth_provider(&row))
     }
 
     /// Get an auth provider by name.
     pub async fn get_auth_provider_by_name(&self, name: &str) -> Result<Option<AuthProvider>> {
         let client = self.pool.get().await?;
-        let row = client.query_opt(
-            "SELECT id, name, provider_type, config, enabled, priority,
+        let row = client
+            .query_opt(
+                "SELECT id, name, provider_type, config, enabled, priority,
                     jit_provisioning, default_role, sync_interval_secs,
                     last_sync_at, created_at, updated_at
              FROM auth_providers WHERE name = $1",
-            &[&name],
-        )
-        .await?;
+                &[&name],
+            )
+            .await?;
         Ok(row.as_ref().map(map_auth_provider))
     }
 
     /// List all auth providers, ordered by priority (lowest first).
     pub async fn list_auth_providers(&self) -> Result<Vec<AuthProvider>> {
         let client = self.pool.get().await?;
-        let rows = client.query(
-            "SELECT id, name, provider_type, config, enabled, priority,
+        let rows = client
+            .query(
+                "SELECT id, name, provider_type, config, enabled, priority,
                     jit_provisioning, default_role, sync_interval_secs,
                     last_sync_at, created_at, updated_at
              FROM auth_providers ORDER BY priority ASC, name ASC",
-            &[],
-        )
-        .await?;
+                &[],
+            )
+            .await?;
         Ok(rows.iter().map(map_auth_provider).collect())
     }
 
     /// List enabled auth providers, ordered by priority (for login chain).
     pub async fn list_enabled_providers(&self) -> Result<Vec<AuthProvider>> {
         let client = self.pool.get().await?;
-        let rows = client.query(
-            "SELECT id, name, provider_type, config, enabled, priority,
+        let rows = client
+            .query(
+                "SELECT id, name, provider_type, config, enabled, priority,
                     jit_provisioning, default_role, sync_interval_secs,
                     last_sync_at, created_at, updated_at
              FROM auth_providers WHERE enabled = true ORDER BY priority ASC",
-            &[],
-        )
-        .await?;
+                &[],
+            )
+            .await?;
         Ok(rows.iter().map(map_auth_provider).collect())
     }
 
     /// Update an auth provider.
-    pub async fn update_auth_provider(&self, id: &str, req: &UpdateProvider) -> Result<AuthProvider> {
+    pub async fn update_auth_provider(
+        &self,
+        id: &str,
+        req: &UpdateProvider,
+    ) -> Result<AuthProvider> {
         let client = self.pool.get().await?;
         let now = chrono::Utc::now().to_rfc3339();
         if let Some(ref name) = req.name {
-            client.execute(
-                "UPDATE auth_providers SET name = $1, updated_at = $2 WHERE id = $3",
-                &[&name, &now, &id],
-            ).await?;
+            client
+                .execute(
+                    "UPDATE auth_providers SET name = $1, updated_at = $2 WHERE id = $3",
+                    &[&name, &now, &id],
+                )
+                .await?;
         }
         if let Some(ref config) = req.config {
-            client.execute(
-                "UPDATE auth_providers SET config = $1, updated_at = $2 WHERE id = $3",
-                &[&config, &now, &id],
-            ).await?;
+            client
+                .execute(
+                    "UPDATE auth_providers SET config = $1, updated_at = $2 WHERE id = $3",
+                    &[&config, &now, &id],
+                )
+                .await?;
         }
         if let Some(enabled) = req.enabled {
-            client.execute(
-                "UPDATE auth_providers SET enabled = $1, updated_at = $2 WHERE id = $3",
-                &[&enabled, &now, &id],
-            ).await?;
+            client
+                .execute(
+                    "UPDATE auth_providers SET enabled = $1, updated_at = $2 WHERE id = $3",
+                    &[&enabled, &now, &id],
+                )
+                .await?;
         }
         if let Some(priority) = req.priority {
-            client.execute(
-                "UPDATE auth_providers SET priority = $1, updated_at = $2 WHERE id = $3",
-                &[&priority, &now, &id],
-            ).await?;
+            client
+                .execute(
+                    "UPDATE auth_providers SET priority = $1, updated_at = $2 WHERE id = $3",
+                    &[&priority, &now, &id],
+                )
+                .await?;
         }
         if let Some(jit) = req.jit_provisioning {
             client.execute(
@@ -275,10 +314,12 @@ impl Database {
             ).await?;
         }
         if let Some(ref role) = req.default_role {
-            client.execute(
-                "UPDATE auth_providers SET default_role = $1, updated_at = $2 WHERE id = $3",
-                &[&role, &now, &id],
-            ).await?;
+            client
+                .execute(
+                    "UPDATE auth_providers SET default_role = $1, updated_at = $2 WHERE id = $3",
+                    &[&role, &now, &id],
+                )
+                .await?;
         }
         if let Some(sync_secs) = req.sync_interval_secs {
             client.execute(
@@ -292,7 +333,9 @@ impl Database {
     /// Delete an auth provider (cascades to group_mappings).
     pub async fn delete_auth_provider(&self, id: &str) -> Result<bool> {
         let client = self.pool.get().await?;
-        let rows = client.execute("DELETE FROM auth_providers WHERE id = $1", &[&id]).await?;
+        let rows = client
+            .execute("DELETE FROM auth_providers WHERE id = $1", &[&id])
+            .await?;
         Ok(rows > 0)
     }
 
@@ -300,17 +343,20 @@ impl Database {
     pub async fn touch_provider_sync(&self, id: &str) -> Result<()> {
         let client = self.pool.get().await?;
         let now = chrono::Utc::now().to_rfc3339();
-        client.execute(
-            "UPDATE auth_providers SET last_sync_at = $1, updated_at = $1 WHERE id = $2",
-            &[&now, &id],
-        ).await?;
+        client
+            .execute(
+                "UPDATE auth_providers SET last_sync_at = $1, updated_at = $1 WHERE id = $2",
+                &[&now, &id],
+            )
+            .await?;
         Ok(())
     }
 
     /// Count auth providers.
     pub async fn count_auth_providers(&self) -> Result<i64> {
         let client = self.pool.get().await?;
-        let row = client.query_one("SELECT COUNT(*) FROM auth_providers", &[])
+        let row = client
+            .query_one("SELECT COUNT(*) FROM auth_providers", &[])
             .await
             .context("Failed to count auth providers")?;
         Ok(row.get(0))
@@ -348,57 +394,62 @@ impl Database {
         req: &CreateGroupMapping,
     ) -> Result<GroupMapping> {
         let client = self.pool.get().await?;
-        client.execute(
-            "INSERT INTO group_mappings (id, provider_id, external_group, role, project_id)
+        client
+            .execute(
+                "INSERT INTO group_mappings (id, provider_id, external_group, role, project_id)
              VALUES ($1, $2, $3, $4, $5)",
-            &[
-                &id,
-                &provider_id,
-                &req.external_group,
-                &req.role,
-                &req.project_id as &(dyn tokio_postgres::types::ToSql + Sync),
-            ],
-        )
-        .await
-        .with_context(|| {
-            format!(
-                "Failed to insert group mapping '{}' for provider '{}'",
-                req.external_group, provider_id
+                &[
+                    &id,
+                    &provider_id,
+                    &req.external_group,
+                    &req.role,
+                    &req.project_id as &(dyn tokio_postgres::types::ToSql + Sync),
+                ],
             )
-        })?;
+            .await
+            .with_context(|| {
+                format!(
+                    "Failed to insert group mapping '{}' for provider '{}'",
+                    req.external_group, provider_id
+                )
+            })?;
         self.get_group_mapping(id).await
     }
 
     /// Get a group mapping by ID.
     pub async fn get_group_mapping(&self, id: &str) -> Result<GroupMapping> {
         let client = self.pool.get().await?;
-        let row = client.query_one(
-            "SELECT id, provider_id, external_group, role, project_id, created_at
+        let row = client
+            .query_one(
+                "SELECT id, provider_id, external_group, role, project_id, created_at
              FROM group_mappings WHERE id = $1",
-            &[&id],
-        )
-        .await
-        .context("Group mapping not found")?;
+                &[&id],
+            )
+            .await
+            .context("Group mapping not found")?;
         Ok(map_group_mapping(&row))
     }
 
     /// List all group mappings for a provider.
     pub async fn list_group_mappings(&self, provider_id: &str) -> Result<Vec<GroupMapping>> {
         let client = self.pool.get().await?;
-        let rows = client.query(
-            "SELECT id, provider_id, external_group, role, project_id, created_at
+        let rows = client
+            .query(
+                "SELECT id, provider_id, external_group, role, project_id, created_at
              FROM group_mappings WHERE provider_id = $1
              ORDER BY external_group",
-            &[&provider_id],
-        )
-        .await?;
+                &[&provider_id],
+            )
+            .await?;
         Ok(rows.iter().map(map_group_mapping).collect())
     }
 
     /// Delete a group mapping.
     pub async fn delete_group_mapping(&self, id: &str) -> Result<bool> {
         let client = self.pool.get().await?;
-        let rows = client.execute("DELETE FROM group_mappings WHERE id = $1", &[&id]).await?;
+        let rows = client
+            .execute("DELETE FROM group_mappings WHERE id = $1", &[&id])
+            .await?;
         Ok(rows > 0)
     }
 
@@ -440,12 +491,13 @@ impl Database {
         external_id: &str,
     ) -> Result<Option<crate::db::users::User>> {
         let client = self.pool.get().await?;
-        let row = client.query_opt(
-            "SELECT id, username, email, role, enabled, last_login, created_at, updated_at
+        let row = client
+            .query_opt(
+                "SELECT id, username, email, role, enabled, last_login, created_at, updated_at
              FROM users WHERE auth_provider_id = $1 AND external_id = $2",
-            &[&provider_id, &external_id],
-        )
-        .await?;
+                &[&provider_id, &external_id],
+            )
+            .await?;
         Ok(row.map(|r| crate::db::users::User {
             id: r.get(0),
             username: r.get(1),
@@ -487,22 +539,21 @@ impl Database {
         )
         .await
         .with_context(|| format!("Failed to JIT-provision user '{}'", username))?;
-        self.get_user_by_external_id(provider_id, external_id).await?
+        self.get_user_by_external_id(provider_id, external_id)
+            .await?
             .context("Failed to retrieve JIT-provisioned user")
     }
 
     /// Update the role and external link for a JIT-provisioned user.
-    pub async fn update_external_user_role(
-        &self,
-        user_id: &str,
-        role: &str,
-    ) -> Result<()> {
+    pub async fn update_external_user_role(&self, user_id: &str, role: &str) -> Result<()> {
         let client = self.pool.get().await?;
         let now = chrono::Utc::now().to_rfc3339();
-        client.execute(
-            "UPDATE users SET role = $1, updated_at = $2 WHERE id = $3",
-            &[&role, &now, &user_id],
-        ).await?;
+        client
+            .execute(
+                "UPDATE users SET role = $1, updated_at = $2 WHERE id = $3",
+                &[&role, &now, &user_id],
+            )
+            .await?;
         Ok(())
     }
 }
@@ -558,65 +609,91 @@ mod tests {
         let db = test_db().await;
         // The bootstrap_local_provider runs during migrate, so "local" exists at priority 0
         // But it's not auto-created in tests. Let's create providers with explicit priorities.
-        db.insert_auth_provider("p1", &CreateProvider {
-            name: "local".to_string(),
-            provider_type: "local".to_string(),
-            config: "{}".to_string(),
-            priority: 0,
-            jit_provisioning: false,
-            default_role: "viewer".to_string(),
-            sync_interval_secs: 0,
-        }).await.unwrap();
+        db.insert_auth_provider(
+            "p1",
+            &CreateProvider {
+                name: "local".to_string(),
+                provider_type: "local".to_string(),
+                config: "{}".to_string(),
+                priority: 0,
+                jit_provisioning: false,
+                default_role: "viewer".to_string(),
+                sync_interval_secs: 0,
+            },
+        )
+        .await
+        .unwrap();
 
-        db.insert_auth_provider("p2", &CreateProvider {
-            name: "corp-ldap".to_string(),
-            provider_type: "ldap".to_string(),
-            config: "{}".to_string(),
-            priority: 10,
-            jit_provisioning: true,
-            default_role: "viewer".to_string(),
-            sync_interval_secs: 3600,
-        }).await.unwrap();
+        db.insert_auth_provider(
+            "p2",
+            &CreateProvider {
+                name: "corp-ldap".to_string(),
+                provider_type: "ldap".to_string(),
+                config: "{}".to_string(),
+                priority: 10,
+                jit_provisioning: true,
+                default_role: "viewer".to_string(),
+                sync_interval_secs: 3600,
+            },
+        )
+        .await
+        .unwrap();
 
-        db.insert_auth_provider("p3", &CreateProvider {
-            name: "okta-oidc".to_string(),
-            provider_type: "oidc".to_string(),
-            config: "{}".to_string(),
-            priority: 20,
-            jit_provisioning: true,
-            default_role: "operator".to_string(),
-            sync_interval_secs: 3600,
-        }).await.unwrap();
+        db.insert_auth_provider(
+            "p3",
+            &CreateProvider {
+                name: "okta-oidc".to_string(),
+                provider_type: "oidc".to_string(),
+                config: "{}".to_string(),
+                priority: 20,
+                jit_provisioning: true,
+                default_role: "operator".to_string(),
+                sync_interval_secs: 3600,
+            },
+        )
+        .await
+        .unwrap();
 
         let providers = db.list_auth_providers().await.unwrap();
         assert_eq!(providers.len(), 3);
-        assert_eq!(providers[0].name, "local");     // priority 0
-        assert_eq!(providers[1].name, "corp-ldap");  // priority 10
-        assert_eq!(providers[2].name, "okta-oidc");  // priority 20
+        assert_eq!(providers[0].name, "local"); // priority 0
+        assert_eq!(providers[1].name, "corp-ldap"); // priority 10
+        assert_eq!(providers[2].name, "okta-oidc"); // priority 20
     }
 
     #[tokio::test]
     async fn test_update_provider() {
         let db = test_db().await;
-        db.insert_auth_provider("p1", &CreateProvider {
-            name: "ldap".to_string(),
-            provider_type: "ldap".to_string(),
-            config: "{}".to_string(),
-            priority: 10,
-            jit_provisioning: true,
-            default_role: "viewer".to_string(),
-            sync_interval_secs: 3600,
-        }).await.unwrap();
+        db.insert_auth_provider(
+            "p1",
+            &CreateProvider {
+                name: "ldap".to_string(),
+                provider_type: "ldap".to_string(),
+                config: "{}".to_string(),
+                priority: 10,
+                jit_provisioning: true,
+                default_role: "viewer".to_string(),
+                sync_interval_secs: 3600,
+            },
+        )
+        .await
+        .unwrap();
 
-        let updated = db.update_auth_provider("p1", &UpdateProvider {
-            name: None,
-            config: Some(r#"{"host":"ldap2.corp.com"}"#.to_string()),
-            enabled: Some(false),
-            priority: Some(5),
-            jit_provisioning: None,
-            default_role: Some("operator".to_string()),
-            sync_interval_secs: None,
-        }).await.unwrap();
+        let updated = db
+            .update_auth_provider(
+                "p1",
+                &UpdateProvider {
+                    name: None,
+                    config: Some(r#"{"host":"ldap2.corp.com"}"#.to_string()),
+                    enabled: Some(false),
+                    priority: Some(5),
+                    jit_provisioning: None,
+                    default_role: Some("operator".to_string()),
+                    sync_interval_secs: None,
+                },
+            )
+            .await
+            .unwrap();
 
         assert!(!updated.enabled);
         assert_eq!(updated.priority, 5);
@@ -627,21 +704,32 @@ mod tests {
     #[tokio::test]
     async fn test_delete_provider_cascades_mappings() {
         let db = test_db().await;
-        db.insert_auth_provider("p1", &CreateProvider {
-            name: "ldap".to_string(),
-            provider_type: "ldap".to_string(),
-            config: "{}".to_string(),
-            priority: 10,
-            jit_provisioning: true,
-            default_role: "viewer".to_string(),
-            sync_interval_secs: 3600,
-        }).await.unwrap();
+        db.insert_auth_provider(
+            "p1",
+            &CreateProvider {
+                name: "ldap".to_string(),
+                provider_type: "ldap".to_string(),
+                config: "{}".to_string(),
+                priority: 10,
+                jit_provisioning: true,
+                default_role: "viewer".to_string(),
+                sync_interval_secs: 3600,
+            },
+        )
+        .await
+        .unwrap();
 
-        db.insert_group_mapping("m1", "p1", &CreateGroupMapping {
-            external_group: "CN=Admins,DC=corp,DC=com".to_string(),
-            role: "admin".to_string(),
-            project_id: None,
-        }).await.unwrap();
+        db.insert_group_mapping(
+            "m1",
+            "p1",
+            &CreateGroupMapping {
+                external_group: "CN=Admins,DC=corp,DC=com".to_string(),
+                role: "admin".to_string(),
+                project_id: None,
+            },
+        )
+        .await
+        .unwrap();
 
         // Delete provider should cascade to mappings
         assert!(db.delete_auth_provider("p1").await.unwrap());
@@ -653,27 +741,44 @@ mod tests {
     #[tokio::test]
     async fn test_group_mapping_crud() {
         let db = test_db().await;
-        db.insert_auth_provider("p1", &CreateProvider {
-            name: "ldap".to_string(),
-            provider_type: "ldap".to_string(),
-            config: "{}".to_string(),
-            priority: 10,
-            jit_provisioning: true,
-            default_role: "viewer".to_string(),
-            sync_interval_secs: 3600,
-        }).await.unwrap();
+        db.insert_auth_provider(
+            "p1",
+            &CreateProvider {
+                name: "ldap".to_string(),
+                provider_type: "ldap".to_string(),
+                config: "{}".to_string(),
+                priority: 10,
+                jit_provisioning: true,
+                default_role: "viewer".to_string(),
+                sync_interval_secs: 3600,
+            },
+        )
+        .await
+        .unwrap();
 
-        db.insert_group_mapping("m1", "p1", &CreateGroupMapping {
-            external_group: "CN=Admins,DC=corp,DC=com".to_string(),
-            role: "admin".to_string(),
-            project_id: None,
-        }).await.unwrap();
+        db.insert_group_mapping(
+            "m1",
+            "p1",
+            &CreateGroupMapping {
+                external_group: "CN=Admins,DC=corp,DC=com".to_string(),
+                role: "admin".to_string(),
+                project_id: None,
+            },
+        )
+        .await
+        .unwrap();
 
-        db.insert_group_mapping("m2", "p1", &CreateGroupMapping {
-            external_group: "CN=Operators,DC=corp,DC=com".to_string(),
-            role: "operator".to_string(),
-            project_id: None,
-        }).await.unwrap();
+        db.insert_group_mapping(
+            "m2",
+            "p1",
+            &CreateGroupMapping {
+                external_group: "CN=Operators,DC=corp,DC=com".to_string(),
+                role: "operator".to_string(),
+                project_id: None,
+            },
+        )
+        .await
+        .unwrap();
 
         let mappings = db.list_group_mappings("p1").await.unwrap();
         assert_eq!(mappings.len(), 2);
@@ -688,83 +793,114 @@ mod tests {
     #[tokio::test]
     async fn test_resolve_role_highest_wins() {
         let db = test_db().await;
-        db.insert_auth_provider("p1", &CreateProvider {
-            name: "ldap".to_string(),
-            provider_type: "ldap".to_string(),
-            config: "{}".to_string(),
-            priority: 10,
-            jit_provisioning: true,
-            default_role: "viewer".to_string(),
-            sync_interval_secs: 3600,
-        }).await.unwrap();
+        db.insert_auth_provider(
+            "p1",
+            &CreateProvider {
+                name: "ldap".to_string(),
+                provider_type: "ldap".to_string(),
+                config: "{}".to_string(),
+                priority: 10,
+                jit_provisioning: true,
+                default_role: "viewer".to_string(),
+                sync_interval_secs: 3600,
+            },
+        )
+        .await
+        .unwrap();
 
         // Map: Operators → operator, Admins → admin
-        db.insert_group_mapping("m1", "p1", &CreateGroupMapping {
-            external_group: "Operators".to_string(),
-            role: "operator".to_string(),
-            project_id: None,
-        }).await.unwrap();
+        db.insert_group_mapping(
+            "m1",
+            "p1",
+            &CreateGroupMapping {
+                external_group: "Operators".to_string(),
+                role: "operator".to_string(),
+                project_id: None,
+            },
+        )
+        .await
+        .unwrap();
 
-        db.insert_group_mapping("m2", "p1", &CreateGroupMapping {
-            external_group: "Admins".to_string(),
-            role: "admin".to_string(),
-            project_id: None,
-        }).await.unwrap();
+        db.insert_group_mapping(
+            "m2",
+            "p1",
+            &CreateGroupMapping {
+                external_group: "Admins".to_string(),
+                role: "admin".to_string(),
+                project_id: None,
+            },
+        )
+        .await
+        .unwrap();
 
         // User is member of both groups → should get admin (highest)
-        let role = db.resolve_role_from_groups(
-            "p1",
-            &["Operators".to_string(), "Admins".to_string()],
-        ).await.unwrap();
+        let role = db
+            .resolve_role_from_groups("p1", &["Operators".to_string(), "Admins".to_string()])
+            .await
+            .unwrap();
         assert_eq!(role, "admin");
 
         // User in Operators only → operator
-        let role = db.resolve_role_from_groups(
-            "p1",
-            &["Operators".to_string()],
-        ).await.unwrap();
+        let role = db
+            .resolve_role_from_groups("p1", &["Operators".to_string()])
+            .await
+            .unwrap();
         assert_eq!(role, "operator");
 
         // User in no matching groups → falls back to default (viewer)
-        let role = db.resolve_role_from_groups(
-            "p1",
-            &["SomeOtherGroup".to_string()],
-        ).await.unwrap();
+        let role = db
+            .resolve_role_from_groups("p1", &["SomeOtherGroup".to_string()])
+            .await
+            .unwrap();
         assert_eq!(role, "viewer");
     }
 
     #[tokio::test]
     async fn test_jit_provision_user() {
         let db = test_db().await;
-        db.insert_auth_provider("p1", &CreateProvider {
-            name: "ldap".to_string(),
-            provider_type: "ldap".to_string(),
-            config: "{}".to_string(),
-            priority: 10,
-            jit_provisioning: true,
-            default_role: "viewer".to_string(),
-            sync_interval_secs: 3600,
-        }).await.unwrap();
+        db.insert_auth_provider(
+            "p1",
+            &CreateProvider {
+                name: "ldap".to_string(),
+                provider_type: "ldap".to_string(),
+                config: "{}".to_string(),
+                priority: 10,
+                jit_provisioning: true,
+                default_role: "viewer".to_string(),
+                sync_interval_secs: 3600,
+            },
+        )
+        .await
+        .unwrap();
 
         // Before provisioning: no user
-        let user = db.get_user_by_external_id("p1", "john.doe@corp.com").await.unwrap();
+        let user = db
+            .get_user_by_external_id("p1", "john.doe@corp.com")
+            .await
+            .unwrap();
         assert!(user.is_none());
 
         // JIT provision
-        let user = db.jit_provision_user(
-            "u-ext-1",
-            "john.doe",
-            Some("john.doe@corp.com"),
-            "operator",
-            "p1",
-            "john.doe@corp.com",
-        ).await.unwrap();
+        let user = db
+            .jit_provision_user(
+                "u-ext-1",
+                "john.doe",
+                Some("john.doe@corp.com"),
+                "operator",
+                "p1",
+                "john.doe@corp.com",
+            )
+            .await
+            .unwrap();
         assert_eq!(user.username, "john.doe");
         assert_eq!(user.role, "operator");
         assert_eq!(user.email, Some("john.doe@corp.com".to_string()));
 
         // Lookup by external ID
-        let found = db.get_user_by_external_id("p1", "john.doe@corp.com").await.unwrap();
+        let found = db
+            .get_user_by_external_id("p1", "john.doe@corp.com")
+            .await
+            .unwrap();
         assert!(found.is_some());
         assert_eq!(found.unwrap().id, "u-ext-1");
     }
@@ -772,36 +908,51 @@ mod tests {
     #[tokio::test]
     async fn test_enabled_providers_filter() {
         let db = test_db().await;
-        db.insert_auth_provider("p1", &CreateProvider {
-            name: "local".to_string(),
-            provider_type: "local".to_string(),
-            config: "{}".to_string(),
-            priority: 0,
-            jit_provisioning: false,
-            default_role: "viewer".to_string(),
-            sync_interval_secs: 0,
-        }).await.unwrap();
+        db.insert_auth_provider(
+            "p1",
+            &CreateProvider {
+                name: "local".to_string(),
+                provider_type: "local".to_string(),
+                config: "{}".to_string(),
+                priority: 0,
+                jit_provisioning: false,
+                default_role: "viewer".to_string(),
+                sync_interval_secs: 0,
+            },
+        )
+        .await
+        .unwrap();
 
-        db.insert_auth_provider("p2", &CreateProvider {
-            name: "ldap".to_string(),
-            provider_type: "ldap".to_string(),
-            config: "{}".to_string(),
-            priority: 10,
-            jit_provisioning: true,
-            default_role: "viewer".to_string(),
-            sync_interval_secs: 3600,
-        }).await.unwrap();
+        db.insert_auth_provider(
+            "p2",
+            &CreateProvider {
+                name: "ldap".to_string(),
+                provider_type: "ldap".to_string(),
+                config: "{}".to_string(),
+                priority: 10,
+                jit_provisioning: true,
+                default_role: "viewer".to_string(),
+                sync_interval_secs: 3600,
+            },
+        )
+        .await
+        .unwrap();
 
         // Disable p2
-        db.update_auth_provider("p2", &UpdateProvider {
-            name: None,
-            config: None,
-            enabled: Some(false),
-            priority: None,
-            jit_provisioning: None,
-            default_role: None,
-            sync_interval_secs: None,
-        }).await.unwrap();
+        db.update_auth_provider(
+            "p2",
+            &UpdateProvider {
+                name: None,
+                config: None,
+                enabled: Some(false),
+                priority: None,
+                jit_provisioning: None,
+                default_role: None,
+                sync_interval_secs: None,
+            },
+        )
+        .await
+        .unwrap();
 
         let enabled = db.list_enabled_providers().await.unwrap();
         assert_eq!(enabled.len(), 1);
@@ -828,15 +979,20 @@ mod tests {
     #[tokio::test]
     async fn test_get_provider_by_name() {
         let db = test_db().await;
-        db.insert_auth_provider("p1", &CreateProvider {
-            name: "corp-ldap".to_string(),
-            provider_type: "ldap".to_string(),
-            config: "{}".to_string(),
-            priority: 10,
-            jit_provisioning: true,
-            default_role: "viewer".to_string(),
-            sync_interval_secs: 3600,
-        }).await.unwrap();
+        db.insert_auth_provider(
+            "p1",
+            &CreateProvider {
+                name: "corp-ldap".to_string(),
+                provider_type: "ldap".to_string(),
+                config: "{}".to_string(),
+                priority: 10,
+                jit_provisioning: true,
+                default_role: "viewer".to_string(),
+                sync_interval_secs: 3600,
+            },
+        )
+        .await
+        .unwrap();
 
         let found = db.get_auth_provider_by_name("corp-ldap").await.unwrap();
         assert!(found.is_some());

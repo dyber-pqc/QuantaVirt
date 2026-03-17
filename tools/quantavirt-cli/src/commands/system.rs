@@ -143,7 +143,10 @@ async fn handle_info(ctx: &CliContext, client: &ApiClient, reachable: bool) -> R
             println!("  Architecture:    {}", info.architecture);
             println!("  OS:              {}", info.os);
             println!("  Kernel:          {}", info.kernel);
-            println!("  Uptime:          {}", format_duration(info.uptime_seconds));
+            println!(
+                "  Uptime:          {}",
+                format_duration(info.uptime_seconds)
+            );
             println!();
             println!("  {}", "CPU".bold());
             println!("    Model:         {}", info.cpu_model);

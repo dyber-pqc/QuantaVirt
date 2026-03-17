@@ -27,11 +27,7 @@ pub fn start_compliance_scanner(
     })
 }
 
-async fn compliance_loop(
-    db: Database,
-    interval_secs: u64,
-    mut shutdown: watch::Receiver<bool>,
-) {
+async fn compliance_loop(db: Database, interval_secs: u64, mut shutdown: watch::Receiver<bool>) {
     let interval = std::time::Duration::from_secs(interval_secs);
 
     // Initial delay — let the system settle before first scan
@@ -78,7 +74,10 @@ pub async fn run_compliance_scan(
         let duration_ms = start.elapsed().as_millis() as i64;
         db.complete_compliance_scan(&scan_id, 0, 0, 0, 0, duration_ms)
             .await?;
-        tracing::debug!("Compliance scan {}: no active compliance policies, skipped", &scan_id[..8]);
+        tracing::debug!(
+            "Compliance scan {}: no active compliance policies, skipped",
+            &scan_id[..8]
+        );
         return db.get_compliance_scan(&scan_id).await;
     }
 

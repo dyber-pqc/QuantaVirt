@@ -77,20 +77,23 @@ pub async fn audit_middleware(
     let status_code = response.status().as_u16() as i64;
 
     // Record audit entry (fire-and-forget, don't block response)
-    let _ = state.db.insert_audit(&AuditInsert {
-        user_id: claims.as_ref().map(|c| c.sub.as_str()),
-        username: claims.as_ref().map(|c| c.username.as_str()),
-        action: &action,
-        resource_type: &resource_type,
-        resource_id: resource_id.as_deref(),
-        source_ip: source_ip.as_deref(),
-        user_agent: user_agent.as_deref(),
-        request_method: Some(method.as_str()),
-        request_path: Some(&path),
-        status_code: Some(status_code),
-        old_value: None, // Would require cloning response body — skipped for performance
-        new_value: None,
-    }).await;
+    let _ = state
+        .db
+        .insert_audit(&AuditInsert {
+            user_id: claims.as_ref().map(|c| c.sub.as_str()),
+            username: claims.as_ref().map(|c| c.username.as_str()),
+            action: &action,
+            resource_type: &resource_type,
+            resource_id: resource_id.as_deref(),
+            source_ip: source_ip.as_deref(),
+            user_agent: user_agent.as_deref(),
+            request_method: Some(method.as_str()),
+            request_path: Some(&path),
+            status_code: Some(status_code),
+            old_value: None, // Would require cloning response body — skipped for performance
+            new_value: None,
+        })
+        .await;
 
     response
 }
@@ -115,14 +118,52 @@ fn parse_resource_from_path(path: &str) -> (String, Option<String>) {
     // If there's a second segment and it looks like an ID (UUID-ish), capture it.
     // Known action/sub-resource names are NOT IDs.
     const KNOWN_ACTIONS: &[&str] = &[
-        "heartbeat", "start", "stop", "shutdown", "freeze", "thaw",
-        "attach", "detach", "failover", "failback", "exec", "login",
-        "logout", "refresh", "password", "api-keys", "export", "stats",
-        "test", "revert", "clone", "deploy", "evaluate", "scan",
-        "status", "health", "events", "config", "members", "quotas",
-        "permissions", "recalculate", "deliveries", "versions", "rotate",
-        "sync", "test", "mappings", "groups", "authorize", "callback",
-        "device", "poll", "complete", "violations", "scans",
+        "heartbeat",
+        "start",
+        "stop",
+        "shutdown",
+        "freeze",
+        "thaw",
+        "attach",
+        "detach",
+        "failover",
+        "failback",
+        "exec",
+        "login",
+        "logout",
+        "refresh",
+        "password",
+        "api-keys",
+        "export",
+        "stats",
+        "test",
+        "revert",
+        "clone",
+        "deploy",
+        "evaluate",
+        "scan",
+        "status",
+        "health",
+        "events",
+        "config",
+        "members",
+        "quotas",
+        "permissions",
+        "recalculate",
+        "deliveries",
+        "versions",
+        "rotate",
+        "sync",
+        "test",
+        "mappings",
+        "groups",
+        "authorize",
+        "callback",
+        "device",
+        "poll",
+        "complete",
+        "violations",
+        "scans",
     ];
     let resource_id = segments.get(1).and_then(|s| {
         if KNOWN_ACTIONS.contains(s) {
@@ -267,11 +308,12 @@ async fn query_audit(
 ) -> Result<Json<crate::db::audit::AuditPage>, ApiError> {
     require_role(&claims, "admin")?;
 
-    let page = state
-        .db
-        .query_audit(&q)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+    let page = state.db.query_audit(&q).await.map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("DB error: {}", e),
+        )
+    })?;
     Ok(Json(page))
 }
 
@@ -283,11 +325,12 @@ async fn export_audit(
 ) -> Result<Json<Vec<crate::db::audit::AuditEntry>>, ApiError> {
     require_role(&claims, "admin")?;
 
-    let entries = state
-        .db
-        .export_audit(&q)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+    let entries = state.db.export_audit(&q).await.map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("DB error: {}", e),
+        )
+    })?;
     Ok(Json(entries))
 }
 
@@ -298,11 +341,12 @@ async fn audit_stats(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require_role(&claims, "admin")?;
 
-    let total = state
-        .db
-        .count_audit_entries()
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+    let total = state.db.count_audit_entries().await.map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("DB error: {}", e),
+        )
+    })?;
 
     Ok(Json(serde_json::json!({
         "total_entries": total,
@@ -340,11 +384,26 @@ mod tests {
 
     #[test]
     fn test_method_to_action_special() {
-        assert_eq!(method_to_action(&Method::POST, "/api/v1/auth/login"), "login");
-        assert_eq!(method_to_action(&Method::POST, "/api/v1/vms/x/start"), "start");
-        assert_eq!(method_to_action(&Method::POST, "/api/v1/vms/x/stop"), "stop");
-        assert_eq!(method_to_action(&Method::POST, "/api/v1/guest/vms/x/freeze"), "freeze");
-        assert_eq!(method_to_action(&Method::PUT, "/api/v1/users/x/password"), "change_password");
+        assert_eq!(
+            method_to_action(&Method::POST, "/api/v1/auth/login"),
+            "login"
+        );
+        assert_eq!(
+            method_to_action(&Method::POST, "/api/v1/vms/x/start"),
+            "start"
+        );
+        assert_eq!(
+            method_to_action(&Method::POST, "/api/v1/vms/x/stop"),
+            "stop"
+        );
+        assert_eq!(
+            method_to_action(&Method::POST, "/api/v1/guest/vms/x/freeze"),
+            "freeze"
+        );
+        assert_eq!(
+            method_to_action(&Method::PUT, "/api/v1/users/x/password"),
+            "change_password"
+        );
     }
 
     #[test]

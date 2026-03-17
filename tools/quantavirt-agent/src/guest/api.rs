@@ -60,16 +60,12 @@ pub fn routes() -> Router<Arc<GuestBridge>> {
 }
 
 /// GET /api/v1/guest/status — Summary of all guest agents on this host.
-async fn guest_summary(
-    State(bridge): State<Arc<GuestBridge>>,
-) -> Json<GuestAgentSummary> {
+async fn guest_summary(State(bridge): State<Arc<GuestBridge>>) -> Json<GuestAgentSummary> {
     Json(bridge.registry().summary())
 }
 
 /// GET /api/v1/guest/agents — List all guest agents.
-async fn list_agents(
-    State(bridge): State<Arc<GuestBridge>>,
-) -> Json<Vec<GuestAgentStatus>> {
+async fn list_agents(State(bridge): State<Arc<GuestBridge>>) -> Json<Vec<GuestAgentStatus>> {
     Json(bridge.registry().list_agents())
 }
 
@@ -97,12 +93,11 @@ async fn get_guest_info(
     State(bridge): State<Arc<GuestBridge>>,
     Path(vm_id): Path<String>,
 ) -> Result<Json<GuestInfo>, (StatusCode, Json<ErrorResponse>)> {
-    bridge.ping(&vm_id).await.map(Json).map_err(|e| {
-        (
-            StatusCode::NOT_FOUND,
-            Json(ErrorResponse { error: e }),
-        )
-    })
+    bridge
+        .ping(&vm_id)
+        .await
+        .map(Json)
+        .map_err(|e| (StatusCode::NOT_FOUND, Json(ErrorResponse { error: e })))
 }
 
 /// POST /api/v1/guest/vms/:vm_id/shutdown — Request clean shutdown.

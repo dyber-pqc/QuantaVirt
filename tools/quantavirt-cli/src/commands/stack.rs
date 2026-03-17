@@ -85,12 +85,16 @@ fn http_client() -> reqwest::Client {
 }
 
 fn center_url(ctx: &CliContext) -> String {
-    if ctx.api_url.starts_with("unix://") { "https://localhost:8443".into() } else { ctx.api_url.clone() }
+    if ctx.api_url.starts_with("unix://") {
+        "https://localhost:8443".into()
+    } else {
+        ctx.api_url.clone()
+    }
 }
 
 async fn handle_apply(ctx: &CliContext, file: &str) -> Result<()> {
-    let definition = std::fs::read_to_string(file)
-        .with_context(|| format!("Failed to read file: {}", file))?;
+    let definition =
+        std::fs::read_to_string(file).with_context(|| format!("Failed to read file: {}", file))?;
 
     let base = center_url(ctx);
     let url = format!("{}/api/v1/stacks/apply", base);
@@ -102,7 +106,11 @@ async fn handle_apply(ctx: &CliContext, file: &str) -> Result<()> {
             match ctx.format {
                 OutputFormat::Json => println!("{}", serde_json::to_string_pretty(&result)?),
                 OutputFormat::Table => {
-                    println!("{} Stack '{}' applied.", "OK".green().bold(), result.stack_name);
+                    println!(
+                        "{} Stack '{}' applied.",
+                        "OK".green().bold(),
+                        result.stack_name
+                    );
                     if !result.created.is_empty() {
                         println!("  Created: {}", result.created.join(", ").green());
                     }
@@ -130,8 +138,8 @@ async fn handle_apply(ctx: &CliContext, file: &str) -> Result<()> {
 }
 
 async fn handle_plan(ctx: &CliContext, file: &str) -> Result<()> {
-    let definition = std::fs::read_to_string(file)
-        .with_context(|| format!("Failed to read file: {}", file))?;
+    let definition =
+        std::fs::read_to_string(file).with_context(|| format!("Failed to read file: {}", file))?;
 
     let base = center_url(ctx);
     let url = format!("{}/api/v1/stacks/plan", base);
@@ -176,19 +184,28 @@ async fn handle_list(ctx: &CliContext) -> Result<()> {
 
     let stacks: Vec<Stack> = match http_client().get(&url).send().await {
         Ok(resp) => resp.json().await.context("Failed to parse stacks")?,
-        Err(_) => { print_demo_warning(); vec![] }
+        Err(_) => {
+            print_demo_warning();
+            vec![]
+        }
     };
 
     match ctx.format {
         OutputFormat::Json => println!("{}", serde_json::to_string_pretty(&stacks)?),
         OutputFormat::Table => {
-            if stacks.is_empty() { println!("No stacks deployed."); return Ok(()); }
-            let rows: Vec<StackRow> = stacks.iter().map(|s| StackRow {
-                name: s.name.clone(),
-                state: s.state.clone(),
-                vm_count: s.vm_count.to_string(),
-                created_at: s.created_at.clone(),
-            }).collect();
+            if stacks.is_empty() {
+                println!("No stacks deployed.");
+                return Ok(());
+            }
+            let rows: Vec<StackRow> = stacks
+                .iter()
+                .map(|s| StackRow {
+                    name: s.name.clone(),
+                    state: s.state.clone(),
+                    vm_count: s.vm_count.to_string(),
+                    created_at: s.created_at.clone(),
+                })
+                .collect();
             println!("{}", Table::new(&rows));
         }
     }
@@ -250,7 +267,8 @@ mod tests {
 
     #[test]
     fn apply_result_deserializes() {
-        let json = r#"{"stack_name":"test","created":["web-1"],"updated":[],"unchanged":[],"errors":[]}"#;
+        let json =
+            r#"{"stack_name":"test","created":["web-1"],"updated":[],"unchanged":[],"errors":[]}"#;
         let result: ApplyResult = serde_json::from_str(json).unwrap();
         assert_eq!(result.created.len(), 1);
     }

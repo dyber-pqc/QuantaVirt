@@ -94,9 +94,12 @@ pub async fn handle(cmd: SanCommands, ctx: &CliContext) -> Result<()> {
         SanCommands::Pools => handle_pools(ctx).await,
         SanCommands::PoolCreate { name } => handle_pool_create(ctx, &name).await,
         SanCommands::Volumes => handle_volumes(ctx).await,
-        SanCommands::VolumeCreate { name, pool, size, replicas } => {
-            handle_volume_create(ctx, &name, &pool, &size, replicas).await
-        }
+        SanCommands::VolumeCreate {
+            name,
+            pool,
+            size,
+            replicas,
+        } => handle_volume_create(ctx, &name, &pool, &size, replicas).await,
         SanCommands::VolumeAttach { volume, vm } => handle_attach(ctx, &volume, &vm).await,
         SanCommands::VolumeDetach { volume } => handle_detach(ctx, &volume).await,
     }
@@ -111,7 +114,11 @@ fn http_client() -> reqwest::Client {
 }
 
 fn center_url(ctx: &CliContext) -> String {
-    if ctx.api_url.starts_with("unix://") { "https://localhost:8443".into() } else { ctx.api_url.clone() }
+    if ctx.api_url.starts_with("unix://") {
+        "https://localhost:8443".into()
+    } else {
+        ctx.api_url.clone()
+    }
 }
 
 fn parse_size(s: &str) -> i64 {
@@ -129,7 +136,10 @@ fn parse_size(s: &str) -> i64 {
 
 fn format_bytes(bytes: i64) -> String {
     if bytes >= 1024 * 1024 * 1024 * 1024 {
-        format!("{:.1} TB", bytes as f64 / (1024.0 * 1024.0 * 1024.0 * 1024.0))
+        format!(
+            "{:.1} TB",
+            bytes as f64 / (1024.0 * 1024.0 * 1024.0 * 1024.0)
+        )
     } else if bytes >= 1024 * 1024 * 1024 {
         format!("{:.1} GB", bytes as f64 / (1024.0 * 1024.0 * 1024.0))
     } else if bytes >= 1024 * 1024 {
@@ -148,8 +158,12 @@ async fn handle_status(ctx: &CliContext) -> Result<()> {
         Err(_) => {
             print_demo_warning();
             SanStatus {
-                pools_total: 2, pools_active: 2, volumes_total: 5,
-                volumes_healthy: 5, total_capacity_bytes: 1099511627776, used_bytes: 322122547200,
+                pools_total: 2,
+                pools_active: 2,
+                volumes_total: 5,
+                volumes_healthy: 5,
+                total_capacity_bytes: 1099511627776,
+                used_bytes: 322122547200,
             }
         }
     };
@@ -159,9 +173,19 @@ async fn handle_status(ctx: &CliContext) -> Result<()> {
         OutputFormat::Table => {
             println!("{}", "QuantaSAN Status".bold().underline());
             println!();
-            println!("  Pools:       {}/{} active", status.pools_active, status.pools_total);
-            println!("  Volumes:     {}/{} healthy", status.volumes_healthy, status.volumes_total);
-            println!("  Capacity:    {} / {} used", format_bytes(status.used_bytes), format_bytes(status.total_capacity_bytes));
+            println!(
+                "  Pools:       {}/{} active",
+                status.pools_active, status.pools_total
+            );
+            println!(
+                "  Volumes:     {}/{} healthy",
+                status.volumes_healthy, status.volumes_total
+            );
+            println!(
+                "  Capacity:    {} / {} used",
+                format_bytes(status.used_bytes),
+                format_bytes(status.total_capacity_bytes)
+            );
         }
     }
     Ok(())
@@ -173,24 +197,37 @@ async fn handle_pools(ctx: &CliContext) -> Result<()> {
 
     let pools: Vec<SanPool> = match http_client().get(&url).send().await {
         Ok(resp) => resp.json().await.context("Failed to parse pools")?,
-        Err(_) => { print_demo_warning(); vec![] }
+        Err(_) => {
+            print_demo_warning();
+            vec![]
+        }
     };
 
     match ctx.format {
         OutputFormat::Json => println!("{}", serde_json::to_string_pretty(&pools)?),
         OutputFormat::Table => {
-            if pools.is_empty() { println!("No storage pools."); return Ok(()); }
-            println!("{:<36} {:<20} {:<10} {:<12} {:<12}", "ID", "NAME", "STATE", "TOTAL", "USED");
+            if pools.is_empty() {
+                println!("No storage pools.");
+                return Ok(());
+            }
+            println!(
+                "{:<36} {:<20} {:<10} {:<12} {:<12}",
+                "ID", "NAME", "STATE", "TOTAL", "USED"
+            );
             for pool in &pools {
                 let state_colored = match pool.state.as_str() {
                     "active" => pool.state.green().to_string(),
                     "degraded" => pool.state.yellow().to_string(),
                     _ => pool.state.red().to_string(),
                 };
-                println!("{:<36} {:<20} {:<10} {:<12} {:<12}",
+                println!(
+                    "{:<36} {:<20} {:<10} {:<12} {:<12}",
                     &pool.id[..8.min(pool.id.len())],
-                    pool.name, state_colored,
-                    format_bytes(pool.total_bytes), format_bytes(pool.used_bytes));
+                    pool.name,
+                    state_colored,
+                    format_bytes(pool.total_bytes),
+                    format_bytes(pool.used_bytes)
+                );
             }
         }
     }
@@ -221,27 +258,49 @@ async fn handle_volumes(ctx: &CliContext) -> Result<()> {
 
     let volumes: Vec<SanVolume> = match http_client().get(&url).send().await {
         Ok(resp) => resp.json().await.context("Failed to parse volumes")?,
-        Err(_) => { print_demo_warning(); vec![] }
+        Err(_) => {
+            print_demo_warning();
+            vec![]
+        }
     };
 
     match ctx.format {
         OutputFormat::Json => println!("{}", serde_json::to_string_pretty(&volumes)?),
         OutputFormat::Table => {
-            if volumes.is_empty() { println!("No SAN volumes."); return Ok(()); }
-            println!("{:<36} {:<20} {:<10} {:<10} {:<8} {:<10}", "ID", "NAME", "SIZE", "STATE", "REPL", "VM");
+            if volumes.is_empty() {
+                println!("No SAN volumes.");
+                return Ok(());
+            }
+            println!(
+                "{:<36} {:<20} {:<10} {:<10} {:<8} {:<10}",
+                "ID", "NAME", "SIZE", "STATE", "REPL", "VM"
+            );
             for vol in &volumes {
-                println!("{:<36} {:<20} {:<10} {:<10} {:<8} {:<10}",
+                println!(
+                    "{:<36} {:<20} {:<10} {:<10} {:<8} {:<10}",
                     &vol.id[..8.min(vol.id.len())],
-                    vol.name, format_bytes(vol.size_bytes),
-                    vol.state, vol.replicas,
-                    vol.vm_id.as_deref().map(|s| &s[..8.min(s.len())]).unwrap_or("-"));
+                    vol.name,
+                    format_bytes(vol.size_bytes),
+                    vol.state,
+                    vol.replicas,
+                    vol.vm_id
+                        .as_deref()
+                        .map(|s| &s[..8.min(s.len())])
+                        .unwrap_or("-")
+                );
             }
         }
     }
     Ok(())
 }
 
-async fn handle_volume_create(ctx: &CliContext, name: &str, pool: &str, size: &str, replicas: i64) -> Result<()> {
+async fn handle_volume_create(
+    ctx: &CliContext,
+    name: &str,
+    pool: &str,
+    size: &str,
+    replicas: i64,
+) -> Result<()> {
     let base = center_url(ctx);
     let url = format!("{}/api/v1/san/volumes", base);
     let size_bytes = parse_size(size);
@@ -250,7 +309,12 @@ async fn handle_volume_create(ctx: &CliContext, name: &str, pool: &str, size: &s
     match http_client().post(&url).json(&body).send().await {
         Ok(resp) if resp.status().is_success() => {
             let vol: SanVolume = resp.json().await?;
-            super::print_success(&format!("Volume '{}' created ({}, {} replicas)", vol.name, format_bytes(vol.size_bytes), vol.replicas));
+            super::print_success(&format!(
+                "Volume '{}' created ({}, {} replicas)",
+                vol.name,
+                format_bytes(vol.size_bytes),
+                vol.replicas
+            ));
         }
         _ => {
             print_demo_warning();

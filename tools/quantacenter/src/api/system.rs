@@ -44,9 +44,7 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/events", get(cluster_events))
 }
 
-async fn cluster_status(
-    State(state): State<Arc<AppState>>,
-) -> Json<ClusterStatus> {
+async fn cluster_status(State(state): State<Arc<AppState>>) -> Json<ClusterStatus> {
     let hosts = state.db.list_hosts().await.unwrap_or_default();
     let hosts_online = hosts.iter().filter(|h| h.state == "online").count() as i64;
     let vcpus_total: i64 = hosts.iter().map(|h| h.vcpus_total).sum();
@@ -70,17 +68,13 @@ async fn cluster_status(
     })
 }
 
-async fn cluster_health(
-    State(state): State<Arc<AppState>>,
-) -> impl IntoResponse {
+async fn cluster_health(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     // 1. Test database connectivity
     let db_status = match state.db.client().await {
-        Ok(client) => {
-            match client.simple_query("SELECT 1").await {
-                Ok(_) => "ok".to_string(),
-                Err(e) => format!("query_failed: {}", e),
-            }
-        }
+        Ok(client) => match client.simple_query("SELECT 1").await {
+            Ok(_) => "ok".to_string(),
+            Err(e) => format!("query_failed: {}", e),
+        },
         Err(e) => format!("connection_failed: {}", e),
     };
     let db_ok = db_status == "ok";
@@ -126,6 +120,10 @@ async fn cluster_events(
 ) -> Json<crate::db::pagination::PaginatedResponse<crate::db::events::Event>> {
     match state.db.list_events_paged(&page).await {
         Ok(result) => Json(result),
-        Err(_) => Json(crate::db::pagination::PaginatedResponse::new(vec![], 0, &page)),
+        Err(_) => Json(crate::db::pagination::PaginatedResponse::new(
+            vec![],
+            0,
+            &page,
+        )),
     }
 }

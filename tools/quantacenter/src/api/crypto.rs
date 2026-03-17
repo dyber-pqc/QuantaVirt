@@ -8,11 +8,7 @@
 // PQC crypto status and operations. Proxies to per-host REST APIs.
 
 use super::AppState;
-use axum::{
-    extract::State,
-    routing::get,
-    Json, Router,
-};
+use axum::{extract::State, routing::get, Json, Router};
 use serde::Serialize;
 use std::sync::Arc;
 
@@ -25,13 +21,10 @@ pub struct CryptoSummary {
 }
 
 pub fn routes() -> Router<Arc<AppState>> {
-    Router::new()
-        .route("/status", get(crypto_status))
+    Router::new().route("/status", get(crypto_status))
 }
 
-async fn crypto_status(
-    State(state): State<Arc<AppState>>,
-) -> Json<CryptoSummary> {
+async fn crypto_status(State(state): State<Arc<AppState>>) -> Json<CryptoSummary> {
     let hosts = state.db.list_hosts().await.unwrap_or_default();
     let pqc_capable = hosts.iter().filter(|h| h.pqc_capable).count() as i64;
     Json(CryptoSummary {

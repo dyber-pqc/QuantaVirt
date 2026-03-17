@@ -88,8 +88,7 @@ impl Database {
     ) -> Result<Snapshot> {
         // Collect disk refs from VM's attached disks
         let disk_refs = self.get_vm_disk_ids(vm_id).await?;
-        let disk_refs_json = serde_json::to_string(&disk_refs)
-            .unwrap_or_else(|_| "[]".to_string());
+        let disk_refs_json = serde_json::to_string(&disk_refs).unwrap_or_else(|_| "[]".to_string());
 
         let client = self.pool.get().await?;
         client.execute(
@@ -110,24 +109,28 @@ impl Database {
     /// Get a snapshot by ID.
     pub async fn get_snapshot(&self, id: &str) -> Result<Snapshot> {
         let client = self.pool.get().await?;
-        let row = client.query_one(
-            "SELECT id, vm_id, name, description, state, parent_id, size_bytes, \
+        let row = client
+            .query_one(
+                "SELECT id, vm_id, name, description, state, parent_id, size_bytes, \
              disk_refs, memory, created_by, project_id, created_at \
              FROM snapshots WHERE id = $1",
-            &[&id],
-        ).await?;
+                &[&id],
+            )
+            .await?;
         Ok(map_snapshot(&row))
     }
 
     /// List all snapshots for a VM, ordered by creation time.
     pub async fn list_vm_snapshots(&self, vm_id: &str) -> Result<Vec<Snapshot>> {
         let client = self.pool.get().await?;
-        let rows = client.query(
-            "SELECT id, vm_id, name, description, state, parent_id, size_bytes, \
+        let rows = client
+            .query(
+                "SELECT id, vm_id, name, description, state, parent_id, size_bytes, \
              disk_refs, memory, created_by, project_id, created_at \
              FROM snapshots WHERE vm_id = $1 ORDER BY created_at",
-            &[&vm_id],
-        ).await?;
+                &[&vm_id],
+            )
+            .await?;
         Ok(rows.iter().map(map_snapshot).collect())
     }
 
@@ -140,15 +143,18 @@ impl Database {
         let client = self.pool.get().await?;
         let total: i64 = client
             .query_one("SELECT COUNT(*) FROM snapshots WHERE vm_id = $1", &[&vm_id])
-            .await?.get(0);
+            .await?
+            .get(0);
         let limit = page.limit();
         let offset = page.offset();
-        let rows = client.query(
-            "SELECT id, vm_id, name, description, state, parent_id, size_bytes, \
+        let rows = client
+            .query(
+                "SELECT id, vm_id, name, description, state, parent_id, size_bytes, \
              disk_refs, memory, created_by, project_id, created_at \
              FROM snapshots WHERE vm_id = $1 ORDER BY created_at LIMIT $2 OFFSET $3",
-            &[&vm_id, &limit, &offset],
-        ).await?;
+                &[&vm_id, &limit, &offset],
+            )
+            .await?;
         Ok(super::pagination::PaginatedResponse::new(
             rows.iter().map(map_snapshot).collect(),
             total,
@@ -159,20 +165,24 @@ impl Database {
     /// Update snapshot state.
     pub async fn update_snapshot_state(&self, id: &str, state: &str) -> Result<()> {
         let client = self.pool.get().await?;
-        client.execute(
-            "UPDATE snapshots SET state = $1 WHERE id = $2",
-            &[&state, &id],
-        ).await?;
+        client
+            .execute(
+                "UPDATE snapshots SET state = $1 WHERE id = $2",
+                &[&state, &id],
+            )
+            .await?;
         Ok(())
     }
 
     /// Update snapshot size (set after creation completes).
     pub async fn update_snapshot_size(&self, id: &str, size_bytes: i64) -> Result<()> {
         let client = self.pool.get().await?;
-        client.execute(
-            "UPDATE snapshots SET size_bytes = $1 WHERE id = $2",
-            &[&size_bytes, &id],
-        ).await?;
+        client
+            .execute(
+                "UPDATE snapshots SET size_bytes = $1 WHERE id = $2",
+                &[&size_bytes, &id],
+            )
+            .await?;
         Ok(())
     }
 
@@ -183,53 +193,57 @@ impl Database {
 
         // Get this snapshot's parent before deleting
         let parent_id: Option<String> = client
-            .query_opt(
-                "SELECT parent_id FROM snapshots WHERE id = $1",
-                &[&id],
-            )
+            .query_opt("SELECT parent_id FROM snapshots WHERE id = $1", &[&id])
             .await?
             .and_then(|row| row.get(0));
 
         // Re-parent children to point to this snapshot's parent
-        client.execute(
-            "UPDATE snapshots SET parent_id = $1 WHERE parent_id = $2",
-            &[&parent_id as &(dyn tokio_postgres::types::ToSql + Sync), &id],
-        ).await?;
+        client
+            .execute(
+                "UPDATE snapshots SET parent_id = $1 WHERE parent_id = $2",
+                &[
+                    &parent_id as &(dyn tokio_postgres::types::ToSql + Sync),
+                    &id,
+                ],
+            )
+            .await?;
 
-        let rows = client.execute("DELETE FROM snapshots WHERE id = $1", &[&id]).await?;
+        let rows = client
+            .execute("DELETE FROM snapshots WHERE id = $1", &[&id])
+            .await?;
         Ok(rows > 0)
     }
 
     /// Delete all snapshots for a VM. Returns count deleted.
     pub async fn delete_vm_snapshots(&self, vm_id: &str) -> Result<u64> {
         let client = self.pool.get().await?;
-        let rows = client.execute(
-            "DELETE FROM snapshots WHERE vm_id = $1",
-            &[&vm_id],
-        ).await?;
+        let rows = client
+            .execute("DELETE FROM snapshots WHERE vm_id = $1", &[&vm_id])
+            .await?;
         Ok(rows)
     }
 
     /// Count snapshots for a VM.
     pub async fn count_vm_snapshots(&self, vm_id: &str) -> Result<i64> {
         let client = self.pool.get().await?;
-        let row = client.query_one(
-            "SELECT COUNT(*) FROM snapshots WHERE vm_id = $1",
-            &[&vm_id],
-        ).await?;
+        let row = client
+            .query_one("SELECT COUNT(*) FROM snapshots WHERE vm_id = $1", &[&vm_id])
+            .await?;
         Ok(row.get(0))
     }
 
     /// Get the latest (most recent) snapshot for a VM.
     pub async fn get_latest_snapshot(&self, vm_id: &str) -> Result<Option<Snapshot>> {
         let client = self.pool.get().await?;
-        let row = client.query_opt(
-            "SELECT id, vm_id, name, description, state, parent_id, size_bytes, \
+        let row = client
+            .query_opt(
+                "SELECT id, vm_id, name, description, state, parent_id, size_bytes, \
              disk_refs, memory, created_by, project_id, created_at \
              FROM snapshots WHERE vm_id = $1 AND state = 'ready' \
              ORDER BY created_at DESC LIMIT 1",
-            &[&vm_id],
-        ).await?;
+                &[&vm_id],
+            )
+            .await?;
         Ok(row.as_ref().map(map_snapshot))
     }
 
@@ -261,10 +275,12 @@ impl Database {
     /// Get total snapshot storage for a VM.
     pub async fn get_vm_snapshot_size(&self, vm_id: &str) -> Result<i64> {
         let client = self.pool.get().await?;
-        let row = client.query_one(
-            "SELECT COALESCE(SUM(size_bytes), 0) FROM snapshots WHERE vm_id = $1",
-            &[&vm_id],
-        ).await?;
+        let row = client
+            .query_one(
+                "SELECT COALESCE(SUM(size_bytes), 0) FROM snapshots WHERE vm_id = $1",
+                &[&vm_id],
+            )
+            .await?;
         Ok(row.get(0))
     }
 
@@ -275,10 +291,9 @@ impl Database {
     /// Get disk IDs attached to a VM.
     async fn get_vm_disk_ids(&self, vm_id: &str) -> Result<Vec<String>> {
         let client = self.pool.get().await?;
-        let rows = client.query(
-            "SELECT id FROM disks WHERE vm_id = $1",
-            &[&vm_id],
-        ).await?;
+        let rows = client
+            .query("SELECT id FROM disks WHERE vm_id = $1", &[&vm_id])
+            .await?;
         Ok(rows.iter().map(|row| row.get(0)).collect())
     }
 }
@@ -386,15 +401,33 @@ mod tests {
     async fn test_list_vm_snapshots() {
         let db = test_db().await;
         db.insert_snapshot(
-            "snap-1", "vm-1",
-            &CreateSnapshot { name: "s1".to_string(), description: "".to_string(), memory: false },
-            None, Some("user-1"), None,
-        ).await.unwrap();
+            "snap-1",
+            "vm-1",
+            &CreateSnapshot {
+                name: "s1".to_string(),
+                description: "".to_string(),
+                memory: false,
+            },
+            None,
+            Some("user-1"),
+            None,
+        )
+        .await
+        .unwrap();
         db.insert_snapshot(
-            "snap-2", "vm-1",
-            &CreateSnapshot { name: "s2".to_string(), description: "".to_string(), memory: true },
-            Some("snap-1"), Some("user-1"), None,
-        ).await.unwrap();
+            "snap-2",
+            "vm-1",
+            &CreateSnapshot {
+                name: "s2".to_string(),
+                description: "".to_string(),
+                memory: true,
+            },
+            Some("snap-1"),
+            Some("user-1"),
+            None,
+        )
+        .await
+        .unwrap();
 
         let snaps = db.list_vm_snapshots("vm-1").await.unwrap();
         assert_eq!(snaps.len(), 2);
@@ -407,10 +440,19 @@ mod tests {
     async fn test_update_snapshot_state() {
         let db = test_db().await;
         db.insert_snapshot(
-            "snap-1", "vm-1",
-            &CreateSnapshot { name: "s1".to_string(), description: "".to_string(), memory: false },
-            None, None, None,
-        ).await.unwrap();
+            "snap-1",
+            "vm-1",
+            &CreateSnapshot {
+                name: "s1".to_string(),
+                description: "".to_string(),
+                memory: false,
+            },
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
 
         db.update_snapshot_state("snap-1", "ready").await.unwrap();
         let snap = db.get_snapshot("snap-1").await.unwrap();
@@ -425,12 +467,23 @@ mod tests {
     async fn test_update_snapshot_size() {
         let db = test_db().await;
         db.insert_snapshot(
-            "snap-1", "vm-1",
-            &CreateSnapshot { name: "s1".to_string(), description: "".to_string(), memory: false },
-            None, None, None,
-        ).await.unwrap();
+            "snap-1",
+            "vm-1",
+            &CreateSnapshot {
+                name: "s1".to_string(),
+                description: "".to_string(),
+                memory: false,
+            },
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
 
-        db.update_snapshot_size("snap-1", 1_073_741_824).await.unwrap(); // 1 GB
+        db.update_snapshot_size("snap-1", 1_073_741_824)
+            .await
+            .unwrap(); // 1 GB
         let snap = db.get_snapshot("snap-1").await.unwrap();
         assert_eq!(snap.size_bytes, 1_073_741_824);
     }
@@ -440,20 +493,47 @@ mod tests {
         let db = test_db().await;
         // Create chain: snap-1 -> snap-2 -> snap-3
         db.insert_snapshot(
-            "snap-1", "vm-1",
-            &CreateSnapshot { name: "root".to_string(), description: "".to_string(), memory: false },
-            None, None, None,
-        ).await.unwrap();
+            "snap-1",
+            "vm-1",
+            &CreateSnapshot {
+                name: "root".to_string(),
+                description: "".to_string(),
+                memory: false,
+            },
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
         db.insert_snapshot(
-            "snap-2", "vm-1",
-            &CreateSnapshot { name: "middle".to_string(), description: "".to_string(), memory: false },
-            Some("snap-1"), None, None,
-        ).await.unwrap();
+            "snap-2",
+            "vm-1",
+            &CreateSnapshot {
+                name: "middle".to_string(),
+                description: "".to_string(),
+                memory: false,
+            },
+            Some("snap-1"),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
         db.insert_snapshot(
-            "snap-3", "vm-1",
-            &CreateSnapshot { name: "leaf".to_string(), description: "".to_string(), memory: false },
-            Some("snap-2"), None, None,
-        ).await.unwrap();
+            "snap-3",
+            "vm-1",
+            &CreateSnapshot {
+                name: "leaf".to_string(),
+                description: "".to_string(),
+                memory: false,
+            },
+            Some("snap-2"),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
 
         // Delete middle -> snap-3 should be re-parented to snap-1
         assert!(db.delete_snapshot("snap-2").await.unwrap());
@@ -465,15 +545,33 @@ mod tests {
     async fn test_delete_all_vm_snapshots() {
         let db = test_db().await;
         db.insert_snapshot(
-            "snap-1", "vm-1",
-            &CreateSnapshot { name: "s1".to_string(), description: "".to_string(), memory: false },
-            None, None, None,
-        ).await.unwrap();
+            "snap-1",
+            "vm-1",
+            &CreateSnapshot {
+                name: "s1".to_string(),
+                description: "".to_string(),
+                memory: false,
+            },
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
         db.insert_snapshot(
-            "snap-2", "vm-1",
-            &CreateSnapshot { name: "s2".to_string(), description: "".to_string(), memory: false },
-            None, None, None,
-        ).await.unwrap();
+            "snap-2",
+            "vm-1",
+            &CreateSnapshot {
+                name: "s2".to_string(),
+                description: "".to_string(),
+                memory: false,
+            },
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
 
         let deleted = db.delete_vm_snapshots("vm-1").await.unwrap();
         assert_eq!(deleted, 2);
@@ -486,10 +584,19 @@ mod tests {
         assert_eq!(db.count_vm_snapshots("vm-1").await.unwrap(), 0);
 
         db.insert_snapshot(
-            "snap-1", "vm-1",
-            &CreateSnapshot { name: "s1".to_string(), description: "".to_string(), memory: false },
-            None, None, None,
-        ).await.unwrap();
+            "snap-1",
+            "vm-1",
+            &CreateSnapshot {
+                name: "s1".to_string(),
+                description: "".to_string(),
+                memory: false,
+            },
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
         assert_eq!(db.count_vm_snapshots("vm-1").await.unwrap(), 1);
     }
 
@@ -501,17 +608,35 @@ mod tests {
         assert!(db.get_latest_snapshot("vm-1").await.unwrap().is_none());
 
         db.insert_snapshot(
-            "snap-1", "vm-1",
-            &CreateSnapshot { name: "older".to_string(), description: "".to_string(), memory: false },
-            None, None, None,
-        ).await.unwrap();
+            "snap-1",
+            "vm-1",
+            &CreateSnapshot {
+                name: "older".to_string(),
+                description: "".to_string(),
+                memory: false,
+            },
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
         db.update_snapshot_state("snap-1", "ready").await.unwrap();
 
         db.insert_snapshot(
-            "snap-2", "vm-1",
-            &CreateSnapshot { name: "newer".to_string(), description: "".to_string(), memory: false },
-            Some("snap-1"), None, None,
-        ).await.unwrap();
+            "snap-2",
+            "vm-1",
+            &CreateSnapshot {
+                name: "newer".to_string(),
+                description: "".to_string(),
+                memory: false,
+            },
+            Some("snap-1"),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
         db.update_snapshot_state("snap-2", "ready").await.unwrap();
 
         let latest = db.get_latest_snapshot("vm-1").await.unwrap().unwrap();
@@ -524,32 +649,72 @@ mod tests {
         // root -> child1
         //      -> child2 -> grandchild
         db.insert_snapshot(
-            "snap-root", "vm-1",
-            &CreateSnapshot { name: "root".to_string(), description: "".to_string(), memory: false },
-            None, None, None,
-        ).await.unwrap();
+            "snap-root",
+            "vm-1",
+            &CreateSnapshot {
+                name: "root".to_string(),
+                description: "".to_string(),
+                memory: false,
+            },
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
         db.insert_snapshot(
-            "snap-child1", "vm-1",
-            &CreateSnapshot { name: "child1".to_string(), description: "".to_string(), memory: false },
-            Some("snap-root"), None, None,
-        ).await.unwrap();
+            "snap-child1",
+            "vm-1",
+            &CreateSnapshot {
+                name: "child1".to_string(),
+                description: "".to_string(),
+                memory: false,
+            },
+            Some("snap-root"),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
         db.insert_snapshot(
-            "snap-child2", "vm-1",
-            &CreateSnapshot { name: "child2".to_string(), description: "".to_string(), memory: false },
-            Some("snap-root"), None, None,
-        ).await.unwrap();
+            "snap-child2",
+            "vm-1",
+            &CreateSnapshot {
+                name: "child2".to_string(),
+                description: "".to_string(),
+                memory: false,
+            },
+            Some("snap-root"),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
         db.insert_snapshot(
-            "snap-grandchild", "vm-1",
-            &CreateSnapshot { name: "grandchild".to_string(), description: "".to_string(), memory: false },
-            Some("snap-child2"), None, None,
-        ).await.unwrap();
+            "snap-grandchild",
+            "vm-1",
+            &CreateSnapshot {
+                name: "grandchild".to_string(),
+                description: "".to_string(),
+                memory: false,
+            },
+            Some("snap-child2"),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
 
         let tree = db.get_snapshot_tree("vm-1").await.unwrap();
         assert_eq!(tree.len(), 1); // one root
         assert_eq!(tree[0].snapshot.name, "root");
         assert_eq!(tree[0].children.len(), 2); // two children
-        // Find child2 and check grandchild
-        let child2 = tree[0].children.iter().find(|n| n.snapshot.name == "child2").unwrap();
+                                               // Find child2 and check grandchild
+        let child2 = tree[0]
+            .children
+            .iter()
+            .find(|n| n.snapshot.name == "child2")
+            .unwrap();
         assert_eq!(child2.children.len(), 1);
         assert_eq!(child2.children[0].snapshot.name, "grandchild");
     }
@@ -558,18 +723,40 @@ mod tests {
     async fn test_vm_snapshot_total_size() {
         let db = test_db().await;
         db.insert_snapshot(
-            "snap-1", "vm-1",
-            &CreateSnapshot { name: "s1".to_string(), description: "".to_string(), memory: false },
-            None, None, None,
-        ).await.unwrap();
-        db.update_snapshot_size("snap-1", 500_000_000).await.unwrap();
+            "snap-1",
+            "vm-1",
+            &CreateSnapshot {
+                name: "s1".to_string(),
+                description: "".to_string(),
+                memory: false,
+            },
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        db.update_snapshot_size("snap-1", 500_000_000)
+            .await
+            .unwrap();
 
         db.insert_snapshot(
-            "snap-2", "vm-1",
-            &CreateSnapshot { name: "s2".to_string(), description: "".to_string(), memory: true },
-            Some("snap-1"), None, None,
-        ).await.unwrap();
-        db.update_snapshot_size("snap-2", 300_000_000).await.unwrap();
+            "snap-2",
+            "vm-1",
+            &CreateSnapshot {
+                name: "s2".to_string(),
+                description: "".to_string(),
+                memory: true,
+            },
+            Some("snap-1"),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        db.update_snapshot_size("snap-2", 300_000_000)
+            .await
+            .unwrap();
 
         let total = db.get_vm_snapshot_size("vm-1").await.unwrap();
         assert_eq!(total, 800_000_000);
@@ -588,14 +775,26 @@ mod tests {
                 format: None,
                 host_id: Some("host-1".to_string()),
             },
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
         db.attach_disk("disk-1", "vm-1").await.unwrap();
 
-        let snap = db.insert_snapshot(
-            "snap-1", "vm-1",
-            &CreateSnapshot { name: "with-disk".to_string(), description: "".to_string(), memory: false },
-            None, None, None,
-        ).await.unwrap();
+        let snap = db
+            .insert_snapshot(
+                "snap-1",
+                "vm-1",
+                &CreateSnapshot {
+                    name: "with-disk".to_string(),
+                    description: "".to_string(),
+                    memory: false,
+                },
+                None,
+                None,
+                None,
+            )
+            .await
+            .unwrap();
 
         let refs: Vec<String> = serde_json::from_str(&snap.disk_refs).unwrap();
         assert_eq!(refs, vec!["disk-1".to_string()]);

@@ -38,10 +38,12 @@ impl Database {
     /// Check if a VM has HA enabled.
     pub async fn is_vm_ha_enabled(&self, vm_id: &str) -> Result<bool> {
         let client = self.pool.get().await?;
-        let row = client.query_opt(
-            "SELECT enabled FROM ha_policies WHERE vm_id = $1",
-            &[&vm_id],
-        ).await?;
+        let row = client
+            .query_opt(
+                "SELECT enabled FROM ha_policies WHERE vm_id = $1",
+                &[&vm_id],
+            )
+            .await?;
         match row {
             Some(r) => Ok(r.get::<usize, bool>(0)),
             None => Ok(false),
@@ -51,22 +53,26 @@ impl Database {
     /// Set HA policy for a VM.
     pub async fn set_vm_ha_enabled(&self, vm_id: &str, enabled: bool, priority: i64) -> Result<()> {
         let client = self.pool.get().await?;
-        client.execute(
-            "INSERT INTO ha_policies (vm_id, enabled, priority, restart_order) \
+        client
+            .execute(
+                "INSERT INTO ha_policies (vm_id, enabled, priority, restart_order) \
              VALUES ($1, $2, $3, 0) \
              ON CONFLICT(vm_id) DO UPDATE SET enabled = $2, priority = $3",
-            &[&vm_id, &enabled, &priority],
-        ).await?;
+                &[&vm_id, &enabled, &priority],
+            )
+            .await?;
         Ok(())
     }
 
     /// Get HA policy for a VM.
     pub async fn get_vm_ha_policy(&self, vm_id: &str) -> Result<Option<HaPolicy>> {
         let client = self.pool.get().await?;
-        let row = client.query_opt(
-            "SELECT vm_id, enabled, priority, restart_order FROM ha_policies WHERE vm_id = $1",
-            &[&vm_id],
-        ).await?;
+        let row = client
+            .query_opt(
+                "SELECT vm_id, enabled, priority, restart_order FROM ha_policies WHERE vm_id = $1",
+                &[&vm_id],
+            )
+            .await?;
         Ok(row.map(|r| HaPolicy {
             vm_id: r.get(0),
             enabled: r.get::<usize, bool>(1),
@@ -78,26 +84,30 @@ impl Database {
     /// List all HA-enabled VMs.
     pub async fn list_ha_vms(&self) -> Result<Vec<HaPolicy>> {
         let client = self.pool.get().await?;
-        let rows = client.query(
-            "SELECT vm_id, enabled, priority, restart_order \
+        let rows = client
+            .query(
+                "SELECT vm_id, enabled, priority, restart_order \
              FROM ha_policies WHERE enabled = true ORDER BY priority DESC, restart_order ASC",
-            &[],
-        ).await?;
-        Ok(rows.iter().map(|row| HaPolicy {
-            vm_id: row.get(0),
-            enabled: row.get::<usize, bool>(1),
-            priority: row.get(2),
-            restart_order: row.get(3),
-        }).collect())
+                &[],
+            )
+            .await?;
+        Ok(rows
+            .iter()
+            .map(|row| HaPolicy {
+                vm_id: row.get(0),
+                enabled: row.get::<usize, bool>(1),
+                priority: row.get(2),
+                restart_order: row.get(3),
+            })
+            .collect())
     }
 
     /// Count HA-protected VMs.
     pub async fn count_ha_vms(&self) -> Result<i64> {
         let client = self.pool.get().await?;
-        let row = client.query_one(
-            "SELECT COUNT(*) FROM ha_policies WHERE enabled = true",
-            &[],
-        ).await?;
+        let row = client
+            .query_one("SELECT COUNT(*) FROM ha_policies WHERE enabled = true", &[])
+            .await?;
         Ok(row.get(0))
     }
 
@@ -109,27 +119,34 @@ impl Database {
         details: &str,
     ) -> Result<()> {
         let client = self.pool.get().await?;
-        client.execute(
-            "INSERT INTO ha_events (event_type, entity_id, details) VALUES ($1, $2, $3)",
-            &[&event_type, &entity_id, &details],
-        ).await?;
+        client
+            .execute(
+                "INSERT INTO ha_events (event_type, entity_id, details) VALUES ($1, $2, $3)",
+                &[&event_type, &entity_id, &details],
+            )
+            .await?;
         Ok(())
     }
 
     /// List recent HA events.
     pub async fn list_ha_events(&self, limit: i64) -> Result<Vec<HaEvent>> {
         let client = self.pool.get().await?;
-        let rows = client.query(
-            "SELECT id, timestamp, event_type, entity_id, details \
+        let rows = client
+            .query(
+                "SELECT id, timestamp, event_type, entity_id, details \
              FROM ha_events ORDER BY id DESC LIMIT $1",
-            &[&limit],
-        ).await?;
-        Ok(rows.iter().map(|row| HaEvent {
-            id: row.get(0),
-            timestamp: row.get(1),
-            event_type: row.get(2),
-            entity_id: row.get(3),
-            details: row.get(4),
-        }).collect())
+                &[&limit],
+            )
+            .await?;
+        Ok(rows
+            .iter()
+            .map(|row| HaEvent {
+                id: row.get(0),
+                timestamp: row.get(1),
+                event_type: row.get(2),
+                entity_id: row.get(3),
+                details: row.get(4),
+            })
+            .collect())
     }
 }

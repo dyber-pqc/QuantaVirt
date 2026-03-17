@@ -24,22 +24,22 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/run", post(run_drs))
 }
 
-async fn drs_status(
-    State(state): State<Arc<AppState>>,
-) -> Json<crate::db::drs::DrsConfig> {
-    let config = state.db.get_drs_config().await.unwrap_or(crate::db::drs::DrsConfig {
-        mode: "disabled".into(),
-        threshold: 1.0,
-        max_migrations_per_cycle: 2,
-        interval_secs: 300,
-        enabled: false,
-    });
+async fn drs_status(State(state): State<Arc<AppState>>) -> Json<crate::db::drs::DrsConfig> {
+    let config = state
+        .db
+        .get_drs_config()
+        .await
+        .unwrap_or(crate::db::drs::DrsConfig {
+            mode: "disabled".into(),
+            threshold: 1.0,
+            max_migrations_per_cycle: 2,
+            interval_secs: 300,
+            enabled: false,
+        });
     Json(config)
 }
 
-async fn get_config(
-    State(state): State<Arc<AppState>>,
-) -> Json<crate::db::drs::DrsConfig> {
+async fn get_config(State(state): State<Arc<AppState>>) -> Json<crate::db::drs::DrsConfig> {
     drs_status(State(state)).await
 }
 
@@ -61,7 +61,11 @@ async fn update_config(
 async fn list_recommendations(
     State(state): State<Arc<AppState>>,
 ) -> Json<Vec<crate::db::drs::DrsRecommendation>> {
-    let recs = state.db.list_drs_recommendations().await.unwrap_or_default();
+    let recs = state
+        .db
+        .list_drs_recommendations()
+        .await
+        .unwrap_or_default();
     Json(recs)
 }
 
@@ -71,7 +75,10 @@ async fn approve_recommendation(
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     match state.db.approve_drs_recommendation(&id).await {
         Ok(true) => {
-            let _ = state.db.insert_event("drs", &id, "recommendation_approved", None).await;
+            let _ = state
+                .db
+                .insert_event("drs", &id, "recommendation_approved", None)
+                .await;
             Ok(StatusCode::OK)
         }
         Ok(false) => Err((
@@ -101,7 +108,8 @@ async fn run_drs(
         )
     })?;
 
-    crate::drs::evaluate_cluster(&state.db, config.threshold).await
+    crate::drs::evaluate_cluster(&state.db, config.threshold)
+        .await
         .map(Json)
         .map_err(|e| {
             (

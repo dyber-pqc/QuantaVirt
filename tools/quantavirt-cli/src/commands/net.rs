@@ -122,18 +122,27 @@ pub async fn handle(cmd: NetCommands, ctx: &CliContext) -> Result<()> {
     match cmd {
         NetCommands::Status => handle_status(ctx).await,
         NetCommands::List => handle_list(ctx).await,
-        NetCommands::Create { name, subnet, vni, gateway } => {
-            handle_create(ctx, &name, &subnet, vni, gateway.as_deref()).await
-        }
+        NetCommands::Create {
+            name,
+            subnet,
+            vni,
+            gateway,
+        } => handle_create(ctx, &name, &subnet, vni, gateway.as_deref()).await,
         NetCommands::Delete { id } => handle_delete(ctx, &id).await,
         NetCommands::PortAdd { network, vm } => handle_port_add(ctx, &network, &vm).await,
         NetCommands::SgList => handle_sg_list(ctx).await,
-        NetCommands::SgCreate { name, network, description } => {
-            handle_sg_create(ctx, &name, &network, &description).await
-        }
-        NetCommands::SgAddRule { sg, direction, protocol, port, action } => {
-            handle_sg_add_rule(ctx, &sg, &direction, protocol.as_deref(), port, &action).await
-        }
+        NetCommands::SgCreate {
+            name,
+            network,
+            description,
+        } => handle_sg_create(ctx, &name, &network, &description).await,
+        NetCommands::SgAddRule {
+            sg,
+            direction,
+            protocol,
+            port,
+            action,
+        } => handle_sg_add_rule(ctx, &sg, &direction, protocol.as_deref(), port, &action).await,
     }
 }
 
@@ -146,7 +155,11 @@ fn http_client() -> reqwest::Client {
 }
 
 fn center_url(ctx: &CliContext) -> String {
-    if ctx.api_url.starts_with("unix://") { "https://localhost:8443".into() } else { ctx.api_url.clone() }
+    if ctx.api_url.starts_with("unix://") {
+        "https://localhost:8443".into()
+    } else {
+        ctx.api_url.clone()
+    }
 }
 
 async fn handle_status(ctx: &CliContext) -> Result<()> {
@@ -158,8 +171,11 @@ async fn handle_status(ctx: &CliContext) -> Result<()> {
         Err(_) => {
             print_demo_warning();
             SdnStatus {
-                networks_total: 3, networks_active: 3, ports_total: 12,
-                security_groups_total: 4, tunnels_up: 6,
+                networks_total: 3,
+                networks_active: 3,
+                ports_total: 12,
+                security_groups_total: 4,
+                tunnels_up: 6,
             }
         }
     };
@@ -169,7 +185,10 @@ async fn handle_status(ctx: &CliContext) -> Result<()> {
         OutputFormat::Table => {
             println!("{}", "QuantaNet SDN Status".bold().underline());
             println!();
-            println!("  Networks:        {}/{} active", status.networks_active, status.networks_total);
+            println!(
+                "  Networks:        {}/{} active",
+                status.networks_active, status.networks_total
+            );
             println!("  Ports:           {}", status.ports_total);
             println!("  Security Groups: {}", status.security_groups_total);
             println!("  Tunnels Up:      {}", status.tunnels_up);
@@ -184,37 +203,61 @@ async fn handle_list(ctx: &CliContext) -> Result<()> {
 
     let networks: Vec<SdnNetwork> = match http_client().get(&url).send().await {
         Ok(resp) => resp.json().await.context("Failed to parse networks")?,
-        Err(_) => { print_demo_warning(); vec![] }
+        Err(_) => {
+            print_demo_warning();
+            vec![]
+        }
     };
 
     match ctx.format {
         OutputFormat::Json => println!("{}", serde_json::to_string_pretty(&networks)?),
         OutputFormat::Table => {
-            if networks.is_empty() { println!("No virtual networks."); return Ok(()); }
-            println!("{:<36} {:<20} {:<8} {:<20} {:<10}", "ID", "NAME", "VNI", "SUBNET", "STATE");
+            if networks.is_empty() {
+                println!("No virtual networks.");
+                return Ok(());
+            }
+            println!(
+                "{:<36} {:<20} {:<8} {:<20} {:<10}",
+                "ID", "NAME", "VNI", "SUBNET", "STATE"
+            );
             for net in &networks {
                 let state_colored = match net.state.as_str() {
                     "active" => net.state.green().to_string(),
                     _ => net.state.yellow().to_string(),
                 };
-                println!("{:<36} {:<20} {:<8} {:<20} {:<10}",
+                println!(
+                    "{:<36} {:<20} {:<8} {:<20} {:<10}",
                     &net.id[..8.min(net.id.len())],
-                    net.name, net.vni, net.subnet, state_colored);
+                    net.name,
+                    net.vni,
+                    net.subnet,
+                    state_colored
+                );
             }
         }
     }
     Ok(())
 }
 
-async fn handle_create(ctx: &CliContext, name: &str, subnet: &str, vni: i64, gateway: Option<&str>) -> Result<()> {
+async fn handle_create(
+    ctx: &CliContext,
+    name: &str,
+    subnet: &str,
+    vni: i64,
+    gateway: Option<&str>,
+) -> Result<()> {
     let base = center_url(ctx);
     let url = format!("{}/api/v1/sdn/networks", base);
-    let body = serde_json::json!({ "name": name, "subnet": subnet, "vni": vni, "gateway": gateway });
+    let body =
+        serde_json::json!({ "name": name, "subnet": subnet, "vni": vni, "gateway": gateway });
 
     match http_client().post(&url).json(&body).send().await {
         Ok(resp) if resp.status().is_success() => {
             let net: SdnNetwork = resp.json().await?;
-            super::print_success(&format!("Network '{}' created (VNI={}, subnet={})", net.name, net.vni, net.subnet));
+            super::print_success(&format!(
+                "Network '{}' created (VNI={}, subnet={})",
+                net.name, net.vni, net.subnet
+            ));
         }
         _ => {
             print_demo_warning();
@@ -243,15 +286,22 @@ async fn handle_delete(ctx: &CliContext, id: &str) -> Result<()> {
 async fn handle_port_add(ctx: &CliContext, network: &str, vm: &str) -> Result<()> {
     let base = center_url(ctx);
     let url = format!("{}/api/v1/sdn/ports", base);
-    let mac = format!("52:54:00:{:02x}:{:02x}:{:02x}",
-        rand_byte(), rand_byte(), rand_byte());
+    let mac = format!(
+        "52:54:00:{:02x}:{:02x}:{:02x}",
+        rand_byte(),
+        rand_byte(),
+        rand_byte()
+    );
     let body = serde_json::json!({
         "network_id": network, "vm_id": vm, "mac": mac, "host_id": "local"
     });
 
     match http_client().post(&url).json(&body).send().await {
         Ok(resp) if resp.status().is_success() => {
-            super::print_success(&format!("Port created for VM {} on network {} (MAC={})", vm, network, mac));
+            super::print_success(&format!(
+                "Port created for VM {} on network {} (MAC={})",
+                vm, network, mac
+            ));
         }
         _ => {
             print_demo_warning();
@@ -265,7 +315,8 @@ fn rand_byte() -> u8 {
     (std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
-        .subsec_nanos() % 256) as u8
+        .subsec_nanos()
+        % 256) as u8
 }
 
 async fn handle_sg_list(ctx: &CliContext) -> Result<()> {
@@ -273,31 +324,48 @@ async fn handle_sg_list(ctx: &CliContext) -> Result<()> {
     let url = format!("{}/api/v1/sdn/security-groups", base);
 
     let sgs: Vec<SecurityGroup> = match http_client().get(&url).send().await {
-        Ok(resp) => resp.json().await.context("Failed to parse security groups")?,
-        Err(_) => { print_demo_warning(); vec![] }
+        Ok(resp) => resp
+            .json()
+            .await
+            .context("Failed to parse security groups")?,
+        Err(_) => {
+            print_demo_warning();
+            vec![]
+        }
     };
 
     match ctx.format {
         OutputFormat::Json => println!("{}", serde_json::to_string_pretty(&sgs)?),
         OutputFormat::Table => {
-            if sgs.is_empty() { println!("No security groups."); return Ok(()); }
-            println!("{:<36} {:<20} {:<36} {}", "ID", "NAME", "NETWORK", "DESCRIPTION");
+            if sgs.is_empty() {
+                println!("No security groups.");
+                return Ok(());
+            }
+            println!("{:<36} {:<20} {:<36} DESCRIPTION", "ID", "NAME", "NETWORK");
             for sg in &sgs {
-                println!("{:<36} {:<20} {:<36} {}",
+                println!(
+                    "{:<36} {:<20} {:<36} {}",
                     &sg.id[..8.min(sg.id.len())],
                     sg.name,
                     &sg.network_id[..8.min(sg.network_id.len())],
-                    sg.description);
+                    sg.description
+                );
             }
         }
     }
     Ok(())
 }
 
-async fn handle_sg_create(ctx: &CliContext, name: &str, network: &str, description: &str) -> Result<()> {
+async fn handle_sg_create(
+    ctx: &CliContext,
+    name: &str,
+    network: &str,
+    description: &str,
+) -> Result<()> {
     let base = center_url(ctx);
     let url = format!("{}/api/v1/sdn/security-groups", base);
-    let body = serde_json::json!({ "name": name, "network_id": network, "description": description });
+    let body =
+        serde_json::json!({ "name": name, "network_id": network, "description": description });
 
     match http_client().post(&url).json(&body).send().await {
         Ok(resp) if resp.status().is_success() => {
@@ -313,8 +381,12 @@ async fn handle_sg_create(ctx: &CliContext, name: &str, network: &str, descripti
 }
 
 async fn handle_sg_add_rule(
-    ctx: &CliContext, sg: &str, direction: &str, protocol: Option<&str>,
-    port: Option<i64>, action: &str,
+    ctx: &CliContext,
+    sg: &str,
+    direction: &str,
+    protocol: Option<&str>,
+    port: Option<i64>,
+    action: &str,
 ) -> Result<()> {
     let base = center_url(ctx);
     let url = format!("{}/api/v1/sdn/security-groups/{}/rules", base, sg);
@@ -325,12 +397,18 @@ async fn handle_sg_add_rule(
 
     match http_client().post(&url).json(&body).send().await {
         Ok(resp) if resp.status().is_success() => {
-            super::print_success(&format!("Rule added: {} {} {:?} port {:?} → {}",
-                direction, protocol.unwrap_or("any"), port, port, action));
+            super::print_success(&format!(
+                "Rule added: {} {} {:?} port {:?} → {}",
+                direction,
+                protocol.unwrap_or("any"),
+                port,
+                port,
+                action
+            ));
         }
         _ => {
             print_demo_warning();
-            super::print_success(&format!("Rule added (demo)"));
+            super::print_success("Rule added (demo)");
         }
     }
     Ok(())

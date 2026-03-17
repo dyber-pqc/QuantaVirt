@@ -8,10 +8,10 @@
 pub mod audit;
 pub mod auth;
 pub mod auth_providers;
-pub mod error;
 pub mod crypto;
 pub mod dr_api;
 pub mod drs_api;
+pub mod error;
 pub mod guest_api;
 pub mod ha;
 pub mod hosts;
@@ -20,24 +20,24 @@ pub mod metrics_api;
 pub mod migrations;
 pub mod networks;
 pub mod notifications;
+pub mod oidc;
+pub mod openapi;
+pub mod policies;
 pub mod projects;
+pub mod prometheus;
 pub mod rate_limit;
 pub mod rbac;
 pub mod san_api;
 pub mod sdn_api;
 pub mod snapshots;
 pub mod stacks;
-pub mod templates;
 pub mod storage;
 pub mod system;
+pub mod templates;
 pub mod users;
-pub mod vms;
-pub mod oidc;
 pub mod vault;
+pub mod vms;
 pub mod webhooks;
-pub mod policies;
-pub mod prometheus;
-pub mod openapi;
 
 use crate::config::{AuthConfig, RateLimitConfig};
 use crate::db::Database;
@@ -174,10 +174,7 @@ fn api_routes(state: Arc<AppState>) -> Router<Arc<AppState>> {
             rate_limit::rate_limit_middleware,
         ))
         // Outermost: authentication (runs first)
-        .layer(middleware::from_fn_with_state(
-            state,
-            auth::auth_middleware,
-        ));
+        .layer(middleware::from_fn_with_state(state, auth::auth_middleware));
 
     Router::new().merge(public).merge(protected)
 }

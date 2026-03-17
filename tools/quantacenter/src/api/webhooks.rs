@@ -54,12 +54,18 @@ fn err(status: StatusCode, msg: &str) -> ApiError {
 async fn list_webhooks(
     State(state): State<Arc<AppState>>,
     Query(page): Query<PaginationParams>,
-) -> Result<Json<crate::db::pagination::PaginatedResponse<crate::db::webhooks::Webhook>>, ApiError> {
+) -> Result<Json<crate::db::pagination::PaginatedResponse<crate::db::webhooks::Webhook>>, ApiError>
+{
     let result = state
         .db
         .list_webhooks_paged(None, &page)
         .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+        .map_err(|e| {
+            err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &format!("DB error: {}", e),
+            )
+        })?;
     Ok(Json(result))
 }
 
@@ -81,8 +87,7 @@ async fn create_webhook(
     }
 
     // Validate URL
-    if req.url.is_empty() || (!req.url.starts_with("http://") && !req.url.starts_with("https://"))
-    {
+    if req.url.is_empty() || (!req.url.starts_with("http://") && !req.url.starts_with("https://")) {
         return Err(err(
             StatusCode::BAD_REQUEST,
             "URL must start with http:// or https://",
@@ -99,10 +104,7 @@ async fn create_webhook(
 
     // Validate retry count
     if req.retry_count < 0 || req.retry_count > 20 {
-        return Err(err(
-            StatusCode::BAD_REQUEST,
-            "Retry count must be 0-20",
-        ));
+        return Err(err(StatusCode::BAD_REQUEST, "Retry count must be 0-20"));
     }
 
     // Check for duplicate name
@@ -125,12 +127,15 @@ async fn create_webhook(
             )
         })?;
 
-    let _ = state.db.insert_event(
-        "webhook",
-        &id,
-        "created",
-        Some(&format!("name={}, url={}", req.name, req.url)),
-    ).await;
+    let _ = state
+        .db
+        .insert_event(
+            "webhook",
+            &id,
+            "created",
+            Some(&format!("name={}, url={}", req.name, req.url)),
+        )
+        .await;
     tracing::info!(
         "Webhook created: {} -> {} (by {})",
         req.name,
@@ -149,11 +154,12 @@ async fn get_webhook(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<Json<crate::db::webhooks::Webhook>, ApiError> {
-    let webhook = state
-        .db
-        .get_webhook(&id)
-        .await
-        .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Webhook '{}' not found", id)))?;
+    let webhook = state.db.get_webhook(&id).await.map_err(|_| {
+        err(
+            StatusCode::NOT_FOUND,
+            &format!("Webhook '{}' not found", id),
+        )
+    })?;
     Ok(Json(webhook))
 }
 
@@ -168,11 +174,12 @@ async fn update_webhook(
     Json(req): Json<UpdateWebhook>,
 ) -> Result<Json<crate::db::webhooks::Webhook>, ApiError> {
     // Verify exists
-    state
-        .db
-        .get_webhook(&id)
-        .await
-        .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Webhook '{}' not found", id)))?;
+    state.db.get_webhook(&id).await.map_err(|_| {
+        err(
+            StatusCode::NOT_FOUND,
+            &format!("Webhook '{}' not found", id),
+        )
+    })?;
 
     // Validate name if changing
     if let Some(ref name) = req.name {
@@ -215,30 +222,19 @@ async fn update_webhook(
     // Validate retry count if changing
     if let Some(retry_count) = req.retry_count {
         if retry_count < 0 || retry_count > 20 {
-            return Err(err(
-                StatusCode::BAD_REQUEST,
-                "Retry count must be 0-20",
-            ));
+            return Err(err(StatusCode::BAD_REQUEST, "Retry count must be 0-20"));
         }
     }
 
-    let webhook = state
-        .db
-        .update_webhook(&id, &req)
-        .await
-        .map_err(|e| {
-            err(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                &format!("Failed to update webhook: {}", e),
-            )
-        })?;
+    let webhook = state.db.update_webhook(&id, &req).await.map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("Failed to update webhook: {}", e),
+        )
+    })?;
 
     let _ = state.db.insert_event("webhook", &id, "updated", None).await;
-    tracing::info!(
-        "Webhook updated: {} (by {})",
-        webhook.name,
-        claims.username
-    );
+    tracing::info!("Webhook updated: {} (by {})", webhook.name, claims.username);
 
     Ok(Json(webhook))
 }
@@ -252,17 +248,19 @@ async fn delete_webhook(
     Path(id): Path<String>,
     Extension(claims): Extension<Claims>,
 ) -> Result<StatusCode, ApiError> {
-    let webhook = state
-        .db
-        .get_webhook(&id)
-        .await
-        .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Webhook '{}' not found", id)))?;
+    let webhook = state.db.get_webhook(&id).await.map_err(|_| {
+        err(
+            StatusCode::NOT_FOUND,
+            &format!("Webhook '{}' not found", id),
+        )
+    })?;
 
-    let deleted = state
-        .db
-        .delete_webhook(&id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+    let deleted = state.db.delete_webhook(&id).await.map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("DB error: {}", e),
+        )
+    })?;
 
     if !deleted {
         return Err(err(
@@ -271,17 +269,16 @@ async fn delete_webhook(
         ));
     }
 
-    let _ = state.db.insert_event(
-        "webhook",
-        &id,
-        "deleted",
-        Some(&format!("name={}", webhook.name)),
-    ).await;
-    tracing::info!(
-        "Webhook deleted: {} (by {})",
-        webhook.name,
-        claims.username
-    );
+    let _ = state
+        .db
+        .insert_event(
+            "webhook",
+            &id,
+            "deleted",
+            Some(&format!("name={}", webhook.name)),
+        )
+        .await;
+    tracing::info!("Webhook deleted: {} (by {})", webhook.name, claims.username);
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -296,20 +293,22 @@ async fn list_deliveries(
     Query(mut q): Query<DeliveryQuery>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     // Verify webhook exists
-    state
-        .db
-        .get_webhook(&id)
-        .await
-        .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Webhook '{}' not found", id)))?;
+    state.db.get_webhook(&id).await.map_err(|_| {
+        err(
+            StatusCode::NOT_FOUND,
+            &format!("Webhook '{}' not found", id),
+        )
+    })?;
 
     // Force filter to this webhook's deliveries
     q.webhook_id = Some(id.clone());
 
-    let entries = state
-        .db
-        .query_deliveries(&q)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+    let entries = state.db.query_deliveries(&q).await.map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("DB error: {}", e),
+        )
+    })?;
 
     let total = state.db.count_deliveries(&id).await.unwrap_or(0);
 
@@ -332,11 +331,12 @@ async fn test_webhook(
     Path(id): Path<String>,
     Extension(claims): Extension<Claims>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let webhook = state
-        .db
-        .get_webhook(&id)
-        .await
-        .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Webhook '{}' not found", id)))?;
+    let webhook = state.db.get_webhook(&id).await.map_err(|_| {
+        err(
+            StatusCode::NOT_FOUND,
+            &format!("Webhook '{}' not found", id),
+        )
+    })?;
 
     if !webhook.enabled {
         return Err(err(StatusCode::CONFLICT, "Webhook is disabled"));

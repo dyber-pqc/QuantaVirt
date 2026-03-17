@@ -83,10 +83,7 @@ impl Database {
     pub async fn list_vms(&self) -> Result<Vec<Vm>> {
         let client = self.pool.get().await?;
         let rows = client
-            .query(
-                &format!("SELECT {} FROM vms ORDER BY name", VM_COLS),
-                &[],
-            )
+            .query(&format!("SELECT {} FROM vms ORDER BY name", VM_COLS), &[])
             .await?;
         Ok(rows.iter().map(map_vm).collect())
     }
@@ -144,10 +141,7 @@ impl Database {
                 .await?;
         } else {
             client
-                .execute(
-                    "UPDATE vms SET state = $1 WHERE id = $2",
-                    &[&state, &id],
-                )
+                .execute("UPDATE vms SET state = $1 WHERE id = $2", &[&state, &id])
                 .await?;
         }
         Ok(())
@@ -174,19 +168,14 @@ impl Database {
 
     pub async fn count_vms(&self) -> Result<i64> {
         let client = self.pool.get().await?;
-        let row = client
-            .query_one("SELECT COUNT(*) FROM vms", &[])
-            .await?;
+        let row = client.query_one("SELECT COUNT(*) FROM vms", &[]).await?;
         Ok(row.get(0))
     }
 
     pub async fn count_vms_by_state(&self, state: &str) -> Result<i64> {
         let client = self.pool.get().await?;
         let row = client
-            .query_one(
-                "SELECT COUNT(*) FROM vms WHERE state = $1",
-                &[&state],
-            )
+            .query_one("SELECT COUNT(*) FROM vms WHERE state = $1", &[&state])
             .await?;
         Ok(row.get(0))
     }

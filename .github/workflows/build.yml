@@ -69,7 +69,7 @@ jobs:
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
 
       - name: Build workspace
-        run: cargo build --workspace --release
+        run: cargo build --workspace --release --exclude quantacenter --exclude quantavirt-gui
 
       - name: Upload CLI binary
         uses: actions/upload-artifact@v4

@@ -8,8 +8,8 @@
 // Central image repository for VM templates, ISOs, snapshots, and backups.
 // Supports metadata management, tagging, and template-based VM creation.
 
-use crate::db::Database;
 use crate::db::registry::CreateImage;
+use crate::db::Database;
 use anyhow::Result;
 use serde::Serialize;
 
@@ -72,8 +72,19 @@ mod tests {
     async fn test_register_and_summary() {
         let db = Database::open_in_memory().await.unwrap();
 
-        register_image(&db, "ubuntu-24.04", "template", "qcow2", 2_000_000_000, Some("Ubuntu 24.04 base")).await.unwrap();
-        register_image(&db, "debian-12.iso", "iso", "iso", 600_000_000, None).await.unwrap();
+        register_image(
+            &db,
+            "ubuntu-24.04",
+            "template",
+            "qcow2",
+            2_000_000_000,
+            Some("Ubuntu 24.04 base"),
+        )
+        .await
+        .unwrap();
+        register_image(&db, "debian-12.iso", "iso", "iso", 600_000_000, None)
+            .await
+            .unwrap();
 
         let summary = get_summary(&db).await.unwrap();
         assert_eq!(summary.total_images, 2);

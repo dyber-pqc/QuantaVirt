@@ -58,7 +58,11 @@ pub struct OidcConfig {
 }
 
 fn default_scopes() -> Vec<String> {
-    vec!["openid".to_string(), "profile".to_string(), "email".to_string()]
+    vec![
+        "openid".to_string(),
+        "profile".to_string(),
+        "email".to_string(),
+    ]
 }
 
 // ---------------------------------------------------------------------------
@@ -124,13 +128,14 @@ impl Database {
     /// Get an OIDC auth state by ID (the `state` parameter).
     pub async fn get_oidc_state(&self, id: &str) -> Result<OidcAuthState> {
         let client = self.pool.get().await?;
-        let row = client.query_one(
-            "SELECT id, provider_id, pkce_verifier, nonce, redirect_uri, created_at, expires_at
+        let row = client
+            .query_one(
+                "SELECT id, provider_id, pkce_verifier, nonce, redirect_uri, created_at, expires_at
              FROM oidc_auth_states WHERE id = $1",
-            &[&id],
-        )
-        .await
-        .context("OIDC auth state not found")?;
+                &[&id],
+            )
+            .await
+            .context("OIDC auth state not found")?;
         Ok(map_oidc_auth_state(&row))
     }
 
@@ -139,12 +144,13 @@ impl Database {
     pub async fn consume_oidc_state(&self, id: &str) -> Result<Option<OidcAuthState>> {
         let client = self.pool.get().await?;
         // First get (only if not expired)
-        let row = client.query_opt(
-            "SELECT id, provider_id, pkce_verifier, nonce, redirect_uri, created_at, expires_at
+        let row = client
+            .query_opt(
+                "SELECT id, provider_id, pkce_verifier, nonce, redirect_uri, created_at, expires_at
              FROM oidc_auth_states WHERE id = $1 AND expires_at > NOW()",
-            &[&id],
-        )
-        .await?;
+                &[&id],
+            )
+            .await?;
 
         let state = match row {
             Some(r) => map_oidc_auth_state(&r),
@@ -152,17 +158,21 @@ impl Database {
         };
 
         // Delete (consume)
-        client.execute("DELETE FROM oidc_auth_states WHERE id = $1", &[&id]).await?;
+        client
+            .execute("DELETE FROM oidc_auth_states WHERE id = $1", &[&id])
+            .await?;
         Ok(Some(state))
     }
 
     /// Purge expired OIDC auth states.
     pub async fn purge_expired_oidc_states(&self) -> Result<u64> {
         let client = self.pool.get().await?;
-        let rows = client.execute(
-            "DELETE FROM oidc_auth_states WHERE expires_at <= NOW()",
-            &[],
-        ).await?;
+        let rows = client
+            .execute(
+                "DELETE FROM oidc_auth_states WHERE expires_at <= NOW()",
+                &[],
+            )
+            .await?;
         Ok(rows)
     }
 
@@ -193,27 +203,32 @@ impl Database {
     /// Get a device grant by device_code.
     pub async fn get_device_grant(&self, device_code: &str) -> Result<DeviceAuthGrant> {
         let client = self.pool.get().await?;
-        let row = client.query_one(
-            "SELECT device_code, user_code, provider_id, verification_uri,
+        let row = client
+            .query_one(
+                "SELECT device_code, user_code, provider_id, verification_uri,
                     user_id, status, created_at, expires_at
              FROM device_auth_grants WHERE device_code = $1",
-            &[&device_code],
-        )
-        .await
-        .context("Device grant not found")?;
+                &[&device_code],
+            )
+            .await
+            .context("Device grant not found")?;
         Ok(map_device_auth_grant(&row))
     }
 
     /// Get a device grant by user_code (for browser-side approval).
-    pub async fn get_device_grant_by_user_code(&self, user_code: &str) -> Result<Option<DeviceAuthGrant>> {
+    pub async fn get_device_grant_by_user_code(
+        &self,
+        user_code: &str,
+    ) -> Result<Option<DeviceAuthGrant>> {
         let client = self.pool.get().await?;
-        let row = client.query_opt(
-            "SELECT device_code, user_code, provider_id, verification_uri,
+        let row = client
+            .query_opt(
+                "SELECT device_code, user_code, provider_id, verification_uri,
                     user_id, status, created_at, expires_at
              FROM device_auth_grants WHERE user_code = $1",
-            &[&user_code],
-        )
-        .await?;
+                &[&user_code],
+            )
+            .await?;
         Ok(row.as_ref().map(map_device_auth_grant))
     }
 
@@ -224,11 +239,13 @@ impl Database {
         user_id: &str,
     ) -> Result<DeviceAuthGrant> {
         let client = self.pool.get().await?;
-        let rows = client.execute(
-            "UPDATE device_auth_grants SET status = 'authorized', user_id = $1
+        let rows = client
+            .execute(
+                "UPDATE device_auth_grants SET status = 'authorized', user_id = $1
              WHERE device_code = $2 AND status = 'pending' AND expires_at > NOW()",
-            &[&user_id, &device_code],
-        ).await?;
+                &[&user_id, &device_code],
+            )
+            .await?;
         if rows == 0 {
             anyhow::bail!("Device grant not found, already used, or expired");
         }
@@ -239,13 +256,14 @@ impl Database {
     /// Only succeeds if status is 'authorized'.
     pub async fn consume_device_grant(&self, device_code: &str) -> Result<Option<DeviceAuthGrant>> {
         let client = self.pool.get().await?;
-        let row = client.query_opt(
-            "SELECT device_code, user_code, provider_id, verification_uri,
+        let row = client
+            .query_opt(
+                "SELECT device_code, user_code, provider_id, verification_uri,
                     user_id, status, created_at, expires_at
              FROM device_auth_grants WHERE device_code = $1 AND status = 'authorized'",
-            &[&device_code],
-        )
-        .await?;
+                &[&device_code],
+            )
+            .await?;
 
         let grant = match row {
             Some(r) => map_device_auth_grant(&r),
@@ -253,20 +271,24 @@ impl Database {
         };
 
         // Mark as consumed
-        client.execute(
-            "UPDATE device_auth_grants SET status = 'consumed' WHERE device_code = $1",
-            &[&device_code],
-        ).await?;
+        client
+            .execute(
+                "UPDATE device_auth_grants SET status = 'consumed' WHERE device_code = $1",
+                &[&device_code],
+            )
+            .await?;
         Ok(Some(grant))
     }
 
     /// Purge expired device grants.
     pub async fn purge_expired_device_grants(&self) -> Result<u64> {
         let client = self.pool.get().await?;
-        let rows = client.execute(
-            "DELETE FROM device_auth_grants WHERE expires_at <= NOW()",
-            &[],
-        ).await?;
+        let rows = client
+            .execute(
+                "DELETE FROM device_auth_grants WHERE expires_at <= NOW()",
+                &[],
+            )
+            .await?;
         Ok(rows)
     }
 }

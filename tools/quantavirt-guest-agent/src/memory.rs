@@ -100,7 +100,10 @@ mod tests {
         // On other platforms, zeros are acceptable
         #[cfg(target_os = "linux")]
         {
-            assert!(stats.total_kb > 0, "Expected non-zero total memory on Linux");
+            assert!(
+                stats.total_kb > 0,
+                "Expected non-zero total memory on Linux"
+            );
         }
         let _ = stats; // suppress unused warning on non-Linux
     }

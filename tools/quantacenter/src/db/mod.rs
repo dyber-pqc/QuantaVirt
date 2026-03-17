@@ -7,30 +7,30 @@
 // FortressQL (PostgreSQL 17 + PQC) backend via tokio-postgres + deadpool.
 // ===========================================================================
 
-pub mod hosts;
-pub mod vms;
-pub mod storage;
-pub mod events;
-pub mod ha;
-pub mod metrics;
-pub mod drs;
-pub mod registry;
 pub mod automation;
 pub mod dr;
+pub mod drs;
+pub mod events;
+pub mod ha;
+pub mod hosts;
+pub mod metrics;
+pub mod registry;
+pub mod storage;
+pub mod vms;
 // Phase 3C: Platform Services
+pub mod guest;
 pub mod san;
 pub mod sdn;
-pub mod guest;
 // Phase 4: Identity & Access
-pub mod users;
 pub mod audit;
+pub mod users;
 // Phase 5: Multi-Tenancy
 pub mod projects;
 pub mod quotas;
 // Phase 6: VM Operations
+pub mod notifications;
 pub mod snapshots;
 pub mod templates;
-pub mod notifications;
 pub mod webhooks;
 // Phase 7: Enterprise Auth & Secrets
 pub mod auth_providers;
@@ -41,8 +41,8 @@ pub mod policies;
 // Phase 9: Production Hardening
 pub mod pagination;
 
-use anyhow::{Context, Result};
 use crate::config::DatabaseConfig;
+use anyhow::{Context, Result};
 use deadpool_postgres::{Config as PoolConfig, Pool, Runtime};
 use tokio_postgres::NoTls;
 
@@ -305,9 +305,7 @@ impl Database {
     }
 
     /// Get a client from the connection pool.
-    pub async fn client(
-        &self,
-    ) -> Result<deadpool_postgres::Object, deadpool_postgres::PoolError> {
+    pub async fn client(&self) -> Result<deadpool_postgres::Object, deadpool_postgres::PoolError> {
         self.pool.get().await
     }
 }

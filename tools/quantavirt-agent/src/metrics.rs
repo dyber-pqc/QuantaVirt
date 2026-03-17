@@ -71,9 +71,10 @@ pub fn collect_system_info_with_vms(
 fn read_cpu_count(proc_path: &str) -> i64 {
     let path = format!("{}/cpuinfo", proc_path);
     match std::fs::read_to_string(&path) {
-        Ok(content) => {
-            content.lines().filter(|l| l.starts_with("processor")).count() as i64
-        }
+        Ok(content) => content
+            .lines()
+            .filter(|l| l.starts_with("processor"))
+            .count() as i64,
         Err(_) => {
             // Fallback: try sysconf nprocessors
             fallback_cpu_count()
@@ -333,7 +334,8 @@ mod tests {
             vcpus: 4,
             memory_mb: 8192,
             pqc_enabled: false,
-        }).unwrap();
+        })
+        .unwrap();
         let info = collect_system_info_with_vms(&config, &ctrl);
         // VM is stopped, so vcpus_used and vms_running should be 0
         assert_eq!(info.vcpus_used, 0);

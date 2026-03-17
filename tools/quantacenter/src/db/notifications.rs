@@ -133,43 +133,49 @@ impl Database {
         project_id: Option<&str>,
     ) -> Result<NotificationChannel> {
         let client = self.pool.get().await?;
-        client.execute(
-            "INSERT INTO notification_channels \
+        client
+            .execute(
+                "INSERT INTO notification_channels \
              (id, name, channel_type, config, created_by, project_id) \
              VALUES ($1, $2, $3, $4, $5, $6)",
-            &[
-                &id,
-                &req.name,
-                &req.channel_type,
-                &req.config,
-                &created_by as &(dyn tokio_postgres::types::ToSql + Sync),
-                &project_id as &(dyn tokio_postgres::types::ToSql + Sync),
-            ],
-        ).await?;
+                &[
+                    &id,
+                    &req.name,
+                    &req.channel_type,
+                    &req.config,
+                    &created_by as &(dyn tokio_postgres::types::ToSql + Sync),
+                    &project_id as &(dyn tokio_postgres::types::ToSql + Sync),
+                ],
+            )
+            .await?;
         self.get_channel(id).await
     }
 
     /// Get a channel by ID.
     pub async fn get_channel(&self, id: &str) -> Result<NotificationChannel> {
         let client = self.pool.get().await?;
-        let row = client.query_one(
-            "SELECT id, name, channel_type, config, enabled, \
+        let row = client
+            .query_one(
+                "SELECT id, name, channel_type, config, enabled, \
              created_by, project_id, created_at, updated_at \
              FROM notification_channels WHERE id = $1",
-            &[&id],
-        ).await?;
+                &[&id],
+            )
+            .await?;
         Ok(map_channel_row(&row))
     }
 
     /// Get a channel by name.
     pub async fn get_channel_by_name(&self, name: &str) -> Result<Option<NotificationChannel>> {
         let client = self.pool.get().await?;
-        let row = client.query_opt(
-            "SELECT id, name, channel_type, config, enabled, \
+        let row = client
+            .query_opt(
+                "SELECT id, name, channel_type, config, enabled, \
              created_by, project_id, created_at, updated_at \
              FROM notification_channels WHERE name = $1",
-            &[&name],
-        ).await?;
+                &[&name],
+            )
+            .await?;
         Ok(row.as_ref().map(map_channel_row))
     }
 
@@ -199,8 +205,10 @@ impl Database {
             conditions.join(" AND ")
         );
 
-        let param_refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> =
-            params.iter().map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync)).collect();
+        let param_refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> = params
+            .iter()
+            .map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync))
+            .collect();
         let rows = client.query(&sql, &param_refs).await?;
         Ok(rows.iter().map(map_channel_row).collect())
     }
@@ -226,9 +234,14 @@ impl Database {
         }
 
         let where_clause = conditions.join(" AND ");
-        let count_sql = format!("SELECT COUNT(*) FROM notification_channels WHERE {}", where_clause);
-        let param_refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> =
-            params.iter().map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync)).collect();
+        let count_sql = format!(
+            "SELECT COUNT(*) FROM notification_channels WHERE {}",
+            where_clause
+        );
+        let param_refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> = params
+            .iter()
+            .map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync))
+            .collect();
         let total: i64 = client.query_one(&count_sql, &param_refs).await?.get(0);
 
         let limit = page.limit();
@@ -241,10 +254,14 @@ impl Database {
             "SELECT id, name, channel_type, config, enabled, \
              created_by, project_id, created_at, updated_at \
              FROM notification_channels WHERE {} ORDER BY name LIMIT ${} OFFSET ${}",
-            where_clause, idx, idx + 1
+            where_clause,
+            idx,
+            idx + 1
         );
-        let param_refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> =
-            params.iter().map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync)).collect();
+        let param_refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> = params
+            .iter()
+            .map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync))
+            .collect();
         let rows = client.query(&data_sql, &param_refs).await?;
         Ok(super::pagination::PaginatedResponse::new(
             rows.iter().map(map_channel_row).collect(),
@@ -256,23 +273,31 @@ impl Database {
     /// List all enabled channels (for dispatching notifications).
     pub async fn list_enabled_channels(&self) -> Result<Vec<NotificationChannel>> {
         let client = self.pool.get().await?;
-        let rows = client.query(
-            "SELECT id, name, channel_type, config, enabled, \
+        let rows = client
+            .query(
+                "SELECT id, name, channel_type, config, enabled, \
              created_by, project_id, created_at, updated_at \
              FROM notification_channels WHERE enabled = true ORDER BY name",
-            &[],
-        ).await?;
+                &[],
+            )
+            .await?;
         Ok(rows.iter().map(map_channel_row).collect())
     }
 
     /// Update a channel.
-    pub async fn update_channel(&self, id: &str, req: &UpdateChannel) -> Result<NotificationChannel> {
+    pub async fn update_channel(
+        &self,
+        id: &str,
+        req: &UpdateChannel,
+    ) -> Result<NotificationChannel> {
         let client = self.pool.get().await?;
         if let Some(ref name) = req.name {
-            client.execute(
-                "UPDATE notification_channels SET name = $1, updated_at = NOW() WHERE id = $2",
-                &[&name, &id],
-            ).await?;
+            client
+                .execute(
+                    "UPDATE notification_channels SET name = $1, updated_at = NOW() WHERE id = $2",
+                    &[&name, &id],
+                )
+                .await?;
         }
         if let Some(ref ct) = req.channel_type {
             client.execute(
@@ -298,20 +323,18 @@ impl Database {
     /// Delete a channel. Returns true if deleted.
     pub async fn delete_channel(&self, id: &str) -> Result<bool> {
         let client = self.pool.get().await?;
-        let rows = client.execute(
-            "DELETE FROM notification_channels WHERE id = $1",
-            &[&id],
-        ).await?;
+        let rows = client
+            .execute("DELETE FROM notification_channels WHERE id = $1", &[&id])
+            .await?;
         Ok(rows > 0)
     }
 
     /// Count channels.
     pub async fn count_channels(&self) -> Result<i64> {
         let client = self.pool.get().await?;
-        let row = client.query_one(
-            "SELECT COUNT(*) FROM notification_channels",
-            &[],
-        ).await?;
+        let row = client
+            .query_one("SELECT COUNT(*) FROM notification_channels", &[])
+            .await?;
         Ok(row.get(0))
     }
 
@@ -328,23 +351,30 @@ impl Database {
         body: &str,
     ) -> Result<i64> {
         let client = self.pool.get().await?;
-        let row = client.query_one(
-            "INSERT INTO notification_log (channel_id, alert_id, subject, body) \
+        let row = client
+            .query_one(
+                "INSERT INTO notification_log (channel_id, alert_id, subject, body) \
              VALUES ($1, $2, $3, $4) RETURNING id",
-            &[&channel_id,
-              &alert_id as &(dyn tokio_postgres::types::ToSql + Sync),
-              &subject, &body],
-        ).await?;
+                &[
+                    &channel_id,
+                    &alert_id as &(dyn tokio_postgres::types::ToSql + Sync),
+                    &subject,
+                    &body,
+                ],
+            )
+            .await?;
         Ok(row.get::<usize, i64>(0))
     }
 
     /// Mark a notification as sent.
     pub async fn mark_notification_sent(&self, id: i64) -> Result<()> {
         let client = self.pool.get().await?;
-        client.execute(
-            "UPDATE notification_log SET state = 'sent', sent_at = NOW() WHERE id = $1",
-            &[&id],
-        ).await?;
+        client
+            .execute(
+                "UPDATE notification_log SET state = 'sent', sent_at = NOW() WHERE id = $1",
+                &[&id],
+            )
+            .await?;
         Ok(())
     }
 
@@ -391,8 +421,10 @@ impl Database {
             offset_pos,
         );
 
-        let param_refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> =
-            params.iter().map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync)).collect();
+        let param_refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> = params
+            .iter()
+            .map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync))
+            .collect();
         let rows = client.query(&sql, &param_refs).await?;
         Ok(rows.iter().map(map_notification_row).collect())
     }
@@ -400,33 +432,36 @@ impl Database {
     /// Get pending notifications (for background dispatch).
     pub async fn list_pending_notifications(&self) -> Result<Vec<NotificationEntry>> {
         let client = self.pool.get().await?;
-        let rows = client.query(
-            "SELECT id, channel_id, alert_id, subject, body, state, error, \
+        let rows = client
+            .query(
+                "SELECT id, channel_id, alert_id, subject, body, state, error, \
              attempt, created_at, sent_at \
              FROM notification_log WHERE state = 'pending' \
              ORDER BY created_at ASC LIMIT 100",
-            &[],
-        ).await?;
+                &[],
+            )
+            .await?;
         Ok(rows.iter().map(map_notification_row).collect())
     }
 
     /// Count notification log entries.
     pub async fn count_notification_log(&self) -> Result<i64> {
         let client = self.pool.get().await?;
-        let row = client.query_one(
-            "SELECT COUNT(*) FROM notification_log",
-            &[],
-        ).await?;
+        let row = client
+            .query_one("SELECT COUNT(*) FROM notification_log", &[])
+            .await?;
         Ok(row.get(0))
     }
 
     /// Delete old notification log entries (retention cleanup).
     pub async fn delete_old_notifications(&self, before: &str) -> Result<usize> {
         let client = self.pool.get().await?;
-        let rows = client.execute(
-            "DELETE FROM notification_log WHERE created_at < $1",
-            &[&before],
-        ).await?;
+        let rows = client
+            .execute(
+                "DELETE FROM notification_log WHERE created_at < $1",
+                &[&before],
+            )
+            .await?;
         Ok(rows as usize)
     }
 }
@@ -751,28 +786,32 @@ mod tests {
     #[tokio::test]
     async fn test_duplicate_channel_name_rejected() {
         let db = test_db().await;
-        let r1 = db.insert_channel(
-            "ch-1",
-            &CreateChannel {
-                name: "same-name".to_string(),
-                channel_type: "slack".to_string(),
-                config: "{}".to_string(),
-            },
-            None,
-            None,
-        ).await;
+        let r1 = db
+            .insert_channel(
+                "ch-1",
+                &CreateChannel {
+                    name: "same-name".to_string(),
+                    channel_type: "slack".to_string(),
+                    config: "{}".to_string(),
+                },
+                None,
+                None,
+            )
+            .await;
         assert!(r1.is_ok());
 
-        let r2 = db.insert_channel(
-            "ch-2",
-            &CreateChannel {
-                name: "same-name".to_string(),
-                channel_type: "slack".to_string(),
-                config: "{}".to_string(),
-            },
-            None,
-            None,
-        ).await;
+        let r2 = db
+            .insert_channel(
+                "ch-2",
+                &CreateChannel {
+                    name: "same-name".to_string(),
+                    channel_type: "slack".to_string(),
+                    config: "{}".to_string(),
+                },
+                None,
+                None,
+            )
+            .await;
         assert!(r2.is_err());
     }
 

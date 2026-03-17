@@ -147,48 +147,61 @@ impl Database {
         };
 
         let client = self.pool.get().await?;
-        client.execute(
-            "INSERT INTO vm_templates \
+        client
+            .execute(
+                "INSERT INTO vm_templates \
              (id, name, description, source_vm_id, source_image_id, \
               vcpus, memory_mb, disk_size_bytes, pqc_enabled, \
               cloud_init, network_ids, tags, project_id, created_by) \
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
-            &[
-                &id, &req.name, &req.description,
-                &req.source_vm_id as &(dyn tokio_postgres::types::ToSql + Sync),
-                &req.source_image_id as &(dyn tokio_postgres::types::ToSql + Sync),
-                &vcpus, &memory_mb, &disk_size, &pqc,
-                &req.cloud_init, &req.network_ids, &req.tags,
-                &project_id as &(dyn tokio_postgres::types::ToSql + Sync),
-                &created_by as &(dyn tokio_postgres::types::ToSql + Sync),
-            ],
-        ).await?;
+                &[
+                    &id,
+                    &req.name,
+                    &req.description,
+                    &req.source_vm_id as &(dyn tokio_postgres::types::ToSql + Sync),
+                    &req.source_image_id as &(dyn tokio_postgres::types::ToSql + Sync),
+                    &vcpus,
+                    &memory_mb,
+                    &disk_size,
+                    &pqc,
+                    &req.cloud_init,
+                    &req.network_ids,
+                    &req.tags,
+                    &project_id as &(dyn tokio_postgres::types::ToSql + Sync),
+                    &created_by as &(dyn tokio_postgres::types::ToSql + Sync),
+                ],
+            )
+            .await?;
         self.get_template(id).await
     }
 
     /// Get a template by ID.
     pub async fn get_template(&self, id: &str) -> Result<VmTemplate> {
         let client = self.pool.get().await?;
-        let row = client.query_one(
-            "SELECT id, name, description, source_vm_id, source_image_id, \
+        let row = client
+            .query_one(
+                "SELECT id, name, description, source_vm_id, source_image_id, \
              vcpus, memory_mb, disk_size_bytes, pqc_enabled, cloud_init, \
              network_ids, tags, project_id, created_by, created_at, updated_at \
              FROM vm_templates WHERE id = $1",
-            &[&id],
-        ).await?;
+                &[&id],
+            )
+            .await?;
         Ok(map_template(&row))
     }
 
     /// Get a template by name (unique).
     pub async fn get_template_by_name(&self, name: &str) -> Result<Option<VmTemplate>> {
         let client = self.pool.get().await?;
-        let row = client.query_opt(
-            "SELECT id, name, description, source_vm_id, source_image_id, \
+        let row = client
+            .query_opt(
+                "SELECT id, name, description, source_vm_id, source_image_id, \
              vcpus, memory_mb, disk_size_bytes, pqc_enabled, cloud_init, \
              network_ids, tags, project_id, created_by, created_at, updated_at \
              FROM vm_templates WHERE name = $1",
-            &[&name],
-        ).await?;
+                &[&name],
+            )
+            .await?;
         Ok(row.as_ref().map(map_template))
     }
 
@@ -197,22 +210,26 @@ impl Database {
         let client = self.pool.get().await?;
         let rows = match project_id {
             Some(pid) => {
-                client.query(
-                    "SELECT id, name, description, source_vm_id, source_image_id, \
+                client
+                    .query(
+                        "SELECT id, name, description, source_vm_id, source_image_id, \
                      vcpus, memory_mb, disk_size_bytes, pqc_enabled, cloud_init, \
                      network_ids, tags, project_id, created_by, created_at, updated_at \
                      FROM vm_templates WHERE project_id = $1 ORDER BY name",
-                    &[&pid],
-                ).await?
+                        &[&pid],
+                    )
+                    .await?
             }
             None => {
-                client.query(
-                    "SELECT id, name, description, source_vm_id, source_image_id, \
+                client
+                    .query(
+                        "SELECT id, name, description, source_vm_id, source_image_id, \
                      vcpus, memory_mb, disk_size_bytes, pqc_enabled, cloud_init, \
                      network_ids, tags, project_id, created_by, created_at, updated_at \
                      FROM vm_templates ORDER BY name",
-                    &[],
-                ).await?
+                        &[],
+                    )
+                    .await?
             }
         };
         Ok(rows.iter().map(map_template).collect())
@@ -230,28 +247,37 @@ impl Database {
         let (total, rows) = match project_id {
             Some(pid) => {
                 let total: i64 = client
-                    .query_one("SELECT COUNT(*) FROM vm_templates WHERE project_id = $1", &[&pid])
-                    .await?.get(0);
-                let rows = client.query(
-                    "SELECT id, name, description, source_vm_id, source_image_id, \
+                    .query_one(
+                        "SELECT COUNT(*) FROM vm_templates WHERE project_id = $1",
+                        &[&pid],
+                    )
+                    .await?
+                    .get(0);
+                let rows = client
+                    .query(
+                        "SELECT id, name, description, source_vm_id, source_image_id, \
                      vcpus, memory_mb, disk_size_bytes, pqc_enabled, cloud_init, \
                      network_ids, tags, project_id, created_by, created_at, updated_at \
                      FROM vm_templates WHERE project_id = $1 ORDER BY name LIMIT $2 OFFSET $3",
-                    &[&pid, &limit, &offset],
-                ).await?;
+                        &[&pid, &limit, &offset],
+                    )
+                    .await?;
                 (total, rows)
             }
             None => {
                 let total: i64 = client
                     .query_one("SELECT COUNT(*) FROM vm_templates", &[])
-                    .await?.get(0);
-                let rows = client.query(
-                    "SELECT id, name, description, source_vm_id, source_image_id, \
+                    .await?
+                    .get(0);
+                let rows = client
+                    .query(
+                        "SELECT id, name, description, source_vm_id, source_image_id, \
                      vcpus, memory_mb, disk_size_bytes, pqc_enabled, cloud_init, \
                      network_ids, tags, project_id, created_by, created_at, updated_at \
                      FROM vm_templates ORDER BY name LIMIT $1 OFFSET $2",
-                    &[&limit, &offset],
-                ).await?;
+                        &[&limit, &offset],
+                    )
+                    .await?;
                 (total, rows)
             }
         };
@@ -265,17 +291,18 @@ impl Database {
     /// Delete a template. Returns true if a row was deleted.
     pub async fn delete_template(&self, id: &str) -> Result<bool> {
         let client = self.pool.get().await?;
-        let rows = client.execute("DELETE FROM vm_templates WHERE id = $1", &[&id]).await?;
+        let rows = client
+            .execute("DELETE FROM vm_templates WHERE id = $1", &[&id])
+            .await?;
         Ok(rows > 0)
     }
 
     /// Count templates.
     pub async fn count_templates(&self) -> Result<i64> {
         let client = self.pool.get().await?;
-        let row = client.query_one(
-            "SELECT COUNT(*) FROM vm_templates",
-            &[],
-        ).await?;
+        let row = client
+            .query_one("SELECT COUNT(*) FROM vm_templates", &[])
+            .await?;
         Ok(row.get(0))
     }
 
@@ -303,35 +330,37 @@ impl Database {
         // Get project_id from source VM
         let project_id: Option<String> = {
             let client = self.pool.get().await?;
-            client.query_opt(
-                "SELECT project_id FROM vms WHERE id = $1",
-                &[&source_vm_id],
-            )
-            .await?
-            .and_then(|row| row.get(0))
+            client
+                .query_opt("SELECT project_id FROM vms WHERE id = $1", &[&source_vm_id])
+                .await?
+                .and_then(|row| row.get(0))
         };
 
         // Create the new VM
         use crate::db::vms::CreateVm;
-        let new_vm = self.insert_vm(
-            new_vm_id,
-            host_id,
-            &CreateVm {
-                name: req.name.clone(),
-                vcpus: source.vcpus,
-                memory_mb: source.memory_mb,
-                pqc_enabled: source.pqc_enabled,
-                host_id: Some(host_id.to_string()),
-            },
-        ).await?;
+        let new_vm = self
+            .insert_vm(
+                new_vm_id,
+                host_id,
+                &CreateVm {
+                    name: req.name.clone(),
+                    vcpus: source.vcpus,
+                    memory_mb: source.memory_mb,
+                    pqc_enabled: source.pqc_enabled,
+                    host_id: Some(host_id.to_string()),
+                },
+            )
+            .await?;
 
         // Copy project_id to new VM
         if let Some(ref pid) = project_id {
             let client = self.pool.get().await?;
-            let _ = client.execute(
-                "UPDATE vms SET project_id = $1 WHERE id = $2",
-                &[pid, &new_vm_id],
-            ).await;
+            let _ = client
+                .execute(
+                    "UPDATE vms SET project_id = $1 WHERE id = $2",
+                    &[pid, &new_vm_id],
+                )
+                .await;
         }
 
         // Clone attached disks
@@ -348,27 +377,32 @@ impl Database {
                     size_bytes: *disk_size,
                     host_id: Some(host_id.to_string()),
                 },
-            ).await?;
+            )
+            .await?;
             self.attach_disk(&new_disk_id, new_vm_id).await?;
             new_disk_ids.push(new_disk_id);
 
             // Record clone relationship (for auditing)
-            let _ = self.insert_event(
-                "disk",
-                &new_disk_ids.last().unwrap(),
-                "cloned",
-                Some(&format!("source_disk={}", disk_id)),
-            ).await;
+            let _ = self
+                .insert_event(
+                    "disk",
+                    &new_disk_ids.last().unwrap(),
+                    "cloned",
+                    Some(&format!("source_disk={}", disk_id)),
+                )
+                .await;
         }
 
         // If source had created_by, record it for audit
         if let Some(user) = created_by {
-            let _ = self.insert_event(
-                "vm",
-                new_vm_id,
-                "cloned",
-                Some(&format!("source={}, by={}", source_vm_id, user)),
-            ).await;
+            let _ = self
+                .insert_event(
+                    "vm",
+                    new_vm_id,
+                    "cloned",
+                    Some(&format!("source={}, by={}", source_vm_id, user)),
+                )
+                .await;
         }
 
         Ok((new_vm, new_disk_ids))
@@ -380,18 +414,23 @@ impl Database {
         vm_id: &str,
     ) -> Result<Vec<(String, String, i64, String)>> {
         let client = self.pool.get().await?;
-        let rows = client.query(
-            "SELECT id, name, size_bytes, format FROM disks WHERE vm_id = $1",
-            &[&vm_id],
-        ).await?;
-        Ok(rows.iter().map(|row| {
-            (
-                row.get::<usize, String>(0),
-                row.get::<usize, String>(1),
-                row.get::<usize, i64>(2),
-                row.get::<usize, String>(3),
+        let rows = client
+            .query(
+                "SELECT id, name, size_bytes, format FROM disks WHERE vm_id = $1",
+                &[&vm_id],
             )
-        }).collect())
+            .await?;
+        Ok(rows
+            .iter()
+            .map(|row| {
+                (
+                    row.get::<usize, String>(0),
+                    row.get::<usize, String>(1),
+                    row.get::<usize, i64>(2),
+                    row.get::<usize, String>(3),
+                )
+            })
+            .collect())
     }
 
     // -----------------------------------------------------------------------
@@ -419,25 +458,29 @@ impl Database {
 
         // Create the VM
         use crate::db::vms::CreateVm;
-        let vm = self.insert_vm(
-            new_vm_id,
-            host_id,
-            &CreateVm {
-                name: req.name.clone(),
-                vcpus,
-                memory_mb,
-                pqc_enabled,
-                host_id: Some(host_id.to_string()),
-            },
-        ).await?;
+        let vm = self
+            .insert_vm(
+                new_vm_id,
+                host_id,
+                &CreateVm {
+                    name: req.name.clone(),
+                    vcpus,
+                    memory_mb,
+                    pqc_enabled,
+                    host_id: Some(host_id.to_string()),
+                },
+            )
+            .await?;
 
         // Set project_id on the new VM
         if let Some(pid) = project_id {
             let client = self.pool.get().await?;
-            let _ = client.execute(
-                "UPDATE vms SET project_id = $1 WHERE id = $2",
-                &[&pid, &new_vm_id],
-            ).await;
+            let _ = client
+                .execute(
+                    "UPDATE vms SET project_id = $1 WHERE id = $2",
+                    &[&pid, &new_vm_id],
+                )
+                .await;
         }
 
         // Create boot disk from template spec
@@ -451,19 +494,22 @@ impl Database {
                 size_bytes: tpl.disk_size_bytes,
                 host_id: Some(host_id.to_string()),
             },
-        ).await?;
+        )
+        .await?;
         self.attach_disk(&boot_disk_id, new_vm_id).await?;
 
         if let Some(user) = created_by {
-            let _ = self.insert_event(
-                "vm",
-                new_vm_id,
-                "deployed",
-                Some(&format!(
-                    "template={}, template_name={}, by={}",
-                    template_id, tpl.name, user
-                )),
-            ).await;
+            let _ = self
+                .insert_event(
+                    "vm",
+                    new_vm_id,
+                    "deployed",
+                    Some(&format!(
+                        "template={}, template_name={}, by={}",
+                        template_id, tpl.name, user
+                    )),
+                )
+                .await;
         }
 
         Ok((vm, boot_disk_id))
@@ -850,9 +896,9 @@ mod tests {
             .unwrap();
 
         assert_eq!(vm.name, "my-deployed-vm");
-        assert_eq!(vm.vcpus, 4);        // from template
+        assert_eq!(vm.vcpus, 4); // from template
         assert_eq!(vm.memory_mb, 16384); // overridden
-        assert!(vm.pqc_enabled);         // from template
+        assert!(vm.pqc_enabled); // from template
         assert_eq!(vm.state, "stopped");
 
         // Check boot disk
@@ -914,7 +960,8 @@ mod tests {
                     },
                     None,
                     None,
-                ).await
+                )
+                .await
             }
         };
 

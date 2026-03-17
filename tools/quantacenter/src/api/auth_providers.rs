@@ -30,15 +30,14 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/", get(list_providers).post(create_provider))
         .route(
             "/:id",
-            get(get_provider).put(update_provider).delete(delete_provider),
+            get(get_provider)
+                .put(update_provider)
+                .delete(delete_provider),
         )
         .route("/:id/test", post(test_provider))
         .route("/:id/groups", get(discover_groups))
         .route("/:id/sync", post(sync_provider))
-        .route(
-            "/:id/mappings",
-            get(list_mappings).post(create_mapping),
-        )
+        .route("/:id/mappings", get(list_mappings).post(create_mapping))
         .route("/:id/mappings/:mid", delete(delete_mapping))
 }
 
@@ -63,11 +62,12 @@ async fn list_providers(
 ) -> Result<Json<Vec<crate::db::auth_providers::AuthProvider>>, ApiError> {
     require_role(&claims, "admin")?;
 
-    let providers = state
-        .db
-        .list_auth_providers()
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+    let providers = state.db.list_auth_providers().await.map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("DB error: {}", e),
+        )
+    })?;
     Ok(Json(providers))
 }
 
@@ -118,12 +118,15 @@ async fn create_provider(
             )
         })?;
 
-    let _ = state.db.insert_event(
-        "auth_provider",
-        &id,
-        "created",
-        Some(&format!("name={}, type={}", req.name, req.provider_type)),
-    ).await;
+    let _ = state
+        .db
+        .insert_event(
+            "auth_provider",
+            &id,
+            "created",
+            Some(&format!("name={}, type={}", req.name, req.provider_type)),
+        )
+        .await;
     tracing::info!(
         "Auth provider created: {} ({}) by {}",
         req.name,
@@ -142,11 +145,12 @@ async fn get_provider(
 ) -> Result<Json<crate::db::auth_providers::AuthProvider>, ApiError> {
     require_role(&claims, "admin")?;
 
-    let provider = state
-        .db
-        .get_auth_provider(&id)
-        .await
-        .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Provider '{}' not found", id)))?;
+    let provider = state.db.get_auth_provider(&id).await.map_err(|_| {
+        err(
+            StatusCode::NOT_FOUND,
+            &format!("Provider '{}' not found", id),
+        )
+    })?;
     Ok(Json(provider))
 }
 
@@ -160,11 +164,12 @@ async fn update_provider(
     require_role(&claims, "admin")?;
 
     // Verify exists
-    state
-        .db
-        .get_auth_provider(&id)
-        .await
-        .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Provider '{}' not found", id)))?;
+    state.db.get_auth_provider(&id).await.map_err(|_| {
+        err(
+            StatusCode::NOT_FOUND,
+            &format!("Provider '{}' not found", id),
+        )
+    })?;
 
     let provider = state
         .db
@@ -177,8 +182,15 @@ async fn update_provider(
             )
         })?;
 
-    let _ = state.db.insert_event("auth_provider", &id, "updated", None).await;
-    tracing::info!("Auth provider updated: {} by {}", provider.name, claims.username);
+    let _ = state
+        .db
+        .insert_event("auth_provider", &id, "updated", None)
+        .await;
+    tracing::info!(
+        "Auth provider updated: {} by {}",
+        provider.name,
+        claims.username
+    );
 
     Ok(Json(provider))
 }
@@ -191,11 +203,12 @@ async fn delete_provider(
 ) -> Result<StatusCode, ApiError> {
     require_role(&claims, "admin")?;
 
-    let provider = state
-        .db
-        .get_auth_provider(&id)
-        .await
-        .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Provider '{}' not found", id)))?;
+    let provider = state.db.get_auth_provider(&id).await.map_err(|_| {
+        err(
+            StatusCode::NOT_FOUND,
+            &format!("Provider '{}' not found", id),
+        )
+    })?;
 
     // Don't allow deleting the last local provider
     if provider.provider_type == "local" {
@@ -212,23 +225,34 @@ async fn delete_provider(
         }
     }
 
-    let deleted = state
-        .db
-        .delete_auth_provider(&id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+    let deleted = state.db.delete_auth_provider(&id).await.map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("DB error: {}", e),
+        )
+    })?;
 
     if !deleted {
-        return Err(err(StatusCode::NOT_FOUND, &format!("Provider '{}' not found", id)));
+        return Err(err(
+            StatusCode::NOT_FOUND,
+            &format!("Provider '{}' not found", id),
+        ));
     }
 
-    let _ = state.db.insert_event(
-        "auth_provider",
-        &id,
-        "deleted",
-        Some(&format!("name={}", provider.name)),
-    ).await;
-    tracing::info!("Auth provider deleted: {} by {}", provider.name, claims.username);
+    let _ = state
+        .db
+        .insert_event(
+            "auth_provider",
+            &id,
+            "deleted",
+            Some(&format!("name={}", provider.name)),
+        )
+        .await;
+    tracing::info!(
+        "Auth provider deleted: {} by {}",
+        provider.name,
+        claims.username
+    );
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -245,11 +269,12 @@ async fn test_provider(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require_role(&claims, "admin")?;
 
-    let provider = state
-        .db
-        .get_auth_provider(&id)
-        .await
-        .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Provider '{}' not found", id)))?;
+    let provider = state.db.get_auth_provider(&id).await.map_err(|_| {
+        err(
+            StatusCode::NOT_FOUND,
+            &format!("Provider '{}' not found", id),
+        )
+    })?;
 
     if provider.provider_type != "ldap" {
         return Err(err(
@@ -284,11 +309,12 @@ async fn discover_groups(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require_role(&claims, "admin")?;
 
-    let provider = state
-        .db
-        .get_auth_provider(&id)
-        .await
-        .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Provider '{}' not found", id)))?;
+    let provider = state.db.get_auth_provider(&id).await.map_err(|_| {
+        err(
+            StatusCode::NOT_FOUND,
+            &format!("Provider '{}' not found", id),
+        )
+    })?;
 
     if provider.provider_type != "ldap" {
         return Err(err(
@@ -314,11 +340,12 @@ async fn sync_provider(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require_role(&claims, "admin")?;
 
-    let provider = state
-        .db
-        .get_auth_provider(&id)
-        .await
-        .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Provider '{}' not found", id)))?;
+    let provider = state.db.get_auth_provider(&id).await.map_err(|_| {
+        err(
+            StatusCode::NOT_FOUND,
+            &format!("Provider '{}' not found", id),
+        )
+    })?;
 
     if provider.provider_type != "ldap" {
         return Err(err(
@@ -330,12 +357,15 @@ async fn sync_provider(
     // Touch sync timestamp
     let _ = state.db.touch_provider_sync(&id).await;
 
-    let _ = state.db.insert_event(
-        "auth_provider",
-        &id,
-        "sync_triggered",
-        Some(&format!("by={}", claims.username)),
-    ).await;
+    let _ = state
+        .db
+        .insert_event(
+            "auth_provider",
+            &id,
+            "sync_triggered",
+            Some(&format!("by={}", claims.username)),
+        )
+        .await;
 
     Ok(Json(serde_json::json!({
         "provider": provider.name,
@@ -357,17 +387,19 @@ async fn list_mappings(
     require_role(&claims, "admin")?;
 
     // Verify provider exists
-    state
-        .db
-        .get_auth_provider(&id)
-        .await
-        .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Provider '{}' not found", id)))?;
+    state.db.get_auth_provider(&id).await.map_err(|_| {
+        err(
+            StatusCode::NOT_FOUND,
+            &format!("Provider '{}' not found", id),
+        )
+    })?;
 
-    let mappings = state
-        .db
-        .list_group_mappings(&id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+    let mappings = state.db.list_group_mappings(&id).await.map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("DB error: {}", e),
+        )
+    })?;
     Ok(Json(mappings))
 }
 
@@ -412,12 +444,15 @@ async fn create_mapping(
             )
         })?;
 
-    let _ = state.db.insert_event(
-        "group_mapping",
-        &id,
-        "created",
-        Some(&format!("group={}, role={}", req.external_group, req.role)),
-    ).await;
+    let _ = state
+        .db
+        .insert_event(
+            "group_mapping",
+            &id,
+            "created",
+            Some(&format!("group={}, role={}", req.external_group, req.role)),
+        )
+        .await;
 
     Ok((StatusCode::CREATED, Json(mapping)))
 }
@@ -430,11 +465,12 @@ async fn delete_mapping(
 ) -> Result<StatusCode, ApiError> {
     require_role(&claims, "admin")?;
 
-    let deleted = state
-        .db
-        .delete_group_mapping(&mid)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+    let deleted = state.db.delete_group_mapping(&mid).await.map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("DB error: {}", e),
+        )
+    })?;
 
     if !deleted {
         return Err(err(
@@ -443,6 +479,9 @@ async fn delete_mapping(
         ));
     }
 
-    let _ = state.db.insert_event("group_mapping", &mid, "deleted", None).await;
+    let _ = state
+        .db
+        .insert_event("group_mapping", &mid, "deleted", None)
+        .await;
     Ok(StatusCode::NO_CONTENT)
 }

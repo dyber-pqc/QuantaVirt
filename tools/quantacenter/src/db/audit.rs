@@ -58,8 +58,8 @@ pub struct AuditQuery {
     pub action: Option<String>,
     pub resource_type: Option<String>,
     pub resource_id: Option<String>,
-    pub since: Option<String>,          // ISO datetime
-    pub until: Option<String>,          // ISO datetime
+    pub since: Option<String>, // ISO datetime
+    pub until: Option<String>, // ISO datetime
     pub limit: Option<i64>,
     pub offset: Option<i64>,
 }
@@ -100,28 +100,30 @@ impl Database {
     /// after every mutating request completes.
     pub async fn insert_audit(&self, entry: &AuditInsert<'_>) -> Result<i64> {
         let client = self.pool.get().await?;
-        let row = client.query_one(
-            "INSERT INTO audit_log \
+        let row = client
+            .query_one(
+                "INSERT INTO audit_log \
              (user_id, username, action, resource_type, resource_id, \
               source_ip, user_agent, request_method, request_path, \
               status_code, old_value, new_value) \
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) \
              RETURNING id",
-            &[
-                &entry.user_id as &(dyn tokio_postgres::types::ToSql + Sync),
-                &entry.username as &(dyn tokio_postgres::types::ToSql + Sync),
-                &entry.action,
-                &entry.resource_type,
-                &entry.resource_id as &(dyn tokio_postgres::types::ToSql + Sync),
-                &entry.source_ip as &(dyn tokio_postgres::types::ToSql + Sync),
-                &entry.user_agent as &(dyn tokio_postgres::types::ToSql + Sync),
-                &entry.request_method as &(dyn tokio_postgres::types::ToSql + Sync),
-                &entry.request_path as &(dyn tokio_postgres::types::ToSql + Sync),
-                &entry.status_code as &(dyn tokio_postgres::types::ToSql + Sync),
-                &entry.old_value as &(dyn tokio_postgres::types::ToSql + Sync),
-                &entry.new_value as &(dyn tokio_postgres::types::ToSql + Sync),
-            ],
-        ).await?;
+                &[
+                    &entry.user_id as &(dyn tokio_postgres::types::ToSql + Sync),
+                    &entry.username as &(dyn tokio_postgres::types::ToSql + Sync),
+                    &entry.action,
+                    &entry.resource_type,
+                    &entry.resource_id as &(dyn tokio_postgres::types::ToSql + Sync),
+                    &entry.source_ip as &(dyn tokio_postgres::types::ToSql + Sync),
+                    &entry.user_agent as &(dyn tokio_postgres::types::ToSql + Sync),
+                    &entry.request_method as &(dyn tokio_postgres::types::ToSql + Sync),
+                    &entry.request_path as &(dyn tokio_postgres::types::ToSql + Sync),
+                    &entry.status_code as &(dyn tokio_postgres::types::ToSql + Sync),
+                    &entry.old_value as &(dyn tokio_postgres::types::ToSql + Sync),
+                    &entry.new_value as &(dyn tokio_postgres::types::ToSql + Sync),
+                ],
+            )
+            .await?;
         Ok(row.get::<usize, i64>(0))
     }
 
@@ -180,7 +182,10 @@ impl Database {
 
         // Count total matching entries
         let count_sql = format!("SELECT COUNT(*) FROM audit_log {}", where_clause);
-        let param_refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> = params.iter().map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync)).collect();
+        let param_refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> = params
+            .iter()
+            .map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync))
+            .collect();
         let row = client.query_one(&count_sql, &param_refs).await?;
         let total: i64 = row.get(0);
 
@@ -190,13 +195,17 @@ impl Database {
              source_ip, user_agent, request_method, request_path, status_code, \
              old_value, new_value \
              FROM audit_log {} ORDER BY id DESC LIMIT ${} OFFSET ${}",
-            where_clause, idx, idx + 1
+            where_clause,
+            idx,
+            idx + 1
         );
         let mut full_params = params;
         full_params.push(Box::new(limit));
         full_params.push(Box::new(offset));
-        let param_refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> =
-            full_params.iter().map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync)).collect();
+        let param_refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> = full_params
+            .iter()
+            .map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync))
+            .collect();
 
         let rows = client.query(&query_sql, &param_refs).await?;
         let entries: Vec<AuditEntry> = rows.iter().map(map_audit_entry).collect();
@@ -212,24 +221,28 @@ impl Database {
     /// Export all audit entries matching filters (no pagination limit).
     pub async fn export_audit(&self, q: &AuditQuery) -> Result<Vec<AuditEntry>> {
         // Reuse query_audit with large safety-cap limit
-        let page = self.query_audit(&AuditQuery {
-            user_id: q.user_id.clone(),
-            username: q.username.clone(),
-            action: q.action.clone(),
-            resource_type: q.resource_type.clone(),
-            resource_id: q.resource_id.clone(),
-            since: q.since.clone(),
-            until: q.until.clone(),
-            limit: Some(100_000),
-            offset: Some(0),
-        }).await?;
+        let page = self
+            .query_audit(&AuditQuery {
+                user_id: q.user_id.clone(),
+                username: q.username.clone(),
+                action: q.action.clone(),
+                resource_type: q.resource_type.clone(),
+                resource_id: q.resource_id.clone(),
+                since: q.since.clone(),
+                until: q.until.clone(),
+                limit: Some(100_000),
+                offset: Some(0),
+            })
+            .await?;
         Ok(page.entries)
     }
 
     /// Count audit entries (for dashboard stats).
     pub async fn count_audit_entries(&self) -> Result<i64> {
         let client = self.pool.get().await?;
-        let row = client.query_one("SELECT COUNT(*) FROM audit_log", &[]).await?;
+        let row = client
+            .query_one("SELECT COUNT(*) FROM audit_log", &[])
+            .await?;
         let count: i64 = row.get(0);
         Ok(count)
     }

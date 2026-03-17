@@ -9,11 +9,7 @@
 // For now, returns aggregated data from the inventory database.
 
 use super::AppState;
-use axum::{
-    extract::State,
-    routing::get,
-    Json, Router,
-};
+use axum::{extract::State, routing::get, Json, Router};
 use serde::Serialize;
 use std::sync::Arc;
 
@@ -24,13 +20,10 @@ pub struct NetworkSummary {
 }
 
 pub fn routes() -> Router<Arc<AppState>> {
-    Router::new()
-        .route("/summary", get(network_summary))
+    Router::new().route("/summary", get(network_summary))
 }
 
-async fn network_summary(
-    State(state): State<Arc<AppState>>,
-) -> Json<NetworkSummary> {
+async fn network_summary(State(state): State<Arc<AppState>>) -> Json<NetworkSummary> {
     let hosts = state.db.list_hosts().await.unwrap_or_default();
     let online = hosts.iter().filter(|h| h.state == "online").count() as i64;
     Json(NetworkSummary {

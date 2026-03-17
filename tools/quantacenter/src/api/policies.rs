@@ -84,7 +84,12 @@ async fn list_policies(
             &page,
         )
         .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+        .map_err(|e| {
+            err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &format!("DB error: {}", e),
+            )
+        })?;
     Ok(Json(result))
 }
 
@@ -111,9 +116,7 @@ async fn create_policy(
     }
 
     // Validate resource_type
-    if !["vm", "host", "disk", "network", "image", "stack"]
-        .contains(&req.resource_type.as_str())
-    {
+    if !["vm", "host", "disk", "network", "image", "stack"].contains(&req.resource_type.as_str()) {
         return Err(err(
             StatusCode::BAD_REQUEST,
             "resource_type must be vm, host, disk, network, image, or stack",
@@ -158,13 +161,24 @@ async fn create_policy(
         .db
         .insert_policy(&id, &req, Some(&claims.sub))
         .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+        .map_err(|e| {
+            err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &format!("DB error: {}", e),
+            )
+        })?;
 
     // Record initial version (v1)
     let enforcement = req.enforcement.as_deref().unwrap_or("enforce");
     let _ = state
         .db
-        .insert_policy_version(&id, &req.rules, enforcement, Some(&claims.sub), "Initial version")
+        .insert_policy_version(
+            &id,
+            &req.rules,
+            enforcement,
+            Some(&claims.sub),
+            "Initial version",
+        )
         .await;
 
     let _ = state
@@ -213,11 +227,12 @@ async fn update_policy(
         }
     }
 
-    let policy = state
-        .db
-        .update_policy(&id, &req)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+    let policy = state.db.update_policy(&id, &req).await.map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("DB error: {}", e),
+        )
+    })?;
 
     // Record version if rules or enforcement changed
     let rules_changed = req.rules.is_some();
@@ -228,9 +243,10 @@ async fn update_policy(
             changes.push("rules".to_string());
         }
         if enforcement_changed {
-            changes.push(
-                format!("enforcement: {} -> {}", before.enforcement, policy.enforcement),
-            );
+            changes.push(format!(
+                "enforcement: {} -> {}",
+                before.enforcement, policy.enforcement
+            ));
         }
         let summary = changes.join(", ");
         let _ = state
@@ -262,10 +278,7 @@ async fn delete_policy(
 ) -> Result<StatusCode, ApiError> {
     match state.db.delete_policy(&id).await {
         Ok(true) => {
-            let _ = state
-                .db
-                .insert_event("policy", &id, "deleted", None)
-                .await;
+            let _ = state.db.insert_event("policy", &id, "deleted", None).await;
             tracing::info!("Policy deleted: {} (by {})", id, claims.username);
             Ok(StatusCode::NO_CONTENT)
         }
@@ -281,7 +294,10 @@ async fn delete_policy(
 async fn list_violations(
     State(state): State<Arc<AppState>>,
     Query(q): Query<ViolationQuery>,
-) -> Result<Json<crate::db::pagination::PaginatedResponse<crate::db::policies::PolicyViolation>>, ApiError> {
+) -> Result<
+    Json<crate::db::pagination::PaginatedResponse<crate::db::policies::PolicyViolation>>,
+    ApiError,
+> {
     let page = crate::db::pagination::PaginationParams {
         limit: q.limit,
         offset: q.offset,
@@ -290,7 +306,12 @@ async fn list_violations(
         .db
         .list_violations_paged(&q, &page)
         .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+        .map_err(|e| {
+            err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &format!("DB error: {}", e),
+            )
+        })?;
     Ok(Json(result))
 }
 
@@ -307,9 +328,7 @@ async fn evaluate_resource(
     Extension(claims): Extension<Claims>,
     Json(req): Json<EvaluateRequest>,
 ) -> Result<Json<EvaluationResult>, ApiError> {
-    if !["vm", "host", "disk", "network", "image", "stack"]
-        .contains(&req.resource_type.as_str())
-    {
+    if !["vm", "host", "disk", "network", "image", "stack"].contains(&req.resource_type.as_str()) {
         return Err(err(
             StatusCode::BAD_REQUEST,
             "resource_type must be vm, host, disk, network, image, or stack",
@@ -326,7 +345,12 @@ async fn evaluate_resource(
             true, // dry_run
         )
         .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+        .map_err(|e| {
+            err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &format!("DB error: {}", e),
+            )
+        })?;
 
     Ok(Json(result))
 }
@@ -347,11 +371,12 @@ async fn list_versions(
         .await
         .map_err(|_| err(StatusCode::NOT_FOUND, "Policy not found"))?;
 
-    let versions = state
-        .db
-        .list_policy_versions(&id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+    let versions = state.db.list_policy_versions(&id).await.map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("DB error: {}", e),
+        )
+    })?;
     Ok(Json(versions))
 }
 
@@ -366,7 +391,12 @@ async fn trigger_scan(
 ) -> Result<(StatusCode, Json<crate::db::policies::ComplianceScan>), ApiError> {
     let scan = crate::compliance::run_compliance_scan(&state.db, "manual")
         .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("Scan failed: {}", e)))?;
+        .map_err(|e| {
+            err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &format!("Scan failed: {}", e),
+            )
+        })?;
 
     let _ = state
         .db
@@ -392,11 +422,12 @@ async fn list_scans(
     Query(q): Query<ScanListParams>,
 ) -> Result<Json<Vec<crate::db::policies::ComplianceScan>>, ApiError> {
     let limit = q.limit.unwrap_or(25);
-    let scans = state
-        .db
-        .list_compliance_scans(limit)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+    let scans = state.db.list_compliance_scans(limit).await.map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("DB error: {}", e),
+        )
+    })?;
     Ok(Json(scans))
 }
 

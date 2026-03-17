@@ -13,8 +13,8 @@ use axum::{extract::State, Json};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-use crate::state::AgentState;
 use crate::metrics;
+use crate::state::AgentState;
 
 /// Response returned on GET /health (simple liveness check).
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -52,10 +52,7 @@ pub async fn health_check(State(state): State<Arc<AgentState>>) -> Json<HealthRe
 /// GET /api/v1/system/health — Resource report for QuantaCenter poller.
 /// Includes VM allocation data from the controller.
 pub async fn system_health(State(state): State<Arc<AgentState>>) -> Json<SystemHealthResponse> {
-    let sys = metrics::collect_system_info_with_vms(
-        &state.config.system,
-        &state.vm_controller,
-    );
+    let sys = metrics::collect_system_info_with_vms(&state.config.system, &state.vm_controller);
 
     Json(SystemHealthResponse {
         vcpus_total: sys.vcpus_total,

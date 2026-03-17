@@ -141,7 +141,12 @@ impl IscsiTargetManager {
             active: true,
         };
 
-        tracing::info!("iSCSI target created: {} ({}B, {}B blocks)", iqn, size_bytes, block_size);
+        tracing::info!(
+            "iSCSI target created: {} ({}B, {}B blocks)",
+            iqn,
+            size_bytes,
+            block_size
+        );
         targets.insert(iqn, target.clone());
         Ok(target)
     }
@@ -153,19 +158,22 @@ impl IscsiTargetManager {
 
         // Check for active sessions
         let sessions = self.sessions.lock().unwrap();
-        let active_sessions: Vec<_> = sessions.values()
+        let active_sessions: Vec<_> = sessions
+            .values()
             .filter(|s| s.target_name == iqn && s.state == SessionState::FullFeature)
             .collect();
 
         if !active_sessions.is_empty() {
             return Err(format!(
                 "Cannot remove target {}: {} active sessions",
-                iqn, active_sessions.len()
+                iqn,
+                active_sessions.len()
             ));
         }
         drop(sessions);
 
-        targets.remove(&iqn)
+        targets
+            .remove(&iqn)
             .map(|_| tracing::info!("iSCSI target removed: {}", iqn))
             .ok_or_else(|| format!("Target {} not found", iqn))
     }
@@ -177,11 +185,7 @@ impl IscsiTargetManager {
     }
 
     /// Handle an iSCSI login request. Creates a session.
-    pub fn login(
-        &self,
-        initiator_name: &str,
-        target_iqn: &str,
-    ) -> Result<IscsiSession, String> {
+    pub fn login(&self, initiator_name: &str, target_iqn: &str) -> Result<IscsiSession, String> {
         let targets = self.targets.lock().unwrap();
         if !targets.contains_key(target_iqn) {
             return Err(format!("Unknown target: {}", target_iqn));
@@ -211,12 +215,16 @@ impl IscsiTargetManager {
     /// Handle iSCSI logout.
     pub fn logout(&self, session_id: &str) -> Result<(), String> {
         let mut sessions = self.sessions.lock().unwrap();
-        let session = sessions.get_mut(session_id)
+        let session = sessions
+            .get_mut(session_id)
             .ok_or_else(|| format!("Session {} not found", session_id))?;
         session.state = SessionState::Logout;
         tracing::info!(
             "iSCSI logout: {} (cmds={}, read={}B, written={}B)",
-            session_id, session.cmds_executed, session.bytes_read, session.bytes_written
+            session_id,
+            session.cmds_executed,
+            session.bytes_read,
+            session.bytes_written
         );
         sessions.remove(session_id);
         Ok(())
@@ -231,9 +239,15 @@ impl IscsiTargetManager {
     /// Generate SendTargets discovery response.
     pub fn send_targets(&self) -> Vec<String> {
         let targets = self.targets.lock().unwrap();
-        targets.values()
+        targets
+            .values()
             .filter(|t| t.active)
-            .map(|t| format!("TargetName={}\nTargetAddress=0.0.0.0:{},1", t.iqn, self.port))
+            .map(|t| {
+                format!(
+                    "TargetName={}\nTargetAddress=0.0.0.0:{},1",
+                    t.iqn, self.port
+                )
+            })
             .collect()
     }
 }
@@ -274,7 +288,9 @@ mod tests {
         let mgr = IscsiTargetManager::new(ISCSI_DEFAULT_PORT);
         let target = mgr.add_target("vol-01", 1_000_000, 512).unwrap();
 
-        let session = mgr.login("iqn.2024-01.com.example:initiator", &target.iqn).unwrap();
+        let session = mgr
+            .login("iqn.2024-01.com.example:initiator", &target.iqn)
+            .unwrap();
         assert_eq!(session.state, SessionState::FullFeature);
         assert_eq!(mgr.list_sessions().len(), 1);
 
@@ -293,7 +309,8 @@ mod tests {
     fn test_remove_target_with_active_session_fails() {
         let mgr = IscsiTargetManager::new(ISCSI_DEFAULT_PORT);
         let target = mgr.add_target("vol-01", 1_000_000, 512).unwrap();
-        mgr.login("iqn.2024-01.com.example:init", &target.iqn).unwrap();
+        mgr.login("iqn.2024-01.com.example:init", &target.iqn)
+            .unwrap();
 
         let result = mgr.remove_target("vol-01");
         assert!(result.is_err());

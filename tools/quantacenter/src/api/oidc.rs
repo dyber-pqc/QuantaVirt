@@ -69,8 +69,18 @@ async fn oidc_authorize(
         .db
         .get_auth_provider_by_name(&params.provider)
         .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?
-        .ok_or_else(|| err(StatusCode::NOT_FOUND, &format!("Provider '{}' not found", params.provider)))?;
+        .map_err(|e| {
+            err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &format!("DB error: {}", e),
+            )
+        })?
+        .ok_or_else(|| {
+            err(
+                StatusCode::NOT_FOUND,
+                &format!("Provider '{}' not found", params.provider),
+            )
+        })?;
 
     if provider.provider_type != "oidc" {
         return Err(err(
@@ -160,7 +170,12 @@ async fn oidc_callback(
         .db
         .consume_oidc_state(&params.state)
         .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?
+        .map_err(|e| {
+            err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &format!("DB error: {}", e),
+            )
+        })?
         .ok_or_else(|| {
             err(
                 StatusCode::BAD_REQUEST,
@@ -175,8 +190,8 @@ async fn oidc_callback(
         .await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "Provider not found"))?;
 
-    let _oidc_config: crate::db::oidc::OidcConfig =
-        serde_json::from_str(&provider.config).map_err(|e| {
+    let _oidc_config: crate::db::oidc::OidcConfig = serde_json::from_str(&provider.config)
+        .map_err(|e| {
             err(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 &format!("Invalid OIDC config: {}", e),
@@ -220,8 +235,18 @@ async fn device_request(
         .db
         .get_auth_provider_by_name(&req.provider)
         .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?
-        .ok_or_else(|| err(StatusCode::NOT_FOUND, &format!("Provider '{}' not found", req.provider)))?;
+        .map_err(|e| {
+            err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &format!("DB error: {}", e),
+            )
+        })?
+        .ok_or_else(|| {
+            err(
+                StatusCode::NOT_FOUND,
+                &format!("Provider '{}' not found", req.provider),
+            )
+        })?;
 
     if provider.provider_type != "oidc" {
         return Err(err(
@@ -309,7 +334,12 @@ async fn device_poll(
                 .db
                 .consume_device_grant(&req.device_code)
                 .await
-                .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?
+                .map_err(|e| {
+                    err(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        &format!("DB error: {}", e),
+                    )
+                })?
                 .ok_or_else(|| err(StatusCode::GONE, "Device grant already consumed"))?;
 
             let user_id = consumed
@@ -322,7 +352,11 @@ async fn device_poll(
                 .await
                 .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "User not found"))?;
 
-            let jwt_secret = state.auth_config.jwt_secret.as_deref().unwrap_or("dev-secret");
+            let jwt_secret = state
+                .auth_config
+                .jwt_secret
+                .as_deref()
+                .unwrap_or("dev-secret");
             let expiry_hours = state.auth_config.token_expiry_hours;
 
             let token = generate_token(
@@ -333,12 +367,15 @@ async fn device_poll(
                 expiry_hours,
             );
 
-            let _ = state.db.insert_event(
-                "user",
-                &user.id,
-                "login_device",
-                Some(&format!("username={}", user.username)),
-            ).await;
+            let _ = state
+                .db
+                .insert_event(
+                    "user",
+                    &user.id,
+                    "login_device",
+                    Some(&format!("username={}", user.username)),
+                )
+                .await;
 
             Ok(Json(serde_json::json!({
                 "token": token,
@@ -353,7 +390,10 @@ async fn device_poll(
         }
         "expired" => Err(err(StatusCode::GONE, "Device authorization has expired")),
         "consumed" => Err(err(StatusCode::GONE, "Device authorization already used")),
-        _ => Err(err(StatusCode::INTERNAL_SERVER_ERROR, "Unknown grant status")),
+        _ => Err(err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Unknown grant status",
+        )),
     }
 }
 
@@ -376,7 +416,12 @@ async fn device_complete(
         .db
         .get_device_grant_by_user_code(&req.user_code)
         .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?
+        .map_err(|e| {
+            err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &format!("DB error: {}", e),
+            )
+        })?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "Invalid user code"))?;
 
     if grant.status != "pending" {
@@ -398,12 +443,18 @@ async fn device_complete(
             )
         })?;
 
-    let _ = state.db.insert_event(
-        "device_auth",
-        &grant.device_code,
-        "authorized",
-        Some(&format!("by={}, user_code={}", claims.username, req.user_code)),
-    ).await;
+    let _ = state
+        .db
+        .insert_event(
+            "device_auth",
+            &grant.device_code,
+            "authorized",
+            Some(&format!(
+                "by={}, user_code={}",
+                claims.username, req.user_code
+            )),
+        )
+        .await;
 
     Ok(Json(serde_json::json!({
         "status": "authorized",

@@ -111,9 +111,7 @@ impl Database {
 
     pub async fn count_events(&self) -> Result<i64> {
         let client = self.pool.get().await?;
-        let row = client
-            .query_one("SELECT COUNT(*) FROM events", &[])
-            .await?;
+        let row = client.query_one("SELECT COUNT(*) FROM events", &[]).await?;
         Ok(row.get(0))
     }
 

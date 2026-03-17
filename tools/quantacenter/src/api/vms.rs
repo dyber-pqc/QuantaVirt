@@ -50,12 +50,18 @@ async fn create_vm(
     let id = uuid::Uuid::new_v4().to_string();
     match state.db.insert_vm(&id, &host_id, &req).await {
         Ok(vm) => {
-            let _ = state.db.insert_event(
-                "vm",
-                &id,
-                "created",
-                Some(&format!("host={}, vcpus={}, mem={}MB", host_id, req.vcpus, req.memory_mb)),
-            ).await;
+            let _ = state
+                .db
+                .insert_event(
+                    "vm",
+                    &id,
+                    "created",
+                    Some(&format!(
+                        "host={}, vcpus={}, mem={}MB",
+                        host_id, req.vcpus, req.memory_mb
+                    )),
+                )
+                .await;
             tracing::info!("VM created: {} on host {}", req.name, host_id);
             Ok((StatusCode::CREATED, Json(vm)))
         }
@@ -74,7 +80,11 @@ async fn list_vms(
 ) -> Json<crate::db::pagination::PaginatedResponse<crate::db::vms::Vm>> {
     match state.db.list_vms_paged(&page).await {
         Ok(result) => Json(result),
-        Err(_) => Json(crate::db::pagination::PaginatedResponse::new(vec![], 0, &page)),
+        Err(_) => Json(crate::db::pagination::PaginatedResponse::new(
+            vec![],
+            0,
+            &page,
+        )),
     }
 }
 
@@ -116,14 +126,18 @@ async fn start_vm(
     }
 
     // TODO: proxy start command to host REST API
-    state.db.update_vm_state(&id, "running").await.map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ErrorResponse {
-                error: format!("Failed to update state: {}", e),
-            }),
-        )
-    })?;
+    state
+        .db
+        .update_vm_state(&id, "running")
+        .await
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ErrorResponse {
+                    error: format!("Failed to update state: {}", e),
+                }),
+            )
+        })?;
 
     let _ = state.db.insert_event("vm", &id, "started", None).await;
     let vm = state.db.get_vm(&id).await.unwrap();
@@ -153,14 +167,18 @@ async fn stop_vm(
     }
 
     // TODO: proxy stop command to host REST API
-    state.db.update_vm_state(&id, "stopped").await.map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ErrorResponse {
-                error: format!("Failed to update state: {}", e),
-            }),
-        )
-    })?;
+    state
+        .db
+        .update_vm_state(&id, "stopped")
+        .await
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ErrorResponse {
+                    error: format!("Failed to update state: {}", e),
+                }),
+            )
+        })?;
 
     let _ = state.db.insert_event("vm", &id, "stopped", None).await;
     let vm = state.db.get_vm(&id).await.unwrap();

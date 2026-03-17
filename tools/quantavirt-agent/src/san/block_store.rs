@@ -15,7 +15,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 /// Default chunk size: 4 MB
@@ -142,13 +142,16 @@ impl BlockStore {
         let id = ChunkId::new(volume_id, chunk_idx);
         let mut chunks = self.chunks.lock().unwrap();
 
-        let meta = chunks.get_mut(&id)
+        let meta = chunks
+            .get_mut(&id)
             .ok_or_else(|| format!("Chunk {} not found", id.filename()))?;
 
         if offset + data.len() > self.chunk_size {
             return Err(format!(
                 "Write exceeds chunk size: offset {} + len {} > {}",
-                offset, data.len(), self.chunk_size
+                offset,
+                data.len(),
+                self.chunk_size
             ));
         }
 
@@ -175,11 +178,16 @@ impl BlockStore {
         let id = ChunkId::new(volume_id, chunk_idx);
         let chunks = self.chunks.lock().unwrap();
 
-        let meta = chunks.get(&id)
+        let meta = chunks
+            .get(&id)
             .ok_or_else(|| format!("Chunk {} not found", id.filename()))?;
 
         if meta.state != ChunkState::Active {
-            return Err(format!("Chunk {} is not active (state: {:?})", id.filename(), meta.state));
+            return Err(format!(
+                "Chunk {} is not active (state: {:?})",
+                id.filename(),
+                meta.state
+            ));
         }
 
         if offset + length > self.chunk_size {
@@ -219,7 +227,8 @@ impl BlockStore {
         let id = ChunkId::new(volume_id, chunk_idx);
         let mut chunks = self.chunks.lock().unwrap();
 
-        let meta = chunks.get_mut(&id)
+        let meta = chunks
+            .get_mut(&id)
             .ok_or_else(|| format!("Chunk {} not found", id.filename()))?;
         meta.state = ChunkState::Syncing;
         Ok(())

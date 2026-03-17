@@ -92,10 +92,12 @@ impl Database {
     /// Mark a guest agent as disconnected.
     pub async fn set_guest_agent_disconnected(&self, vm_id: &str) -> Result<()> {
         let client = self.pool.get().await?;
-        client.execute(
-            "UPDATE guest_agents SET state = 'disconnected' WHERE vm_id = $1",
-            &[&vm_id],
-        ).await?;
+        client
+            .execute(
+                "UPDATE guest_agents SET state = 'disconnected' WHERE vm_id = $1",
+                &[&vm_id],
+            )
+            .await?;
         Ok(())
     }
 }

@@ -102,6 +102,9 @@ impl ChunkEncryptionHeader {
     }
 }
 
+/// Result of encrypting a chunk: (ciphertext, nonce, tag).
+pub type EncryptedChunk = (Vec<u8>, [u8; 12], [u8; 16]);
+
 /// Encryption context for a volume's data-at-rest.
 pub struct EncryptionContext {
     config: EncryptionConfig,
@@ -132,14 +135,15 @@ impl EncryptionContext {
         volume_id: &str,
         chunk_idx: u64,
         plaintext: &[u8],
-    ) -> Result<(Vec<u8>, [u8; 12], [u8; 16]), String> {
+    ) -> Result<EncryptedChunk, String> {
         let nonce = ChunkEncryptionHeader::derive_nonce(volume_id, chunk_idx);
 
         match self.config.algorithm {
             EncryptionAlgorithm::Aes256Gcm => {
                 // In production: use aws-lc-rs or QUAC100 for AES-256-GCM
                 // For now: XOR "encryption" for testing
-                let ciphertext: Vec<u8> = plaintext.iter()
+                let ciphertext: Vec<u8> = plaintext
+                    .iter()
                     .enumerate()
                     .map(|(i, &b)| b ^ self.key[i % 32] ^ nonce[i % 12])
                     .collect();
@@ -155,7 +159,8 @@ impl EncryptionContext {
             EncryptionAlgorithm::Aes256Xts => {
                 // XTS mode for sector-level encryption
                 // Same placeholder pattern
-                let ciphertext: Vec<u8> = plaintext.iter()
+                let ciphertext: Vec<u8> = plaintext
+                    .iter()
                     .enumerate()
                     .map(|(i, &b)| b ^ self.key[i % 32])
                     .collect();
@@ -178,14 +183,16 @@ impl EncryptionContext {
         match self.config.algorithm {
             EncryptionAlgorithm::Aes256Gcm => {
                 // In production: verify auth_tag, then decrypt
-                let plaintext: Vec<u8> = ciphertext.iter()
+                let plaintext: Vec<u8> = ciphertext
+                    .iter()
                     .enumerate()
                     .map(|(i, &b)| b ^ self.key[i % 32] ^ nonce[i % 12])
                     .collect();
                 Ok(plaintext)
             }
             EncryptionAlgorithm::Aes256Xts => {
-                let plaintext: Vec<u8> = ciphertext.iter()
+                let plaintext: Vec<u8> = ciphertext
+                    .iter()
                     .enumerate()
                     .map(|(i, &b)| b ^ self.key[i % 32])
                     .collect();

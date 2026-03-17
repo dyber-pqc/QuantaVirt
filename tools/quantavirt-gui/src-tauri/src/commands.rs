@@ -43,7 +43,10 @@ pub async fn api_post(path: String, body: Option<String>) -> Result<serde_json::
     if let Some(b) = body {
         req = req.header("Content-Type", "application/json").body(b);
     }
-    let resp = req.send().await.map_err(|e| format!("Request failed: {}", e))?;
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| format!("Request failed: {}", e))?;
     let status = resp.status();
     if !status.is_success() {
         let body = resp.text().await.unwrap_or_default();
@@ -64,7 +67,10 @@ pub async fn api_put(path: String, body: Option<String>) -> Result<serde_json::V
     if let Some(b) = body {
         req = req.header("Content-Type", "application/json").body(b);
     }
-    let resp = req.send().await.map_err(|e| format!("Request failed: {}", e))?;
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| format!("Request failed: {}", e))?;
     if !resp.status().is_success() {
         let status = resp.status();
         let body = resp.text().await.unwrap_or_default();

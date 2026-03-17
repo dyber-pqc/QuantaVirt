@@ -6,8 +6,8 @@
 
 mod commands;
 
-use clap::{Parser, Subcommand, ValueEnum};
 use anyhow::Result;
+use clap::{Parser, Subcommand, ValueEnum};
 
 /// Output format for CLI responses.
 #[derive(Debug, Clone, ValueEnum)]

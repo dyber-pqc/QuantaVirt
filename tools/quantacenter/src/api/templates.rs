@@ -59,12 +59,20 @@ fn err(status: StatusCode, msg: &str) -> ApiError {
 async fn list_templates(
     State(state): State<Arc<AppState>>,
     Query(page): Query<PaginationParams>,
-) -> Result<Json<crate::db::pagination::PaginatedResponse<crate::db::templates::VmTemplate>>, ApiError> {
+) -> Result<
+    Json<crate::db::pagination::PaginatedResponse<crate::db::templates::VmTemplate>>,
+    ApiError,
+> {
     let result = state
         .db
         .list_templates_paged(None, &page)
         .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+        .map_err(|e| {
+            err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &format!("DB error: {}", e),
+            )
+        })?;
     Ok(Json(result))
 }
 
@@ -95,25 +103,22 @@ async fn create_template(
 
     // If creating from a source VM, verify it exists
     if let Some(ref vm_id) = req.source_vm_id {
-        state
-            .db
-            .get_vm(vm_id)
-            .await
-            .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Source VM '{}' not found", vm_id)))?;
+        state.db.get_vm(vm_id).await.map_err(|_| {
+            err(
+                StatusCode::NOT_FOUND,
+                &format!("Source VM '{}' not found", vm_id),
+            )
+        })?;
     }
 
     // If referencing an image, verify it exists
     if let Some(ref img_id) = req.source_image_id {
-        state
-            .db
-            .get_image(img_id)
-            .await
-            .map_err(|_| {
-                err(
-                    StatusCode::NOT_FOUND,
-                    &format!("Source image '{}' not found", img_id),
-                )
-            })?;
+        state.db.get_image(img_id).await.map_err(|_| {
+            err(
+                StatusCode::NOT_FOUND,
+                &format!("Source image '{}' not found", img_id),
+            )
+        })?;
     }
 
     // Get project_id from source VM if available, otherwise None
@@ -121,7 +126,10 @@ async fn create_template(
         let client = state.db.client().await.ok();
         match client {
             Some(c) => c
-                .query_opt("SELECT project_id FROM vms WHERE id = $1", &[&vm_id.as_str()])
+                .query_opt(
+                    "SELECT project_id FROM vms WHERE id = $1",
+                    &[&vm_id.as_str()],
+                )
                 .await
                 .ok()
                 .flatten()
@@ -144,17 +152,16 @@ async fn create_template(
             )
         })?;
 
-    let _ = state.db.insert_event(
-        "template",
-        &id,
-        "created",
-        Some(&format!("name={}", req.name)),
-    ).await;
-    tracing::info!(
-        "Template created: {} (by {})",
-        req.name,
-        claims.username
-    );
+    let _ = state
+        .db
+        .insert_event(
+            "template",
+            &id,
+            "created",
+            Some(&format!("name={}", req.name)),
+        )
+        .await;
+    tracing::info!("Template created: {} (by {})", req.name, claims.username);
 
     Ok((StatusCode::CREATED, Json(template)))
 }
@@ -167,11 +174,12 @@ async fn get_template(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<Json<crate::db::templates::VmTemplate>, ApiError> {
-    let template = state
-        .db
-        .get_template(&id)
-        .await
-        .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Template '{}' not found", id)))?;
+    let template = state.db.get_template(&id).await.map_err(|_| {
+        err(
+            StatusCode::NOT_FOUND,
+            &format!("Template '{}' not found", id),
+        )
+    })?;
     Ok(Json(template))
 }
 
@@ -194,16 +202,12 @@ async fn deploy_template(
     }
 
     // Verify template exists
-    let template = state
-        .db
-        .get_template(&template_id)
-        .await
-        .map_err(|_| {
-            err(
-                StatusCode::NOT_FOUND,
-                &format!("Template '{}' not found", template_id),
-            )
-        })?;
+    let template = state.db.get_template(&template_id).await.map_err(|_| {
+        err(
+            StatusCode::NOT_FOUND,
+            &format!("Template '{}' not found", template_id),
+        )
+    })?;
 
     // Pick host via scheduler or explicit
     let vcpus = req.vcpus.unwrap_or(template.vcpus);
@@ -212,12 +216,14 @@ async fn deploy_template(
     let host_id = if let Some(ref hid) = req.host_id {
         hid.clone()
     } else {
-        scheduler::pick_host(&state.db, vcpus, memory_mb).await.map_err(|e| {
-            err(
-                StatusCode::SERVICE_UNAVAILABLE,
-                &format!("No suitable host: {}", e),
-            )
-        })?
+        scheduler::pick_host(&state.db, vcpus, memory_mb)
+            .await
+            .map_err(|e| {
+                err(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    &format!("No suitable host: {}", e),
+                )
+            })?
     };
 
     let new_vm_id = uuid::Uuid::new_v4().to_string();
@@ -267,17 +273,19 @@ async fn delete_template(
     Path(id): Path<String>,
     Extension(claims): Extension<Claims>,
 ) -> Result<StatusCode, ApiError> {
-    let template = state
-        .db
-        .get_template(&id)
-        .await
-        .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Template '{}' not found", id)))?;
+    let template = state.db.get_template(&id).await.map_err(|_| {
+        err(
+            StatusCode::NOT_FOUND,
+            &format!("Template '{}' not found", id),
+        )
+    })?;
 
-    let deleted = state
-        .db
-        .delete_template(&id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+    let deleted = state.db.delete_template(&id).await.map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("DB error: {}", e),
+        )
+    })?;
 
     if !deleted {
         return Err(err(
@@ -286,12 +294,15 @@ async fn delete_template(
         ));
     }
 
-    let _ = state.db.insert_event(
-        "template",
-        &id,
-        "deleted",
-        Some(&format!("name={}", template.name)),
-    ).await;
+    let _ = state
+        .db
+        .insert_event(
+            "template",
+            &id,
+            "deleted",
+            Some(&format!("name={}", template.name)),
+        )
+        .await;
     tracing::info!(
         "Template deleted: {} (by {})",
         template.name,
@@ -330,10 +341,7 @@ async fn clone_vm(
     if source_vm.state != "stopped" {
         return Err(err(
             StatusCode::CONFLICT,
-            &format!(
-                "VM is '{}', must be 'stopped' to clone",
-                source_vm.state
-            ),
+            &format!("VM is '{}', must be 'stopped' to clone", source_vm.state),
         ));
     }
 

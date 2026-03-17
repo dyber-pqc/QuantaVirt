@@ -55,8 +55,12 @@ mod tests {
         let pool = db.insert_san_pool("test-pool-2").await.unwrap();
 
         // Add two members
-        db.insert_san_pool_member(&pool.id, "host-1", "/dev/sda", 1_000_000).await.unwrap();
-        db.insert_san_pool_member(&pool.id, "host-2", "/dev/sdb", 2_000_000).await.unwrap();
+        db.insert_san_pool_member(&pool.id, "host-1", "/dev/sda", 1_000_000)
+            .await
+            .unwrap();
+        db.insert_san_pool_member(&pool.id, "host-2", "/dev/sdb", 2_000_000)
+            .await
+            .unwrap();
 
         recalculate_pool_capacity(&db, &pool.id).await.unwrap();
         let updated = db.get_san_pool(&pool.id).await.unwrap();

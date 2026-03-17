@@ -64,7 +64,11 @@ fn http_client() -> reqwest::Client {
 }
 
 fn center_url(ctx: &CliContext) -> String {
-    if ctx.api_url.starts_with("unix://") { "https://localhost:8443".into() } else { ctx.api_url.clone() }
+    if ctx.api_url.starts_with("unix://") {
+        "https://localhost:8443".into()
+    } else {
+        ctx.api_url.clone()
+    }
 }
 
 async fn handle_status(ctx: &CliContext) -> Result<()> {
@@ -75,40 +79,45 @@ async fn handle_status(ctx: &CliContext) -> Result<()> {
         Ok(resp) => resp.json().await.context("Failed to parse guest agents")?,
         Err(_) => {
             print_demo_warning();
-            vec![
-                GuestAgentInfo {
-                    vm_id: "demo-vm-01".into(),
-                    agent_version: Some("0.1.0".into()),
-                    os_type: Some("linux".into()),
-                    os_name: Some("Ubuntu 24.04 LTS".into()),
-                    hostname: Some("web-01".into()),
-                    state: "connected".into(),
-                    last_heartbeat: Some("2024-01-01T00:00:00Z".into()),
-                    capabilities: "shutdown,time_sync,exec,file_transfer,freeze".into(),
-                    guest_info: "{}".into(),
-                },
-            ]
+            vec![GuestAgentInfo {
+                vm_id: "demo-vm-01".into(),
+                agent_version: Some("0.1.0".into()),
+                os_type: Some("linux".into()),
+                os_name: Some("Ubuntu 24.04 LTS".into()),
+                hostname: Some("web-01".into()),
+                state: "connected".into(),
+                last_heartbeat: Some("2024-01-01T00:00:00Z".into()),
+                capabilities: "shutdown,time_sync,exec,file_transfer,freeze".into(),
+                guest_info: "{}".into(),
+            }]
         }
     };
 
     match ctx.format {
         OutputFormat::Json => println!("{}", serde_json::to_string_pretty(&agents)?),
         OutputFormat::Table => {
-            if agents.is_empty() { println!("No guest agents connected."); return Ok(()); }
-            println!("{:<36} {:<15} {:<12} {:<25} {:<10}",
-                "VM", "HOSTNAME", "STATE", "OS", "VERSION");
+            if agents.is_empty() {
+                println!("No guest agents connected.");
+                return Ok(());
+            }
+            println!(
+                "{:<36} {:<15} {:<12} {:<25} {:<10}",
+                "VM", "HOSTNAME", "STATE", "OS", "VERSION"
+            );
             for agent in &agents {
                 let state_colored = match agent.state.as_str() {
                     "connected" => agent.state.green().to_string(),
                     "disconnected" => agent.state.red().to_string(),
                     _ => agent.state.yellow().to_string(),
                 };
-                println!("{:<36} {:<15} {:<12} {:<25} {:<10}",
+                println!(
+                    "{:<36} {:<15} {:<12} {:<25} {:<10}",
                     &agent.vm_id[..8.min(agent.vm_id.len())],
                     agent.hostname.as_deref().unwrap_or("-"),
                     state_colored,
                     agent.os_name.as_deref().unwrap_or("-"),
-                    agent.agent_version.as_deref().unwrap_or("-"));
+                    agent.agent_version.as_deref().unwrap_or("-")
+                );
             }
         }
     }
@@ -145,15 +154,33 @@ async fn handle_info(ctx: &CliContext, vm_id: &str) -> Result<()> {
             println!("{}", "Guest Agent Info".bold().underline());
             println!();
             println!("  VM ID:           {}", agent.vm_id);
-            println!("  Hostname:        {}", agent.hostname.as_deref().unwrap_or("-"));
-            println!("  OS:              {}", agent.os_name.as_deref().unwrap_or("-"));
-            println!("  OS Type:         {}", agent.os_type.as_deref().unwrap_or("-"));
-            println!("  Agent Version:   {}", agent.agent_version.as_deref().unwrap_or("-"));
-            println!("  State:           {}", match agent.state.as_str() {
-                "connected" => agent.state.green().to_string(),
-                _ => agent.state.red().to_string(),
-            });
-            println!("  Last Heartbeat:  {}", agent.last_heartbeat.as_deref().unwrap_or("-"));
+            println!(
+                "  Hostname:        {}",
+                agent.hostname.as_deref().unwrap_or("-")
+            );
+            println!(
+                "  OS:              {}",
+                agent.os_name.as_deref().unwrap_or("-")
+            );
+            println!(
+                "  OS Type:         {}",
+                agent.os_type.as_deref().unwrap_or("-")
+            );
+            println!(
+                "  Agent Version:   {}",
+                agent.agent_version.as_deref().unwrap_or("-")
+            );
+            println!(
+                "  State:           {}",
+                match agent.state.as_str() {
+                    "connected" => agent.state.green().to_string(),
+                    _ => agent.state.red().to_string(),
+                }
+            );
+            println!(
+                "  Last Heartbeat:  {}",
+                agent.last_heartbeat.as_deref().unwrap_or("-")
+            );
             println!("  Capabilities:    {}", agent.capabilities);
         }
     }

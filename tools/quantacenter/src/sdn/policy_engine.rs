@@ -128,7 +128,14 @@ mod tests {
 
     #[test]
     fn allow_matching_rule() {
-        let rules = vec![make_rule("ingress", Some("tcp"), Some(80), Some(80), "allow", 500)];
+        let rules = vec![make_rule(
+            "ingress",
+            Some("tcp"),
+            Some(80),
+            Some(80),
+            "allow",
+            500,
+        )];
         let packet = PacketMatch {
             direction: "ingress".into(),
             protocol: Some("tcp".into()),
@@ -141,7 +148,14 @@ mod tests {
 
     #[test]
     fn deny_no_matching_rule() {
-        let rules = vec![make_rule("ingress", Some("tcp"), Some(80), Some(80), "allow", 500)];
+        let rules = vec![make_rule(
+            "ingress",
+            Some("tcp"),
+            Some(80),
+            Some(80),
+            "allow",
+            500,
+        )];
         let packet = PacketMatch {
             direction: "ingress".into(),
             protocol: Some("tcp".into()),

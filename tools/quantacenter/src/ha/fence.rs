@@ -56,7 +56,14 @@ pub struct FenceResult {
 pub async fn fence_host(db: &Database, host_id: &str) -> Result<FenceResult> {
     // Mark host as fencing
     db.update_host_state(host_id, "fencing").await?;
-    let _ = db.insert_event("host", host_id, "ha_fencing", Some("Attempting to fence host")).await;
+    let _ = db
+        .insert_event(
+            "host",
+            host_id,
+            "ha_fencing",
+            Some("Attempting to fence host"),
+        )
+        .await;
 
     // Strategy 1: Agent self-fence (try to reach the agent shutdown endpoint)
     let host = db.get_host(host_id).await?;
@@ -64,10 +71,17 @@ pub async fn fence_host(db: &Database, host_id: &str) -> Result<FenceResult> {
 
     // In practice this would be an async HTTP call; for now we simulate
     // that the agent is unreachable (it's faulted after all)
-    tracing::info!("HA Fence: Attempting agent self-fence for {} at {}", host.name, agent_url);
+    tracing::info!(
+        "HA Fence: Attempting agent self-fence for {} at {}",
+        host.name,
+        agent_url
+    );
 
     // Strategy 2: IPMI (stub — would send IPMI chassis power off)
-    tracing::info!("HA Fence: IPMI fencing not configured for {}, skipping", host.name);
+    tracing::info!(
+        "HA Fence: IPMI fencing not configured for {}, skipping",
+        host.name
+    );
 
     // Strategy 3: Assume fenced (last resort)
     // In a production system this would require admin confirmation.
@@ -78,17 +92,21 @@ pub async fn fence_host(db: &Database, host_id: &str) -> Result<FenceResult> {
     );
 
     db.update_host_state(host_id, "fenced").await?;
-    let _ = db.insert_event(
-        "host",
-        host_id,
-        "ha_fenced",
-        Some("Assumed fenced (no IPMI)"),
-    ).await;
-    let _ = db.insert_ha_event(
-        "host_fenced",
-        host_id,
-        &format!("Host {} fenced via auto-assume", host.name),
-    ).await;
+    let _ = db
+        .insert_event(
+            "host",
+            host_id,
+            "ha_fenced",
+            Some("Assumed fenced (no IPMI)"),
+        )
+        .await;
+    let _ = db
+        .insert_ha_event(
+            "host_fenced",
+            host_id,
+            &format!("Host {} fenced via auto-assume", host.name),
+        )
+        .await;
 
     Ok(FenceResult {
         host_id: host_id.to_string(),
@@ -111,12 +129,14 @@ pub async fn manual_fence_confirm(db: &Database, host_id: &str) -> Result<FenceR
     }
 
     db.update_host_state(host_id, "fenced").await?;
-    let _ = db.insert_event(
-        "host",
-        host_id,
-        "ha_fenced",
-        Some("Manual fence confirmation by admin"),
-    ).await;
+    let _ = db
+        .insert_event(
+            "host",
+            host_id,
+            "ha_fenced",
+            Some("Manual fence confirmation by admin"),
+        )
+        .await;
 
     Ok(FenceResult {
         host_id: host_id.to_string(),

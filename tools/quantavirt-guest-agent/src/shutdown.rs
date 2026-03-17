@@ -54,9 +54,7 @@ pub fn execute_shutdown(mode: ShutdownMode) -> Result<()> {
             }
             _ => {
                 // Fallback
-                let status = std::process::Command::new(cmd.0)
-                    .args(&cmd.1)
-                    .status()?;
+                let status = std::process::Command::new(cmd.0).args(&cmd.1).status()?;
                 if status.success() {
                     tracing::info!("Shutdown initiated via {}", cmd.0);
                     Ok(())

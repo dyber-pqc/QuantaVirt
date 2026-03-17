@@ -16,9 +16,7 @@ use std::fmt::Write;
 use std::sync::Arc;
 
 /// GET /metrics — Prometheus text exposition format.
-pub async fn metrics_handler(
-    State(state): State<Arc<AppState>>,
-) -> impl IntoResponse {
+pub async fn metrics_handler(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     let mut output = String::with_capacity(4096);
 
     // --- Cluster info ---
@@ -154,7 +152,10 @@ pub async fn metrics_handler(
 
     // Return with correct content type
     (
-        [(header::CONTENT_TYPE, "text/plain; version=0.0.4; charset=utf-8")],
+        [(
+            header::CONTENT_TYPE,
+            "text/plain; version=0.0.4; charset=utf-8",
+        )],
         output,
     )
 }

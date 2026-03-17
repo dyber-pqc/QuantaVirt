@@ -67,13 +67,16 @@ pub fn start_drs_engine(
 
 async fn drs_loop(db: Database, mut shutdown: watch::Receiver<bool>) {
     // Check config for interval
-    let config = db.get_drs_config().await.unwrap_or_else(|_| crate::db::drs::DrsConfig {
-        mode: "disabled".into(),
-        threshold: 1.0,
-        max_migrations_per_cycle: 2,
-        interval_secs: 300,
-        enabled: false,
-    });
+    let config = db
+        .get_drs_config()
+        .await
+        .unwrap_or_else(|_| crate::db::drs::DrsConfig {
+            mode: "disabled".into(),
+            threshold: 1.0,
+            max_migrations_per_cycle: 2,
+            interval_secs: 300,
+            enabled: false,
+        });
 
     let interval = std::time::Duration::from_secs(config.interval_secs as u64);
 
@@ -172,8 +175,16 @@ pub async fn evaluate_cluster(db: &Database, threshold: f64) -> anyhow::Result<D
     let cpu_mean = loads.iter().map(|l| l.cpu_pct).sum::<f64>() / n;
     let mem_mean = loads.iter().map(|l| l.mem_pct).sum::<f64>() / n;
 
-    let cpu_variance = loads.iter().map(|l| (l.cpu_pct - cpu_mean).powi(2)).sum::<f64>() / n;
-    let mem_variance = loads.iter().map(|l| (l.mem_pct - mem_mean).powi(2)).sum::<f64>() / n;
+    let cpu_variance = loads
+        .iter()
+        .map(|l| (l.cpu_pct - cpu_mean).powi(2))
+        .sum::<f64>()
+        / n;
+    let mem_variance = loads
+        .iter()
+        .map(|l| (l.mem_pct - mem_mean).powi(2))
+        .sum::<f64>()
+        / n;
 
     let cpu_stddev = cpu_variance.sqrt();
     let mem_stddev = mem_variance.sqrt();
@@ -220,17 +231,22 @@ pub async fn evaluate_cluster(db: &Database, threshold: f64) -> anyhow::Result<D
                         .unwrap_or(0.0);
 
                     let rec_id = uuid::Uuid::new_v4().to_string();
-                    let _ = db.insert_drs_recommendation(
-                        &rec_id,
-                        &vm.id,
-                        overloaded_id,
-                        target_id,
-                        benefit,
-                        Some(&format!(
-                            "Host {} overloaded ({:.1}%), move {} to {}",
-                            overloaded_id, benefit + combined_mean, vm.name, target.name
-                        )),
-                    ).await;
+                    let _ = db
+                        .insert_drs_recommendation(
+                            &rec_id,
+                            &vm.id,
+                            overloaded_id,
+                            target_id,
+                            benefit,
+                            Some(&format!(
+                                "Host {} overloaded ({:.1}%), move {} to {}",
+                                overloaded_id,
+                                benefit + combined_mean,
+                                vm.name,
+                                target.name
+                            )),
+                        )
+                        .await;
                     recs_generated += 1;
                     break; // One recommendation per VM
                 }
@@ -259,23 +275,37 @@ mod tests {
         let db = Database::open_in_memory().await.unwrap();
 
         // Two hosts with similar utilization
-        db.insert_host("h1", &CreateHost {
-            name: "host-a".into(),
-            address: "http://a:8080".into(),
-            vcpus_total: Some(16),
-            memory_mb: Some(32768),
-            pqc_capable: None,
-        }).await.unwrap();
-        db.update_host_resources("h1", 16, 8, 32768, 16384, true, Some("1.0")).await.unwrap();
+        db.insert_host(
+            "h1",
+            &CreateHost {
+                name: "host-a".into(),
+                address: "http://a:8080".into(),
+                vcpus_total: Some(16),
+                memory_mb: Some(32768),
+                pqc_capable: None,
+            },
+        )
+        .await
+        .unwrap();
+        db.update_host_resources("h1", 16, 8, 32768, 16384, true, Some("1.0"))
+            .await
+            .unwrap();
 
-        db.insert_host("h2", &CreateHost {
-            name: "host-b".into(),
-            address: "http://b:8080".into(),
-            vcpus_total: Some(16),
-            memory_mb: Some(32768),
-            pqc_capable: None,
-        }).await.unwrap();
-        db.update_host_resources("h2", 16, 7, 32768, 15000, true, Some("1.0")).await.unwrap();
+        db.insert_host(
+            "h2",
+            &CreateHost {
+                name: "host-b".into(),
+                address: "http://b:8080".into(),
+                vcpus_total: Some(16),
+                memory_mb: Some(32768),
+                pqc_capable: None,
+            },
+        )
+        .await
+        .unwrap();
+        db.update_host_resources("h2", 16, 7, 32768, 15000, true, Some("1.0"))
+            .await
+            .unwrap();
 
         let eval = evaluate_cluster(&db, 1.0).await.unwrap();
         assert!(eval.overloaded_hosts.is_empty());
@@ -288,24 +318,38 @@ mod tests {
         let db = Database::open_in_memory().await.unwrap();
 
         // Overloaded host
-        db.insert_host("h1", &CreateHost {
-            name: "host-heavy".into(),
-            address: "http://heavy:8080".into(),
-            vcpus_total: Some(16),
-            memory_mb: Some(32768),
-            pqc_capable: None,
-        }).await.unwrap();
-        db.update_host_resources("h1", 16, 15, 32768, 30000, true, Some("1.0")).await.unwrap();
+        db.insert_host(
+            "h1",
+            &CreateHost {
+                name: "host-heavy".into(),
+                address: "http://heavy:8080".into(),
+                vcpus_total: Some(16),
+                memory_mb: Some(32768),
+                pqc_capable: None,
+            },
+        )
+        .await
+        .unwrap();
+        db.update_host_resources("h1", 16, 15, 32768, 30000, true, Some("1.0"))
+            .await
+            .unwrap();
 
         // Underloaded host
-        db.insert_host("h2", &CreateHost {
-            name: "host-light".into(),
-            address: "http://light:8080".into(),
-            vcpus_total: Some(16),
-            memory_mb: Some(32768),
-            pqc_capable: None,
-        }).await.unwrap();
-        db.update_host_resources("h2", 16, 1, 32768, 2000, true, Some("1.0")).await.unwrap();
+        db.insert_host(
+            "h2",
+            &CreateHost {
+                name: "host-light".into(),
+                address: "http://light:8080".into(),
+                vcpus_total: Some(16),
+                memory_mb: Some(32768),
+                pqc_capable: None,
+            },
+        )
+        .await
+        .unwrap();
+        db.update_host_resources("h2", 16, 1, 32768, 2000, true, Some("1.0"))
+            .await
+            .unwrap();
 
         let eval = evaluate_cluster(&db, 0.5).await.unwrap();
         // With threshold 0.5, the heavily loaded host should be detected

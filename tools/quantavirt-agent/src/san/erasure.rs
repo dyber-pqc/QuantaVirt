@@ -170,7 +170,7 @@ impl ErasureEngine {
     pub fn encode(&self, data: &[u8]) -> Vec<(usize, Vec<u8>)> {
         let k = self.profile.data_shards;
         let m = self.profile.parity_shards;
-        let shard_size = (data.len() + k - 1) / k;
+        let shard_size = data.len().div_ceil(k);
 
         let mut shards: Vec<Vec<u8>> = Vec::with_capacity(k + m);
 
@@ -202,11 +202,7 @@ impl ErasureEngine {
             shards.push(parity);
         }
 
-        shards
-            .into_iter()
-            .enumerate()
-            .map(|(i, data)| (i, data))
-            .collect()
+        shards.into_iter().enumerate().collect()
     }
 
     /// Decode k shards back into the original data.
@@ -222,11 +218,7 @@ impl ErasureEngine {
         let k = self.profile.data_shards;
 
         if shards.len() < k {
-            return Err(format!(
-                "Need at least {} shards, got {}",
-                k,
-                shards.len()
-            ));
+            return Err(format!("Need at least {} shards, got {}", k, shards.len()));
         }
 
         // Check if all k data shards are available
@@ -289,7 +281,7 @@ impl ErasureEngine {
 
     /// Calculate storage overhead for a given data size.
     pub fn storage_needed(&self, data_size: usize) -> usize {
-        let shard_size = (data_size + self.profile.data_shards - 1) / self.profile.data_shards;
+        let shard_size = data_size.div_ceil(self.profile.data_shards);
         shard_size * self.profile.total_shards()
     }
 }
@@ -322,7 +314,7 @@ mod tests {
         let data = vec![0xABu8; 4096]; // 4KB test data
         let shards = engine.encode(&data);
         assert_eq!(shards.len(), 6); // 4 data + 2 parity
-        // All shards same size (1024 bytes each for 4KB / 4)
+                                     // All shards same size (1024 bytes each for 4KB / 4)
         let shard_size = shards[0].1.len();
         for (_, s) in &shards {
             assert_eq!(s.len(), shard_size);
@@ -388,7 +380,9 @@ mod tests {
         let stripe = Stripe {
             stripe_id: "s1".to_string(),
             profile: profile.clone(),
-            shards: (0..6).map(|i| make_shard(i, ShardState::Available)).collect(),
+            shards: (0..6)
+                .map(|i| make_shard(i, ShardState::Available))
+                .collect(),
         };
         assert!(stripe.is_healthy());
         assert!(stripe.is_recoverable());

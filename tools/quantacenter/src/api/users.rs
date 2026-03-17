@@ -60,11 +60,12 @@ async fn list_users(
 ) -> Result<Json<crate::db::pagination::PaginatedResponse<crate::db::users::User>>, ApiError> {
     require_role(&claims, "admin")?;
 
-    let result = state
-        .db
-        .list_users_paged(&page)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+    let result = state.db.list_users_paged(&page).await.map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("DB error: {}", e),
+        )
+    })?;
     Ok(Json(result))
 }
 
@@ -96,11 +97,12 @@ async fn create_user(
     }
 
     let id = uuid::Uuid::new_v4().to_string();
-    let user = state
-        .db
-        .insert_user(&id, &req)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("Failed to create user: {}", e)))?;
+    let user = state.db.insert_user(&id, &req).await.map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("Failed to create user: {}", e),
+        )
+    })?;
 
     let _ = state
         .db
@@ -145,7 +147,10 @@ async fn update_user(
 ) -> Result<Json<crate::db::users::User>, ApiError> {
     // Non-admins can only update their own email
     if claims.role != "admin" && claims.sub != id {
-        return Err(err(StatusCode::FORBIDDEN, "Can only update your own profile"));
+        return Err(err(
+            StatusCode::FORBIDDEN,
+            "Can only update your own profile",
+        ));
     }
 
     // Non-admins cannot change role or enabled status
@@ -164,11 +169,12 @@ async fn update_user(
         }
     }
 
-    let user = state
-        .db
-        .update_user(&id, &req)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("Failed to update: {}", e)))?;
+    let user = state.db.update_user(&id, &req).await.map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("Failed to update: {}", e),
+        )
+    })?;
 
     let _ = state.db.insert_event("user", &id, "updated", None).await;
 
@@ -188,17 +194,24 @@ async fn delete_user(
 
     // Prevent self-deletion
     if claims.sub == id {
-        return Err(err(StatusCode::BAD_REQUEST, "Cannot delete your own account"));
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "Cannot delete your own account",
+        ));
     }
 
-    let disabled = state
-        .db
-        .disable_user(&id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+    let disabled = state.db.disable_user(&id).await.map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("DB error: {}", e),
+        )
+    })?;
 
     if !disabled {
-        return Err(err(StatusCode::NOT_FOUND, &format!("User '{}' not found", id)));
+        return Err(err(
+            StatusCode::NOT_FOUND,
+            &format!("User '{}' not found", id),
+        ));
     }
 
     // Invalidate all sessions for the disabled user
@@ -216,7 +229,7 @@ async fn delete_user(
 
 #[derive(Debug, Deserialize)]
 pub struct ChangePasswordRequest {
-    pub current_password: Option<String>,   // required for self, optional for admin
+    pub current_password: Option<String>, // required for self, optional for admin
     pub new_password: String,
 }
 
@@ -262,7 +275,10 @@ async fn change_password(
                 .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "Verification error"))?;
 
             if !valid {
-                return Err(err(StatusCode::UNAUTHORIZED, "Current password is incorrect"));
+                return Err(err(
+                    StatusCode::UNAUTHORIZED,
+                    "Current password is incorrect",
+                ));
             }
         } else if claims.sub == id {
             return Err(err(
@@ -278,9 +294,14 @@ async fn change_password(
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("Failed: {}", e)))?;
 
-    let _ = state.db.insert_event("user", &id, "password_changed", None).await;
+    let _ = state
+        .db
+        .insert_event("user", &id, "password_changed", None)
+        .await;
 
-    Ok(Json(serde_json::json!({"message": "Password changed successfully"})))
+    Ok(Json(
+        serde_json::json!({"message": "Password changed successfully"}),
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -338,11 +359,12 @@ async fn list_api_keys(
         ));
     }
 
-    let keys = state
-        .db
-        .list_api_keys(&user_id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+    let keys = state.db.list_api_keys(&user_id).await.map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("DB error: {}", e),
+        )
+    })?;
     Ok(Json(keys))
 }
 
@@ -357,7 +379,12 @@ async fn revoke_api_key(
             .db
             .get_api_key(&key_id)
             .await
-            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?
+            .map_err(|e| {
+                err(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    &format!("DB error: {}", e),
+                )
+            })?
             .ok_or_else(|| err(StatusCode::NOT_FOUND, "API key not found"))?;
 
         if key.user_id != claims.sub {
@@ -368,16 +395,20 @@ async fn revoke_api_key(
         }
     }
 
-    let deleted = state
-        .db
-        .delete_api_key(&key_id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+    let deleted = state.db.delete_api_key(&key_id).await.map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("DB error: {}", e),
+        )
+    })?;
 
     if !deleted {
         return Err(err(StatusCode::NOT_FOUND, "API key not found"));
     }
 
-    let _ = state.db.insert_event("api_key", &key_id, "revoked", None).await;
+    let _ = state
+        .db
+        .insert_event("api_key", &key_id, "revoked", None)
+        .await;
     Ok(StatusCode::NO_CONTENT)
 }

@@ -13,8 +13,5 @@ use axum::response::IntoResponse;
 /// GET /api/v1/openapi.json — OpenAPI 3.0 specification.
 pub async fn openapi_handler() -> impl IntoResponse {
     let spec = include_str!("../../openapi.json");
-    (
-        [(header::CONTENT_TYPE, "application/json")],
-        spec,
-    )
+    ([(header::CONTENT_TYPE, "application/json")], spec)
 }

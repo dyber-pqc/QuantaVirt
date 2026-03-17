@@ -42,7 +42,10 @@ async fn register_host(
     let id = uuid::Uuid::new_v4().to_string();
     match state.db.insert_host(&id, &req).await {
         Ok(host) => {
-            let _ = state.db.insert_event("host", &id, "registered", Some(&req.address)).await;
+            let _ = state
+                .db
+                .insert_event("host", &id, "registered", Some(&req.address))
+                .await;
             tracing::info!("Host registered: {} ({})", req.name, req.address);
             Ok((StatusCode::CREATED, Json(host)))
         }
@@ -61,7 +64,11 @@ async fn list_hosts(
 ) -> Json<crate::db::pagination::PaginatedResponse<crate::db::hosts::Host>> {
     match state.db.list_hosts_paged(&page).await {
         Ok(result) => Json(result),
-        Err(_) => Json(crate::db::pagination::PaginatedResponse::new(vec![], 0, &page)),
+        Err(_) => Json(crate::db::pagination::PaginatedResponse::new(
+            vec![],
+            0,
+            &page,
+        )),
     }
 }
 
@@ -86,7 +93,10 @@ async fn deregister_host(
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     match state.db.delete_host(&id).await {
         Ok(true) => {
-            let _ = state.db.insert_event("host", &id, "deregistered", None).await;
+            let _ = state
+                .db
+                .insert_event("host", &id, "deregistered", None)
+                .await;
             tracing::info!("Host deregistered: {}", id);
             Ok(StatusCode::NO_CONTENT)
         }
@@ -143,15 +153,18 @@ async fn receive_heartbeat(
     let host_id = match state.db.get_host_by_name(&req.node_name).await {
         Ok(Some(host)) => {
             // Update existing host resources
-            let _ = state.db.update_host_resources(
-                &host.id,
-                req.vcpus_total,
-                req.vcpus_used,
-                req.memory_mb,
-                req.memory_used,
-                req.pqc_capable,
-                req.version.as_deref(),
-            ).await;
+            let _ = state
+                .db
+                .update_host_resources(
+                    &host.id,
+                    req.vcpus_total,
+                    req.vcpus_used,
+                    req.memory_mb,
+                    req.memory_used,
+                    req.pqc_capable,
+                    req.version.as_deref(),
+                )
+                .await;
             // Also update address in case it changed
             let _ = state.db.update_host_address(&host.id, &req.address).await;
             tracing::debug!("Heartbeat from {} ({})", req.node_name, host.id);
@@ -170,22 +183,32 @@ async fn receive_heartbeat(
             match state.db.insert_host(&id, &create_req).await {
                 Ok(_host) => {
                     // Immediately update full resource info
-                    let _ = state.db.update_host_resources(
-                        &id,
-                        req.vcpus_total,
-                        req.vcpus_used,
-                        req.memory_mb,
-                        req.memory_used,
-                        req.pqc_capable,
-                        req.version.as_deref(),
-                    ).await;
-                    let _ = state.db.insert_event(
-                        "host",
-                        &id,
-                        "auto_registered",
-                        Some(&format!("via heartbeat from {}", req.address)),
-                    ).await;
-                    tracing::info!("Host auto-registered via heartbeat: {} ({})", req.node_name, id);
+                    let _ = state
+                        .db
+                        .update_host_resources(
+                            &id,
+                            req.vcpus_total,
+                            req.vcpus_used,
+                            req.memory_mb,
+                            req.memory_used,
+                            req.pqc_capable,
+                            req.version.as_deref(),
+                        )
+                        .await;
+                    let _ = state
+                        .db
+                        .insert_event(
+                            "host",
+                            &id,
+                            "auto_registered",
+                            Some(&format!("via heartbeat from {}", req.address)),
+                        )
+                        .await;
+                    tracing::info!(
+                        "Host auto-registered via heartbeat: {} ({})",
+                        req.node_name,
+                        id
+                    );
                     id
                 }
                 Err(e) => {

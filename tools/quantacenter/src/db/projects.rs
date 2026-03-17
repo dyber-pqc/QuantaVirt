@@ -46,7 +46,7 @@ pub struct ProjectMember {
     pub project_id: String,
     pub user_id: String,
     pub username: String,
-    pub role: String,       // owner, admin, member, viewer
+    pub role: String, // owner, admin, member, viewer
     pub added_at: String,
 }
 
@@ -104,12 +104,22 @@ const PROJECT_COLS: &str = "id, name, description, enabled, created_by, created_
 
 impl Database {
     /// Create a new project.
-    pub async fn insert_project(&self, id: &str, req: &CreateProject, created_by: &str) -> Result<Project> {
+    pub async fn insert_project(
+        &self,
+        id: &str,
+        req: &CreateProject,
+        created_by: &str,
+    ) -> Result<Project> {
         let client = self.pool.get().await?;
         client
             .execute(
                 "INSERT INTO projects (id, name, description, created_by) VALUES ($1, $2, $3, $4)",
-                &[&id, &req.name.as_str(), &req.description.as_str(), &created_by],
+                &[
+                    &id,
+                    &req.name.as_str(),
+                    &req.description.as_str(),
+                    &created_by,
+                ],
             )
             .await?;
         drop(client);
@@ -162,7 +172,8 @@ impl Database {
         let client = self.pool.get().await?;
         let total: i64 = client
             .query_one("SELECT COUNT(*) FROM projects", &[])
-            .await?.get(0);
+            .await?
+            .get(0);
         let limit = page.limit();
         let offset = page.offset();
         let rows = client
@@ -253,7 +264,11 @@ impl Database {
     }
 
     /// Get a user's role within a project. Returns None if not a member.
-    pub async fn get_project_member_role(&self, project_id: &str, user_id: &str) -> Result<Option<String>> {
+    pub async fn get_project_member_role(
+        &self,
+        project_id: &str,
+        user_id: &str,
+    ) -> Result<Option<String>> {
         let client = self.pool.get().await?;
         let row = client
             .query_opt(
@@ -269,7 +284,12 @@ impl Database {
     // -----------------------------------------------------------------------
 
     /// Add a user to a project with the given role.
-    pub async fn add_project_member(&self, project_id: &str, user_id: &str, role: &str) -> Result<()> {
+    pub async fn add_project_member(
+        &self,
+        project_id: &str,
+        user_id: &str,
+        role: &str,
+    ) -> Result<()> {
         let client = self.pool.get().await?;
         client
             .execute(
@@ -351,12 +371,42 @@ impl Database {
 
         // Assign all existing unscoped resources to the default project
         let client = self.pool.get().await?;
-        let _ = client.execute("UPDATE vms SET project_id = 'default' WHERE project_id IS NULL", &[]).await;
-        let _ = client.execute("UPDATE disks SET project_id = 'default' WHERE project_id IS NULL", &[]).await;
-        let _ = client.execute("UPDATE stacks SET project_id = 'default' WHERE project_id IS NULL", &[]).await;
-        let _ = client.execute("UPDATE san_volumes SET project_id = 'default' WHERE project_id IS NULL", &[]).await;
-        let _ = client.execute("UPDATE sdn_networks SET project_id = 'default' WHERE project_id IS NULL", &[]).await;
-        let _ = client.execute("UPDATE images SET project_id = 'default' WHERE project_id IS NULL", &[]).await;
+        let _ = client
+            .execute(
+                "UPDATE vms SET project_id = 'default' WHERE project_id IS NULL",
+                &[],
+            )
+            .await;
+        let _ = client
+            .execute(
+                "UPDATE disks SET project_id = 'default' WHERE project_id IS NULL",
+                &[],
+            )
+            .await;
+        let _ = client
+            .execute(
+                "UPDATE stacks SET project_id = 'default' WHERE project_id IS NULL",
+                &[],
+            )
+            .await;
+        let _ = client
+            .execute(
+                "UPDATE san_volumes SET project_id = 'default' WHERE project_id IS NULL",
+                &[],
+            )
+            .await;
+        let _ = client
+            .execute(
+                "UPDATE sdn_networks SET project_id = 'default' WHERE project_id IS NULL",
+                &[],
+            )
+            .await;
+        let _ = client
+            .execute(
+                "UPDATE images SET project_id = 'default' WHERE project_id IS NULL",
+                &[],
+            )
+            .await;
 
         Ok(Some(id))
     }
@@ -413,7 +463,9 @@ mod tests {
     use super::*;
 
     async fn test_db() -> Database {
-        let db = Database::connect_test().await.expect("Failed to open test database");
+        let db = Database::connect_test()
+            .await
+            .expect("Failed to open test database");
         // Create a test user for foreign key constraints
         use crate::db::users::CreateUser;
         db.insert_user(
@@ -463,7 +515,10 @@ mod tests {
         assert_eq!(project.created_by, Some("user-1".to_string()));
 
         // Creator is automatically owner
-        let role = db.get_project_member_role("proj-1", "user-1").await.unwrap();
+        let role = db
+            .get_project_member_role("proj-1", "user-1")
+            .await
+            .unwrap();
         assert_eq!(role, Some("owner".to_string()));
     }
 
@@ -494,14 +549,24 @@ mod tests {
         let db = test_db().await;
         db.insert_project(
             "proj-1",
-            &CreateProject { name: "bravo".to_string(), description: "".to_string() },
+            &CreateProject {
+                name: "bravo".to_string(),
+                description: "".to_string(),
+            },
             "user-1",
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
         db.insert_project(
             "proj-2",
-            &CreateProject { name: "alpha".to_string(), description: "".to_string() },
+            &CreateProject {
+                name: "alpha".to_string(),
+                description: "".to_string(),
+            },
             "user-1",
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
 
         let all = db.list_projects().await.unwrap();
         assert_eq!(all.len(), 2);
@@ -515,14 +580,24 @@ mod tests {
         let db = test_db().await;
         db.insert_project(
             "proj-1",
-            &CreateProject { name: "user1-project".to_string(), description: "".to_string() },
+            &CreateProject {
+                name: "user1-project".to_string(),
+                description: "".to_string(),
+            },
             "user-1",
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
         db.insert_project(
             "proj-2",
-            &CreateProject { name: "user2-project".to_string(), description: "".to_string() },
+            &CreateProject {
+                name: "user2-project".to_string(),
+                description: "".to_string(),
+            },
             "user-2",
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
 
         // user-1 is owner of proj-1 only
         let user1_projects = db.list_projects_for_user("user-1").await.unwrap();
@@ -530,7 +605,9 @@ mod tests {
         assert_eq!(user1_projects[0].name, "user1-project");
 
         // Add user-1 to proj-2
-        db.add_project_member("proj-2", "user-1", "member").await.unwrap();
+        db.add_project_member("proj-2", "user-1", "member")
+            .await
+            .unwrap();
         let user1_projects = db.list_projects_for_user("user-1").await.unwrap();
         assert_eq!(user1_projects.len(), 2);
     }
@@ -540,15 +617,26 @@ mod tests {
         let db = test_db().await;
         db.insert_project(
             "proj-1",
-            &CreateProject { name: "old-name".to_string(), description: "old".to_string() },
+            &CreateProject {
+                name: "old-name".to_string(),
+                description: "old".to_string(),
+            },
             "user-1",
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
 
-        let updated = db.update_project("proj-1", &UpdateProject {
-            name: Some("new-name".to_string()),
-            description: Some("new desc".to_string()),
-            enabled: None,
-        }).await.unwrap();
+        let updated = db
+            .update_project(
+                "proj-1",
+                &UpdateProject {
+                    name: Some("new-name".to_string()),
+                    description: Some("new desc".to_string()),
+                    enabled: None,
+                },
+            )
+            .await
+            .unwrap();
 
         assert_eq!(updated.name, "new-name");
         assert_eq!(updated.description, "new desc");
@@ -560,9 +648,14 @@ mod tests {
         let db = test_db().await;
         db.insert_project(
             "proj-1",
-            &CreateProject { name: "doomed".to_string(), description: "".to_string() },
+            &CreateProject {
+                name: "doomed".to_string(),
+                description: "".to_string(),
+            },
             "user-1",
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
 
         assert!(db.delete_project("proj-1").await.unwrap());
         assert!(!db.delete_project("proj-1").await.unwrap()); // already deleted
@@ -573,19 +666,28 @@ mod tests {
         let db = test_db().await;
         db.insert_project(
             "proj-1",
-            &CreateProject { name: "team".to_string(), description: "".to_string() },
+            &CreateProject {
+                name: "team".to_string(),
+                description: "".to_string(),
+            },
             "user-1",
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
 
         // user-1 is already owner from creation
         assert!(db.is_project_member("proj-1", "user-1").await.unwrap());
         assert!(!db.is_project_member("proj-1", "user-2").await.unwrap());
 
         // Add user-2 as viewer
-        db.add_project_member("proj-1", "user-2", "viewer").await.unwrap();
+        db.add_project_member("proj-1", "user-2", "viewer")
+            .await
+            .unwrap();
         assert!(db.is_project_member("proj-1", "user-2").await.unwrap());
         assert_eq!(
-            db.get_project_member_role("proj-1", "user-2").await.unwrap(),
+            db.get_project_member_role("proj-1", "user-2")
+                .await
+                .unwrap(),
             Some("viewer".to_string())
         );
 
@@ -604,15 +706,25 @@ mod tests {
         let db = test_db().await;
         db.insert_project(
             "proj-1",
-            &CreateProject { name: "unique".to_string(), description: "".to_string() },
+            &CreateProject {
+                name: "unique".to_string(),
+                description: "".to_string(),
+            },
             "user-1",
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
 
-        let result = db.insert_project(
-            "proj-2",
-            &CreateProject { name: "unique".to_string(), description: "".to_string() },
-            "user-1",
-        ).await;
+        let result = db
+            .insert_project(
+                "proj-2",
+                &CreateProject {
+                    name: "unique".to_string(),
+                    description: "".to_string(),
+                },
+                "user-1",
+            )
+            .await;
         assert!(result.is_err());
     }
 
@@ -633,7 +745,10 @@ mod tests {
         assert_eq!(project.name, "default");
 
         // user-1 is owner
-        let role = db.get_project_member_role("default", "user-1").await.unwrap();
+        let role = db
+            .get_project_member_role("default", "user-1")
+            .await
+            .unwrap();
         assert_eq!(role, Some("owner".to_string()));
     }
 
@@ -642,9 +757,14 @@ mod tests {
         let db = test_db().await;
         db.insert_project(
             "proj-1",
-            &CreateProject { name: "summary-test".to_string(), description: "".to_string() },
+            &CreateProject {
+                name: "summary-test".to_string(),
+                description: "".to_string(),
+            },
             "user-1",
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
 
         let summary = db.get_project_summary("proj-1").await.unwrap();
         assert_eq!(summary.project.name, "summary-test");

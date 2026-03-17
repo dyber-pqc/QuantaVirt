@@ -130,6 +130,7 @@ impl FirewallEngine {
 
     /// Check a packet against security group rules.
     /// First checks conntrack for established connections, then evaluates rules.
+    #[allow(clippy::too_many_arguments)]
     pub fn check_packet(
         &self,
         sg_ids: &[String],
@@ -184,7 +185,8 @@ impl FirewallEngine {
         let rules = self.rules.lock().unwrap();
         for sg_id in sg_ids {
             if let Some(sg_rules) = rules.get(sg_id) {
-                let mut matching_rules: Vec<&FirewallRule> = sg_rules.iter()
+                let mut matching_rules: Vec<&FirewallRule> = sg_rules
+                    .iter()
                     .filter(|r| r.direction == direction)
                     .filter(|r| rule_matches(r, protocol, dst_port))
                     .collect();
@@ -296,7 +298,11 @@ mod tests {
         let verdict = fw.check_packet(
             &["sg-1".to_string()],
             Direction::Ingress,
-            "10.0.0.1", "10.0.0.2", 12345, 80, 6,
+            "10.0.0.1",
+            "10.0.0.2",
+            12345,
+            80,
+            6,
         );
         assert_eq!(verdict, Verdict::Drop);
     }
@@ -304,8 +310,9 @@ mod tests {
     #[test]
     fn test_allow_rule() {
         let fw = FirewallEngine::new();
-        fw.set_rules("sg-web", vec![
-            FirewallRule {
+        fw.set_rules(
+            "sg-web",
+            vec![FirewallRule {
                 id: "allow-http".to_string(),
                 direction: Direction::Ingress,
                 protocol: Some(6),
@@ -315,14 +322,18 @@ mod tests {
                 remote_sg_id: None,
                 action: RuleAction::Allow,
                 priority: 100,
-            },
-        ]);
+            }],
+        );
 
         // Port 80 → allowed
         let verdict = fw.check_packet(
             &["sg-web".to_string()],
             Direction::Ingress,
-            "10.0.0.1", "10.0.0.2", 12345, 80, 6,
+            "10.0.0.1",
+            "10.0.0.2",
+            12345,
+            80,
+            6,
         );
         assert_eq!(verdict, Verdict::Accept);
 
@@ -330,7 +341,11 @@ mod tests {
         let verdict = fw.check_packet(
             &["sg-web".to_string()],
             Direction::Ingress,
-            "10.0.0.1", "10.0.0.2", 12345, 443, 6,
+            "10.0.0.1",
+            "10.0.0.2",
+            12345,
+            443,
+            6,
         );
         assert_eq!(verdict, Verdict::Drop);
     }
@@ -338,8 +353,9 @@ mod tests {
     #[test]
     fn test_conntrack_return_traffic() {
         let fw = FirewallEngine::new();
-        fw.set_rules("sg-web", vec![
-            FirewallRule {
+        fw.set_rules(
+            "sg-web",
+            vec![FirewallRule {
                 id: "allow-http".to_string(),
                 direction: Direction::Ingress,
                 protocol: Some(6),
@@ -349,14 +365,18 @@ mod tests {
                 remote_sg_id: None,
                 action: RuleAction::Allow,
                 priority: 100,
-            },
-        ]);
+            }],
+        );
 
         // Initial packet → allowed (creates conntrack entry)
         fw.check_packet(
             &["sg-web".to_string()],
             Direction::Ingress,
-            "10.0.0.1", "10.0.0.2", 12345, 80, 6,
+            "10.0.0.1",
+            "10.0.0.2",
+            12345,
+            80,
+            6,
         );
         assert_eq!(fw.conntrack_count(), 1);
 
@@ -364,7 +384,11 @@ mod tests {
         let verdict = fw.check_packet(
             &["sg-web".to_string()],
             Direction::Egress,
-            "10.0.0.2", "10.0.0.1", 80, 12345, 6,
+            "10.0.0.2",
+            "10.0.0.1",
+            80,
+            12345,
+            6,
         );
         assert_eq!(verdict, Verdict::Accept);
     }
@@ -372,8 +396,9 @@ mod tests {
     #[test]
     fn test_deny_rule() {
         let fw = FirewallEngine::new();
-        fw.set_rules("sg-restricted", vec![
-            FirewallRule {
+        fw.set_rules(
+            "sg-restricted",
+            vec![FirewallRule {
                 id: "deny-ssh".to_string(),
                 direction: Direction::Ingress,
                 protocol: Some(6),
@@ -383,13 +408,17 @@ mod tests {
                 remote_sg_id: None,
                 action: RuleAction::Deny,
                 priority: 100,
-            },
-        ]);
+            }],
+        );
 
         let verdict = fw.check_packet(
             &["sg-restricted".to_string()],
             Direction::Ingress,
-            "10.0.0.1", "10.0.0.2", 12345, 22, 6,
+            "10.0.0.1",
+            "10.0.0.2",
+            12345,
+            22,
+            6,
         );
         assert_eq!(verdict, Verdict::Drop);
     }

@@ -71,7 +71,11 @@ fn http_client() -> reqwest::Client {
 }
 
 fn center_url(ctx: &CliContext) -> String {
-    if ctx.api_url.starts_with("unix://") { "https://localhost:8443".into() } else { ctx.api_url.clone() }
+    if ctx.api_url.starts_with("unix://") {
+        "https://localhost:8443".into()
+    } else {
+        ctx.api_url.clone()
+    }
 }
 
 async fn handle_status(ctx: &CliContext) -> Result<()> {
@@ -82,7 +86,13 @@ async fn handle_status(ctx: &CliContext) -> Result<()> {
         Ok(resp) => resp.json().await.context("Failed to parse DRS status")?,
         Err(_) => {
             print_demo_warning();
-            DrsConfig { mode: "manual".into(), threshold: 1.0, max_migrations_per_cycle: 2, interval_secs: 300, enabled: false }
+            DrsConfig {
+                mode: "manual".into(),
+                threshold: 1.0,
+                max_migrations_per_cycle: 2,
+                interval_secs: 300,
+                enabled: false,
+            }
         }
     };
 
@@ -91,10 +101,20 @@ async fn handle_status(ctx: &CliContext) -> Result<()> {
         OutputFormat::Table => {
             println!("{}", "DRS Configuration".bold().underline());
             println!();
-            println!("  Enabled:           {}", if config.enabled { "Yes".green() } else { "No".yellow() });
+            println!(
+                "  Enabled:           {}",
+                if config.enabled {
+                    "Yes".green()
+                } else {
+                    "No".yellow()
+                }
+            );
             println!("  Mode:              {}", config.mode);
             println!("  Threshold:         {} StdDev", config.threshold);
-            println!("  Max Migrations:    {}/cycle", config.max_migrations_per_cycle);
+            println!(
+                "  Max Migrations:    {}/cycle",
+                config.max_migrations_per_cycle
+            );
             println!("  Interval:          {}s", config.interval_secs);
         }
     }
@@ -106,8 +126,14 @@ async fn handle_recs(ctx: &CliContext) -> Result<()> {
     let url = format!("{}/api/v1/drs/recommendations", base);
 
     let recs: Vec<DrsRecommendation> = match http_client().get(&url).send().await {
-        Ok(resp) => resp.json().await.context("Failed to parse recommendations")?,
-        Err(_) => { print_demo_warning(); vec![] }
+        Ok(resp) => resp
+            .json()
+            .await
+            .context("Failed to parse recommendations")?,
+        Err(_) => {
+            print_demo_warning();
+            vec![]
+        }
     };
 
     match ctx.format {
@@ -117,14 +143,17 @@ async fn handle_recs(ctx: &CliContext) -> Result<()> {
                 println!("No pending DRS recommendations.");
                 return Ok(());
             }
-            let rows: Vec<RecRow> = recs.iter().map(|r| RecRow {
-                id: r.id[..8.min(r.id.len())].into(),
-                vm_id: r.vm_id[..8.min(r.vm_id.len())].into(),
-                src: r.src_host_id[..8.min(r.src_host_id.len())].into(),
-                dst: r.dst_host_id[..8.min(r.dst_host_id.len())].into(),
-                benefit: format!("{:.1}", r.benefit),
-                state: r.state.clone(),
-            }).collect();
+            let rows: Vec<RecRow> = recs
+                .iter()
+                .map(|r| RecRow {
+                    id: r.id[..8.min(r.id.len())].into(),
+                    vm_id: r.vm_id[..8.min(r.vm_id.len())].into(),
+                    src: r.src_host_id[..8.min(r.src_host_id.len())].into(),
+                    dst: r.dst_host_id[..8.min(r.dst_host_id.len())].into(),
+                    benefit: format!("{:.1}", r.benefit),
+                    state: r.state.clone(),
+                })
+                .collect();
             println!("{}", Table::new(&rows));
         }
     }
@@ -137,7 +166,10 @@ async fn handle_run(ctx: &CliContext) -> Result<()> {
 
     match http_client().post(&url).send().await {
         Ok(resp) => {
-            let body: serde_json::Value = resp.json().await.context("Failed to parse DRS run result")?;
+            let body: serde_json::Value = resp
+                .json()
+                .await
+                .context("Failed to parse DRS run result")?;
             match ctx.format {
                 OutputFormat::Json => println!("{}", serde_json::to_string_pretty(&body)?),
                 OutputFormat::Table => {
