@@ -20,8 +20,8 @@ jobs:
             cc: gcc-12
             cxx: g++-12
           - compiler: clang
-            cc: clang-15
-            cxx: clang++-15
+            cc: clang-16
+            cxx: clang++-16
 
     steps:
       - uses: actions/checkout@v4
@@ -91,7 +91,7 @@ jobs:
       - name: Configure with ASan
         run: |
           cmake -B build -G Ninja \
-            -DCMAKE_C_COMPILER=clang-15 \
+            -DCMAKE_C_COMPILER=clang-16 \
             -DCMAKE_BUILD_TYPE=Debug \
             -DENABLE_ASAN=ON \
             -DENABLE_TESTS=ON

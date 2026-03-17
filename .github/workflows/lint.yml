@@ -14,13 +14,13 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install clang-format
-        run: sudo apt-get install -y clang-format-15
+        run: sudo apt-get install -y clang-format-16
 
       - name: Check formatting (advisory)
         run: |
           find boot/ hypervisor/ pqc/ devices/ security/ migration/ management/ \
             -name '*.c' -o -name '*.h' | \
-            xargs clang-format-15 --dry-run 2>&1 || true
+            xargs clang-format-16 --dry-run 2>&1 || true
 
   rust-lint:
     name: Rust Lint

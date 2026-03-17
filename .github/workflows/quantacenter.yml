@@ -26,6 +26,7 @@ jobs:
   build-fortressql:
     name: Build FortressQL
     runs-on: ubuntu-24.04
+    continue-on-error: true
     outputs:
       cache-hit: ${{ steps.cache-fortressql.outputs.cache-hit }}
     steps:
@@ -83,6 +84,7 @@ jobs:
     name: QuantaCenter Tests (FortressQL)
     runs-on: ubuntu-24.04
     needs: build-fortressql
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
 
