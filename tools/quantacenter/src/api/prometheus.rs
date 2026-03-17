@@ -98,8 +98,9 @@ pub async fn metrics_handler(
     );
 
     // --- Disks ---
+    let disks_total = state.db.count_disks().await.unwrap_or(0);
+    // Note: storage_bytes requires summing across all disks — still fetched for now
     let disks = state.db.list_disks().await.unwrap_or_default();
-    let disks_total = disks.len() as i64;
     let storage_bytes: i64 = disks.iter().map(|d| d.size_bytes).sum();
 
     let _ = write!(
@@ -113,33 +114,43 @@ pub async fn metrics_handler(
     );
 
     // --- Images ---
-    let images = state.db.list_images(None).await.unwrap_or_default();
+    let images_total = state.db.count_images().await.unwrap_or(0);
     let _ = write!(
         output,
         "\n# HELP quantacenter_images_total Total number of images.\n\
          # TYPE quantacenter_images_total gauge\n\
-         quantacenter_images_total {}\n",
-        images.len()
+         quantacenter_images_total {images_total}\n"
     );
 
     // --- Policy engine ---
-    let policies = state
-        .db
-        .list_policies(None, None, None, Some(true))
-        .await
-        .unwrap_or_default();
+    let policies_active = state.db.count_policies().await.unwrap_or(0);
     let violations = state.db.count_violations().await.unwrap_or(0);
 
     let _ = write!(
         output,
         "\n# HELP quantacenter_policies_active Number of active policies.\n\
          # TYPE quantacenter_policies_active gauge\n\
-         quantacenter_policies_active {}\n\
+         quantacenter_policies_active {policies_active}\n\
          \n# HELP quantacenter_policy_violations_total Total recorded policy violations.\n\
          # TYPE quantacenter_policy_violations_total counter\n\
-         quantacenter_policy_violations_total {violations}\n",
-        policies.len()
+         quantacenter_policy_violations_total {violations}\n"
     );
+
+    // --- Background services ---
+    let services = state.service_registry.check_all();
+    let _ = write!(
+        output,
+        "\n# HELP quantacenter_service_up Whether a background service is alive (1=up, 0=down).\n\
+         # TYPE quantacenter_service_up gauge\n"
+    );
+    for (name, alive) in &services {
+        let _ = writeln!(
+            output,
+            "quantacenter_service_up{{service=\"{}\"}} {}",
+            name,
+            if *alive { 1 } else { 0 }
+        );
+    }
 
     // Return with correct content type
     (

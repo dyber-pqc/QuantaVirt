@@ -213,6 +213,45 @@ impl Database {
         Ok(rows.iter().map(map_webhook_row).collect())
     }
 
+    /// List webhooks with pagination.
+    pub async fn list_webhooks_paged(
+        &self,
+        project_id: Option<&str>,
+        page: &super::pagination::PaginationParams,
+    ) -> Result<super::pagination::PaginatedResponse<Webhook>> {
+        let client = self.pool.get().await?;
+        let limit = page.limit();
+        let offset = page.offset();
+        let (total, rows) = if let Some(pid) = project_id {
+            let total: i64 = client
+                .query_one("SELECT COUNT(*) FROM webhooks WHERE project_id = $1", &[&pid])
+                .await?.get(0);
+            let rows = client.query(
+                "SELECT id, name, url, secret, events, enabled, retry_count, \
+                 project_id, created_by, created_at, updated_at \
+                 FROM webhooks WHERE project_id = $1 ORDER BY name LIMIT $2 OFFSET $3",
+                &[&pid, &limit, &offset],
+            ).await?;
+            (total, rows)
+        } else {
+            let total: i64 = client
+                .query_one("SELECT COUNT(*) FROM webhooks", &[])
+                .await?.get(0);
+            let rows = client.query(
+                "SELECT id, name, url, secret, events, enabled, retry_count, \
+                 project_id, created_by, created_at, updated_at \
+                 FROM webhooks ORDER BY name LIMIT $1 OFFSET $2",
+                &[&limit, &offset],
+            ).await?;
+            (total, rows)
+        };
+        Ok(super::pagination::PaginatedResponse::new(
+            rows.iter().map(map_webhook_row).collect(),
+            total,
+            page,
+        ))
+    }
+
     /// List all enabled webhooks that subscribe to a given event type.
     /// Matches exact event name or wildcard patterns:
     /// - "*" matches everything

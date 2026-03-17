@@ -94,6 +94,28 @@ impl Database {
         Ok(rows.iter().map(map_sdn_network).collect())
     }
 
+    pub async fn list_sdn_networks_paged(
+        &self,
+        page: &super::pagination::PaginationParams,
+    ) -> Result<super::pagination::PaginatedResponse<SdnNetwork>> {
+        let client = self.pool.get().await?;
+        let total: i64 = client
+            .query_one("SELECT COUNT(*) FROM sdn_networks", &[])
+            .await?.get(0);
+        let limit = page.limit();
+        let offset = page.offset();
+        let rows = client.query(
+            "SELECT id, name, vni, subnet, gateway, dhcp_start, dhcp_end, mtu, pqc_encrypted, state, created_at \
+             FROM sdn_networks ORDER BY name LIMIT $1 OFFSET $2",
+            &[&limit, &offset],
+        ).await?;
+        Ok(super::pagination::PaginatedResponse::new(
+            rows.iter().map(map_sdn_network).collect(),
+            total,
+            page,
+        ))
+    }
+
     pub async fn delete_sdn_network(&self, id: &str) -> Result<bool> {
         let client = self.pool.get().await?;
         let rows = client.execute("DELETE FROM sdn_networks WHERE id = $1", &[&id]).await?;

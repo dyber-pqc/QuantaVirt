@@ -14,9 +14,10 @@
 
 use super::AppState;
 use crate::api::auth::{require_role, Claims};
+use crate::db::pagination::PaginationParams;
 use crate::db::secrets::{CreateSecret, RotateSecret, UpdateSecret};
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     routing::{get, post},
     Extension, Json, Router,
@@ -135,13 +136,14 @@ async fn vault_status(
 
 async fn list_secrets(
     State(state): State<Arc<AppState>>,
-) -> Result<Json<Vec<crate::db::secrets::Secret>>, ApiError> {
-    let secrets = state
+    Query(page): Query<PaginationParams>,
+) -> Result<Json<crate::db::pagination::PaginatedResponse<crate::db::secrets::Secret>>, ApiError> {
+    let result = state
         .db
-        .list_secrets(None)
+        .list_secrets_paged(None, &page)
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
-    Ok(Json(secrets))
+    Ok(Json(result))
 }
 
 // ---------------------------------------------------------------------------

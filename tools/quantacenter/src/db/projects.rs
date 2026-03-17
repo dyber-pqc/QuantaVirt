@@ -154,6 +154,33 @@ impl Database {
         Ok(rows.iter().map(map_project).collect())
     }
 
+    /// List projects with pagination (admin view).
+    pub async fn list_projects_paged(
+        &self,
+        page: &super::pagination::PaginationParams,
+    ) -> Result<super::pagination::PaginatedResponse<Project>> {
+        let client = self.pool.get().await?;
+        let total: i64 = client
+            .query_one("SELECT COUNT(*) FROM projects", &[])
+            .await?.get(0);
+        let limit = page.limit();
+        let offset = page.offset();
+        let rows = client
+            .query(
+                &format!(
+                    "SELECT {} FROM projects ORDER BY name LIMIT $1 OFFSET $2",
+                    PROJECT_COLS
+                ),
+                &[&limit, &offset],
+            )
+            .await?;
+        Ok(super::pagination::PaginatedResponse::new(
+            rows.iter().map(map_project).collect(),
+            total,
+            page,
+        ))
+    }
+
     /// List projects that a specific user has access to.
     pub async fn list_projects_for_user(&self, user_id: &str) -> Result<Vec<Project>> {
         let client = self.pool.get().await?;

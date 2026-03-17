@@ -6,8 +6,12 @@
 // ===========================================================================
 
 use super::AppState;
-use axum::{extract::State, routing::get, Json, Router};
+use axum::extract::{Query, State};
+use axum::http::StatusCode;
+use axum::response::IntoResponse;
+use axum::{routing::get, Json, Router};
 use serde::Serialize;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 #[derive(Serialize)]
@@ -29,6 +33,8 @@ pub struct HealthStatus {
     pub status: String,
     pub database: String,
     pub tls: String,
+    /// Background service health: service name → alive.
+    pub services: HashMap<String, bool>,
 }
 
 pub fn routes() -> Router<Arc<AppState>> {
@@ -64,17 +70,62 @@ async fn cluster_status(
     })
 }
 
-async fn cluster_health(State(_state): State<Arc<AppState>>) -> Json<HealthStatus> {
-    Json(HealthStatus {
-        status: "healthy".to_string(),
-        database: "ok".to_string(),
-        tls: "pqc-tls-1.3-mlkem768".to_string(),
-    })
+async fn cluster_health(
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    // 1. Test database connectivity
+    let db_status = match state.db.client().await {
+        Ok(client) => {
+            match client.simple_query("SELECT 1").await {
+                Ok(_) => "ok".to_string(),
+                Err(e) => format!("query_failed: {}", e),
+            }
+        }
+        Err(e) => format!("connection_failed: {}", e),
+    };
+    let db_ok = db_status == "ok";
+
+    // 2. TLS status
+    let tls = if state.tls_enabled {
+        "pqc-tls-1.3-mlkem768".to_string()
+    } else {
+        "disabled".to_string()
+    };
+
+    // 3. Background service health
+    let services = state.service_registry.check_all();
+    let services_ok = services.values().all(|&alive| alive);
+
+    // Overall status
+    let status = if db_ok && services_ok {
+        "healthy"
+    } else {
+        "degraded"
+    };
+
+    let http_status = if db_ok {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    };
+
+    (
+        http_status,
+        Json(HealthStatus {
+            status: status.to_string(),
+            database: db_status,
+            tls,
+            services,
+        }),
+    )
 }
 
 async fn cluster_events(
     State(state): State<Arc<AppState>>,
-) -> Json<Vec<crate::db::events::Event>> {
-    let events = state.db.list_events(50).await.unwrap_or_default();
-    Json(events)
+    Query(page): Query<crate::db::pagination::PaginationParams>,
+) -> Json<crate::db::pagination::PaginatedResponse<crate::db::events::Event>> {
+    match state.db.list_events_paged(&page).await {
+        Ok(result) => Json(result),
+        Err(_) => Json(crate::db::pagination::PaginatedResponse::new(vec![], 0, &page)),
+    }
 }

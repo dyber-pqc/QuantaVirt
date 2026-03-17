@@ -12,10 +12,11 @@
 
 use super::AppState;
 use crate::api::auth::{require_role, Claims};
+use crate::db::pagination::PaginationParams;
 use crate::db::projects::{AddMember, CreateProject, UpdateProject, VALID_PROJECT_ROLES};
 use crate::db::quotas::SetQuotas;
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     routing::get,
     Extension, Json, Router,
@@ -96,23 +97,30 @@ async fn require_project_role(
 async fn list_projects(
     State(state): State<Arc<AppState>>,
     Extension(claims): Extension<Claims>,
-) -> Result<Json<Vec<crate::db::projects::Project>>, ApiError> {
-    let projects = if claims.role == "admin" {
-        // Admins see all projects
-        state
+    Query(page): Query<PaginationParams>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    if claims.role == "admin" {
+        // Admins see all projects (paginated)
+        let result = state
             .db
-            .list_projects()
+            .list_projects_paged(&page)
             .await
-            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+        Ok(Json(serde_json::to_value(result).unwrap()))
     } else {
-        // Non-admins see only their projects
-        state
+        // Non-admins see only their projects (no pagination — bounded by membership)
+        let projects = state
             .db
             .list_projects_for_user(&claims.sub)
             .await
-            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?
-    };
-    Ok(Json(projects))
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
+        Ok(Json(serde_json::json!({
+            "data": projects,
+            "total": projects.len(),
+            "limit": page.limit(),
+            "offset": page.offset(),
+        })))
+    }
 }
 
 // ---------------------------------------------------------------------------

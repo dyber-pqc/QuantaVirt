@@ -7,8 +7,9 @@
 
 use super::AppState;
 use crate::db::hosts::CreateHost;
+use crate::db::pagination::PaginationParams;
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     routing::{get, post, put},
     Json, Router,
@@ -56,9 +57,12 @@ async fn register_host(
 
 async fn list_hosts(
     State(state): State<Arc<AppState>>,
-) -> Json<Vec<crate::db::hosts::Host>> {
-    let hosts = state.db.list_hosts().await.unwrap_or_default();
-    Json(hosts)
+    Query(page): Query<PaginationParams>,
+) -> Json<crate::db::pagination::PaginatedResponse<crate::db::hosts::Host>> {
+    match state.db.list_hosts_paged(&page).await {
+        Ok(result) => Json(result),
+        Err(_) => Json(crate::db::pagination::PaginatedResponse::new(vec![], 0, &page)),
+    }
 }
 
 async fn get_host(

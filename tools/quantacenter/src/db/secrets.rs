@@ -194,6 +194,48 @@ impl Database {
         Ok(rows.iter().map(map_secret).collect())
     }
 
+    /// List secrets with pagination.
+    pub async fn list_secrets_paged(
+        &self,
+        project_id: Option<&str>,
+        page: &super::pagination::PaginationParams,
+    ) -> Result<super::pagination::PaginatedResponse<Secret>> {
+        let client = self.pool.get().await?;
+        let limit = page.limit();
+        let offset = page.offset();
+        let (total, rows) = match project_id {
+            Some(pid) => {
+                let total: i64 = client
+                    .query_one("SELECT COUNT(*) FROM secrets WHERE project_id = $1", &[&pid])
+                    .await?.get(0);
+                let rows = client.query(
+                    "SELECT id, name, description, project_id, created_by, current_version,
+                            created_at, updated_at
+                     FROM secrets WHERE project_id = $1 ORDER BY name LIMIT $2 OFFSET $3",
+                    &[&pid, &limit, &offset],
+                ).await?;
+                (total, rows)
+            }
+            None => {
+                let total: i64 = client
+                    .query_one("SELECT COUNT(*) FROM secrets", &[])
+                    .await?.get(0);
+                let rows = client.query(
+                    "SELECT id, name, description, project_id, created_by, current_version,
+                            created_at, updated_at
+                     FROM secrets ORDER BY name LIMIT $1 OFFSET $2",
+                    &[&limit, &offset],
+                ).await?;
+                (total, rows)
+            }
+        };
+        Ok(super::pagination::PaginatedResponse::new(
+            rows.iter().map(map_secret).collect(),
+            total,
+            page,
+        ))
+    }
+
     /// Update secret description.
     pub async fn update_secret(&self, id: &str, req: &UpdateSecret) -> Result<Secret> {
         let client = self.pool.get().await?;

@@ -8,6 +8,7 @@
 pub mod audit;
 pub mod auth;
 pub mod auth_providers;
+pub mod error;
 pub mod crypto;
 pub mod dr_api;
 pub mod drs_api;
@@ -40,6 +41,7 @@ pub mod openapi;
 
 use crate::config::{AuthConfig, RateLimitConfig};
 use crate::db::Database;
+use crate::services::ServiceRegistry;
 use axum::{middleware, routing::get, Router};
 use std::sync::Arc;
 
@@ -53,6 +55,10 @@ pub struct AppState {
     /// AES-256-GCM master key for the secrets vault.
     /// None = vault is sealed (no encrypt/decrypt).
     pub vault_key: Option<[u8; 32]>,
+    /// Whether TLS is enabled (reported in health check).
+    pub tls_enabled: bool,
+    /// Background service health tracker.
+    pub service_registry: Arc<ServiceRegistry>,
 }
 
 /// Build the full API router.

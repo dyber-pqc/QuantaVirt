@@ -29,18 +29,22 @@ pub fn routes() -> Router<Arc<AppState>> {
 struct ImageFilter {
     #[serde(rename = "type")]
     image_type: Option<String>,
+    limit: Option<i64>,
+    offset: Option<i64>,
 }
 
 async fn list_images(
     State(state): State<Arc<AppState>>,
     Query(filter): Query<ImageFilter>,
-) -> Json<Vec<crate::db::registry::Image>> {
-    let images = state
-        .db
-        .list_images(filter.image_type.as_deref())
-        .await
-        .unwrap_or_default();
-    Json(images)
+) -> Json<crate::db::pagination::PaginatedResponse<crate::db::registry::Image>> {
+    let page = crate::db::pagination::PaginationParams {
+        limit: filter.limit,
+        offset: filter.offset,
+    };
+    match state.db.list_images_paged(filter.image_type.as_deref(), &page).await {
+        Ok(result) => Json(result),
+        Err(_) => Json(crate::db::pagination::PaginatedResponse::new(vec![], 0, &page)),
+    }
 }
 
 async fn create_image(

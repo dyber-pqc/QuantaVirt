@@ -10,9 +10,10 @@
 
 use super::AppState;
 use crate::api::auth::{require_role, Claims};
+use crate::db::pagination::PaginationParams;
 use crate::db::users::{CreateUser, UpdateUser};
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     routing::{get, post, put},
     Extension, Json, Router,
@@ -55,15 +56,16 @@ fn err(status: StatusCode, msg: &str) -> ApiError {
 async fn list_users(
     State(state): State<Arc<AppState>>,
     Extension(claims): Extension<Claims>,
-) -> Result<Json<Vec<crate::db::users::User>>, ApiError> {
+    Query(page): Query<PaginationParams>,
+) -> Result<Json<crate::db::pagination::PaginatedResponse<crate::db::users::User>>, ApiError> {
     require_role(&claims, "admin")?;
 
-    let users = state
+    let result = state
         .db
-        .list_users()
+        .list_users_paged(&page)
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
-    Ok(Json(users))
+    Ok(Json(result))
 }
 
 // ---------------------------------------------------------------------------

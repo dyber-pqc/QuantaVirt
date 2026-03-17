@@ -91,6 +91,33 @@ impl Database {
         Ok(rows.iter().map(map_vm).collect())
     }
 
+    pub async fn list_vms_paged(
+        &self,
+        page: &super::pagination::PaginationParams,
+    ) -> Result<super::pagination::PaginatedResponse<Vm>> {
+        let client = self.pool.get().await?;
+        let total: i64 = client
+            .query_one("SELECT COUNT(*) FROM vms", &[])
+            .await?
+            .get(0);
+        let limit = page.limit();
+        let offset = page.offset();
+        let rows = client
+            .query(
+                &format!(
+                    "SELECT {} FROM vms ORDER BY name LIMIT $1 OFFSET $2",
+                    VM_COLS
+                ),
+                &[&limit, &offset],
+            )
+            .await?;
+        Ok(super::pagination::PaginatedResponse::new(
+            rows.iter().map(map_vm).collect(),
+            total,
+            page,
+        ))
+    }
+
     pub async fn list_vms_on_host(&self, host_id: &str) -> Result<Vec<Vm>> {
         let client = self.pool.get().await?;
         let rows = client

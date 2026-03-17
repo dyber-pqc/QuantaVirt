@@ -99,6 +99,41 @@ impl Database {
         Ok(rows.iter().map(map_host).collect())
     }
 
+    pub async fn list_hosts_paged(
+        &self,
+        page: &super::pagination::PaginationParams,
+    ) -> Result<super::pagination::PaginatedResponse<Host>> {
+        let client = self.pool.get().await?;
+        let total: i64 = client
+            .query_one("SELECT COUNT(*) FROM hosts", &[])
+            .await?
+            .get(0);
+        let limit = page.limit();
+        let offset = page.offset();
+        let rows = client
+            .query(
+                &format!(
+                    "SELECT {} FROM hosts ORDER BY name LIMIT $1 OFFSET $2",
+                    HOST_COLS
+                ),
+                &[&limit, &offset],
+            )
+            .await?;
+        Ok(super::pagination::PaginatedResponse::new(
+            rows.iter().map(map_host).collect(),
+            total,
+            page,
+        ))
+    }
+
+    pub async fn count_hosts(&self) -> Result<i64> {
+        let client = self.pool.get().await?;
+        let row = client
+            .query_one("SELECT COUNT(*) FROM hosts", &[])
+            .await?;
+        Ok(row.get(0))
+    }
+
     pub async fn update_host_state(&self, id: &str, state: &str) -> Result<()> {
         let client = self.pool.get().await?;
         client

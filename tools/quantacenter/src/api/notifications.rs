@@ -15,6 +15,7 @@ use crate::api::auth::Claims;
 use crate::db::notifications::{
     CreateChannel, NotificationLogQuery, UpdateChannel, CHANNEL_TYPES,
 };
+use crate::db::pagination::PaginationParams;
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
@@ -54,13 +55,14 @@ fn err(status: StatusCode, msg: &str) -> ApiError {
 
 async fn list_channels(
     State(state): State<Arc<AppState>>,
-) -> Result<Json<Vec<crate::db::notifications::NotificationChannel>>, ApiError> {
-    let channels = state
+    Query(page): Query<PaginationParams>,
+) -> Result<Json<crate::db::pagination::PaginatedResponse<crate::db::notifications::NotificationChannel>>, ApiError> {
+    let result = state
         .db
-        .list_channels(None, None)
+        .list_channels_paged(None, None, &page)
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
-    Ok(Json(channels))
+    Ok(Json(result))
 }
 
 // ---------------------------------------------------------------------------

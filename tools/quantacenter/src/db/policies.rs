@@ -301,6 +301,78 @@ impl Database {
         Ok(rows.iter().map(map_policy).collect())
     }
 
+    pub async fn list_policies_paged(
+        &self,
+        policy_type: Option<&str>,
+        resource_type: Option<&str>,
+        project_id: Option<&str>,
+        enabled: Option<bool>,
+        page: &super::pagination::PaginationParams,
+    ) -> Result<super::pagination::PaginatedResponse<Policy>> {
+        let client = self.pool.get().await?;
+
+        // Build WHERE clause (shared between count and data queries)
+        let mut where_clause = String::from("WHERE 1=1");
+        let mut params: Vec<Box<dyn tokio_postgres::types::ToSql + Sync + Send>> = Vec::new();
+        let mut idx = 1;
+
+        if let Some(pt) = policy_type {
+            where_clause.push_str(&format!(" AND policy_type = ${}", idx));
+            params.push(Box::new(pt.to_string()));
+            idx += 1;
+        }
+        if let Some(rt) = resource_type {
+            where_clause.push_str(&format!(" AND resource_type = ${}", idx));
+            params.push(Box::new(rt.to_string()));
+            idx += 1;
+        }
+        if let Some(pid) = project_id {
+            where_clause.push_str(&format!(" AND (project_id = ${} OR scope = 'global')", idx));
+            params.push(Box::new(pid.to_string()));
+            idx += 1;
+        }
+        if let Some(en) = enabled {
+            where_clause.push_str(&format!(" AND enabled = ${}", idx));
+            params.push(Box::new(en));
+            idx += 1;
+        }
+
+        // Count query
+        let count_sql = format!("SELECT COUNT(*) FROM policies {}", where_clause);
+        let param_refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> =
+            params.iter().map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync)).collect();
+        let total: i64 = client.query_one(&count_sql, &param_refs).await?.get(0);
+
+        // Data query with LIMIT/OFFSET
+        let limit = page.limit();
+        let offset = page.offset();
+        params.push(Box::new(limit));
+        let limit_idx = idx;
+        params.push(Box::new(offset));
+
+        let data_sql = format!(
+            "SELECT {} FROM policies {} ORDER BY priority ASC, name ASC LIMIT ${} OFFSET ${}",
+            POLICY_COLS, where_clause, limit_idx, limit_idx + 1
+        );
+        let param_refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> =
+            params.iter().map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync)).collect();
+        let rows = client.query(&data_sql, &param_refs).await?;
+
+        Ok(super::pagination::PaginatedResponse::new(
+            rows.iter().map(map_policy).collect(),
+            total,
+            page,
+        ))
+    }
+
+    pub async fn count_policies(&self) -> Result<i64> {
+        let client = self.pool.get().await?;
+        let row = client
+            .query_one("SELECT COUNT(*) FROM policies", &[])
+            .await?;
+        Ok(row.get(0))
+    }
+
     pub async fn update_policy(&self, id: &str, req: &UpdatePolicy) -> Result<Policy> {
         let client = self.pool.get().await?;
         let now = chrono::Utc::now().to_rfc3339();
@@ -455,6 +527,72 @@ impl Database {
             params.iter().map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync)).collect();
         let rows = client.query(&sql, &param_refs).await?;
         Ok(rows.iter().map(map_violation).collect())
+    }
+
+    pub async fn list_violations_paged(
+        &self,
+        query: &ViolationQuery,
+        page: &super::pagination::PaginationParams,
+    ) -> Result<super::pagination::PaginatedResponse<PolicyViolation>> {
+        let client = self.pool.get().await?;
+
+        // Build WHERE clause (shared between count and data)
+        let mut where_clause = String::from("WHERE 1=1");
+        let mut params: Vec<Box<dyn tokio_postgres::types::ToSql + Sync + Send>> = Vec::new();
+        let mut idx = 1;
+
+        if let Some(ref pid) = query.policy_id {
+            where_clause.push_str(&format!(" AND policy_id = ${}", idx));
+            params.push(Box::new(pid.clone()));
+            idx += 1;
+        }
+        if let Some(ref rt) = query.resource_type {
+            where_clause.push_str(&format!(" AND resource_type = ${}", idx));
+            params.push(Box::new(rt.clone()));
+            idx += 1;
+        }
+        if let Some(ref rid) = query.resource_id {
+            where_clause.push_str(&format!(" AND resource_id = ${}", idx));
+            params.push(Box::new(rid.clone()));
+            idx += 1;
+        }
+        if let Some(ref a) = query.action {
+            where_clause.push_str(&format!(" AND action = ${}", idx));
+            params.push(Box::new(a.clone()));
+            idx += 1;
+        }
+        if let Some(ref pid) = query.project_id {
+            where_clause.push_str(&format!(" AND project_id = ${}", idx));
+            params.push(Box::new(pid.clone()));
+            idx += 1;
+        }
+
+        // Count
+        let count_sql = format!("SELECT COUNT(*) FROM policy_violations {}", where_clause);
+        let param_refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> =
+            params.iter().map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync)).collect();
+        let total: i64 = client.query_one(&count_sql, &param_refs).await?.get(0);
+
+        // Data with pagination
+        let limit = page.limit();
+        let offset = page.offset();
+        params.push(Box::new(limit));
+        let limit_idx = idx;
+        params.push(Box::new(offset));
+
+        let data_sql = format!(
+            "SELECT {} FROM policy_violations {} ORDER BY created_at DESC LIMIT ${} OFFSET ${}",
+            VIOLATION_COLS, where_clause, limit_idx, limit_idx + 1
+        );
+        let param_refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> =
+            params.iter().map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync)).collect();
+        let rows = client.query(&data_sql, &param_refs).await?;
+
+        Ok(super::pagination::PaginatedResponse::new(
+            rows.iter().map(map_violation).collect(),
+            total,
+            page,
+        ))
     }
 
     pub async fn count_violations(&self) -> Result<i64> {

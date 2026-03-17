@@ -86,6 +86,41 @@ impl Database {
         Ok(rows.iter().map(map_disk).collect())
     }
 
+    pub async fn list_disks_paged(
+        &self,
+        page: &super::pagination::PaginationParams,
+    ) -> Result<super::pagination::PaginatedResponse<Disk>> {
+        let client = self.pool.get().await?;
+        let total: i64 = client
+            .query_one("SELECT COUNT(*) FROM disks", &[])
+            .await?
+            .get(0);
+        let limit = page.limit();
+        let offset = page.offset();
+        let rows = client
+            .query(
+                &format!(
+                    "SELECT {} FROM disks ORDER BY name LIMIT $1 OFFSET $2",
+                    DISK_COLS
+                ),
+                &[&limit, &offset],
+            )
+            .await?;
+        Ok(super::pagination::PaginatedResponse::new(
+            rows.iter().map(map_disk).collect(),
+            total,
+            page,
+        ))
+    }
+
+    pub async fn count_disks(&self) -> Result<i64> {
+        let client = self.pool.get().await?;
+        let row = client
+            .query_one("SELECT COUNT(*) FROM disks", &[])
+            .await?;
+        Ok(row.get(0))
+    }
+
     pub async fn delete_disk(&self, id: &str) -> Result<bool> {
         let client = self.pool.get().await?;
         let rows = client

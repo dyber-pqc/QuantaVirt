@@ -76,6 +76,29 @@ impl Database {
         Ok(rows.iter().map(map_stack).collect())
     }
 
+    /// List stacks with pagination.
+    pub async fn list_stacks_paged(
+        &self,
+        page: &super::pagination::PaginationParams,
+    ) -> Result<super::pagination::PaginatedResponse<Stack>> {
+        let client = self.pool.get().await?;
+        let total: i64 = client
+            .query_one("SELECT COUNT(*) FROM stacks", &[])
+            .await?.get(0);
+        let limit = page.limit();
+        let offset = page.offset();
+        let rows = client.query(
+            "SELECT id, name, definition, state, vm_count, created_at, updated_at \
+             FROM stacks ORDER BY name LIMIT $1 OFFSET $2",
+            &[&limit, &offset],
+        ).await?;
+        Ok(super::pagination::PaginatedResponse::new(
+            rows.iter().map(map_stack).collect(),
+            total,
+            page,
+        ))
+    }
+
     /// Update stack state and VM count.
     pub async fn update_stack(&self, id: &str, definition: &str, vm_count: i64) -> Result<()> {
         let client = self.pool.get().await?;

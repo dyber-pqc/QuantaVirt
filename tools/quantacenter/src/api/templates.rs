@@ -14,10 +14,11 @@
 
 use super::AppState;
 use crate::api::auth::Claims;
+use crate::db::pagination::PaginationParams;
 use crate::db::templates::{CloneVm, CreateTemplate, DeployTemplate};
 use crate::scheduler;
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     routing::{get, post},
     Extension, Json, Router,
@@ -57,13 +58,14 @@ fn err(status: StatusCode, msg: &str) -> ApiError {
 
 async fn list_templates(
     State(state): State<Arc<AppState>>,
-) -> Result<Json<Vec<crate::db::templates::VmTemplate>>, ApiError> {
-    let templates = state
+    Query(page): Query<PaginationParams>,
+) -> Result<Json<crate::db::pagination::PaginatedResponse<crate::db::templates::VmTemplate>>, ApiError> {
+    let result = state
         .db
-        .list_templates(None)
+        .list_templates_paged(None, &page)
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
-    Ok(Json(templates))
+    Ok(Json(result))
 }
 
 // ---------------------------------------------------------------------------

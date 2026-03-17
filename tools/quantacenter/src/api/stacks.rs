@@ -7,8 +7,9 @@
 
 use super::AppState;
 use crate::api::hosts::ErrorResponse;
+use crate::db::pagination::PaginationParams;
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     routing::{get, post},
     Json, Router,
@@ -26,9 +27,12 @@ pub fn routes() -> Router<Arc<AppState>> {
 
 async fn list_stacks(
     State(state): State<Arc<AppState>>,
-) -> Json<Vec<crate::db::automation::Stack>> {
-    let stacks = state.db.list_stacks().await.unwrap_or_default();
-    Json(stacks)
+    Query(page): Query<PaginationParams>,
+) -> Json<crate::db::pagination::PaginatedResponse<crate::db::automation::Stack>> {
+    match state.db.list_stacks_paged(&page).await {
+        Ok(result) => Json(result),
+        Err(_) => Json(crate::db::pagination::PaginatedResponse::new(vec![], 0, &page)),
+    }
 }
 
 #[derive(Deserialize)]

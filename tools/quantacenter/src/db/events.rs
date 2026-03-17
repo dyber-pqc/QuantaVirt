@@ -77,6 +77,46 @@ impl Database {
             .collect())
     }
 
+    pub async fn list_events_paged(
+        &self,
+        page: &super::pagination::PaginationParams,
+    ) -> Result<super::pagination::PaginatedResponse<Event>> {
+        let client = self.pool.get().await?;
+        let total: i64 = client
+            .query_one("SELECT COUNT(*) FROM events", &[])
+            .await?
+            .get(0);
+        let limit = page.limit();
+        let offset = page.offset();
+        let rows = client
+            .query(
+                "SELECT id, timestamp, entity_type, entity_id, action, details \
+                 FROM events ORDER BY id DESC LIMIT $1 OFFSET $2",
+                &[&limit, &offset],
+            )
+            .await?;
+        let data = rows
+            .iter()
+            .map(|row| Event {
+                id: row.get(0),
+                timestamp: row.get(1),
+                entity_type: row.get(2),
+                entity_id: row.get(3),
+                action: row.get(4),
+                details: row.get(5),
+            })
+            .collect();
+        Ok(super::pagination::PaginatedResponse::new(data, total, page))
+    }
+
+    pub async fn count_events(&self) -> Result<i64> {
+        let client = self.pool.get().await?;
+        let row = client
+            .query_one("SELECT COUNT(*) FROM events", &[])
+            .await?;
+        Ok(row.get(0))
+    }
+
     pub async fn insert_migration(&self, record: &MigrationRecord) -> Result<()> {
         let client = self.pool.get().await?;
         client

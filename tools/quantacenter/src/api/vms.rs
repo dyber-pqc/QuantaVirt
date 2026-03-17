@@ -7,10 +7,11 @@
 
 use super::AppState;
 use crate::api::hosts::ErrorResponse;
+use crate::db::pagination::PaginationParams;
 use crate::db::vms::CreateVm;
 use crate::scheduler;
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     routing::{get, post},
     Json, Router,
@@ -69,9 +70,12 @@ async fn create_vm(
 
 async fn list_vms(
     State(state): State<Arc<AppState>>,
-) -> Json<Vec<crate::db::vms::Vm>> {
-    let vms = state.db.list_vms().await.unwrap_or_default();
-    Json(vms)
+    Query(page): Query<PaginationParams>,
+) -> Json<crate::db::pagination::PaginatedResponse<crate::db::vms::Vm>> {
+    match state.db.list_vms_paged(&page).await {
+        Ok(result) => Json(result),
+        Err(_) => Json(crate::db::pagination::PaginatedResponse::new(vec![], 0, &page)),
+    }
 }
 
 async fn get_vm(

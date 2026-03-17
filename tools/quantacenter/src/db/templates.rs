@@ -218,6 +218,50 @@ impl Database {
         Ok(rows.iter().map(map_template).collect())
     }
 
+    /// List templates with pagination.
+    pub async fn list_templates_paged(
+        &self,
+        project_id: Option<&str>,
+        page: &super::pagination::PaginationParams,
+    ) -> Result<super::pagination::PaginatedResponse<VmTemplate>> {
+        let client = self.pool.get().await?;
+        let limit = page.limit();
+        let offset = page.offset();
+        let (total, rows) = match project_id {
+            Some(pid) => {
+                let total: i64 = client
+                    .query_one("SELECT COUNT(*) FROM vm_templates WHERE project_id = $1", &[&pid])
+                    .await?.get(0);
+                let rows = client.query(
+                    "SELECT id, name, description, source_vm_id, source_image_id, \
+                     vcpus, memory_mb, disk_size_bytes, pqc_enabled, cloud_init, \
+                     network_ids, tags, project_id, created_by, created_at, updated_at \
+                     FROM vm_templates WHERE project_id = $1 ORDER BY name LIMIT $2 OFFSET $3",
+                    &[&pid, &limit, &offset],
+                ).await?;
+                (total, rows)
+            }
+            None => {
+                let total: i64 = client
+                    .query_one("SELECT COUNT(*) FROM vm_templates", &[])
+                    .await?.get(0);
+                let rows = client.query(
+                    "SELECT id, name, description, source_vm_id, source_image_id, \
+                     vcpus, memory_mb, disk_size_bytes, pqc_enabled, cloud_init, \
+                     network_ids, tags, project_id, created_by, created_at, updated_at \
+                     FROM vm_templates ORDER BY name LIMIT $1 OFFSET $2",
+                    &[&limit, &offset],
+                ).await?;
+                (total, rows)
+            }
+        };
+        Ok(super::pagination::PaginatedResponse::new(
+            rows.iter().map(map_template).collect(),
+            total,
+            page,
+        ))
+    }
+
     /// Delete a template. Returns true if a row was deleted.
     pub async fn delete_template(&self, id: &str) -> Result<bool> {
         let client = self.pool.get().await?;

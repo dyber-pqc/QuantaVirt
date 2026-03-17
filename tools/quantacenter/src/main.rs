@@ -27,6 +27,7 @@ mod registry;
 mod san;
 mod scheduler;
 mod sdn;
+mod services;
 mod tls;
 
 use anyhow::Result;
@@ -192,12 +193,15 @@ async fn main() -> Result<()> {
 
     // Build app state
     let rate_limiter = api::rate_limit::RateLimiter::new(cfg.rate_limit.clone());
+    let service_registry = Arc::new(services::ServiceRegistry::new());
     let state = Arc::new(api::AppState {
         db: database.clone(),
         auth_config: cfg.auth.clone(),
         rate_limit_config: cfg.rate_limit.clone(),
         rate_limiter,
         vault_key,
+        tls_enabled: cfg.tls.enabled,
+        service_registry: service_registry.clone(),
     });
 
     // Build router with request tracing and unique request IDs
@@ -216,36 +220,55 @@ async fn main() -> Result<()> {
 
     let addr: SocketAddr = format!("{}:{}", cfg.server.host, cfg.server.port).parse()?;
 
-    // Start background services
+    // Start background services and register them for health monitoring
     let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
-    let _poller = agent::start_poller(database.clone(), cfg.poller.clone(), shutdown_rx.clone());
-    let _ha_monitor = ha::start_ha_monitor(database.clone(), cfg.poller.clone(), shutdown_rx.clone());
-    let _metrics_collector = metrics::start_metrics_collector(database.clone(), cfg.poller.interval_secs, shutdown_rx.clone());
-    let _drs_engine = drs::start_drs_engine(database.clone(), shutdown_rx.clone());
+
+    service_registry.register(
+        "host_poller",
+        agent::start_poller(database.clone(), cfg.poller.clone(), shutdown_rx.clone()),
+    );
+    service_registry.register(
+        "ha_monitor",
+        ha::start_ha_monitor(database.clone(), cfg.poller.clone(), shutdown_rx.clone()),
+    );
+    service_registry.register(
+        "metrics_collector",
+        metrics::start_metrics_collector(database.clone(), cfg.poller.interval_secs, shutdown_rx.clone()),
+    );
+    service_registry.register(
+        "drs_engine",
+        drs::start_drs_engine(database.clone(), shutdown_rx.clone()),
+    );
     // Phase 8B: Background compliance scanner
-    let _compliance_scanner = compliance::start_compliance_scanner(database.clone(), None, shutdown_rx.clone());
+    service_registry.register(
+        "compliance_scanner",
+        compliance::start_compliance_scanner(database.clone(), None, shutdown_rx.clone()),
+    );
 
     // Phase 7B: Periodic cleanup of expired OIDC states and device grants
     let oidc_db = database.clone();
     let mut oidc_shutdown = shutdown_rx.clone();
-    let _oidc_cleanup = tokio::spawn(async move {
-        let mut interval = tokio::time::interval(tokio::time::Duration::from_secs(300));
-        loop {
-            tokio::select! {
-                _ = interval.tick() => {
-                    let states = oidc_db.purge_expired_oidc_states().await.unwrap_or(0);
-                    let grants = oidc_db.purge_expired_device_grants().await.unwrap_or(0);
-                    if states > 0 || grants > 0 {
-                        tracing::debug!(
-                            "OIDC cleanup: purged {} expired states, {} expired device grants",
-                            states, grants
-                        );
+    service_registry.register(
+        "oidc_cleanup",
+        tokio::spawn(async move {
+            let mut interval = tokio::time::interval(tokio::time::Duration::from_secs(300));
+            loop {
+                tokio::select! {
+                    _ = interval.tick() => {
+                        let states = oidc_db.purge_expired_oidc_states().await.unwrap_or(0);
+                        let grants = oidc_db.purge_expired_device_grants().await.unwrap_or(0);
+                        if states > 0 || grants > 0 {
+                            tracing::debug!(
+                                "OIDC cleanup: purged {} expired states, {} expired device grants",
+                                states, grants
+                            );
+                        }
                     }
+                    _ = oidc_shutdown.changed() => break,
                 }
-                _ = oidc_shutdown.changed() => break,
             }
-        }
-    });
+        }),
+    );
 
     if cfg.tls.enabled {
         // PQC-TLS mode

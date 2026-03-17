@@ -7,9 +7,10 @@
 
 use super::AppState;
 use crate::api::hosts::ErrorResponse;
+use crate::db::pagination::PaginationParams;
 use crate::db::storage::CreateDisk;
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     routing::{get, post},
     Json, Router,
@@ -46,8 +47,12 @@ async fn create_disk(
 
 async fn list_disks(
     State(state): State<Arc<AppState>>,
-) -> Json<Vec<crate::db::storage::Disk>> {
-    Json(state.db.list_disks().await.unwrap_or_default())
+    Query(page): Query<PaginationParams>,
+) -> Json<crate::db::pagination::PaginatedResponse<crate::db::storage::Disk>> {
+    match state.db.list_disks_paged(&page).await {
+        Ok(result) => Json(result),
+        Err(_) => Json(crate::db::pagination::PaginatedResponse::new(vec![], 0, &page)),
+    }
 }
 
 async fn get_disk(

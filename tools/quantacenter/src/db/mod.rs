@@ -38,6 +38,8 @@ pub mod oidc;
 pub mod secrets;
 // Phase 8: Operational Intelligence
 pub mod policies;
+// Phase 9: Production Hardening
+pub mod pagination;
 
 use anyhow::{Context, Result};
 use crate::config::DatabaseConfig;

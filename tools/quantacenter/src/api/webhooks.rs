@@ -12,6 +12,7 @@
 
 use super::AppState;
 use crate::api::auth::Claims;
+use crate::db::pagination::PaginationParams;
 use crate::db::webhooks::{CreateWebhook, DeliveryQuery, UpdateWebhook};
 use axum::{
     extract::{Path, Query, State},
@@ -52,13 +53,14 @@ fn err(status: StatusCode, msg: &str) -> ApiError {
 
 async fn list_webhooks(
     State(state): State<Arc<AppState>>,
-) -> Result<Json<Vec<crate::db::webhooks::Webhook>>, ApiError> {
-    let webhooks = state
+    Query(page): Query<PaginationParams>,
+) -> Result<Json<crate::db::pagination::PaginatedResponse<crate::db::webhooks::Webhook>>, ApiError> {
+    let result = state
         .db
-        .list_webhooks(None)
+        .list_webhooks_paged(None, &page)
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
-    Ok(Json(webhooks))
+    Ok(Json(result))
 }
 
 // ---------------------------------------------------------------------------

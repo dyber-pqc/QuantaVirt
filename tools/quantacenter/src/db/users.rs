@@ -235,6 +235,34 @@ impl Database {
         Ok(rows.iter().map(map_user).collect())
     }
 
+    /// List users with pagination (admin).
+    pub async fn list_users_paged(
+        &self,
+        page: &super::pagination::PaginationParams,
+    ) -> Result<super::pagination::PaginatedResponse<User>> {
+        let client = self.pool.get().await?;
+        let total: i64 = client
+            .query_one("SELECT COUNT(*) FROM users", &[])
+            .await?
+            .get(0);
+        let limit = page.limit();
+        let offset = page.offset();
+        let rows = client
+            .query(
+                &format!(
+                    "SELECT {} FROM users ORDER BY username LIMIT $1 OFFSET $2",
+                    USER_COLS
+                ),
+                &[&limit, &offset],
+            )
+            .await?;
+        Ok(super::pagination::PaginatedResponse::new(
+            rows.iter().map(map_user).collect(),
+            total,
+            page,
+        ))
+    }
+
     /// Update user fields (admin or self).
     pub async fn update_user(&self, id: &str, req: &UpdateUser) -> Result<User> {
         let client = self.pool.get().await?;

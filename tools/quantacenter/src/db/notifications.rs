@@ -205,6 +205,54 @@ impl Database {
         Ok(rows.iter().map(map_channel_row).collect())
     }
 
+    /// List channels with pagination.
+    pub async fn list_channels_paged(
+        &self,
+        channel_type: Option<&str>,
+        project_id: Option<&str>,
+        page: &super::pagination::PaginationParams,
+    ) -> Result<super::pagination::PaginatedResponse<NotificationChannel>> {
+        let client = self.pool.get().await?;
+        let mut conditions = vec!["1=1".to_string()];
+        let mut params: Vec<Box<dyn tokio_postgres::types::ToSql + Sync + Send>> = Vec::new();
+
+        if let Some(ct) = channel_type {
+            params.push(Box::new(ct.to_string()));
+            conditions.push(format!("channel_type = ${}", params.len()));
+        }
+        if let Some(pid) = project_id {
+            params.push(Box::new(pid.to_string()));
+            conditions.push(format!("project_id = ${}", params.len()));
+        }
+
+        let where_clause = conditions.join(" AND ");
+        let count_sql = format!("SELECT COUNT(*) FROM notification_channels WHERE {}", where_clause);
+        let param_refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> =
+            params.iter().map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync)).collect();
+        let total: i64 = client.query_one(&count_sql, &param_refs).await?.get(0);
+
+        let limit = page.limit();
+        let offset = page.offset();
+        let idx = params.len() + 1;
+        params.push(Box::new(limit));
+        params.push(Box::new(offset));
+
+        let data_sql = format!(
+            "SELECT id, name, channel_type, config, enabled, \
+             created_by, project_id, created_at, updated_at \
+             FROM notification_channels WHERE {} ORDER BY name LIMIT ${} OFFSET ${}",
+            where_clause, idx, idx + 1
+        );
+        let param_refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> =
+            params.iter().map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync)).collect();
+        let rows = client.query(&data_sql, &param_refs).await?;
+        Ok(super::pagination::PaginatedResponse::new(
+            rows.iter().map(map_channel_row).collect(),
+            total,
+            page,
+        ))
+    }
+
     /// List all enabled channels (for dispatching notifications).
     pub async fn list_enabled_channels(&self) -> Result<Vec<NotificationChannel>> {
         let client = self.pool.get().await?;

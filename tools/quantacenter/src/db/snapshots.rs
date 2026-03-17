@@ -131,6 +131,31 @@ impl Database {
         Ok(rows.iter().map(map_snapshot).collect())
     }
 
+    /// List VM snapshots with pagination.
+    pub async fn list_vm_snapshots_paged(
+        &self,
+        vm_id: &str,
+        page: &super::pagination::PaginationParams,
+    ) -> Result<super::pagination::PaginatedResponse<Snapshot>> {
+        let client = self.pool.get().await?;
+        let total: i64 = client
+            .query_one("SELECT COUNT(*) FROM snapshots WHERE vm_id = $1", &[&vm_id])
+            .await?.get(0);
+        let limit = page.limit();
+        let offset = page.offset();
+        let rows = client.query(
+            "SELECT id, vm_id, name, description, state, parent_id, size_bytes, \
+             disk_refs, memory, created_by, project_id, created_at \
+             FROM snapshots WHERE vm_id = $1 ORDER BY created_at LIMIT $2 OFFSET $3",
+            &[&vm_id, &limit, &offset],
+        ).await?;
+        Ok(super::pagination::PaginatedResponse::new(
+            rows.iter().map(map_snapshot).collect(),
+            total,
+            page,
+        ))
+    }
+
     /// Update snapshot state.
     pub async fn update_snapshot_state(&self, id: &str, state: &str) -> Result<()> {
         let client = self.pool.get().await?;

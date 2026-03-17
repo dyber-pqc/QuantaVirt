@@ -7,8 +7,9 @@
 
 use super::AppState;
 use crate::api::hosts::ErrorResponse;
+use crate::db::pagination::PaginationParams;
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     routing::{get, post},
     Json, Router,
@@ -68,8 +69,9 @@ struct AttachRequest {
 
 async fn list_pools(
     State(state): State<Arc<AppState>>,
-) -> Result<Json<Vec<crate::san::metadata::SanPool>>, (StatusCode, Json<ErrorResponse>)> {
-    state.db.list_san_pools().await.map(Json).map_err(|e| {
+    Query(page): Query<PaginationParams>,
+) -> Result<Json<crate::db::pagination::PaginatedResponse<crate::san::metadata::SanPool>>, (StatusCode, Json<ErrorResponse>)> {
+    state.db.list_san_pools_paged(&page).await.map(Json).map_err(|e| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(ErrorResponse {

@@ -75,6 +75,28 @@ impl Database {
         Ok(rows.iter().map(map_san_pool).collect())
     }
 
+    pub async fn list_san_pools_paged(
+        &self,
+        page: &super::pagination::PaginationParams,
+    ) -> Result<super::pagination::PaginatedResponse<SanPool>> {
+        let client = self.pool.get().await?;
+        let total: i64 = client
+            .query_one("SELECT COUNT(*) FROM san_pools", &[])
+            .await?.get(0);
+        let limit = page.limit();
+        let offset = page.offset();
+        let rows = client.query(
+            "SELECT id, name, state, total_bytes, used_bytes, created_at \
+             FROM san_pools ORDER BY name LIMIT $1 OFFSET $2",
+            &[&limit, &offset],
+        ).await?;
+        Ok(super::pagination::PaginatedResponse::new(
+            rows.iter().map(map_san_pool).collect(),
+            total,
+            page,
+        ))
+    }
+
     pub async fn delete_san_pool(&self, id: &str) -> Result<bool> {
         let client = self.pool.get().await?;
         let rows = client.execute("DELETE FROM san_pools WHERE id = $1", &[&id]).await?;

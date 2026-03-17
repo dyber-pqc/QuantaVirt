@@ -119,6 +119,56 @@ impl Database {
         Ok(rows.iter().map(map_image).collect())
     }
 
+    /// List images with pagination.
+    pub async fn list_images_paged(
+        &self,
+        image_type: Option<&str>,
+        page: &super::pagination::PaginationParams,
+    ) -> Result<super::pagination::PaginatedResponse<Image>> {
+        let client = self.pool.get().await?;
+        let limit = page.limit();
+        let offset = page.offset();
+        let (total, rows) = match image_type {
+            Some(t) => {
+                let total: i64 = client
+                    .query_one("SELECT COUNT(*) FROM images WHERE image_type = $1", &[&t])
+                    .await?
+                    .get(0);
+                let rows = client.query(
+                    "SELECT id, name, version, image_type, format, size_bytes, checksum, \
+                     tags, file_path, description, created_at, updated_at \
+                     FROM images WHERE image_type = $1 ORDER BY name LIMIT $2 OFFSET $3",
+                    &[&t, &limit, &offset],
+                ).await?;
+                (total, rows)
+            }
+            None => {
+                let total: i64 = client
+                    .query_one("SELECT COUNT(*) FROM images", &[])
+                    .await?
+                    .get(0);
+                let rows = client.query(
+                    "SELECT id, name, version, image_type, format, size_bytes, checksum, \
+                     tags, file_path, description, created_at, updated_at \
+                     FROM images ORDER BY name LIMIT $1 OFFSET $2",
+                    &[&limit, &offset],
+                ).await?;
+                (total, rows)
+            }
+        };
+        Ok(super::pagination::PaginatedResponse::new(
+            rows.iter().map(map_image).collect(),
+            total,
+            page,
+        ))
+    }
+
+    pub async fn count_images(&self) -> Result<i64> {
+        let client = self.pool.get().await?;
+        let row = client.query_one("SELECT COUNT(*) FROM images", &[]).await?;
+        Ok(row.get(0))
+    }
+
     /// Delete an image.
     pub async fn delete_image(&self, id: &str) -> Result<bool> {
         let client = self.pool.get().await?;

@@ -62,23 +62,30 @@ struct ListParams {
     resource_type: Option<String>,
     project_id: Option<String>,
     enabled: Option<bool>,
+    limit: Option<i64>,
+    offset: Option<i64>,
 }
 
 async fn list_policies(
     State(state): State<Arc<AppState>>,
     Query(q): Query<ListParams>,
-) -> Result<Json<Vec<crate::db::policies::Policy>>, ApiError> {
-    let policies = state
+) -> Result<Json<crate::db::pagination::PaginatedResponse<crate::db::policies::Policy>>, ApiError> {
+    let page = crate::db::pagination::PaginationParams {
+        limit: q.limit,
+        offset: q.offset,
+    };
+    let result = state
         .db
-        .list_policies(
+        .list_policies_paged(
             q.policy_type.as_deref(),
             q.resource_type.as_deref(),
             q.project_id.as_deref(),
             q.enabled,
+            &page,
         )
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
-    Ok(Json(policies))
+    Ok(Json(result))
 }
 
 /// POST /api/v1/policies — create a new policy.
@@ -274,13 +281,17 @@ async fn delete_policy(
 async fn list_violations(
     State(state): State<Arc<AppState>>,
     Query(q): Query<ViolationQuery>,
-) -> Result<Json<Vec<crate::db::policies::PolicyViolation>>, ApiError> {
-    let violations = state
+) -> Result<Json<crate::db::pagination::PaginatedResponse<crate::db::policies::PolicyViolation>>, ApiError> {
+    let page = crate::db::pagination::PaginationParams {
+        limit: q.limit,
+        offset: q.offset,
+    };
+    let result = state
         .db
-        .list_violations(&q)
+        .list_violations_paged(&q, &page)
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("DB error: {}", e)))?;
-    Ok(Json(violations))
+    Ok(Json(result))
 }
 
 /// POST /api/v1/policies/evaluate — dry-run evaluate a resource against all policies.

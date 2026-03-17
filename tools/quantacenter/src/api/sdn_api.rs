@@ -7,8 +7,9 @@
 
 use super::AppState;
 use crate::api::hosts::ErrorResponse;
+use crate::db::pagination::PaginationParams;
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     routing::{delete, get},
     Json, Router,
@@ -93,9 +94,10 @@ fn default_priority() -> i64 {
 
 async fn list_networks(
     State(state): State<Arc<AppState>>,
-) -> Result<Json<Vec<crate::sdn::network_manager::SdnNetwork>>, (StatusCode, Json<ErrorResponse>)>
+    Query(page): Query<PaginationParams>,
+) -> Result<Json<crate::db::pagination::PaginatedResponse<crate::sdn::network_manager::SdnNetwork>>, (StatusCode, Json<ErrorResponse>)>
 {
-    state.db.list_sdn_networks().await.map(Json).map_err(|e| {
+    state.db.list_sdn_networks_paged(&page).await.map(Json).map_err(|e| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(ErrorResponse {
