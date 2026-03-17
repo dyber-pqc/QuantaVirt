@@ -517,8 +517,7 @@ async fn logout(
         .map(|s| s.to_string());
 
     if let Some(header_val) = auth_header {
-        if header_val.starts_with("Bearer ") {
-            let token = &header_val[7..];
+        if let Some(token) = header_val.strip_prefix("Bearer ") {
             let token_hash = sha256_hex(token);
             let _ = state.db.delete_session_by_token_hash(&token_hash).await;
         }

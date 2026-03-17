@@ -140,6 +140,7 @@ impl Database {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn update_host_resources(
         &self,
         id: &str,

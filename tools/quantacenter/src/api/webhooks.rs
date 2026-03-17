@@ -221,7 +221,7 @@ async fn update_webhook(
 
     // Validate retry count if changing
     if let Some(retry_count) = req.retry_count {
-        if retry_count < 0 || retry_count > 20 {
+        if !(0..=20).contains(&retry_count) {
             return Err(err(StatusCode::BAD_REQUEST, "Retry count must be 0-20"));
         }
     }

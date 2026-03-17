@@ -258,7 +258,7 @@ async fn device_request(
     // Generate device_code and user_code
     let device_code = uuid::Uuid::new_v4().to_string();
     let user_code = generate_user_code();
-    let verification_uri = format!("/api/v1/auth/oidc/device/complete");
+    let verification_uri = "/api/v1/auth/oidc/device/complete".to_string();
     let expires_at = (chrono::Utc::now() + chrono::Duration::minutes(10)).to_rfc3339();
 
     state

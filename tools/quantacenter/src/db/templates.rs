@@ -386,7 +386,7 @@ impl Database {
             let _ = self
                 .insert_event(
                     "disk",
-                    &new_disk_ids.last().unwrap(),
+                    new_disk_ids.last().unwrap(),
                     "cloned",
                     Some(&format!("source_disk={}", disk_id)),
                 )

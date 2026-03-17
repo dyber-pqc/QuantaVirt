@@ -99,11 +99,11 @@ static int san_open(blk_backend_t *backend)
 {
     san_backend_state_t *state;
 
-    if (!backend || !backend->priv) {
+    if (!backend || !backend->private) {
         return -EINVAL;
     }
 
-    state = (san_backend_state_t *)backend->priv;
+    state = (san_backend_state_t *)backend->private;
 
     printf("[SAN] Opening volume %s (pool=%s, size=%lu, replicas=%d)\n",
            state->config.volume_id, state->config.pool_id,
@@ -133,11 +133,11 @@ static void san_close(blk_backend_t *backend)
 {
     san_backend_state_t *state;
 
-    if (!backend || !backend->priv) {
+    if (!backend || !backend->private) {
         return;
     }
 
-    state = (san_backend_state_t *)backend->priv;
+    state = (san_backend_state_t *)backend->private;
 
     printf("[SAN] Closing volume %s (read=%lu, written=%lu)\n",
            state->config.volume_id,
@@ -159,11 +159,11 @@ static ssize_t san_read(blk_backend_t *backend, uint64_t offset, void *buf,
     san_backend_state_t *state;
     uint64_t chunk_idx, chunk_offset;
 
-    if (!backend || !backend->priv || !buf) {
+    if (!backend || !backend->private || !buf) {
         return -EINVAL;
     }
 
-    state = (san_backend_state_t *)backend->priv;
+    state = (san_backend_state_t *)backend->private;
     if (!state->connected) {
         return -ENOTCONN;
     }
@@ -198,11 +198,11 @@ static ssize_t san_write(blk_backend_t *backend, uint64_t offset,
     san_backend_state_t *state;
     uint64_t chunk_idx, chunk_offset;
 
-    if (!backend || !backend->priv || !buf) {
+    if (!backend || !backend->private || !buf) {
         return -EINVAL;
     }
 
-    state = (san_backend_state_t *)backend->priv;
+    state = (san_backend_state_t *)backend->private;
     if (!state->connected) {
         return -ENOTCONN;
     }
@@ -275,11 +275,11 @@ static int san_submit(blk_backend_t *backend, blk_request_t *req)
 {
     san_backend_state_t *state;
 
-    if (!backend || !backend->priv || !req) {
+    if (!backend || !backend->private || !req) {
         return -EINVAL;
     }
 
-    state = (san_backend_state_t *)backend->priv;
+    state = (san_backend_state_t *)backend->private;
     if (!state->connected) {
         req->status = BLK_ERROR_DISCONNECTED;
         if (req->completion) {
@@ -346,11 +346,11 @@ static int san_flush(blk_backend_t *backend)
 {
     san_backend_state_t *state;
 
-    if (!backend || !backend->priv) {
+    if (!backend || !backend->private) {
         return -EINVAL;
     }
 
-    state = (san_backend_state_t *)backend->priv;
+    state = (san_backend_state_t *)backend->private;
     if (!state->connected) {
         return -ENOTCONN;
     }
@@ -364,11 +364,11 @@ static int san_discard(blk_backend_t *backend, uint64_t offset,
 {
     san_backend_state_t *state;
 
-    if (!backend || !backend->priv) {
+    if (!backend || !backend->private) {
         return -EINVAL;
     }
 
-    state = (san_backend_state_t *)backend->priv;
+    state = (san_backend_state_t *)backend->private;
     if (!state->connected) {
         return -ENOTCONN;
     }
@@ -384,11 +384,11 @@ static int san_write_zeroes(blk_backend_t *backend, uint64_t offset,
 {
     san_backend_state_t *state;
 
-    if (!backend || !backend->priv) {
+    if (!backend || !backend->private) {
         return -EINVAL;
     }
 
-    state = (san_backend_state_t *)backend->priv;
+    state = (san_backend_state_t *)backend->private;
     if (!state->connected) {
         return -ENOTCONN;
     }
@@ -409,11 +409,11 @@ static int san_get_geometry(blk_backend_t *backend, blk_geometry_t *geom)
 {
     san_backend_state_t *state;
 
-    if (!backend || !backend->priv || !geom) {
+    if (!backend || !backend->private || !geom) {
         return -EINVAL;
     }
 
-    state = (san_backend_state_t *)backend->priv;
+    state = (san_backend_state_t *)backend->private;
 
     memset(geom, 0, sizeof(*geom));
     geom->sector_size = BLK_SECTOR_SIZE;
@@ -431,11 +431,11 @@ static int san_get_stats(blk_backend_t *backend, blk_stats_t *stats)
 {
     san_backend_state_t *state;
 
-    if (!backend || !backend->priv || !stats) {
+    if (!backend || !backend->private || !stats) {
         return -EINVAL;
     }
 
-    state = (san_backend_state_t *)backend->priv;
+    state = (san_backend_state_t *)backend->private;
 
     memset(stats, 0, sizeof(*stats));
     stats->read_ops = state->read_ops;
@@ -452,11 +452,11 @@ static void san_reset_stats(blk_backend_t *backend)
 {
     san_backend_state_t *state;
 
-    if (!backend || !backend->priv) {
+    if (!backend || !backend->private) {
         return;
     }
 
-    state = (san_backend_state_t *)backend->priv;
+    state = (san_backend_state_t *)backend->private;
     state->read_ops = 0;
     state->write_ops = 0;
     state->read_bytes = 0;
@@ -502,7 +502,7 @@ blk_backend_t *san_backend_create(const san_volume_config_t *config)
     state->pending_count = 0;
 
     backend->ops = &san_ops;
-    backend->priv = state;
+    backend->private = state;
 
     printf("[SAN] Backend created for volume %s (%lu bytes)\n",
            config->volume_id, (unsigned long)config->size_bytes);
@@ -529,11 +529,11 @@ int san_backend_get_volume_state(blk_backend_t *backend)
 {
     san_backend_state_t *state;
 
-    if (!backend || !backend->priv) {
+    if (!backend || !backend->private) {
         return SAN_VOL_OFFLINE;
     }
 
-    state = (san_backend_state_t *)backend->priv;
+    state = (san_backend_state_t *)backend->private;
     return state->volume_state;
 }
 

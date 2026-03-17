@@ -445,6 +445,7 @@ impl Database {
         Ok(rows > 0)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn insert_violation(
         &self,
         id: &str,

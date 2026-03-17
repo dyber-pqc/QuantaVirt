@@ -39,6 +39,7 @@ fn map_guest_agent(row: &tokio_postgres::Row) -> GuestAgentInfo {
 
 impl Database {
     /// Upsert guest agent status for a VM.
+    #[allow(clippy::too_many_arguments)]
     pub async fn upsert_guest_agent(
         &self,
         vm_id: &str,

@@ -199,6 +199,7 @@ impl Database {
 
     // --- Firewall Rule operations ---
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn insert_firewall_rule(
         &self,
         sg_id: &str,

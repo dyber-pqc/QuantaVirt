@@ -28,7 +28,7 @@ pub struct PaginationParams {
 impl PaginationParams {
     /// Resolved limit, clamped to [1, MAX_LIMIT].
     pub fn limit(&self) -> i64 {
-        self.limit.unwrap_or(DEFAULT_LIMIT).max(1).min(MAX_LIMIT)
+        self.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT)
     }
 
     /// Resolved offset, clamped to >= 0.
