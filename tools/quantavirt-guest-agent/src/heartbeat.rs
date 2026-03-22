@@ -149,47 +149,11 @@ fn detect_uptime() -> u64 {
 }
 
 fn detect_interfaces() -> Vec<InterfaceInfo> {
-    // Simplified: in production, parse /sys/class/net/*/address and `ip addr`
-    Vec::new()
+    crate::network::detect_interfaces()
 }
 
 fn detect_memory() -> MemoryInfo {
-    #[cfg(target_os = "linux")]
-    {
-        if let Ok(content) = std::fs::read_to_string("/proc/meminfo") {
-            let mut total = 0u64;
-            let mut free = 0u64;
-            let mut available = 0u64;
-            let mut cached = 0u64;
-
-            for line in content.lines() {
-                let parts: Vec<&str> = line.split_whitespace().collect();
-                if parts.len() >= 2 {
-                    let val = parts[1].parse::<u64>().unwrap_or(0);
-                    match parts[0] {
-                        "MemTotal:" => total = val,
-                        "MemFree:" => free = val,
-                        "MemAvailable:" => available = val,
-                        "Cached:" => cached = val,
-                        _ => {}
-                    }
-                }
-            }
-
-            return MemoryInfo {
-                total_kb: total,
-                free_kb: free,
-                available_kb: available,
-                cached_kb: cached,
-            };
-        }
-    }
-    MemoryInfo {
-        total_kb: 0,
-        free_kb: 0,
-        available_kb: 0,
-        cached_kb: 0,
-    }
+    crate::memory::collect_memory_stats()
 }
 
 fn detect_disk_usage() -> Vec<DiskUsage> {

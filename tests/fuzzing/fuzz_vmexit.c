@@ -378,7 +378,38 @@ static void test_fuzz_deterministic_replay(void) {
 }
 
 /* =========================================================================
- * Main
+ * libFuzzer Entry Point (coverage-guided fuzzing)
+ * =========================================================================
+ */
+
+#ifdef FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
+
+int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
+{
+    if (size < 16) return 0;
+
+    /* Extract fuzzer-provided values for exit handling */
+    mock_vmexit_t exit_state;
+    memset(&exit_state, 0, sizeof(exit_state));
+
+    /* Use fuzzer data to construct a vmexit scenario */
+    exit_state.reason = *(uint32_t *)(data);
+    exit_state.qualification = *(uint64_t *)(data + 4);
+    exit_state.guest_rip = *(uint64_t *)(data + 12) & 0x0000FFFFFFFFFFFFULL;
+
+    /* Process the exit through the handler */
+    vmexit_handler_t handler = lookup_exit_handler(exit_state.reason);
+    if (handler) {
+        handler(&exit_state);
+    }
+
+    return 0;
+}
+
+#else
+
+/* =========================================================================
+ * Standalone Test Mode (not fuzzing)
  * =========================================================================
  */
 
@@ -397,3 +428,5 @@ int main(void) {
     printf("=== All 8 VM Exit Fuzzing tests PASSED ===\n");
     return 0;
 }
+
+#endif /* FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION */

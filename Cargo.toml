@@ -4,6 +4,7 @@ members = [
     "tools/quantavirt-cli",
     "tools/quantavirt-gui/src-tauri",
     "tools/quantavirt-keytool",
+    "tools/quantavirt-img",
     "tools/quantacenter",
     "tools/quantavirt-agent",
     "tools/quantavirt-guest-agent",
