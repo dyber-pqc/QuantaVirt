@@ -17,6 +17,9 @@
 #include <netinet/in.h>
 #include <pthread.h>
 
+#include "http2_framing.h"
+#include "protobuf_codec.h"
+
 /* ===========================================================================
  * Constants
  * ===========================================================================
@@ -283,45 +286,212 @@ static int grpc_find_method(grpc_server_t *srv, const char *service_name,
 static void *grpc_handle_connection(void *arg)
 {
     int client_fd = *(int *)arg;
-    uint8_t recv_buf[8192];
-    int recv_len;
+    http2_connection_t conn;
+    http2_frame_header_t frame_hdr;
+    uint8_t payload_buf[HTTP2_MAX_FRAME_SIZE];
+    int ret;
 
     free(arg);
 
-    /* Simplified: read framed messages and dispatch.
-     * A full implementation would handle HTTP/2 framing. */
+    /* Initialize HTTP/2 connection */
+    http2_connection_init(&conn, client_fd);
+
+    /* Validate the HTTP/2 connection preface from the client */
+    ret = http2_validate_preface(&conn);
+    if (ret < 0) {
+        printf("[GRPC] HTTP/2 preface validation failed: %d\n", ret);
+        close(client_fd);
+        return NULL;
+    }
+
+    /* Track per-stream state for the current request */
+    uint32_t active_stream_id = 0;
+    http2_headers_t request_headers;
+    grpc_buffer_t data_buf;
+
+    memset(&request_headers, 0, sizeof(request_headers));
+    grpc_buffer_init(&data_buf, 4096);
+
+    /* Main frame processing loop */
     while (1) {
-        recv_len = (int)read(client_fd, recv_buf, sizeof(recv_buf));
-        if (recv_len <= 0) {
-            break;
+        ret = http2_read_frame_header(&conn, &frame_hdr);
+        if (ret < 0) {
+            break;  /* Connection closed or error */
+        }
+
+        /* Read frame payload */
+        int payload_len = 0;
+        if (frame_hdr.length > 0) {
+            ret = http2_read_frame_payload(&conn, &frame_hdr,
+                                           payload_buf, sizeof(payload_buf));
+            if (ret < 0) {
+                break;
+            }
+            payload_len = (int)frame_hdr.length;
         }
 
         if (g_grpc) {
             pthread_mutex_lock(&g_grpc->lock);
-            g_grpc->bytes_received += recv_len;
-            g_grpc->requests_served++;
+            g_grpc->bytes_received += HTTP2_FRAME_HEADER_SIZE + payload_len;
             pthread_mutex_unlock(&g_grpc->lock);
         }
 
-        /* Parse gRPC frame and dispatch to handler */
-        if (recv_len >= GRPC_FRAME_HEADER_SIZE) {
-            const uint8_t *msg_data;
-            int msg_len;
-
-            if (grpc_decode_length_prefixed(recv_buf, recv_len,
-                                            &msg_data, &msg_len) > 0) {
-                /* In a real implementation, we would:
-                 * 1. Parse HTTP/2 headers to get :path
-                 * 2. Extract service/method from path
-                 * 3. Deserialize protobuf request
-                 * 4. Call handler
-                 * 5. Serialize protobuf response
-                 * 6. Send HTTP/2 response frames */
-                printf("[GRPC] Received message: %d bytes\n", msg_len);
+        switch (frame_hdr.type) {
+        case HTTP2_FRAME_SETTINGS:
+            if (frame_hdr.flags & HTTP2_FLAG_ACK) {
+                /* Client acknowledged our settings — nothing to do */
+            } else {
+                /* Client settings — acknowledge them */
+                http2_send_settings_ack(&conn);
             }
+            break;
+
+        case HTTP2_FRAME_PING:
+            if (!(frame_hdr.flags & HTTP2_FLAG_ACK)) {
+                http2_send_ping_ack(&conn, payload_buf);
+            }
+            break;
+
+        case HTTP2_FRAME_WINDOW_UPDATE:
+            /* Update peer window size — tracked but not enforced */
+            if (payload_len >= 4) {
+                uint32_t increment = ((uint32_t)payload_buf[0] << 24) |
+                                     ((uint32_t)payload_buf[1] << 16) |
+                                     ((uint32_t)payload_buf[2] << 8) |
+                                     ((uint32_t)payload_buf[3]);
+                conn.peer_window += increment;
+            }
+            break;
+
+        case HTTP2_FRAME_HEADERS:
+            /* Decode HPACK headers from the HEADERS frame */
+            active_stream_id = frame_hdr.stream_id;
+            data_buf.len = 0;   /* Reset data buffer for new request */
+            http2_decode_headers(payload_buf, payload_len, &request_headers);
+
+            /* If END_STREAM is set, this is a headers-only request (no body).
+             * For gRPC unary RPCs, the client always sends a DATA frame too,
+             * so we wait for the DATA frame before dispatching. */
+            if (frame_hdr.flags & HTTP2_FLAG_END_STREAM) {
+                /* Headers-only request — dispatch with empty body */
+                goto dispatch_request;
+            }
+            break;
+
+        case HTTP2_FRAME_DATA:
+            /* Accumulate DATA payload */
+            if (payload_len > 0) {
+                grpc_buffer_append(&data_buf, payload_buf, payload_len);
+            }
+
+            /* Send WINDOW_UPDATE to keep flow control open */
+            if (payload_len > 0) {
+                http2_send_window_update(&conn, frame_hdr.stream_id,
+                                        (uint32_t)payload_len);
+                http2_send_window_update(&conn, 0,
+                                        (uint32_t)payload_len);
+            }
+
+            if (frame_hdr.flags & HTTP2_FLAG_END_STREAM) {
+                goto dispatch_request;
+            }
+            break;
+
+        case HTTP2_FRAME_RST_STREAM:
+            /* Stream reset — clean up */
+            active_stream_id = 0;
+            data_buf.len = 0;
+            break;
+
+        case HTTP2_FRAME_GOAWAY:
+            /* Peer is shutting down */
+            goto cleanup;
+
+        default:
+            /* Unknown frame type — ignore */
+            break;
         }
+        continue;
+
+dispatch_request:
+        /* We have complete headers + data — dispatch the gRPC call */
+        if (request_headers.path[0] != '\0' && active_stream_id > 0) {
+            char service_name[GRPC_SERVICE_NAME_MAX];
+            char method_name[GRPC_METHOD_NAME_MAX];
+            int svc_idx, meth_idx;
+
+            ret = http2_parse_grpc_path(request_headers.path,
+                                        service_name, sizeof(service_name),
+                                        method_name, sizeof(method_name));
+            if (ret == 0 && g_grpc) {
+                ret = grpc_find_method(g_grpc, service_name, method_name,
+                                       &svc_idx, &meth_idx);
+            } else {
+                ret = -EINVAL;
+            }
+
+            if (ret == 0 && g_grpc) {
+                grpc_method_t *method = &g_grpc->services[svc_idx]
+                                              .methods[meth_idx];
+
+                if (method->unary_handler) {
+                    /* Extract the protobuf payload from gRPC length-prefixed
+                     * message (skip 5-byte header: 1 compressed + 4 length) */
+                    const uint8_t *pb_data = NULL;
+                    int pb_len = 0;
+                    uint8_t *response = NULL;
+                    int resp_len = 0;
+
+                    if (data_buf.len >= GRPC_FRAME_HEADER_SIZE) {
+                        grpc_decode_length_prefixed(data_buf.data,
+                                                    data_buf.len,
+                                                    &pb_data, &pb_len);
+                    }
+
+                    int handler_ret = method->unary_handler(
+                        pb_data, pb_len, &response, &resp_len, method->ctx);
+
+                    if (handler_ret == 0) {
+                        http2_send_grpc_response(&conn, active_stream_id,
+                                                 0, "", response, resp_len);
+                    } else {
+                        http2_send_grpc_response(&conn, active_stream_id,
+                                                 13, "Internal error",
+                                                 NULL, 0);
+                    }
+
+                    free(response);
+
+                    pthread_mutex_lock(&g_grpc->lock);
+                    g_grpc->requests_served++;
+                    pthread_mutex_unlock(&g_grpc->lock);
+                } else {
+                    /* Method has no unary handler */
+                    http2_send_grpc_response(&conn, active_stream_id,
+                                             12, "Unimplemented", NULL, 0);
+                }
+            } else {
+                /* Method not found */
+                http2_send_grpc_response(&conn, active_stream_id,
+                                         12, "Method not found", NULL, 0);
+            }
+
+            printf("[GRPC] %s/%s → stream %u (%d bytes request)\n",
+                   request_headers.path[0] ? service_name : "?",
+                   method_name[0] ? method_name : "?",
+                   active_stream_id, data_buf.len);
+        }
+
+        /* Reset for next request on this connection */
+        active_stream_id = 0;
+        data_buf.len = 0;
+        memset(&request_headers, 0, sizeof(request_headers));
     }
 
+cleanup:
+    grpc_buffer_free(&data_buf);
+    http2_send_goaway(&conn, active_stream_id, 0);
+    http2_connection_cleanup(&conn);
     close(client_fd);
     return NULL;
 }

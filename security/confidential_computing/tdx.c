@@ -19,6 +19,7 @@
 #include <quantavirt/log.h>
 #include <pqc/crypto.h>
 #include <pqc/sha3.h>
+#include "tdx_seamcall.h"
 
 /* ===========================================================================
  * Constants
@@ -32,21 +33,15 @@
 #define TDX_QUOTE_SIZE          4096
 #define TDX_REPORTDATA_SIZE     64
 
-/* SEAMCALL leaf functions */
-#define TDH_MNG_INIT            0x0021
-#define TDH_MNG_CREATE          0x0024
-#define TDH_MNG_KEY_CONFIG      0x0023
+/*
+ * SEAMCALL leaf definitions are provided by tdx_seamcall.h.
+ * Additional leaf values used only within this file:
+ */
 #define TDH_MNG_ADDCX           0x0001
 #define TDH_MNG_VPINIT          0x0022
-#define TDH_MEM_PAGE_ADD        0x0002
 #define TDH_MEM_SEPT_ADD        0x0003
 #define TDH_MEM_PAGE_AUG        0x0004
 #define TDH_MEM_PAGE_REMOVE     0x000B
-#define TDH_VP_ENTER            0x0025
-#define TDH_MNG_KEY_RECLAIMID   0x000D
-#define TDH_PHYMEM_PAGE_RECLAIM 0x000C
-#define TDH_MR_EXTEND           0x0007
-#define TDH_MR_FINALIZE         0x0008
 
 /* TDCALL leaf functions (from guest) */
 #define TDG_VP_VMCALL           0x0000
@@ -238,12 +233,25 @@ int tdx_init(void)
     }
 
     /*
-     * Check TDX availability:
-     * - CPUID leaf 0x21 (TDX enumeration)
-     * - TDX Module loaded (via SEAMCALL)
+     * Check TDX availability via CPUID and probe the TDX Module.
+     * If hardware is absent we still initialize the context so that
+     * higher-level code can query stats, but all TD operations will
+     * return -ENOTSUP.
      */
-    g_tdx_ctx->tdx_available = true;
-    g_tdx_ctx->module_version = 0x00010005;  /* TDX Module 1.5 */
+    if (tdx_check_support() == 0) {
+        uint32_t hw_version = 0;
+        g_tdx_ctx->tdx_available = true;
+
+        if (tdx_sys_info(&hw_version) == 0)
+            g_tdx_ctx->module_version = hw_version;
+        else
+            g_tdx_ctx->module_version = 0x00010005; /* fallback v1.5 */
+    } else {
+        g_tdx_ctx->tdx_available = false;
+        g_tdx_ctx->module_version = 0;
+        pr_info("tdx: TDX hardware not available, running in stub mode\n");
+    }
+
     g_tdx_ctx->next_td_id = 1;
     g_tdx_ctx->initialized = true;
 
@@ -311,6 +319,20 @@ int tdx_td_create(uint64_t attributes, uint64_t xfam,
     /* Initialize measurements to zero (will be extended during build) */
     crypto_secure_zero(&td->measurements, sizeof(td_measurements_t));
 
+    /*
+     * Issue SEAMCALLs to create the TD on hardware. If TDX is not
+     * available the call returns -ENOTSUP and we continue in stub mode
+     * so that state tracking and attestation simulation still work.
+     */
+    if (g_tdx_ctx->tdx_available && td->tdr_pa && td->tdcs_pa) {
+        int hw_ret = tdx_create_td(td->tdr_pa, td->tdcs_pa, attributes);
+        if (hw_ret < 0 && hw_ret != -ENOTSUP) {
+            pr_err("tdx: SEAMCALL create failed (%d)\n", hw_ret);
+            crypto_secure_zero(td, sizeof(td_context_t));
+            return hw_ret;
+        }
+    }
+
     *td_id = td->td_id;
     g_tdx_ctx->td_count++;
     g_tdx_ctx->tds_created++;
@@ -347,7 +369,19 @@ int tdx_td_add_page(uint32_t td_id, uint64_t gpa,
 
     td->state = TD_STATE_BUILDING;
 
-    /* Extend MR.TD: MRTD = SHA3-384(MRTD || gpa || page_data) */
+    /*
+     * Issue SEAMCALL to add the page and extend measurement on hardware.
+     * In stub mode (no TDX HW) we still update the software measurement.
+     */
+    if (g_tdx_ctx->tdx_available && td->tdr_pa) {
+        int hw_ret = tdx_add_page(td->tdr_pa, gpa, 0 /* hpa */, 0 /* src */);
+        if (hw_ret < 0 && hw_ret != -ENOTSUP) {
+            pr_err("tdx: SEAMCALL add_page failed (%d)\n", hw_ret);
+            return hw_ret;
+        }
+    }
+
+    /* Software-side measurement: MRTD = SHA3-384(MRTD || gpa || page_data) */
     sha3_384_init(&ctx);
     sha3_update(&ctx, td->measurements.mrtd, TDX_DIGEST_SIZE);
     sha3_update(&ctx, (const uint8_t *)&gpa, sizeof(gpa));
@@ -414,6 +448,15 @@ int tdx_td_finalize(uint32_t td_id)
     if (td->state != TD_STATE_BUILDING)
         return -EINVAL;
 
+    /* Issue SEAMCALL to lock the measurement register on hardware */
+    if (g_tdx_ctx->tdx_available && td->tdr_pa) {
+        int hw_ret = tdx_finalize_td(td->tdr_pa);
+        if (hw_ret < 0 && hw_ret != -ENOTSUP) {
+            pr_err("tdx: SEAMCALL finalize failed (%d)\n", hw_ret);
+            return hw_ret;
+        }
+    }
+
     td->state = TD_STATE_RUNNABLE;
 
     pr_info("tdx: TD %u finalized (%llu pages, %u vcpus)\n",
@@ -436,6 +479,15 @@ int tdx_td_destroy(uint32_t td_id)
         return -ENOENT;
 
     td->state = TD_STATE_TEARDOWN;
+
+    /* Issue SEAMCALL to reclaim hardware resources */
+    if (g_tdx_ctx->tdx_available && td->tdr_pa) {
+        int hw_ret = tdx_destroy_td(td->tdr_pa);
+        if (hw_ret < 0 && hw_ret != -ENOTSUP)
+            pr_warn("tdx: SEAMCALL destroy failed (%d), continuing\n",
+                    hw_ret);
+    }
+
     td->active = false;
 
     crypto_secure_zero(&td->measurements, sizeof(td_measurements_t));

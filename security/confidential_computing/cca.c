@@ -19,6 +19,7 @@
 #include <quantavirt/log.h>
 #include <pqc/crypto.h>
 #include <pqc/sha3.h>
+#include "cca_smc.h"
 
 /* ===========================================================================
  * Constants
@@ -52,18 +53,9 @@
 #define RSI_MEASUREMENT_READ    0xC40001A2
 #define RSI_MEASUREMENT_EXTEND  0xC40001A3
 
-/* RMI (Realm Management Interface) commands */
-#define RMI_VERSION             0xC4000150
-#define RMI_GRANULE_DELEGATE    0xC4000151
-#define RMI_GRANULE_UNDELEGATE  0xC4000152
-#define RMI_REALM_CREATE        0xC4000158
-#define RMI_REALM_DESTROY       0xC4000159
-#define RMI_REALM_ACTIVATE      0xC400015A
-#define RMI_DATA_CREATE         0xC400015B
+/* RMI commands not in cca_smc.h (RTT, destroy variants) */
 #define RMI_DATA_DESTROY        0xC400015C
-#define RMI_REC_CREATE          0xC400015D
 #define RMI_REC_DESTROY         0xC400015E
-#define RMI_REC_ENTER           0xC400015F
 #define RMI_RTT_CREATE          0xC4000160
 #define RMI_RTT_DESTROY         0xC4000161
 #define RMI_RTT_MAP_UNPROTECTED 0xC4000162
@@ -227,11 +219,21 @@ int cca_init(void)
     }
 
     /*
-     * Check for Realm Management Extension:
-     * - ID_AA64PFR0_EL1.RME field
-     * - RMM presence
+     * Check for Realm Management Extension by querying RMI version.
+     * On non-ARM builds cca_smc_rmi_version() returns -ENOTSUP and
+     * we fall back to the software model with rme_available = false.
      */
-    g_cca_ctx->rme_available = true;
+    {
+        uint32_t rmi_major = 0, rmi_minor = 0;
+        int rc = cca_smc_rmi_version(&rmi_major, &rmi_minor);
+        if (rc == 0) {
+            g_cca_ctx->rme_available = true;
+            pr_info("cca: RMM detected, RMI v%u.%u\n", rmi_major, rmi_minor);
+        } else {
+            g_cca_ctx->rme_available = false;
+            pr_info("cca: RMM not available, using software model\n");
+        }
+    }
     g_cca_ctx->next_realm_id = 1;
     g_cca_ctx->initialized = true;
 
@@ -447,9 +449,18 @@ int cca_granule_delegate(uint64_t pa)
     }
 
     /*
-     * In production: call RMI_GRANULE_DELEGATE to transition granule
-     * from NS to Realm world via GPT update.
+     * Issue RMI_GRANULE_DELEGATE to transition granule from NS to
+     * Realm world via GPT update. On non-ARM builds the SMC layer
+     * returns -ENOTSUP and we fall through to the software model.
      */
+    {
+        int smc_rc = cca_smc_granule_delegate(pa);
+        if (smc_rc != 0 && smc_rc != -ENOTSUP) {
+            pr_err("cca: RMI_GRANULE_DELEGATE failed for PA=0x%llx: %d\n",
+                   (unsigned long long)pa, smc_rc);
+            return smc_rc;
+        }
+    }
 
     g_cca_ctx->granules_delegated++;
 
@@ -471,6 +482,16 @@ int cca_granule_undelegate(uint64_t pa)
 
     if (pa & (CCA_GRANULE_SIZE - 1))
         return -EINVAL;
+
+    /* Issue RMI_GRANULE_UNDELEGATE; fall through on -ENOTSUP (non-ARM) */
+    {
+        int smc_rc = cca_smc_granule_undelegate(pa);
+        if (smc_rc != 0 && smc_rc != -ENOTSUP) {
+            pr_err("cca: RMI_GRANULE_UNDELEGATE failed for PA=0x%llx: %d\n",
+                   (unsigned long long)pa, smc_rc);
+            return smc_rc;
+        }
+    }
 
     pr_debug("cca: undelegated granule at PA=0x%llx\n",
              (unsigned long long)pa);

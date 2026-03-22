@@ -25,6 +25,7 @@
 #include <boot/page_alloc.h>
 #include <boot/string.h>
 #include "vmcb.h"
+#include "psp_mailbox.h"
 
 /* ===========================================================================
  * SEV Constants and Definitions
@@ -456,9 +457,22 @@ int sev_init(void)
     print_str(g_sev_platform.sev_snp_enabled ? "on" : "off");
     print_str("\n");
 
-    /* Note: Actually enabling SEV requires communication with the PSP
-     * (Platform Security Processor) which requires additional infrastructure
-     * not yet implemented. For now, we just detect capabilities. */
+    /* Initialize PSP mailbox for SEV command interface */
+    if (g_sev_platform.sev_supported) {
+        int psp_ret = psp_init();
+        if (psp_ret == 0) {
+            /* Send SEV INIT to platform */
+            psp_ret = psp_sev_init();
+            if (psp_ret == 0) {
+                print_str("[SEV] PSP initialized, SEV platform active\n");
+            } else {
+                print_str("[SEV] PSP SEV INIT failed (non-SEV hardware?), "
+                          "detection-only mode\n");
+            }
+        } else {
+            print_str("[SEV] PSP not found, detection-only mode\n");
+        }
+    }
 
     g_sev_platform.initialized = true;
     print_str("[SEV] Initialization complete\n");
@@ -477,21 +491,22 @@ void sev_shutdown(void)
 
     print_str("[SEV] Shutting down...\n");
 
-    /* In a full implementation, we would:
-     * 1. Deactivate all SEV guests
-     * 2. Send SEV_SHUTDOWN to PSP
-     */
+    /* Shutdown PSP interface (sends SEV_SHUTDOWN command) */
+    psp_shutdown();
 
     g_sev_platform.initialized = false;
 }
 
 /* ===========================================================================
- * Guest Management (Stubs for future implementation)
+ * Guest Management — PSP-backed SEV Guest Lifecycle
  * ===========================================================================
  */
 
 /**
  * Create a new SEV guest context
+ *
+ * Allocates a guest context and sends LAUNCH_START to the PSP to obtain
+ * a guest handle and initialize the encryption context.
  *
  * @param policy    Guest policy flags
  * @return          Guest context, or NULL on failure
@@ -499,6 +514,7 @@ void sev_shutdown(void)
 sev_guest_t *sev_create_guest(uint64_t policy)
 {
     sev_guest_t *guest;
+    int ret;
 
     if (!g_sev_platform.sev_supported) {
         print_str("[SEV] SEV not supported\n");
@@ -516,53 +532,159 @@ sev_guest_t *sev_create_guest(uint64_t policy)
     guest->state = SEV_GUEST_STATE_UNINIT;
     guest->es_enabled = !!(policy & SEV_POLICY_ES);
 
-    print_str("[SEV] Created guest context, policy=0x");
-    print_hex(policy);
-    print_str("\n");
+    /* Send LAUNCH_START to PSP to obtain a guest handle */
+    if (psp_is_available()) {
+        ret = psp_launch_start((uint32_t)policy, &guest->handle);
+        if (ret < 0) {
+            print_str("[SEV] LAUNCH_START failed: ");
+            print_dec(-ret);
+            print_str("\n");
+            page_free(guest);
+            return NULL;
+        }
 
-    /* In a full implementation:
-     * 1. Allocate encrypted ASID
-     * 2. Send LAUNCH_START to PSP
-     * 3. Initialize guest handle
-     */
+        guest->state = SEV_GUEST_STATE_LUPDATE;
+        print_str("[SEV] Guest created: handle=");
+        print_dec(guest->handle);
+        print_str(" policy=0x");
+        print_hex(policy);
+        print_str("\n");
+    } else {
+        /* No PSP available — software-only mode for testing */
+        guest->handle = 0;
+        print_str("[SEV] Guest created (software-only, no PSP): policy=0x");
+        print_hex(policy);
+        print_str("\n");
+    }
 
     return guest;
 }
 
 /**
- * Destroy a SEV guest
+ * Add guest memory to the SEV encryption context.
+ * Must be called after sev_create_guest() and before sev_launch_finish().
+ *
+ * @param guest     Guest context
+ * @param phys_addr Physical address of memory to encrypt
+ * @param length    Length of memory region
+ * @return          0 on success, negative errno on failure
  */
-void sev_destroy_guest(sev_guest_t *guest)
-{
-    if (!guest) return;
-
-    print_str("[SEV] Destroying guest\n");
-
-    /* In a full implementation:
-     * 1. Send DECOMMISSION to PSP
-     * 2. Free encrypted ASID
-     */
-
-    page_free(guest);
-}
-
-/**
- * Activate a SEV guest on a vCPU
- */
-int sev_activate_guest(sev_guest_t *guest, uint32_t asid)
+int sev_launch_update(sev_guest_t *guest, uint64_t phys_addr, uint32_t length)
 {
     if (!guest) {
         return -EINVAL;
     }
 
-    print_str("[SEV] Activating guest on ASID ");
+    if (psp_is_available()) {
+        return psp_launch_update_data(guest->handle, phys_addr, length);
+    }
+
+    /* Software-only mode — no encryption */
+    return 0;
+}
+
+/**
+ * Retrieve the launch measurement from the PSP.
+ *
+ * @param guest         Guest context
+ * @param measurement   Buffer to receive measurement
+ * @param meas_len      In: buffer size; Out: actual measurement length
+ * @return              0 on success, negative errno on failure
+ */
+int sev_launch_measure(sev_guest_t *guest, uint8_t *measurement,
+                       uint32_t *meas_len)
+{
+    if (!guest || !measurement || !meas_len) {
+        return -EINVAL;
+    }
+
+    if (psp_is_available()) {
+        return psp_launch_measure(guest->handle, measurement, meas_len);
+    }
+
+    /* Software-only — return dummy measurement */
+    memset(measurement, 0, *meas_len);
+    return 0;
+}
+
+/**
+ * Finalize the guest launch. After this, the guest memory is encrypted
+ * and the guest can be activated and run.
+ *
+ * @param guest     Guest context
+ * @return          0 on success, negative errno on failure
+ */
+int sev_launch_finish(sev_guest_t *guest)
+{
+    int ret;
+
+    if (!guest) {
+        return -EINVAL;
+    }
+
+    if (psp_is_available()) {
+        ret = psp_launch_finish(guest->handle);
+        if (ret < 0) {
+            print_str("[SEV] LAUNCH_FINISH failed\n");
+            return ret;
+        }
+    }
+
+    guest->state = SEV_GUEST_STATE_LSECRET;
+    print_str("[SEV] Guest launch finalized\n");
+    return 0;
+}
+
+/**
+ * Destroy a SEV guest
+ *
+ * Sends DEACTIVATE and DECOMMISSION to the PSP, then frees resources.
+ */
+void sev_destroy_guest(sev_guest_t *guest)
+{
+    if (!guest) return;
+
+    print_str("[SEV] Destroying guest handle=");
+    print_dec(guest->handle);
+    print_str("\n");
+
+    if (psp_is_available() && guest->handle > 0) {
+        /* Deactivate if running */
+        if (guest->state == SEV_GUEST_STATE_RUNNING) {
+            psp_deactivate(guest->handle);
+        }
+        /* Decommission to release PSP resources */
+        psp_decommission(guest->handle);
+    }
+
+    page_free(guest);
+}
+
+/**
+ * Activate a SEV guest on a vCPU with the given ASID.
+ * The guest must have been launched (LAUNCH_FINISH completed).
+ */
+int sev_activate_guest(sev_guest_t *guest, uint32_t asid)
+{
+    int ret;
+
+    if (!guest) {
+        return -EINVAL;
+    }
+
+    print_str("[SEV] Activating guest handle=");
+    print_dec(guest->handle);
+    print_str(" ASID=");
     print_dec(asid);
     print_str("\n");
 
-    /* In a full implementation:
-     * 1. Send ACTIVATE to PSP
-     * 2. Set guest ASID
-     */
+    if (psp_is_available() && guest->handle > 0) {
+        ret = psp_activate(guest->handle, asid);
+        if (ret < 0) {
+            print_str("[SEV] ACTIVATE failed\n");
+            return ret;
+        }
+    }
 
     guest->asid = asid;
     guest->state = SEV_GUEST_STATE_RUNNING;
@@ -571,20 +693,29 @@ int sev_activate_guest(sev_guest_t *guest, uint32_t asid)
 }
 
 /**
- * Deactivate a SEV guest
+ * Deactivate a SEV guest (e.g., for migration or shutdown).
  */
 int sev_deactivate_guest(sev_guest_t *guest)
 {
+    int ret;
+
     if (!guest) {
         return -EINVAL;
     }
 
-    print_str("[SEV] Deactivating guest\n");
+    print_str("[SEV] Deactivating guest handle=");
+    print_dec(guest->handle);
+    print_str("\n");
 
-    /* In a full implementation:
-     * Send DEACTIVATE to PSP
-     */
+    if (psp_is_available() && guest->handle > 0) {
+        ret = psp_deactivate(guest->handle);
+        if (ret < 0) {
+            print_str("[SEV] DEACTIVATE failed\n");
+            return ret;
+        }
+    }
 
+    guest->state = SEV_GUEST_STATE_LSECRET;
     return 0;
 }
 
