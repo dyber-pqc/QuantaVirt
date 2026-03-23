@@ -134,8 +134,21 @@ async fn guest_shutdown(
     // Verify guest agent is connected
     match state.db.get_guest_agent(&vm_id).await {
         Ok(Some(info)) if info.state == "connected" => {
-            // In production, this sends a shutdown command to the host agent
-            // which forwards it to the guest agent via VirtIO console.
+            // Proxy shutdown to host agent via REST API
+            if let Ok(vm) = state.db.get_vm(&vm_id).await {
+                if let Some(ref host_id) = vm.host_id {
+                    if let Ok(host) = state.db.get_host(host_id).await {
+                        let client = reqwest::Client::builder()
+                            .danger_accept_invalid_certs(true)
+                            .timeout(std::time::Duration::from_secs(30))
+                            .build()
+                            .unwrap_or_default();
+                        let url = format!("{}/api/v1/guest/vms/{}/shutdown", host.address, vm_id);
+                        let _ = client.post(&url).send().await;
+                    }
+                }
+            }
+
             let _ = state
                 .db
                 .insert_event(

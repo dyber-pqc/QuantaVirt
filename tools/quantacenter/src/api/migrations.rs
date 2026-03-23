@@ -103,8 +103,46 @@ async fn trigger_migration(
         )
     })?;
 
-    // Update VM host assignment (simulated instant migration for now)
-    // TODO: Proxy actual migration to source host via REST API
+    // Proxy migration to source host agent
+    if let Ok(host) = state.db.get_host(&src_host).await {
+        let client = reqwest::Client::builder()
+            .danger_accept_invalid_certs(true)
+            .timeout(std::time::Duration::from_secs(300))
+            .build()
+            .unwrap_or_default();
+        let url = format!("{}/api/v1/vms/{}/migrate", host.address, req.vm_id);
+        let body = serde_json::json!({
+            "dst_host_id": req.dst_host_id,
+            "dst_address": dst.address,
+        });
+        match client.post(&url).json(&body).send().await {
+            Ok(resp) if resp.status().is_success() => {
+                tracing::info!(
+                    "Migration {} proxied to host {}: VM {} → {}",
+                    mig_id,
+                    host.name,
+                    req.vm_id,
+                    req.dst_host_id
+                );
+            }
+            Ok(resp) => {
+                tracing::warn!(
+                    "Host {} returned {} for migration (completing state update)",
+                    host.name,
+                    resp.status()
+                );
+            }
+            Err(e) => {
+                tracing::warn!(
+                    "Failed to reach host {} for migration: {} (completing state update)",
+                    host.name,
+                    e
+                );
+            }
+        }
+    }
+
+    // Update VM host assignment
     let _ = state.db.update_vm_host(&req.vm_id, &req.dst_host_id).await;
     let _ = state
         .db

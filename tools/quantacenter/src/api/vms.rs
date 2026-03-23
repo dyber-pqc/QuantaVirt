@@ -125,7 +125,37 @@ async fn start_vm(
         ));
     }
 
-    // TODO: proxy start command to host REST API
+    // Proxy start command to host agent REST API
+    if let Some(ref host_id) = vm.host_id {
+        if let Ok(host) = state.db.get_host(host_id).await {
+            let client = reqwest::Client::builder()
+                .danger_accept_invalid_certs(true)
+                .timeout(std::time::Duration::from_secs(30))
+                .build()
+                .unwrap_or_default();
+            let url = format!("{}/api/v1/vms/{}/start", host.address, id);
+            match client.post(&url).send().await {
+                Ok(resp) if resp.status().is_success() => {
+                    tracing::info!("VM {} start proxied to host {}", id, host.name);
+                }
+                Ok(resp) => {
+                    tracing::warn!(
+                        "Host {} returned {} for VM start (continuing with state update)",
+                        host.name,
+                        resp.status()
+                    );
+                }
+                Err(e) => {
+                    tracing::warn!(
+                        "Failed to reach host {} for VM start: {} (continuing with state update)",
+                        host.name,
+                        e
+                    );
+                }
+            }
+        }
+    }
+
     state
         .db
         .update_vm_state(&id, "running")
@@ -166,7 +196,37 @@ async fn stop_vm(
         ));
     }
 
-    // TODO: proxy stop command to host REST API
+    // Proxy stop command to host agent REST API
+    if let Some(ref host_id) = vm.host_id {
+        if let Ok(host) = state.db.get_host(host_id).await {
+            let client = reqwest::Client::builder()
+                .danger_accept_invalid_certs(true)
+                .timeout(std::time::Duration::from_secs(30))
+                .build()
+                .unwrap_or_default();
+            let url = format!("{}/api/v1/vms/{}/stop", host.address, id);
+            match client.post(&url).send().await {
+                Ok(resp) if resp.status().is_success() => {
+                    tracing::info!("VM {} stop proxied to host {}", id, host.name);
+                }
+                Ok(resp) => {
+                    tracing::warn!(
+                        "Host {} returned {} for VM stop (continuing with state update)",
+                        host.name,
+                        resp.status()
+                    );
+                }
+                Err(e) => {
+                    tracing::warn!(
+                        "Failed to reach host {} for VM stop: {} (continuing with state update)",
+                        host.name,
+                        e
+                    );
+                }
+            }
+        }
+    }
+
     state
         .db
         .update_vm_state(&id, "stopped")
