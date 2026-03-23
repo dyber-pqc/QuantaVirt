@@ -1,5 +1,10 @@
 ﻿cmake_minimum_required(VERSION 3.20)
-project(QuantaVirt VERSION 0.1.0 LANGUAGES C ASM)
+project(QuantaVirt VERSION 0.1.0 LANGUAGES C)
+
+# ASM is only needed for the bootable kernel build
+if(BUILD_KERNEL)
+    enable_language(ASM)
+endif()
 
 # Build options
 option(ENABLE_TESTS "Build test suite" ON)
