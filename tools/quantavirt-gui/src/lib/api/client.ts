@@ -279,6 +279,19 @@ export const startVm = (id: string): Promise<VmInfo> => apiPost(`/api/v1/vms/${i
 export const stopVm = (id: string): Promise<VmInfo> => apiPost(`/api/v1/vms/${id}/stop`);
 export const deleteVm = (id: string): Promise<void> => apiDel(`/api/v1/vms/${id}`);
 
+// --- VM Console ---
+
+export interface VmConsoleInfo {
+  vm_id: string;
+  vm_name: string;
+  host: string;
+  vnc_port: number;
+  websocket_url: string;
+}
+
+export const getVmConsoleInfo = (id: string): Promise<VmConsoleInfo> =>
+  apiGet(`/api/v1/vms/${id}/console`);
+
 // --- Storage ---
 
 export const listDisks = (): Promise<DiskInfo[]> => apiGet<any>('/api/v1/storage').then(r => r.data || r);

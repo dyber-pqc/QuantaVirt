@@ -27,6 +27,7 @@ mod san;
 mod sdn;
 mod state;
 mod tls;
+mod vm_launcher;
 
 use anyhow::Result;
 use clap::Parser;

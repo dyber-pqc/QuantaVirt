@@ -8,6 +8,7 @@
 pub mod audit;
 pub mod auth;
 pub mod auth_providers;
+pub mod console;
 pub mod crypto;
 pub mod dr_api;
 pub mod drs_api;
@@ -111,6 +112,8 @@ fn api_routes(state: Arc<AppState>) -> Router<Arc<AppState>> {
     let operator_routes = Router::new()
         .nest("/hosts", hosts::routes())
         .nest("/vms", vms::routes())
+        // VNC WebSocket console proxy
+        .route("/vms/:id/console", get(console::vm_console))
         // Phase 6A: VM-scoped snapshot routes
         .nest("/vms/:vm_id/snapshots", snapshots::vm_routes())
         .nest("/snapshots", snapshots::routes())

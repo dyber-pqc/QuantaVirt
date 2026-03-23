@@ -3,11 +3,13 @@
   import { listVms, createVm, startVm, stopVm, deleteVm, listHosts } from '$lib/api/client';
   import type { VmInfo, HostInfo } from '$lib/api/client';
   import StatusBadge from '$lib/components/StatusBadge.svelte';
+  import VncConsole from '$lib/components/VncConsole.svelte';
 
   let vms: VmInfo[] = [];
   let hosts: HostInfo[] = [];
   let error = '';
   let showCreate = false;
+  let consoleVm: VmInfo | null = null;
   let newName = '';
   let newVcpus = 2;
   let newMemory = 2048;
@@ -160,6 +162,7 @@
                   {/if}
                   {#if vm.state === 'running'}
                     <a href="/migrations?vm={vm.id}" class="text-xs px-2 py-1 rounded bg-blue-900/70 text-blue-300 hover:bg-blue-800 transition-colors">Migrate</a>
+                    <button on:click={() => (consoleVm = vm)} class="text-xs px-2 py-1 rounded bg-purple-900/70 text-purple-300 hover:bg-purple-800 transition-colors">Console</button>
                   {/if}
                   <button on:click={() => handleDelete(vm.id)} class="text-xs px-2 py-1 rounded bg-red-900/70 text-red-300 hover:bg-red-800 transition-colors">Delete</button>
                 </div>
@@ -179,4 +182,9 @@
       </div>
     {/if}
   </div>
+
+  <!-- VNC Console Modal -->
+  {#if consoleVm}
+    <VncConsole vmId={consoleVm.id} vmName={consoleVm.name} onClose={() => (consoleVm = null)} />
+  {/if}
 </div>
