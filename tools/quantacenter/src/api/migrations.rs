@@ -52,7 +52,17 @@ async fn trigger_migration(
         ));
     }
 
-    let src_host = vm.host_id.clone().unwrap_or_default();
+    let src_host = match vm.host_id.clone() {
+        Some(h) if !h.is_empty() => h,
+        _ => {
+            return Err((
+                StatusCode::CONFLICT,
+                Json(ErrorResponse {
+                    error: "VM is not assigned to a host — cannot migrate".into(),
+                }),
+            ));
+        }
+    };
     if src_host == req.dst_host_id {
         return Err((
             StatusCode::BAD_REQUEST,
