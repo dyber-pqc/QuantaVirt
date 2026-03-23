@@ -24,30 +24,30 @@ QuantaVirt works as a **standalone PQC hypervisor** using software implementatio
 |         GUI (Svelte/Tauri) / REST API / CLI / Metrics         |
 +--------------------------------------------------------------+
 |                                                               |
-|  +---------------------+  +--------------------------------+ |
+|  +---------------------+  +--------------------------------+  |
 |  |  Post-Quantum Crypto |  |      Device Emulation          | |
-|  |  ML-KEM (FIPS 203)   |  |  PCI/PCIe  IDE/ATAPI  NVMe    | |
-|  |  ML-DSA (FIPS 204)   |  |  VirtIO    AHCI     Network   | |
-|  |  liboqs / QUAC100    |  |  Serial    pflash   vTPM 2.0  | |
-|  |  FIPS 140-3 Module   |  |  ACPI      UEFI/OVMF  VGA    | |
-|  +---------------------+  +--------------------------------+ |
+|  |  ML-KEM (FIPS 203)   |  |  PCI/PCIe  IDE/ATAPI  NVMe     | |
+|  |  ML-DSA (FIPS 204)   |  |  VirtIO    AHCI     Network    | |
+|  |  liboqs / QUAC100    |  |  Serial    pflash   vTPM 2.0   | |
+|  |  FIPS 140-3 Module   |  |  ACPI      UEFI/OVMF  VGA      | |
+|  +---------------------+  +--------------------------------+  |
 |                                                               |
 |  +-----------------------------------------------------------+|
-|  |              Hypervisor Core (Bare Metal)                  ||
+|  |              Hypervisor Core (Bare Metal)                 ||
 |  |  VMX/SVM  Scheduling  Memory Mgmt  IOMMU  Interrupts      ||
 |  |  x86_64 (Intel/AMD)         ARM64 (AArch64)               ||
 |  +-----------------------------------------------------------+|
 |  |  Security: SEV-SNP | TDX | CCA | vTPM | Attestation       ||
 |  +-----------------------------------------------------------+|
-|  |  Networking: VXLAN | Geneve | VirtIO-net | SDN Overlay     ||
+|  |  Networking: VXLAN | Geneve | VirtIO-net | SDN Overlay    ||
 |  +-----------------------------------------------------------+|
 |  |  Storage: iSCSI | NVMe-oF | VirtIO-blk | QCOW2            ||
 |  +-----------------------------------------------------------+|
-|  |  Migration: Precopy/Postcopy + PQC-Encrypted Tunnels       ||
+|  |  Migration: Precopy/Postcopy + PQC-Encrypted Tunnels      ||
 |  +-----------------------------------------------------------+|
 |                                                               |
 +---------------------------------------------------------------+
-|  Boot: Dyber BIOS (legacy) | UEFI/OVMF | Multiboot2          |
+|  Boot: Dyber BIOS (legacy) | UEFI/OVMF | Multiboot2           |
 |  Secure Boot: ML-DSA-65 Signature Verification                |
 +---------------------------------------------------------------+
 ```
