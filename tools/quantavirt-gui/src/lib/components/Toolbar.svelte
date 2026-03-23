@@ -82,5 +82,9 @@
     <button class="p-1.5 text-pve-text-muted hover:text-pve-text-primary rounded hover:bg-pve-bg-card-hover relative">
       <Bell size={14} />
     </button>
+
+    <div class="w-px h-5 bg-pve-border-light mx-1"></div>
+
+    <slot name="user" />
   </div>
 </header>

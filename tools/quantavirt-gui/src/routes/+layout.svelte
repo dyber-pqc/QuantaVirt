@@ -1,5 +1,6 @@
 <script lang="ts">
   import '../app.css';
+  import { onMount } from 'svelte';
   import TreeSidebar from '$lib/components/TreeSidebar.svelte';
   import Toolbar from '$lib/components/Toolbar.svelte';
   import CreateVmDialog from '$lib/components/CreateVmDialog.svelte';
@@ -20,7 +21,45 @@
   import GuestPanel from '$lib/panels/GuestPanel.svelte';
   import { selection, activeTab } from '$lib/stores/navigation';
   import type { TreeSelection } from '$lib/stores/navigation';
+  import { auth, isAuthenticated, login, logout, restoreSession } from '$lib/stores/auth';
+  import { restoreBaseUrl } from '$lib/api/client';
 
+  // --- Login form state ---
+  let loginUsername = '';
+  let loginPassword = '';
+  let loginError = '';
+  let loginLoading = false;
+  let initialized = false;
+
+  // --- Initialize: restore saved session and base URL ---
+  onMount(() => {
+    restoreBaseUrl();
+    restoreSession();
+    initialized = true;
+  });
+
+  async function handleLogin() {
+    loginError = '';
+    loginLoading = true;
+    const result = await login(loginUsername, loginPassword);
+    loginLoading = false;
+    if (!result.success) {
+      loginError = result.error || 'Login failed';
+    } else {
+      loginUsername = '';
+      loginPassword = '';
+    }
+  }
+
+  function handleLogout() {
+    logout();
+  }
+
+  function handleLoginKeydown(e: KeyboardEvent) {
+    if (e.key === 'Enter') handleLogin();
+  }
+
+  // --- Main app state ---
   let showCreateVm = false;
   let showRegisterHost = false;
 
@@ -91,53 +130,147 @@
   }
 
   $: sel = $selection;
+  $: authenticated = $isAuthenticated;
+  $: currentUser = $auth.username;
 </script>
 
-<div class="flex h-screen bg-pve-bg text-pve-text-primary overflow-hidden">
-  <!-- Left: Tree Sidebar -->
-  <TreeSidebar />
+{#if !initialized}
+  <!-- Loading state while restoring session -->
+  <div class="flex h-screen items-center justify-center bg-pve-bg">
+    <div class="text-pve-text-muted text-sm">Loading...</div>
+  </div>
+{:else if !authenticated}
+  <!-- Login Screen -->
+  <div class="flex h-screen items-center justify-center bg-pve-bg">
+    <div class="w-full max-w-sm">
+      <!-- Logo -->
+      <div class="text-center mb-6">
+        <div class="inline-flex items-center justify-center w-14 h-14 rounded-xl bg-quantum-600 mb-3">
+          <span class="text-white text-2xl font-bold">Q</span>
+        </div>
+        <h1 class="text-xl font-bold text-white">QuantaVirt</h1>
+        <p class="text-pve-text-muted text-xs mt-1">Post-Quantum Secure Virtualization</p>
+      </div>
 
-  <!-- Right: Toolbar + Content -->
-  <div class="flex-1 flex flex-col overflow-hidden">
-    <Toolbar on:action={handleToolbarAction} />
+      <!-- Login Card -->
+      <div class="bg-pve-bg-card border border-pve-border rounded-lg shadow-2xl">
+        <div class="px-5 py-4 border-b border-pve-border">
+          <h2 class="text-sm font-semibold text-white">Sign in to QuantaCenter</h2>
+        </div>
+        <div class="p-5 space-y-4">
+          {#if loginError}
+            <div class="bg-red-900/40 border border-red-800 rounded p-2.5 text-red-300 text-xs">
+              {loginError}
+            </div>
+          {/if}
 
-    <!-- Main content panel (changes based on tree selection) -->
-    <div class="flex-1 flex flex-col overflow-hidden">
-      {#if sel.type === 'datacenter' || sel.type === 'security'}
-        <DatacenterPanel bind:this={dcPanel} />
-      {:else if sel.type === 'node' && sel.id}
-        <NodePanel bind:this={nodePanel} hostId={sel.id} />
-      {:else if sel.type === 'vm' && sel.id}
-        <VmPanel bind:this={vmPanel} vmId={sel.id} />
-      {:else if sel.type === 'storage'}
-        <StoragePanel bind:this={storagePanel} />
-      {:else if sel.type === 'network'}
-        <NetworkPanel bind:this={networkPanel} />
-      {:else if sel.type === 'ha'}
-        <HaPanel bind:this={haPanel} />
-      {:else if sel.type === 'alerts'}
-        <AlertsPanel bind:this={alertsPanel} />
-      {:else if sel.type === 'drs'}
-        <DrsPanel bind:this={drsPanel} />
-      {:else if sel.type === 'images'}
-        <ImagesPanel bind:this={imagesPanel} />
-      {:else if sel.type === 'dr'}
-        <DrPanel bind:this={drPanel} />
-      {:else if sel.type === 'san'}
-        <SanPanel bind:this={sanPanel} />
-      {:else if sel.type === 'sdn'}
-        <SdnPanel bind:this={sdnPanel} />
-      {:else if sel.type === 'guest'}
-        <GuestPanel bind:this={guestPanel} />
-      {:else if sel.type === 'settings'}
-        <SettingsPanel />
-      {:else}
-        <DatacenterPanel bind:this={dcPanel} />
-      {/if}
+          <div>
+            <label for="login-user" class="block text-2xs text-pve-text-muted mb-1">Username</label>
+            <input
+              id="login-user"
+              bind:value={loginUsername}
+              on:keydown={handleLoginKeydown}
+              placeholder="admin"
+              autocomplete="username"
+              class="w-full bg-gray-800 border border-pve-border text-pve-text-primary rounded px-3 py-2 text-sm
+                     focus:outline-none focus:ring-1 focus:ring-quantum-500 focus:border-quantum-500
+                     placeholder-pve-text-muted"
+            />
+          </div>
+          <div>
+            <label for="login-pass" class="block text-2xs text-pve-text-muted mb-1">Password</label>
+            <input
+              id="login-pass"
+              bind:value={loginPassword}
+              on:keydown={handleLoginKeydown}
+              type="password"
+              placeholder="Password"
+              autocomplete="current-password"
+              class="w-full bg-gray-800 border border-pve-border text-pve-text-primary rounded px-3 py-2 text-sm
+                     focus:outline-none focus:ring-1 focus:ring-quantum-500 focus:border-quantum-500
+                     placeholder-pve-text-muted"
+            />
+          </div>
+          <button
+            on:click={handleLogin}
+            disabled={loginLoading || !loginUsername || !loginPassword}
+            class="w-full py-2.5 bg-quantum-600 hover:bg-quantum-500 disabled:opacity-50 disabled:cursor-not-allowed
+                   text-white rounded text-sm font-medium transition-colors"
+          >
+            {loginLoading ? 'Signing in...' : 'Sign In'}
+          </button>
+        </div>
+        <div class="px-5 py-3 border-t border-pve-border text-center">
+          <p class="text-2xs text-pve-text-muted">
+            PQC-TLS 1.3 (ML-KEM-768) encrypted connection
+          </p>
+        </div>
+      </div>
     </div>
   </div>
-</div>
+{:else}
+  <!-- Authenticated: Main Application -->
+  <div class="flex h-screen bg-pve-bg text-pve-text-primary overflow-hidden">
+    <!-- Left: Tree Sidebar -->
+    <TreeSidebar />
 
-<!-- Modal dialogs -->
-<CreateVmDialog bind:visible={showCreateVm} on:created={handleCreated} />
-<RegisterHostDialog bind:visible={showRegisterHost} on:registered={handleCreated} />
+    <!-- Right: Toolbar + Content -->
+    <div class="flex-1 flex flex-col overflow-hidden">
+      <Toolbar on:action={handleToolbarAction}>
+        <svelte:fragment slot="user">
+          <div class="flex items-center gap-2 text-xs text-pve-text-secondary">
+            <span>{currentUser || 'user'}</span>
+            <button
+              on:click={handleLogout}
+              class="px-2 py-1 text-2xs text-pve-text-muted hover:text-red-400 hover:bg-red-900/30 rounded transition-colors"
+            >
+              Logout
+            </button>
+          </div>
+        </svelte:fragment>
+      </Toolbar>
+
+      <!-- Main content panel (changes based on tree selection) -->
+      <div class="flex-1 flex flex-col overflow-hidden">
+        {#if sel.type === 'datacenter' || sel.type === 'security'}
+          <DatacenterPanel bind:this={dcPanel} />
+        {:else if sel.type === 'node' && sel.id}
+          <NodePanel bind:this={nodePanel} hostId={sel.id} />
+        {:else if sel.type === 'vm' && sel.id}
+          <VmPanel bind:this={vmPanel} vmId={sel.id} />
+        {:else if sel.type === 'storage'}
+          <StoragePanel bind:this={storagePanel} />
+        {:else if sel.type === 'network'}
+          <NetworkPanel bind:this={networkPanel} />
+        {:else if sel.type === 'ha'}
+          <HaPanel bind:this={haPanel} />
+        {:else if sel.type === 'alerts'}
+          <AlertsPanel bind:this={alertsPanel} />
+        {:else if sel.type === 'drs'}
+          <DrsPanel bind:this={drsPanel} />
+        {:else if sel.type === 'images'}
+          <ImagesPanel bind:this={imagesPanel} />
+        {:else if sel.type === 'dr'}
+          <DrPanel bind:this={drPanel} />
+        {:else if sel.type === 'san'}
+          <SanPanel bind:this={sanPanel} />
+        {:else if sel.type === 'sdn'}
+          <SdnPanel bind:this={sdnPanel} />
+        {:else if sel.type === 'guest'}
+          <GuestPanel bind:this={guestPanel} />
+        {:else if sel.type === 'settings'}
+          <SettingsPanel />
+        {:else}
+          <DatacenterPanel bind:this={dcPanel} />
+        {/if}
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal dialogs -->
+  <CreateVmDialog bind:visible={showCreateVm} on:created={handleCreated} />
+  <RegisterHostDialog bind:visible={showRegisterHost} on:registered={handleCreated} />
+
+  <!-- SvelteKit slot for child routes (hidden; app uses panel-based navigation) -->
+  <div class="hidden"><slot /></div>
+{/if}

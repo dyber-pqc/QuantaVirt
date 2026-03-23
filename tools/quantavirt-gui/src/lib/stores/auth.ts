@@ -50,21 +50,12 @@ function parseJwtClaims(token: string): Record<string, any> | null {
   }
 }
 
-/** Login with username/password */
-export async function login(apiUrl: string, username: string, password: string): Promise<boolean> {
+/** Login with username/password via the API client */
+export async function login(username: string, password: string): Promise<{ success: boolean; error?: string }> {
   try {
-    const resp = await fetch(`${apiUrl}/api/v1/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, password }),
-    });
-
-    if (!resp.ok) {
-      return false;
-    }
-
-    const data = await resp.json();
-    const token = data.token as string;
+    const { loginApi } = await import('$lib/api/client');
+    const data = await loginApi(username, password);
+    const token = data.token;
     const claims = parseJwtClaims(token);
 
     auth.set({
@@ -79,9 +70,9 @@ export async function login(apiUrl: string, username: string, password: string):
       localStorage.setItem('quantavirt_token', token);
     }
 
-    return true;
-  } catch {
-    return false;
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : 'Login failed' };
   }
 }
 

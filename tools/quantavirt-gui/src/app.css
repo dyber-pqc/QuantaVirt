@@ -94,6 +94,106 @@ body {
 .resource-bar-fill.red { background: linear-gradient(90deg, #dc2626, #ef4444); }
 .resource-bar-fill.blue { background: linear-gradient(90deg, #2563eb, #3b82f6); }
 
+/* PVE-style buttons */
+.pve-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem 0.625rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  border-radius: 3px;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s;
+  white-space: nowrap;
+  line-height: 1.5;
+}
+.pve-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.pve-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem 0.625rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  border-radius: 3px;
+  cursor: pointer;
+  white-space: nowrap;
+  background-color: #0284c7;
+  color: #ffffff;
+  transition: background-color 0.15s;
+}
+.pve-btn-primary:hover { background-color: #0ea5e9; }
+.pve-btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.pve-btn-default {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem 0.625rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  border-radius: 3px;
+  cursor: pointer;
+  white-space: nowrap;
+  background-color: #374151;
+  color: #e5e7eb;
+  border: 1px solid #4b5563;
+  transition: background-color 0.15s;
+}
+.pve-btn-default:hover { background-color: #4b5563; }
+
+.pve-btn-success {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem 0.625rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  border-radius: 3px;
+  cursor: pointer;
+  white-space: nowrap;
+  background-color: #15803d;
+  color: #ffffff;
+  transition: background-color 0.15s;
+}
+.pve-btn-success:hover { background-color: #16a34a; }
+
+.pve-btn-warning {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem 0.625rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  border-radius: 3px;
+  cursor: pointer;
+  white-space: nowrap;
+  background-color: #a16207;
+  color: #ffffff;
+  transition: background-color 0.15s;
+}
+.pve-btn-warning:hover { background-color: #ca8a04; }
+
+.pve-btn-danger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem 0.625rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  border-radius: 3px;
+  cursor: pointer;
+  white-space: nowrap;
+  background-color: #b91c1c;
+  color: #ffffff;
+  transition: background-color 0.15s;
+}
+.pve-btn-danger:hover { background-color: #dc2626; }
+
 /* Status dot */
 .status-dot {
   width: 0.5rem;

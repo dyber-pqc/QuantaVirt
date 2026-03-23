@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, onDestroy } from 'svelte';
   import { getClusterStatus, getClusterHealth, getClusterEvents, getCryptoStatus, listHosts } from '$lib/api/client';
   import type { ClusterStatus, ClusterHealth, EventInfo, CryptoSummary, HostInfo } from '$lib/api/client';
   import { activeTab } from '$lib/stores/navigation';
@@ -10,6 +10,7 @@
   let crypto: CryptoSummary | null = null;
   let hosts: HostInfo[] = [];
   let error = '';
+  let refreshTimer: ReturnType<typeof setInterval> | null = null;
 
   async function load() {
     try {
@@ -26,7 +27,18 @@
     }
   }
 
-  onMount(load);
+  onMount(() => {
+    load();
+    // Auto-refresh every 10 seconds
+    refreshTimer = setInterval(load, 10000);
+  });
+
+  onDestroy(() => {
+    if (refreshTimer) {
+      clearInterval(refreshTimer);
+      refreshTimer = null;
+    }
+  });
 
   export function refresh() { load(); }
 

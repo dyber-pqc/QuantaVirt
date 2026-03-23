@@ -98,22 +98,49 @@ export interface NetworkSummary {
 
 // --- Config ---
 
-// In browser dev mode, use relative paths so Vite proxies to QuantaCenter.
-// In Tauri mode, the Rust backend proxies directly.
-let baseUrl = '';
+// Default: empty string in dev mode (Vite proxy handles /api/* -> localhost:8443).
+// In production/Tauri, set to the QuantaCenter URL explicitly.
+const DEFAULT_BASE_URL = '';
+let baseUrl = DEFAULT_BASE_URL;
 
 export function setBaseUrl(url: string) {
   baseUrl = url;
+  if (typeof localStorage !== 'undefined') {
+    localStorage.setItem('quantavirt_base_url', url);
+  }
 }
 
 export function getBaseUrl(): string {
   return baseUrl;
 }
 
+/** Restore base URL from localStorage (called once at startup) */
+export function restoreBaseUrl(): void {
+  if (typeof localStorage !== 'undefined') {
+    const saved = localStorage.getItem('quantavirt_base_url');
+    if (saved) {
+      baseUrl = saved;
+    }
+  }
+}
+
 // --- Detect Tauri ---
 
 function isTauri(): boolean {
   return typeof window !== 'undefined' && '__TAURI__' in window;
+}
+
+// --- JWT Auth Header ---
+
+function getAuthHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (typeof localStorage !== 'undefined') {
+    const token = localStorage.getItem('quantavirt_token');
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+  }
+  return headers;
 }
 
 // --- HTTP helpers ---
@@ -123,7 +150,16 @@ async function apiGet<T>(path: string): Promise<T> {
     const { invoke } = await import('@tauri-apps/api/tauri');
     return invoke('api_get', { path });
   }
-  const res = await fetch(`${baseUrl}${path}`);
+  const res = await fetch(`${baseUrl}${path}`, {
+    headers: { ...getAuthHeaders() },
+  });
+  if (res.status === 401) {
+    // Token expired or invalid — clear it
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem('quantavirt_token');
+    }
+    throw new Error('Session expired. Please log in again.');
+  }
   if (!res.ok) {
     const body = await res.json().catch(() => ({ error: res.statusText }));
     throw new Error(body.error || res.statusText);
@@ -138,9 +174,15 @@ async function apiPost<T>(path: string, body?: unknown): Promise<T> {
   }
   const res = await fetch(`${baseUrl}${path}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
     body: body ? JSON.stringify(body) : undefined,
   });
+  if (res.status === 401) {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem('quantavirt_token');
+    }
+    throw new Error('Session expired. Please log in again.');
+  }
   if (!res.ok) {
     const data = await res.json().catch(() => ({ error: res.statusText }));
     throw new Error(data.error || res.statusText);
@@ -156,9 +198,15 @@ async function apiPut<T>(path: string, body?: unknown): Promise<T> {
   }
   const res = await fetch(`${baseUrl}${path}`, {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
     body: body ? JSON.stringify(body) : undefined,
   });
+  if (res.status === 401) {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem('quantavirt_token');
+    }
+    throw new Error('Session expired. Please log in again.');
+  }
   if (!res.ok) {
     const data = await res.json().catch(() => ({ error: res.statusText }));
     throw new Error(data.error || res.statusText);
@@ -171,11 +219,39 @@ async function apiDel(path: string): Promise<void> {
     const { invoke } = await import('@tauri-apps/api/tauri');
     return invoke('api_delete', { path });
   }
-  const res = await fetch(`${baseUrl}${path}`, { method: 'DELETE' });
+  const res = await fetch(`${baseUrl}${path}`, {
+    method: 'DELETE',
+    headers: { ...getAuthHeaders() },
+  });
+  if (res.status === 401) {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem('quantavirt_token');
+    }
+    throw new Error('Session expired. Please log in again.');
+  }
   if (!res.ok && res.status !== 204) {
     const data = await res.json().catch(() => ({ error: res.statusText }));
     throw new Error(data.error || res.statusText);
   }
+}
+
+// --- Auth ---
+
+export async function loginApi(username: string, password: string): Promise<{ token: string }> {
+  const res = await fetch(`${baseUrl}/api/v1/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({ error: res.statusText }));
+    throw new Error(data.error || 'Login failed');
+  }
+  return res.json();
+}
+
+export async function getHealth(): Promise<ClusterHealth> {
+  return apiGet('/api/v1/cluster/health');
 }
 
 // --- Cluster ---

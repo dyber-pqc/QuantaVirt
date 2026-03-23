@@ -65,10 +65,10 @@ export async function fetchDisks(): Promise<void> {
   }
 }
 
-export async function createDiskAction(name: string, sizeBytes: number, format = 'qcow2'): Promise<boolean> {
+export async function createDiskAction(name: string, sizeBytes: number, format = 'qcow2', hostId?: string): Promise<boolean> {
   try {
     diskError.set(null);
-    await createDisk({ name, size_bytes: sizeBytes, format });
+    await createDisk(name, sizeBytes, format, hostId);
     await fetchDisks();
     return true;
   } catch (err) {
