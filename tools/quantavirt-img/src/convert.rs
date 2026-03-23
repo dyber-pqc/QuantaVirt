@@ -23,8 +23,8 @@ pub enum ImageFormat {
 impl ImageFormat {
     /// Detect the format of an image file.
     pub fn detect(path: &Path) -> Result<Self> {
-        let mut file = File::open(path)
-            .with_context(|| format!("Failed to open {}", path.display()))?;
+        let mut file =
+            File::open(path).with_context(|| format!("Failed to open {}", path.display()))?;
         let mut magic = [0u8; 4];
         file.read_exact(&mut magic)?;
         let magic_u32 = u32::from_be_bytes(magic);

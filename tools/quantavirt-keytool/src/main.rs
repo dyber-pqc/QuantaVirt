@@ -94,14 +94,19 @@ fn main() -> Result<()> {
             println!("  Fingerprint: {}", meta.fingerprint);
             println!("  Public key:  {} bytes", meta.public_key_size);
             println!("  Secret key:  {} bytes", meta.secret_key_size);
-            println!("  Created:     {}", meta.created_at.format("%Y-%m-%d %H:%M:%S UTC"));
-            println!("  Expires:     {}", meta.expires_at.format("%Y-%m-%d %H:%M:%S UTC"));
+            println!(
+                "  Created:     {}",
+                meta.created_at.format("%Y-%m-%d %H:%M:%S UTC")
+            );
+            println!(
+                "  Expires:     {}",
+                meta.expires_at.format("%Y-%m-%d %H:%M:%S UTC")
+            );
 
             if let Some(path) = output {
                 let pk_bytes = keystore.read_public_key(&meta.id)?;
                 let pem = formats::encode_pem(alg, formats::KeyType::PublicKey, &pk_bytes);
-                fs::write(&path, pem)
-                    .with_context(|| format!("Failed to write {}", path))?;
+                fs::write(&path, pem).with_context(|| format!("Failed to write {}", path))?;
                 println!("  Public key written to: {}", path);
             }
         }
@@ -141,8 +146,8 @@ fn main() -> Result<()> {
         } => {
             let sig_bytes = fs::read(&signature)
                 .with_context(|| format!("Failed to read signature file '{}'", signature))?;
-            let msg_bytes = fs::read(&data)
-                .with_context(|| format!("Failed to read data file '{}'", data))?;
+            let msg_bytes =
+                fs::read(&data).with_context(|| format!("Failed to read data file '{}'", data))?;
 
             match keystore.verify_signature(&key, &sig_bytes, &msg_bytes)? {
                 true => {
@@ -166,8 +171,14 @@ fn main() -> Result<()> {
             println!("  Fingerprint:  {}", meta.fingerprint);
             println!("  Public key:   {} bytes", meta.public_key_size);
             println!("  Secret key:   {} bytes", meta.secret_key_size);
-            println!("  Created:      {}", meta.created_at.format("%Y-%m-%d %H:%M:%S UTC"));
-            println!("  Expires:      {}", meta.expires_at.format("%Y-%m-%d %H:%M:%S UTC"));
+            println!(
+                "  Created:      {}",
+                meta.created_at.format("%Y-%m-%d %H:%M:%S UTC")
+            );
+            println!(
+                "  Expires:      {}",
+                meta.expires_at.format("%Y-%m-%d %H:%M:%S UTC")
+            );
 
             if let Some(ref from) = meta.rotated_from {
                 println!("  Rotated from: {}", from);
@@ -190,7 +201,10 @@ fn main() -> Result<()> {
             println!("  Old key: {} ({})", old.id, old.algorithm);
             println!("  New key: {} ({})", new.id, new.algorithm);
             println!("  New fingerprint: {}", new.fingerprint);
-            println!("  New expiry:      {}", new.expires_at.format("%Y-%m-%d %H:%M:%S UTC"));
+            println!(
+                "  New expiry:      {}",
+                new.expires_at.format("%Y-%m-%d %H:%M:%S UTC")
+            );
         }
     }
 

@@ -166,7 +166,11 @@ impl Keystore {
 
     /// Rotate a key: generate a new key pair for the same algorithm,
     /// linking it back to the old key ID.
-    pub fn rotate(&self, id_prefix: &str, validity_days: u64) -> Result<(KeyMetadata, KeyMetadata)> {
+    pub fn rotate(
+        &self,
+        id_prefix: &str,
+        validity_days: u64,
+    ) -> Result<(KeyMetadata, KeyMetadata)> {
         let old = self.get(id_prefix)?;
         let algorithm = Algorithm::from_str_name(&old.algorithm)?;
 
@@ -211,7 +215,10 @@ impl Keystore {
         let algorithm = Algorithm::from_str_name(&meta.algorithm)?;
 
         if !algorithm.is_signing() {
-            bail!("{} is a KEM algorithm and cannot verify signatures", meta.algorithm);
+            bail!(
+                "{} is a KEM algorithm and cannot verify signatures",
+                meta.algorithm
+            );
         }
 
         let pk = self.read_public_key(&meta.id)?;

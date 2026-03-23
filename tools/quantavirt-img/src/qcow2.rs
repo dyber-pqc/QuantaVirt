@@ -82,18 +82,23 @@ impl Qcow2Header {
         let snapshots_offset = r.read_u64::<BigEndian>()?;
 
         // Version 3 fields (default to 0 for version 2).
-        let (incompatible_features, compatible_features, autoclear_features, refcount_order, header_length) =
-            if version >= 3 {
-                (
-                    r.read_u64::<BigEndian>()?,
-                    r.read_u64::<BigEndian>()?,
-                    r.read_u64::<BigEndian>()?,
-                    r.read_u32::<BigEndian>()?,
-                    r.read_u32::<BigEndian>()?,
-                )
-            } else {
-                (0, 0, 0, 4, 72)
-            };
+        let (
+            incompatible_features,
+            compatible_features,
+            autoclear_features,
+            refcount_order,
+            header_length,
+        ) = if version >= 3 {
+            (
+                r.read_u64::<BigEndian>()?,
+                r.read_u64::<BigEndian>()?,
+                r.read_u64::<BigEndian>()?,
+                r.read_u32::<BigEndian>()?,
+                r.read_u32::<BigEndian>()?,
+            )
+        } else {
+            (0, 0, 0, 4, 72)
+        };
 
         Ok(Self {
             magic,
@@ -172,9 +177,9 @@ pub fn create(path: &Path, virtual_size: u64) -> Result<()> {
 
     // Layout.
     let header_offset: u64 = 0;
-    let refcount_table_offset = cluster_size;       // cluster 1
-    let refcount_block_offset = cluster_size * 2;   // cluster 2
-    let l1_table_offset = cluster_size * 3;          // cluster 3
+    let refcount_table_offset = cluster_size; // cluster 1
+    let refcount_block_offset = cluster_size * 2; // cluster 2
+    let l1_table_offset = cluster_size * 3; // cluster 3
 
     let total_clusters = 3 + l1_clusters;
 
@@ -199,8 +204,8 @@ pub fn create(path: &Path, virtual_size: u64) -> Result<()> {
         header_length: 104,
     };
 
-    let mut file = File::create(path)
-        .with_context(|| format!("Failed to create {}", path.display()))?;
+    let mut file =
+        File::create(path).with_context(|| format!("Failed to create {}", path.display()))?;
 
     // Write header at offset 0.
     file.seek(SeekFrom::Start(header_offset))?;
@@ -243,22 +248,47 @@ pub fn create(path: &Path, virtual_size: u64) -> Result<()> {
 
 /// Display information about a QCOW2 image.
 pub fn info(path: &Path) -> Result<()> {
-    let mut file = File::open(path)
-        .with_context(|| format!("Failed to open {}", path.display()))?;
+    let mut file =
+        File::open(path).with_context(|| format!("Failed to open {}", path.display()))?;
 
     let header = Qcow2Header::read_from(&mut file)?;
     let file_size = fs::metadata(path)?.len();
 
     println!("Image: {}", path.display());
     println!("Format: QCOW2 (version {})", header.version);
-    println!("Virtual size: {} ({} bytes)", format_size(header.size), header.size);
-    println!("Cluster size: {} ({} bytes)", format_size(header.cluster_size()), header.cluster_size());
+    println!(
+        "Virtual size: {} ({} bytes)",
+        format_size(header.size),
+        header.size
+    );
+    println!(
+        "Cluster size: {} ({} bytes)",
+        format_size(header.cluster_size()),
+        header.cluster_size()
+    );
     println!("L1 table entries: {}", header.l1_size);
     println!("L1 table offset: 0x{:X}", header.l1_table_offset);
-    println!("Refcount table offset: 0x{:X}", header.refcount_table_offset);
-    println!("Refcount table clusters: {}", header.refcount_table_clusters);
-    println!("Disk usage: {} ({} bytes)", format_size(file_size), file_size);
-    println!("Encryption: {}", if header.crypt_method == 0 { "none" } else { "yes" });
+    println!(
+        "Refcount table offset: 0x{:X}",
+        header.refcount_table_offset
+    );
+    println!(
+        "Refcount table clusters: {}",
+        header.refcount_table_clusters
+    );
+    println!(
+        "Disk usage: {} ({} bytes)",
+        format_size(file_size),
+        file_size
+    );
+    println!(
+        "Encryption: {}",
+        if header.crypt_method == 0 {
+            "none"
+        } else {
+            "yes"
+        }
+    );
     println!("Snapshots: {}", header.nb_snapshots);
 
     if header.backing_file_offset != 0 {
@@ -270,8 +300,8 @@ pub fn info(path: &Path) -> Result<()> {
 
 /// Check a QCOW2 image for consistency.
 pub fn check(path: &Path) -> Result<()> {
-    let mut file = File::open(path)
-        .with_context(|| format!("Failed to open {}", path.display()))?;
+    let mut file =
+        File::open(path).with_context(|| format!("Failed to open {}", path.display()))?;
 
     let file_size = fs::metadata(path)?.len();
     let header = Qcow2Header::read_from(&mut file)?;
@@ -366,8 +396,8 @@ pub fn check(path: &Path) -> Result<()> {
 
 /// Read the QCOW2 header from a file (for use by convert).
 pub fn read_header(path: &Path) -> Result<Qcow2Header> {
-    let mut file = File::open(path)
-        .with_context(|| format!("Failed to open {}", path.display()))?;
+    let mut file =
+        File::open(path).with_context(|| format!("Failed to open {}", path.display()))?;
     Qcow2Header::read_from(&mut file)
 }
 
@@ -388,9 +418,7 @@ pub fn read_cluster(path: &Path, header: &Qcow2Header, cluster_index: u64) -> Re
     let mut file = File::open(path)?;
 
     // Read L1 entry.
-    file.seek(SeekFrom::Start(
-        header.l1_table_offset + l1_index * 8,
-    ))?;
+    file.seek(SeekFrom::Start(header.l1_table_offset + l1_index * 8))?;
     let l1_entry = file.read_u64::<BigEndian>()?;
 
     if l1_entry == 0 {
@@ -439,9 +467,7 @@ pub fn write_cluster(
     }
 
     // Read L1 entry.
-    file.seek(SeekFrom::Start(
-        header.l1_table_offset + l1_index * 8,
-    ))?;
+    file.seek(SeekFrom::Start(header.l1_table_offset + l1_index * 8))?;
     let l1_entry = file.read_u64::<BigEndian>()?;
 
     let l2_offset = if l1_entry == 0 {
@@ -456,9 +482,7 @@ pub fn write_cluster(
         file.write_all(&zeros)?;
 
         // Update L1 entry.
-        file.seek(SeekFrom::Start(
-            header.l1_table_offset + l1_index * 8,
-        ))?;
+        file.seek(SeekFrom::Start(header.l1_table_offset + l1_index * 8))?;
         file.write_u64::<BigEndian>(offset)?;
 
         offset
@@ -515,7 +539,6 @@ fn format_size(bytes: u64) -> String {
         format!("{} bytes", bytes)
     }
 }
-
 
 #[cfg(test)]
 mod tests {

@@ -52,21 +52,18 @@ fn detect_linux_interfaces() -> Vec<InterfaceInfo> {
         let iface_dir = net_dir.join(&name);
 
         // MAC address
-        let mac = read_sysfs_attr(&iface_dir, "address")
-            .unwrap_or_else(|| "00:00:00:00:00:00".into());
+        let mac =
+            read_sysfs_attr(&iface_dir, "address").unwrap_or_else(|| "00:00:00:00:00:00".into());
 
         // Operational state
-        let _operstate = read_sysfs_attr(&iface_dir, "operstate")
-            .unwrap_or_else(|| "unknown".into());
+        let _operstate =
+            read_sysfs_attr(&iface_dir, "operstate").unwrap_or_else(|| "unknown".into());
 
         // IPv4 — parse from `ip addr show <iface>`
         let ipv4 = parse_ipv4_addresses(&name);
 
         // IPv6 — look up from pre-parsed /proc/net/if_inet6
-        let ipv6 = ipv6_map
-            .get(&name)
-            .cloned()
-            .unwrap_or_default();
+        let ipv6 = ipv6_map.get(&name).cloned().unwrap_or_default();
 
         interfaces.push(InterfaceInfo {
             name,
@@ -151,9 +148,7 @@ fn parse_proc_if_inet6() -> std::collections::HashMap<String, Vec<String>> {
 
         // Convert 32-char hex to standard IPv6 notation.
         if let Some(ipv6) = hex_to_ipv6(hex_addr, prefix_len) {
-            map.entry(iface_name.to_string())
-                .or_default()
-                .push(ipv6);
+            map.entry(iface_name.to_string()).or_default().push(ipv6);
         }
     }
 
@@ -171,9 +166,7 @@ fn hex_to_ipv6(hex: &str, prefix_len: &str) -> Option<String> {
     }
 
     // Split into 8 groups of 4 hex chars.
-    let groups: Vec<&str> = (0..8)
-        .map(|i| &hex[i * 4..(i + 1) * 4])
-        .collect();
+    let groups: Vec<&str> = (0..8).map(|i| &hex[i * 4..(i + 1) * 4]).collect();
 
     // Build the full address with colons, then parse via std to get compressed form.
     let full = groups.join(":");

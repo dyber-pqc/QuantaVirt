@@ -119,10 +119,10 @@ pub fn generate_keypair(algorithm: Algorithm) -> Result<KeyPair> {
     // Embed a recognizable magic prefix so we can identify our keys.
     // First 4 bytes of pk: "QV" + algorithm tag.
     let tag: [u8; 4] = match algorithm {
-        Algorithm::MlKem768 => [0x51, 0x56, 0x4B, 0x33],  // "QVK3"
+        Algorithm::MlKem768 => [0x51, 0x56, 0x4B, 0x33], // "QVK3"
         Algorithm::MlKem1024 => [0x51, 0x56, 0x4B, 0x34], // "QVK4"
-        Algorithm::MlDsa65 => [0x51, 0x56, 0x44, 0x32],   // "QVD2"
-        Algorithm::MlDsa87 => [0x51, 0x56, 0x44, 0x33],    // "QVD3"
+        Algorithm::MlDsa65 => [0x51, 0x56, 0x44, 0x32],  // "QVD2"
+        Algorithm::MlDsa87 => [0x51, 0x56, 0x44, 0x33],  // "QVD3"
     };
     public_key[..4].copy_from_slice(&tag);
 
@@ -148,7 +148,10 @@ pub fn generate_keypair(algorithm: Algorithm) -> Result<KeyPair> {
 /// deterministic signature of the correct length.
 pub fn sign(algorithm: Algorithm, secret_key: &[u8], message: &[u8]) -> Result<Signature> {
     if !algorithm.is_signing() {
-        bail!("{} is a KEM algorithm and does not support signing", algorithm.name());
+        bail!(
+            "{} is a KEM algorithm and does not support signing",
+            algorithm.name()
+        );
     }
 
     let sig_size = algorithm
@@ -204,7 +207,10 @@ pub fn verify(
     signature: &[u8],
 ) -> Result<bool> {
     if !algorithm.is_signing() {
-        bail!("{} is a KEM algorithm and does not support verification", algorithm.name());
+        bail!(
+            "{} is a KEM algorithm and does not support verification",
+            algorithm.name()
+        );
     }
 
     let expected_sig_size = algorithm

@@ -16,8 +16,8 @@ use anyhow::{Context, Result};
 /// On most filesystems this will be a sparse file (no actual disk
 /// space consumed until data is written).
 pub fn create(path: &Path, size: u64) -> Result<()> {
-    let mut file = File::create(path)
-        .with_context(|| format!("Failed to create {}", path.display()))?;
+    let mut file =
+        File::create(path).with_context(|| format!("Failed to create {}", path.display()))?;
 
     // Seek to size-1 and write a single zero byte to set the file size
     // without allocating all the intervening space.
@@ -32,8 +32,7 @@ pub fn create(path: &Path, size: u64) -> Result<()> {
 
 /// Display information about a raw disk image.
 pub fn info(path: &Path) -> Result<()> {
-    let meta = fs::metadata(path)
-        .with_context(|| format!("Failed to stat {}", path.display()))?;
+    let meta = fs::metadata(path).with_context(|| format!("Failed to stat {}", path.display()))?;
 
     let size = meta.len();
 
