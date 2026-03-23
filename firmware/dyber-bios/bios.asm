@@ -128,8 +128,13 @@ post_entry:
     mov byte [es:0x0062], 0     ; Active page
     pop es
 
-    ; ----- Detect memory size (simple — use CMOS) -----
-    ; Read extended memory from CMOS registers 0x17/0x18
+    ; ----- Detect memory size -----
+    ; Try CMOS registers: 0x17/0x18 (extended memory below 16MB)
+    ; and 0x30/0x31 (extended memory above 16MB, in 64KB blocks)
+    ; QEMU populates 0x30/0x31 for custom BIOSes with -m flag
+    xor ebx, ebx
+
+    ; Read low extended memory (1MB-16MB) from CMOS 0x17/0x18
     mov al, 0x17
     out 0x70, al
     in al, 0x71
@@ -137,10 +142,37 @@ post_entry:
     mov al, 0x18
     out 0x70, al
     in al, 0x71
-    mov bh, al                  ; BX = KB above 1MB
-    shr bx, 10                  ; / 1024 -> MB
-    inc bx                      ; + 1 MB conventional
-    mov [mem_total_mb], bx
+    mov bh, al                 ; BX = KB between 1-16MB
+
+    ; Read high extended memory (above 16MB) from CMOS 0x30/0x31
+    mov al, 0x30
+    out 0x70, al
+    in al, 0x71
+    mov cl, al
+    mov al, 0x31
+    out 0x70, al
+    in al, 0x71
+    mov ch, al                 ; CX = 64KB blocks above 16MB
+
+    ; Calculate total MB
+    ; Low part: BX KB / 1024 = MB between 1-16MB
+    shr bx, 10
+    ; High part: CX * 64KB / 1024KB = CX / 16 MB above 16MB
+    shr cx, 4
+    add bx, cx
+    inc bx                     ; + 1 MB for conventional memory
+
+    ; If CMOS returned 0 (no data), default to QEMU -m value via port 0x510
+    ; fw_cfg: selector port 0x510, data port 0x511
+    cmp bx, 1
+    ja .mem_cmos_ok
+    ; Fallback: assume 128MB if CMOS is empty
+    mov bx, 128
+.mem_cmos_ok:
+    ; Store in low RAM (ROM is read-only), use address 0x0500 (free area)
+    xor ax, ax
+    mov ds, ax
+    mov [0x0500], bx            ; mem_total_mb stored at 0x0000:0x0500
 
     ; Store conventional memory in BDA
     push es
@@ -592,8 +624,12 @@ post_banner:
     mov si, banner_mem_prefix
     call print_string
 
-    ; Print memory size as decimal number
-    mov ax, [mem_total_mb]
+    ; Print memory size as decimal number (stored at 0x0000:0x0500)
+    push ds
+    xor ax, ax
+    mov ds, ax
+    mov ax, [0x0500]
+    pop ds
     call print_decimal
 
     mov si, banner_mem_suffix
@@ -667,10 +703,8 @@ print_decimal:
 .print_digits:
     pop dx
     add dl, '0'
-    mov ah, 0x0E
     mov al, dl
-    mov bx, 0x0007
-    int 0x10
+    call serial_putchar
     loop .print_digits
 
     pop dx
