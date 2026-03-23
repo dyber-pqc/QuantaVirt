@@ -1,0 +1,774 @@
+# QuantaVirt REST API Reference
+
+Base URL: `https://<server>:8443/api/v1`
+
+All endpoints return JSON. Authenticated endpoints require a `Bearer` token
+in the `Authorization` header unless noted otherwise.
+
+---
+
+## Table of Contents
+
+- [Authentication](#authentication)
+- [Hosts](#hosts)
+- [Virtual Machines](#virtual-machines)
+- [Snapshots](#snapshots)
+- [Templates](#templates)
+- [Storage](#storage)
+- [Networks](#networks)
+- [Images](#images)
+- [Monitoring and Metrics](#monitoring-and-metrics)
+- [Cluster](#cluster)
+- [Users](#users)
+- [Audit](#audit)
+- [Error Responses](#error-responses)
+- [Pagination](#pagination)
+
+---
+
+## Authentication
+
+### Login
+
+```
+POST /api/v1/auth/login
+```
+
+**Request body:**
+```json
+{
+  "username": "admin",
+  "password": "quantavirt"
+}
+```
+
+**Response (200):**
+```json
+{
+  "token": "eyJhbGciOiJIUzI1NiIs...",
+  "expires_in": 86400,
+  "user": {
+    "id": "550e8400-e29b-41d4-a716-446655440000",
+    "username": "admin",
+    "role": "admin"
+  }
+}
+```
+
+### Refresh Token
+
+```
+POST /api/v1/auth/refresh
+Authorization: Bearer <token>
+```
+
+**Response (200):**
+```json
+{
+  "token": "eyJhbGciOiJIUzI1NiIs...",
+  "expires_in": 86400
+}
+```
+
+### Logout
+
+```
+POST /api/v1/auth/logout
+Authorization: Bearer <token>
+```
+
+**Response (200):**
+```json
+{ "message": "Logged out" }
+```
+
+### Who Am I
+
+```
+GET /api/v1/auth/whoami
+Authorization: Bearer <token>
+```
+
+**Response (200):**
+```json
+{
+  "id": "550e8400-e29b-41d4-a716-446655440000",
+  "username": "admin",
+  "role": "admin"
+}
+```
+
+### API Key Authentication
+
+Include the API key in the `X-API-Key` header as an alternative to JWT:
+
+```
+GET /api/v1/vms
+X-API-Key: qvk_a1b2c3d4e5f6...
+```
+
+---
+
+## Hosts
+
+### Register Host
+
+```
+POST /api/v1/hosts
+Authorization: Bearer <token>
+```
+
+**Request body:**
+```json
+{
+  "name": "host-01",
+  "address": "https://192.168.1.100:9443",
+  "total_vcpus": 64,
+  "total_memory_mb": 131072
+}
+```
+
+**Response (201):** Host object.
+
+### List Hosts
+
+```
+GET /api/v1/hosts?page=1&per_page=25
+Authorization: Bearer <token>
+```
+
+**Response (200):**
+```json
+{
+  "items": [ { "id": "...", "name": "host-01", "status": "online", ... } ],
+  "total": 3,
+  "page": 1,
+  "per_page": 25
+}
+```
+
+### Get Host
+
+```
+GET /api/v1/hosts/:id
+Authorization: Bearer <token>
+```
+
+### Heartbeat
+
+```
+POST /api/v1/hosts/heartbeat
+Authorization: Bearer <token>
+```
+
+**Request body:**
+```json
+{
+  "host_id": "...",
+  "cpu_usage_pct": 42.5,
+  "memory_used_mb": 65000,
+  "vm_count": 12
+}
+```
+
+### Toggle Maintenance Mode
+
+```
+PUT /api/v1/hosts/:id/maintenance
+Authorization: Bearer <token>
+```
+
+**Request body:**
+```json
+{ "maintenance": true }
+```
+
+### Deregister Host
+
+```
+DELETE /api/v1/hosts/:id
+Authorization: Bearer <token>
+```
+
+**Response (204):** No content.
+
+---
+
+## Virtual Machines
+
+### Create VM
+
+```
+POST /api/v1/vms
+Authorization: Bearer <token>
+```
+
+**Request body:**
+```json
+{
+  "name": "web-server",
+  "vcpus": 4,
+  "memory_mb": 8192,
+  "host_id": "optional-host-uuid",
+  "os_type": "linux",
+  "description": "Production web server"
+}
+```
+
+If `host_id` is omitted, the scheduler automatically selects a host based on
+available resources and DRS policy.
+
+**Response (201):** VM object.
+
+### List VMs
+
+```
+GET /api/v1/vms?page=1&per_page=25
+Authorization: Bearer <token>
+```
+
+### Get VM
+
+```
+GET /api/v1/vms/:id
+Authorization: Bearer <token>
+```
+
+### Start VM
+
+```
+POST /api/v1/vms/:id/start
+Authorization: Bearer <token>
+```
+
+**Response (200):**
+```json
+{ "id": "...", "status": "running" }
+```
+
+### Stop VM
+
+```
+POST /api/v1/vms/:id/stop
+Authorization: Bearer <token>
+```
+
+**Response (200):**
+```json
+{ "id": "...", "status": "stopped" }
+```
+
+### Delete VM
+
+```
+DELETE /api/v1/vms/:id
+Authorization: Bearer <token>
+```
+
+**Response (204):** No content.
+
+### Clone VM
+
+```
+POST /api/v1/vms/:vm_id/clone
+Authorization: Bearer <token>
+```
+
+**Request body:**
+```json
+{
+  "name": "web-server-clone",
+  "full_clone": true
+}
+```
+
+---
+
+## Snapshots
+
+### Create Snapshot
+
+```
+POST /api/v1/vms/:vm_id/snapshots
+Authorization: Bearer <token>
+```
+
+**Request body:**
+```json
+{
+  "name": "before-upgrade",
+  "description": "Snapshot before OS upgrade"
+}
+```
+
+### List Snapshots
+
+```
+GET /api/v1/vms/:vm_id/snapshots
+Authorization: Bearer <token>
+```
+
+### Restore Snapshot
+
+```
+POST /api/v1/snapshots/:id/restore
+Authorization: Bearer <token>
+```
+
+### Delete Snapshot
+
+```
+DELETE /api/v1/snapshots/:id
+Authorization: Bearer <token>
+```
+
+---
+
+## Templates
+
+### Create Template from VM
+
+```
+POST /api/v1/templates
+Authorization: Bearer <token>
+```
+
+**Request body:**
+```json
+{
+  "name": "ubuntu-24.04-base",
+  "source_vm_id": "...",
+  "description": "Base Ubuntu 24.04 template"
+}
+```
+
+### List Templates
+
+```
+GET /api/v1/templates
+Authorization: Bearer <token>
+```
+
+### Deploy VM from Template
+
+```
+POST /api/v1/templates/:id/deploy
+Authorization: Bearer <token>
+```
+
+**Request body:**
+```json
+{
+  "name": "new-vm-from-template",
+  "vcpus": 2,
+  "memory_mb": 4096
+}
+```
+
+---
+
+## Storage
+
+### Create Disk
+
+```
+POST /api/v1/storage
+Authorization: Bearer <token>
+```
+
+**Request body:**
+```json
+{
+  "name": "data-disk-01",
+  "size_bytes": 107374182400,
+  "format": "qcow2",
+  "host_id": "..."
+}
+```
+
+**Response (201):** Disk object.
+
+### List Disks
+
+```
+GET /api/v1/storage?page=1&per_page=25
+Authorization: Bearer <token>
+```
+
+### Get Disk
+
+```
+GET /api/v1/storage/:id
+Authorization: Bearer <token>
+```
+
+### Attach Disk to VM
+
+```
+POST /api/v1/storage/:id/attach
+Authorization: Bearer <token>
+```
+
+**Request body:**
+```json
+{ "vm_id": "..." }
+```
+
+### Detach Disk from VM
+
+```
+POST /api/v1/storage/:id/detach
+Authorization: Bearer <token>
+```
+
+### Delete Disk
+
+```
+DELETE /api/v1/storage/:id
+Authorization: Bearer <token>
+```
+
+---
+
+## Networks
+
+### Create Network
+
+```
+POST /api/v1/networks
+Authorization: Bearer <token>
+```
+
+**Request body:**
+```json
+{
+  "name": "prod-vlan-100",
+  "type": "vxlan",
+  "vni": 100,
+  "subnet": "10.0.100.0/24",
+  "gateway": "10.0.100.1"
+}
+```
+
+### List Networks
+
+```
+GET /api/v1/networks
+Authorization: Bearer <token>
+```
+
+### Get Network
+
+```
+GET /api/v1/networks/:id
+Authorization: Bearer <token>
+```
+
+### Attach VM to Network
+
+```
+POST /api/v1/networks/:id/attach
+Authorization: Bearer <token>
+```
+
+**Request body:**
+```json
+{ "vm_id": "..." }
+```
+
+### Delete Network
+
+```
+DELETE /api/v1/networks/:id
+Authorization: Bearer <token>
+```
+
+---
+
+## Images
+
+### Upload Image
+
+```
+POST /api/v1/images
+Authorization: Bearer <token>
+Content-Type: multipart/form-data
+```
+
+### List Images
+
+```
+GET /api/v1/images
+Authorization: Bearer <token>
+```
+
+### Delete Image
+
+```
+DELETE /api/v1/images/:id
+Authorization: Bearer <token>
+```
+
+---
+
+## Monitoring and Metrics
+
+### Prometheus Metrics
+
+```
+GET /metrics
+```
+
+No authentication required. Returns Prometheus-format metrics for scraping.
+
+### Query Host Metrics
+
+```
+GET /api/v1/metrics/query?host=<host_id>&metric=cpu_usage&from=...&to=...
+Authorization: Bearer <token>
+```
+
+### Host Metrics Summary
+
+```
+GET /api/v1/metrics/hosts/:id/summary
+Authorization: Bearer <token>
+```
+
+**Response (200):**
+```json
+{
+  "cpu_usage_pct": 45.2,
+  "memory_used_mb": 65000,
+  "memory_total_mb": 131072,
+  "vm_count": 12,
+  "uptime_secs": 864000
+}
+```
+
+### List Alerts
+
+```
+GET /api/v1/metrics/alerts
+Authorization: Bearer <token>
+```
+
+### Create Alert Rule
+
+```
+POST /api/v1/metrics/alerts
+Authorization: Bearer <token>
+```
+
+**Request body:**
+```json
+{
+  "name": "high-cpu",
+  "metric": "cpu_usage_pct",
+  "operator": "gt",
+  "threshold": 90.0,
+  "duration_secs": 300
+}
+```
+
+### Firing Alerts
+
+```
+GET /api/v1/metrics/alerts/firing
+Authorization: Bearer <token>
+```
+
+---
+
+## Cluster
+
+### Cluster Health
+
+```
+GET /api/v1/cluster/health
+Authorization: Bearer <token>
+```
+
+**Response (200):**
+```json
+{
+  "status": "healthy",
+  "hosts_online": 3,
+  "hosts_total": 3,
+  "vms_running": 42,
+  "tls_enabled": true,
+  "pqc_available": true,
+  "version": "1.2.0"
+}
+```
+
+### Cluster Events
+
+```
+GET /api/v1/cluster/events?page=1&per_page=50
+Authorization: Bearer <token>
+```
+
+### Crypto Status
+
+```
+GET /api/v1/crypto/status
+Authorization: Bearer <token>
+```
+
+**Response (200):**
+```json
+{
+  "tls_enabled": true,
+  "pqc_hybrid": true,
+  "algorithms": ["ML-KEM-768", "ML-DSA-65", "X25519"],
+  "quac100_detected": false
+}
+```
+
+---
+
+## Users
+
+### List Users
+
+```
+GET /api/v1/users
+Authorization: Bearer <token>
+```
+
+Requires `admin` role.
+
+### Create User
+
+```
+POST /api/v1/users
+Authorization: Bearer <token>
+```
+
+**Request body:**
+```json
+{
+  "username": "operator1",
+  "password": "secure-password",
+  "role": "operator"
+}
+```
+
+Roles: `admin`, `operator`, `viewer`.
+
+### Delete User
+
+```
+DELETE /api/v1/users/:id
+Authorization: Bearer <token>
+```
+
+---
+
+## Audit
+
+### Query Audit Log
+
+```
+GET /api/v1/audit?page=1&per_page=50&resource_type=vm
+Authorization: Bearer <token>
+```
+
+Requires `admin` role.
+
+**Response (200):**
+```json
+{
+  "items": [
+    {
+      "id": "...",
+      "timestamp": "2026-03-23T10:30:00Z",
+      "user_id": "...",
+      "action": "created",
+      "resource_type": "vm",
+      "resource_id": "...",
+      "details": "host=host-01, vcpus=4, mem=8192MB"
+    }
+  ],
+  "total": 156,
+  "page": 1,
+  "per_page": 50
+}
+```
+
+---
+
+## Error Responses
+
+All errors follow a consistent format:
+
+```json
+{
+  "error": "Human-readable error message"
+}
+```
+
+### HTTP Status Codes
+
+| Code | Meaning                                          |
+|------|--------------------------------------------------|
+| 200  | Success                                          |
+| 201  | Resource created                                 |
+| 204  | Deleted (no content)                             |
+| 400  | Bad request (invalid input)                      |
+| 401  | Unauthorized (missing or expired token)          |
+| 403  | Forbidden (insufficient role)                    |
+| 404  | Resource not found                               |
+| 409  | Conflict (duplicate name, resource in use)       |
+| 429  | Rate limited                                     |
+| 500  | Internal server error                            |
+
+---
+
+## Pagination
+
+List endpoints support cursor-based pagination:
+
+| Parameter  | Type    | Default | Description            |
+|------------|---------|---------|------------------------|
+| `page`     | integer | 1       | Page number            |
+| `per_page` | integer | 25      | Items per page (max 100) |
+
+**Response envelope:**
+
+```json
+{
+  "items": [...],
+  "total": 150,
+  "page": 1,
+  "per_page": 25
+}
+```
+
+---
+
+## Rate Limiting
+
+The API enforces per-user rate limits. When exceeded, the server responds
+with `429 Too Many Requests` and includes:
+
+```
+Retry-After: 30
+X-RateLimit-Limit: 100
+X-RateLimit-Remaining: 0
+X-RateLimit-Reset: 1711180800
+```
+
+---
+
+## OpenAPI Specification
+
+The full OpenAPI 3.0 spec is available at:
+
+```
+GET /api/v1/openapi.json
+```
+
+No authentication required. Import into Swagger UI, Postman, or any
+OpenAPI-compatible tool.

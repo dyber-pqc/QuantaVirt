@@ -1,0 +1,34 @@
+# ===========================================================================
+# QuantaCenter Management Server — systemd unit
+# Copyright (c) 2024 Dyber, Inc.
+# SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
+# ===========================================================================
+
+[Unit]
+Description=QuantaCenter Management Server
+Documentation=https://docs.dyber.org/quantavirt
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=quantavirt
+Group=quantavirt
+ExecStart=/usr/local/bin/quantacenterd --config /etc/quantavirt/quantacenter.toml
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65536
+WorkingDirectory=/var/lib/quantavirt
+
+# Security hardening
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/quantavirt /var/log/quantavirt /etc/quantavirt/tls
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+Environment=QUANTAVIRT_LOG=info
+Environment=QUANTAVIRT_LOG_DIR=/var/log/quantavirt
+
+[Install]
+WantedBy=multi-user.target

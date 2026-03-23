@@ -1,0 +1,25 @@
+# ===========================================================================
+# QuantaVirt Host Agent — systemd unit
+# Copyright (c) 2024 Dyber, Inc.
+# SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
+# ===========================================================================
+
+[Unit]
+Description=QuantaVirt Host Agent
+Documentation=https://docs.dyber.org/quantavirt
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/local/bin/quantavirt-agent --config /etc/quantavirt/agent.toml
+Restart=always
+RestartSec=3
+LimitNOFILE=65536
+
+Environment=QUANTAVIRT_LOG=info
+Environment=QUANTAVIRT_LOG_DIR=/var/log/quantavirt
+
+[Install]
+WantedBy=multi-user.target

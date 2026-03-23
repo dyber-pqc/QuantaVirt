@@ -1,0 +1,394 @@
+#!/usr/bin/env bash
+# ===========================================================================
+# QuantaVirt Universal Linux Installer
+# Copyright (c) 2024 Dyber, Inc.
+# SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
+#
+# Usage: curl -fsSL https://get.dyber.org/quantavirt | bash
+#    or: bash install.sh [--version 1.2.0] [--skip-db] [--skip-tls]
+# ===========================================================================
+
+set -euo pipefail
+
+QUANTAVIRT_VERSION="${QUANTAVIRT_VERSION:-1.2.0}"
+GITHUB_REPO="dyber-pqc/quantavirt"
+INSTALL_DIR="/usr/local/bin"
+CONFIG_DIR="/etc/quantavirt"
+DATA_DIR="/var/lib/quantavirt"
+LOG_DIR="/var/log/quantavirt"
+TLS_DIR="${CONFIG_DIR}/tls"
+SKIP_DB=false
+SKIP_TLS=false
+
+# ---------------------------------------------------------------------------
+# Color output helpers
+# ---------------------------------------------------------------------------
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+CYAN='\033[0;36m'
+NC='\033[0m'
+
+info()  { echo -e "${CYAN}[INFO]${NC}  $*"; }
+ok()    { echo -e "${GREEN}[OK]${NC}    $*"; }
+warn()  { echo -e "${YELLOW}[WARN]${NC}  $*"; }
+error() { echo -e "${RED}[ERROR]${NC} $*" >&2; }
+fatal() { error "$@"; exit 1; }
+
+# ---------------------------------------------------------------------------
+# Parse arguments
+# ---------------------------------------------------------------------------
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --version)  QUANTAVIRT_VERSION="$2"; shift 2 ;;
+        --skip-db)  SKIP_DB=true; shift ;;
+        --skip-tls) SKIP_TLS=true; shift ;;
+        --help|-h)
+            echo "Usage: $0 [--version VERSION] [--skip-db] [--skip-tls]"
+            exit 0 ;;
+        *) fatal "Unknown option: $1" ;;
+    esac
+done
+
+# ---------------------------------------------------------------------------
+# Root check
+# ---------------------------------------------------------------------------
+if [[ $EUID -ne 0 ]]; then
+    fatal "This installer must be run as root (use sudo)."
+fi
+
+# ---------------------------------------------------------------------------
+# Detect distribution
+# ---------------------------------------------------------------------------
+detect_distro() {
+    if [[ -f /etc/os-release ]]; then
+        . /etc/os-release
+        DISTRO_ID="${ID}"
+        DISTRO_FAMILY="${ID_LIKE:-${ID}}"
+    elif [[ -f /etc/redhat-release ]]; then
+        DISTRO_ID="rhel"
+        DISTRO_FAMILY="rhel"
+    elif [[ -f /etc/debian_version ]]; then
+        DISTRO_ID="debian"
+        DISTRO_FAMILY="debian"
+    else
+        fatal "Unsupported Linux distribution."
+    fi
+    info "Detected distribution: ${DISTRO_ID} (family: ${DISTRO_FAMILY})"
+}
+
+# ---------------------------------------------------------------------------
+# Install system dependencies
+# ---------------------------------------------------------------------------
+install_deps() {
+    info "Installing system dependencies..."
+    case "${DISTRO_FAMILY}" in
+        *debian*|*ubuntu*)
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -qq
+            apt-get install -y -qq curl tar openssl libssl3 ca-certificates \
+                systemd qemu-kvm libvirt-daemon-system >/dev/null
+            ;;
+        *rhel*|*centos*|*fedora*)
+            dnf install -y -q curl tar openssl openssl-libs ca-certificates \
+                systemd qemu-kvm libvirt >/dev/null 2>&1 \
+            || yum install -y -q curl tar openssl openssl-libs ca-certificates \
+                systemd qemu-kvm libvirt >/dev/null 2>&1
+            ;;
+        *suse*|*sles*)
+            zypper --non-interactive install -y curl tar openssl libopenssl3 \
+                ca-certificates systemd qemu-kvm libvirt >/dev/null
+            ;;
+        *)
+            warn "Unknown distro family '${DISTRO_FAMILY}' — skipping dependency install."
+            warn "Ensure openssl, qemu-kvm, and systemd are installed."
+            ;;
+    esac
+    ok "Dependencies installed."
+}
+
+# ---------------------------------------------------------------------------
+# Download and extract release tarball
+# ---------------------------------------------------------------------------
+download_release() {
+    local arch
+    arch="$(uname -m)"
+    case "${arch}" in
+        x86_64)  arch="x86_64" ;;
+        aarch64) arch="aarch64" ;;
+        *)       fatal "Unsupported architecture: ${arch}" ;;
+    esac
+
+    local tarball="quantavirt-${QUANTAVIRT_VERSION}-linux-${arch}.tar.gz"
+    local url="https://github.com/${GITHUB_REPO}/releases/download/v${QUANTAVIRT_VERSION}/${tarball}"
+
+    info "Downloading QuantaVirt v${QUANTAVIRT_VERSION} for ${arch}..."
+    local tmpdir
+    tmpdir="$(mktemp -d)"
+    trap "rm -rf '${tmpdir}'" EXIT
+
+    curl -fSL --progress-bar -o "${tmpdir}/${tarball}" "${url}" \
+        || fatal "Download failed. Check version and network connectivity."
+    ok "Downloaded ${tarball}"
+
+    info "Extracting..."
+    tar -xzf "${tmpdir}/${tarball}" -C "${tmpdir}"
+    ok "Extracted."
+
+    # Install binaries
+    for bin in quantavirt quantacenterd quantavirt-agent quantavirt-gui \
+               quantavirt-keytool quantavirt-img; do
+        if [[ -f "${tmpdir}/${bin}" ]]; then
+            install -m 0755 "${tmpdir}/${bin}" "${INSTALL_DIR}/${bin}"
+            ok "Installed ${INSTALL_DIR}/${bin}"
+        fi
+    done
+}
+
+# ---------------------------------------------------------------------------
+# Create user and directories
+# ---------------------------------------------------------------------------
+setup_user_and_dirs() {
+    info "Creating quantavirt system user..."
+    if ! id -u quantavirt &>/dev/null; then
+        useradd --system --home-dir "${DATA_DIR}" --shell /usr/sbin/nologin \
+                --comment "QuantaVirt service account" quantavirt
+        ok "Created user 'quantavirt'."
+    else
+        ok "User 'quantavirt' already exists."
+    fi
+
+    info "Creating directories..."
+    install -d -m 0750 -o quantavirt -g quantavirt "${CONFIG_DIR}"
+    install -d -m 0700 -o quantavirt -g quantavirt "${TLS_DIR}"
+    install -d -m 0750 -o quantavirt -g quantavirt "${DATA_DIR}"
+    install -d -m 0750 -o quantavirt -g quantavirt "${DATA_DIR}/disks"
+    install -d -m 0750 -o quantavirt -g quantavirt "${DATA_DIR}/images"
+    install -d -m 0750 -o quantavirt -g quantavirt "${LOG_DIR}"
+    ok "Directories created."
+}
+
+# ---------------------------------------------------------------------------
+# Install systemd units
+# ---------------------------------------------------------------------------
+install_services() {
+    info "Installing systemd service files..."
+    local unitdir="/etc/systemd/system"
+
+    cat > "${unitdir}/quantacenterd.service" <<'UNIT'
+[Unit]
+Description=QuantaCenter Management Server
+Documentation=https://docs.dyber.org/quantavirt
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=quantavirt
+Group=quantavirt
+ExecStart=/usr/local/bin/quantacenterd --config /etc/quantavirt/quantacenter.toml
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65536
+WorkingDirectory=/var/lib/quantavirt
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/quantavirt /var/log/quantavirt /etc/quantavirt/tls
+NoNewPrivileges=yes
+PrivateTmp=yes
+Environment=QUANTAVIRT_LOG=info
+Environment=QUANTAVIRT_LOG_DIR=/var/log/quantavirt
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+    cat > "${unitdir}/quantavirt-agent.service" <<'UNIT'
+[Unit]
+Description=QuantaVirt Host Agent
+Documentation=https://docs.dyber.org/quantavirt
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/local/bin/quantavirt-agent --config /etc/quantavirt/agent.toml
+Restart=always
+RestartSec=3
+LimitNOFILE=65536
+Environment=QUANTAVIRT_LOG=info
+Environment=QUANTAVIRT_LOG_DIR=/var/log/quantavirt
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+    systemctl daemon-reload
+    ok "systemd units installed."
+}
+
+# ---------------------------------------------------------------------------
+# Generate default configuration
+# ---------------------------------------------------------------------------
+generate_config() {
+    info "Generating default configuration..."
+
+    if [[ ! -f "${CONFIG_DIR}/quantacenter.toml" ]]; then
+        local jwt_secret
+        jwt_secret="$(openssl rand -hex 32)"
+        cat > "${CONFIG_DIR}/quantacenter.toml" <<EOF
+# QuantaCenter configuration — generated by installer
+[server]
+bind = "0.0.0.0"
+port = 8443
+tls_cert = "/etc/quantavirt/tls/server.crt"
+tls_key = "/etc/quantavirt/tls/server.key"
+
+[database]
+url = "sqlite:///var/lib/quantavirt/quantacenter.db"
+# For PostgreSQL: url = "postgres://quantavirt:password@localhost/quantavirt"
+
+[auth]
+jwt_secret = "${jwt_secret}"
+token_expiry_hours = 24
+
+[logging]
+level = "info"
+file = "/var/log/quantavirt/quantacenterd.log"
+EOF
+        chown quantavirt:quantavirt "${CONFIG_DIR}/quantacenter.toml"
+        chmod 0640 "${CONFIG_DIR}/quantacenter.toml"
+        ok "Generated ${CONFIG_DIR}/quantacenter.toml"
+    else
+        warn "Configuration already exists — skipping."
+    fi
+
+    if [[ ! -f "${CONFIG_DIR}/agent.toml" ]]; then
+        cat > "${CONFIG_DIR}/agent.toml" <<EOF
+# QuantaVirt Agent configuration — generated by installer
+[agent]
+server_url = "https://localhost:8443"
+heartbeat_interval_secs = 10
+
+[logging]
+level = "info"
+file = "/var/log/quantavirt/agent.log"
+EOF
+        chmod 0640 "${CONFIG_DIR}/agent.toml"
+        ok "Generated ${CONFIG_DIR}/agent.toml"
+    fi
+}
+
+# ---------------------------------------------------------------------------
+# Generate self-signed TLS certificates
+# ---------------------------------------------------------------------------
+generate_tls() {
+    if [[ "${SKIP_TLS}" == "true" ]]; then
+        warn "Skipping TLS certificate generation (--skip-tls)."
+        return
+    fi
+
+    if [[ -f "${TLS_DIR}/server.crt" ]]; then
+        warn "TLS certificate already exists — skipping."
+        return
+    fi
+
+    info "Generating self-signed TLS certificate..."
+    openssl req -x509 -newkey rsa:4096 -sha256 -days 365 \
+        -nodes -keyout "${TLS_DIR}/server.key" -out "${TLS_DIR}/server.crt" \
+        -subj "/CN=quantavirt/O=Dyber Inc/C=US" \
+        -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" 2>/dev/null
+    chown quantavirt:quantavirt "${TLS_DIR}/server.key" "${TLS_DIR}/server.crt"
+    chmod 0600 "${TLS_DIR}/server.key"
+    chmod 0644 "${TLS_DIR}/server.crt"
+    ok "TLS certificate generated (valid 365 days)."
+    warn "Replace with a proper certificate for production use."
+}
+
+# ---------------------------------------------------------------------------
+# Initialize database
+# ---------------------------------------------------------------------------
+init_database() {
+    if [[ "${SKIP_DB}" == "true" ]]; then
+        warn "Skipping database initialization (--skip-db)."
+        return
+    fi
+
+    info "Initializing database..."
+    # QuantaCenter uses SQLite by default; initialize with the built-in migrate
+    if command -v quantacenterd &>/dev/null; then
+        su -s /bin/bash quantavirt -c \
+            "quantacenterd --config ${CONFIG_DIR}/quantacenter.toml migrate" 2>/dev/null \
+            || warn "Database migration command not available — will auto-migrate on first start."
+    fi
+    ok "Database initialized."
+}
+
+# ---------------------------------------------------------------------------
+# Enable and start services
+# ---------------------------------------------------------------------------
+start_services() {
+    info "Enabling and starting services..."
+    systemctl enable --now quantacenterd.service
+    systemctl enable --now quantavirt-agent.service
+    ok "Services started."
+}
+
+# ---------------------------------------------------------------------------
+# Print summary
+# ---------------------------------------------------------------------------
+print_summary() {
+    local ip
+    ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+    ip="${ip:-127.0.0.1}"
+
+    echo ""
+    echo -e "${GREEN}========================================${NC}"
+    echo -e "${GREEN} QuantaVirt v${QUANTAVIRT_VERSION} installed successfully${NC}"
+    echo -e "${GREEN}========================================${NC}"
+    echo ""
+    echo "  Web UI:       https://${ip}:8443"
+    echo "  API endpoint: https://${ip}:8443/api/v1"
+    echo ""
+    echo "  Default admin credentials:"
+    echo "    Username: admin"
+    echo "    Password: quantavirt"
+    echo ""
+    echo -e "  ${YELLOW}Change the default password immediately:${NC}"
+    echo "    quantavirt user passwd admin"
+    echo ""
+    echo "  Config:   ${CONFIG_DIR}/"
+    echo "  Data:     ${DATA_DIR}/"
+    echo "  Logs:     ${LOG_DIR}/"
+    echo ""
+    echo "  Service status:"
+    echo "    systemctl status quantacenterd"
+    echo "    systemctl status quantavirt-agent"
+    echo ""
+    echo "  Documentation: https://docs.dyber.org/quantavirt"
+    echo ""
+}
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
+main() {
+    echo ""
+    echo "  QuantaVirt Installer v${QUANTAVIRT_VERSION}"
+    echo "  Copyright (c) 2024 Dyber, Inc."
+    echo ""
+
+    detect_distro
+    install_deps
+    download_release
+    setup_user_and_dirs
+    install_services
+    generate_config
+    generate_tls
+    init_database
+    start_services
+    print_summary
+}
+
+main "$@"

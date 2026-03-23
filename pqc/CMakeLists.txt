@@ -4,6 +4,7 @@
 file(GLOB_RECURSE PQC_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/algorithms/**/*.c
     ${CMAKE_CURRENT_SOURCE_DIR}/crypto/*.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/fips/*.c
     ${CMAKE_CURRENT_SOURCE_DIR}/keystore/*.c
     ${CMAKE_CURRENT_SOURCE_DIR}/quac100/*.c
     ${CMAKE_CURRENT_SOURCE_DIR}/rng/*.c

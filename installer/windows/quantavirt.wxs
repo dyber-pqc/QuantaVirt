@@ -1,0 +1,232 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  QuantaVirt MSI Installer Definition
+  Copyright (c) 2024 Dyber, Inc.
+  SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
+
+  Build:
+    wix build -o quantavirt-1.2.0.msi quantavirt.wxs
+    (requires WiX Toolset v4+ or v3 candle/light)
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+
+  <Package Name="QuantaVirt"
+           Manufacturer="Dyber, Inc."
+           Version="1.2.0.0"
+           UpgradeCode="B8F3A1D2-7E4C-4F9B-A6D1-3C8E5F2A9B07"
+           Scope="perMachine"
+           Language="1033"
+           Codepage="1252"
+           InstallerVersion="500">
+
+    <SummaryInformation Description="QuantaVirt Hypervisor Management Suite"
+                        Keywords="hypervisor,virtualization,pqc,quantavirt"
+                        Manufacturer="Dyber, Inc." />
+
+    <!-- ================================================================== -->
+    <!-- Major Upgrade: remove older versions, prevent downgrade            -->
+    <!-- ================================================================== -->
+    <MajorUpgrade DowngradeErrorMessage="A newer version of QuantaVirt is already installed."
+                  Schedule="afterInstallInitialize" />
+
+    <!-- ================================================================== -->
+    <!-- Media / Compression                                                -->
+    <!-- ================================================================== -->
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <!-- ================================================================== -->
+    <!-- License                                                            -->
+    <!-- ================================================================== -->
+    <WixVariable Id="WixUILicenseRtf" Value="license.rtf" />
+
+    <!-- ================================================================== -->
+    <!-- Properties                                                         -->
+    <!-- ================================================================== -->
+    <Property Id="ARPURLINFOABOUT" Value="https://dyber.org/quantavirt" />
+    <Property Id="ARPURLUPDATEINFO" Value="https://github.com/dyber-pqc/quantavirt/releases" />
+    <Property Id="ARPHELPLINK" Value="https://docs.dyber.org/quantavirt" />
+    <Property Id="ARPPRODUCTICON" Value="quantavirt.ico" />
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
+
+    <Icon Id="quantavirt.ico" SourceFile="assets\quantavirt.ico" />
+
+    <!-- ================================================================== -->
+    <!-- Directory Layout                                                   -->
+    <!-- ================================================================== -->
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="DyberFolder" Name="Dyber">
+        <Directory Id="INSTALLFOLDER" Name="QuantaVirt">
+          <Directory Id="BinDir" Name="bin" />
+          <Directory Id="ConfigDir" Name="config" />
+          <Directory Id="DataDir" Name="data" />
+          <Directory Id="LogDir" Name="logs" />
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="QuantaVirtMenuFolder" Name="QuantaVirt" />
+    </StandardDirectory>
+
+    <!-- ================================================================== -->
+    <!-- Component: quantavirt CLI                                          -->
+    <!-- ================================================================== -->
+    <ComponentGroup Id="CLI_Components" Directory="BinDir">
+      <Component Id="QuantaVirtCLI" Guid="A1B2C3D4-1111-4F9B-A6D1-3C8E5F2A9B01" Win64="yes">
+        <File Id="quantavirt_exe" Source="dist\quantavirt.exe" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <!-- ================================================================== -->
+    <!-- Component: quantacenterd server                                    -->
+    <!-- ================================================================== -->
+    <ComponentGroup Id="Server_Components" Directory="BinDir">
+      <Component Id="QuantaCenterd" Guid="A1B2C3D4-2222-4F9B-A6D1-3C8E5F2A9B02" Win64="yes">
+        <File Id="quantacenterd_exe" Source="dist\quantacenterd.exe" KeyPath="yes" />
+        <ServiceInstall Id="QuantaCenterdService"
+                        Name="quantacenterd"
+                        DisplayName="QuantaCenter Management Server"
+                        Description="QuantaVirt centralized management daemon providing REST API, scheduling, and cluster coordination."
+                        Type="ownProcess"
+                        Start="auto"
+                        ErrorControl="normal"
+                        Account="LocalSystem"
+                        Arguments='--config "[INSTALLFOLDER]config\quantacenter.toml"'>
+          <ServiceDependency Id="Tcpip" />
+        </ServiceInstall>
+        <ServiceControl Id="QuantaCenterdControl"
+                        Name="quantacenterd"
+                        Start="install"
+                        Stop="both"
+                        Remove="uninstall"
+                        Wait="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <!-- ================================================================== -->
+    <!-- Component: quantavirt-agent                                        -->
+    <!-- ================================================================== -->
+    <ComponentGroup Id="Agent_Components" Directory="BinDir">
+      <Component Id="QuantaVirtAgent" Guid="A1B2C3D4-3333-4F9B-A6D1-3C8E5F2A9B03" Win64="yes">
+        <File Id="quantavirt_agent_exe" Source="dist\quantavirt-agent.exe" KeyPath="yes" />
+        <ServiceInstall Id="QuantaVirtAgentService"
+                        Name="quantavirt-agent"
+                        DisplayName="QuantaVirt Host Agent"
+                        Description="Per-host agent that interfaces with the hypervisor, manages VMs, and reports metrics to QuantaCenter."
+                        Type="ownProcess"
+                        Start="auto"
+                        ErrorControl="normal"
+                        Account="LocalSystem">
+          <ServiceDependency Id="Tcpip" />
+        </ServiceInstall>
+        <ServiceControl Id="AgentControl"
+                        Name="quantavirt-agent"
+                        Start="install"
+                        Stop="both"
+                        Remove="uninstall"
+                        Wait="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <!-- ================================================================== -->
+    <!-- Component: quantavirt-gui (Tauri app)                              -->
+    <!-- ================================================================== -->
+    <ComponentGroup Id="GUI_Components" Directory="BinDir">
+      <Component Id="QuantaVirtGUI" Guid="A1B2C3D4-4444-4F9B-A6D1-3C8E5F2A9B04" Win64="yes">
+        <File Id="quantavirt_gui_exe" Source="dist\quantavirt-gui.exe" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <!-- ================================================================== -->
+    <!-- Component: Tools (keytool, img)                                    -->
+    <!-- ================================================================== -->
+    <ComponentGroup Id="Tools_Components" Directory="BinDir">
+      <Component Id="KeyTool" Guid="A1B2C3D4-5555-4F9B-A6D1-3C8E5F2A9B05" Win64="yes">
+        <File Id="quantavirt_keytool_exe" Source="dist\quantavirt-keytool.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="ImgTool" Guid="A1B2C3D4-6666-4F9B-A6D1-3C8E5F2A9B06" Win64="yes">
+        <File Id="quantavirt_img_exe" Source="dist\quantavirt-img.exe" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <!-- ================================================================== -->
+    <!-- Component: Default configuration files                             -->
+    <!-- ================================================================== -->
+    <ComponentGroup Id="Config_Components" Directory="ConfigDir">
+      <Component Id="DefaultConfig" Guid="A1B2C3D4-7777-4F9B-A6D1-3C8E5F2A9B07" Win64="yes">
+        <File Id="quantacenter_toml" Source="dist\config\quantacenter.toml" KeyPath="yes" />
+      </Component>
+      <Component Id="AgentConfig" Guid="A1B2C3D4-8888-4F9B-A6D1-3C8E5F2A9B08" Win64="yes">
+        <File Id="agent_toml" Source="dist\config\agent.toml" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <!-- ================================================================== -->
+    <!-- Component: PATH environment variable                               -->
+    <!-- ================================================================== -->
+    <Component Id="PathEnv" Directory="INSTALLFOLDER" Guid="A1B2C3D4-9999-4F9B-A6D1-3C8E5F2A9B09">
+      <Environment Id="PATH_ENTRY"
+                   Name="PATH"
+                   Value="[BinDir]"
+                   Permanent="no"
+                   Part="last"
+                   Action="set"
+                   System="yes" />
+    </Component>
+
+    <!-- ================================================================== -->
+    <!-- Component: Start Menu Shortcuts                                    -->
+    <!-- ================================================================== -->
+    <Component Id="StartMenuShortcuts" Directory="QuantaVirtMenuFolder"
+               Guid="A1B2C3D4-AAAA-4F9B-A6D1-3C8E5F2A9B0A">
+      <Shortcut Id="GUIShortcut"
+                Name="QuantaVirt Manager"
+                Target="[BinDir]quantavirt-gui.exe"
+                WorkingDirectory="BinDir"
+                Icon="quantavirt.ico"
+                Description="QuantaVirt Management GUI" />
+      <Shortcut Id="CLIShortcut"
+                Name="QuantaVirt CLI"
+                Target="[SystemFolder]cmd.exe"
+                Arguments='/k "[BinDir]quantavirt.exe" --help'
+                WorkingDirectory="BinDir"
+                Description="QuantaVirt Command Line Interface" />
+      <RemoveFolder Id="CleanMenuFolder" On="uninstall" />
+      <RegistryValue Root="HKCU" Key="Software\Dyber\QuantaVirt"
+                     Name="MenuInstalled" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <!-- ================================================================== -->
+    <!-- Features                                                           -->
+    <!-- ================================================================== -->
+    <Feature Id="Core" Title="QuantaVirt Core"
+             Description="Command-line interface and host agent (required)."
+             Level="1" Absent="disallow" AllowAdvertise="no">
+      <ComponentGroupRef Id="CLI_Components" />
+      <ComponentGroupRef Id="Agent_Components" />
+      <ComponentGroupRef Id="Config_Components" />
+      <ComponentRef Id="PathEnv" />
+    </Feature>
+
+    <Feature Id="Management" Title="QuantaCenter Management"
+             Description="QuantaCenter server and web-based management GUI."
+             Level="1" AllowAdvertise="no">
+      <ComponentGroupRef Id="Server_Components" />
+      <ComponentGroupRef Id="GUI_Components" />
+      <ComponentRef Id="StartMenuShortcuts" />
+    </Feature>
+
+    <Feature Id="Tools" Title="Additional Tools"
+             Description="PQC key management tool and disk image utility."
+             Level="1" AllowAdvertise="no">
+      <ComponentGroupRef Id="Tools_Components" />
+    </Feature>
+
+    <!-- ================================================================== -->
+    <!-- UI                                                                 -->
+    <!-- ================================================================== -->
+    <UIRef Id="WixUI_FeatureTree" />
+    <UIRef Id="WixUI_ErrorProgressText" />
+
+  </Package>
+</Wix>

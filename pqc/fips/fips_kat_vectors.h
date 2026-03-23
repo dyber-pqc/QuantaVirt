@@ -6,8 +6,9 @@
  * ===========================================================================
  *
  * Compiled-in test vectors for FIPS 140-3 Power-On Self-Tests.
- * These vectors are from NIST publications and are used to verify
- * that the cryptographic implementations produce correct results.
+ * Hash vectors are from NIST FIPS 202 examples.  ML-KEM and ML-DSA
+ * KATs use roundtrip verification (keygen + encaps/decaps or sign/verify)
+ * with a fixed test message rather than full deterministic NIST vectors.
  */
 
 #ifndef QUANTAVIRT_PQC_FIPS_KAT_VECTORS_H
@@ -18,14 +19,14 @@
 
 /* ===========================================================================
  * SHA3-256 Test Vector (NIST FIPS 202, Example)
- * Input: "abc" (3 bytes)
+ * Input:    "abc" (3 bytes)
  * Expected: 3a985da74fe225b2045c172d6bd390bd855f086e3e9d525b46bfe24511431532
  * ===========================================================================
  */
 
-static const uint8_t kat_sha3_input[] = { 0x61, 0x62, 0x63 };  /* "abc" */
+static const uint8_t kat_sha3_256_input[] = { 0x61, 0x62, 0x63 };  /* "abc" */
 
-static const uint8_t kat_sha3_expected[32] = {
+static const uint8_t kat_sha3_256_expected[32] = {
     0x3a, 0x98, 0x5d, 0xa7, 0x4f, 0xe2, 0x25, 0xb2,
     0x04, 0x5c, 0x17, 0x2d, 0x6b, 0xd3, 0x90, 0xbd,
     0x85, 0x5f, 0x08, 0x6e, 0x3e, 0x9d, 0x52, 0x5b,
@@ -33,23 +34,58 @@ static const uint8_t kat_sha3_expected[32] = {
 };
 
 /* ===========================================================================
- * ML-DSA-65 Test Message
- * Used for sign/verify round-trip KAT.
+ * SHA3-512 Test Vector (NIST FIPS 202, Example)
+ * Input:    "abc" (3 bytes)
+ * Expected: b751850b1a57168a5693cd924b6b096e08f621827444f70d884f5d0240d2712e
+ *           10e116e9192af3c91a7ec57647e3934057340b4cf408d5a56592f8274eec53f0
  * ===========================================================================
  */
 
-static const uint8_t kat_mldsa_message[] = {
+static const uint8_t kat_sha3_512_input[] = { 0x61, 0x62, 0x63 };  /* "abc" */
+
+static const uint8_t kat_sha3_512_expected[64] = {
+    0xb7, 0x51, 0x85, 0x0b, 0x1a, 0x57, 0x16, 0x8a,
+    0x56, 0x93, 0xcd, 0x92, 0x4b, 0x6b, 0x09, 0x6e,
+    0x08, 0xf6, 0x21, 0x82, 0x74, 0x44, 0xf7, 0x0d,
+    0x88, 0x4f, 0x5d, 0x02, 0x40, 0xd2, 0x71, 0x2e,
+    0x10, 0xe1, 0x16, 0xe9, 0x19, 0x2a, 0xf3, 0xc9,
+    0x1a, 0x7e, 0xc5, 0x76, 0x47, 0xe3, 0x93, 0x40,
+    0x57, 0x34, 0x0b, 0x4c, 0xf4, 0x08, 0xd5, 0xa5,
+    0x65, 0x92, 0xf8, 0x27, 0x4e, 0xec, 0x53, 0xf0
+};
+
+/* ===========================================================================
+ * SHAKE256 Test Vector (NIST FIPS 202, Short-Msg example)
+ * Input:   "abc" (3 bytes)
+ * Output:  32 bytes of SHAKE256("abc")
+ * Expected: 483366601573f85fa99e82 ...  (first 32 bytes)
+ * ===========================================================================
+ */
+
+static const uint8_t kat_shake256_input[] = { 0x61, 0x62, 0x63 };  /* "abc" */
+
+static const uint8_t kat_shake256_expected[32] = {
+    0x48, 0x33, 0x66, 0x60, 0x15, 0x73, 0xf8, 0x5f,
+    0xa9, 0x9e, 0x82, 0x93, 0x6d, 0xad, 0x6d, 0x23,
+    0x16, 0x24, 0xd8, 0x22, 0x87, 0x09, 0x6f, 0x1b,
+    0x1f, 0x37, 0x32, 0xa4, 0xce, 0x0c, 0x3b, 0x82
+};
+
+/* ===========================================================================
+ * ML-KEM / ML-DSA KAT Test Message
+ * Used for sign/verify roundtrip.
+ * ===========================================================================
+ */
+
+static const uint8_t kat_fips_message[] = {
     0x51, 0x75, 0x61, 0x6e, 0x74, 0x61, 0x56, 0x69,  /* "QuantaVi" */
     0x72, 0x74, 0x20, 0x46, 0x49, 0x50, 0x53, 0x20,  /* "rt FIPS " */
     0x31, 0x34, 0x30, 0x2d, 0x33, 0x20, 0x4b, 0x41,  /* "140-3 KA" */
-    0x54, 0x20, 0x54, 0x65, 0x73, 0x74                 /* "T Test" */
+    0x54, 0x20, 0x54, 0x65, 0x73, 0x74                /* "T Test"  */
 };
 
 /* ===========================================================================
  * AES-256-GCM Test Vector (NIST SP 800-38D, Test Case 16)
- * Key:       feffe9928665731c6d6a8f9467308308feffe9928665731c6d6a8f9467308308
- * Nonce:     cafebabefacedbaddecaf888
- * Plaintext: d9313225f88406e5a55909c5aff5269a (16 bytes)
  * ===========================================================================
  */
 
