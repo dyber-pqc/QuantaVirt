@@ -19,6 +19,7 @@
   import SanPanel from '$lib/panels/SanPanel.svelte';
   import SdnPanel from '$lib/panels/SdnPanel.svelte';
   import GuestPanel from '$lib/panels/GuestPanel.svelte';
+  import VncConsole from '$lib/components/VncConsole.svelte';
   import { selection, activeTab } from '$lib/stores/navigation';
   import type { TreeSelection } from '$lib/stores/navigation';
   import { auth, isAuthenticated, login, logout, restoreSession } from '$lib/stores/auth';
@@ -30,6 +31,10 @@
   let loginError = '';
   let loginLoading = false;
   let initialized = false;
+
+  // --- Console state ---
+  let showConsole = false;
+  let consoleVmId = '';
 
   // --- Initialize: restore saved session and base URL ---
   onMount(() => {
@@ -102,6 +107,12 @@
           import('$lib/api/client').then(m => m.deleteVm($selection.id!).then(() => {
             import('$lib/stores/navigation').then(n => n.selectNode('datacenter', null, 'Datacenter'));
           }));
+        }
+        break;
+      case 'console-vm':
+        if ($selection.id) {
+          showConsole = true;
+          consoleVmId = $selection.id;
         }
         break;
       case 'create-disk':
@@ -282,6 +293,9 @@
   <!-- Modal dialogs -->
   <CreateVmDialog bind:visible={showCreateVm} on:created={handleCreated} />
   <RegisterHostDialog bind:visible={showRegisterHost} on:registered={handleCreated} />
+  {#if showConsole}
+    <VncConsole vmId={consoleVmId} onClose={() => { showConsole = false; consoleVmId = ''; }} />
+  {/if}
 
   <!-- SvelteKit slot for child routes (hidden; app uses panel-based navigation) -->
   <div class="hidden"><slot /></div>

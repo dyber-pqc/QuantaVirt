@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Plus, Play, Square, Trash2, ArrowRightLeft, RefreshCw, Bell } from 'lucide-svelte';
+  import { Plus, Play, Square, Trash2, ArrowRightLeft, RefreshCw, Bell, Monitor } from 'lucide-svelte';
   import { selection, breadcrumb, selectNode } from '$lib/stores/navigation';
   import { createEventDispatcher } from 'svelte';
 
@@ -58,6 +58,10 @@
       <button class="pve-btn-warning flex items-center gap-1" on:click={() => handleAction('stop-vm')}>
         <Square size={12} />
         <span>Stop</span>
+      </button>
+      <button class="flex items-center gap-1 px-2 py-1 text-xs rounded bg-purple-600 hover:bg-purple-500 text-white" on:click={() => handleAction('console-vm')}>
+        <Monitor size={12} />
+        <span>Console</span>
       </button>
       <button class="pve-btn-default flex items-center gap-1" on:click={() => handleAction('migrate-vm')}>
         <ArrowRightLeft size={12} />
