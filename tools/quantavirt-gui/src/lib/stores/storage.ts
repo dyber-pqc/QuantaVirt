@@ -6,7 +6,7 @@
 // ===========================================================================
 
 import { writable, derived } from 'svelte/store';
-import { listDisks, createDisk, deleteDisk } from '$lib/api/client';
+import { listDisks, createDisk, deleteDisk, attachDisk, detachDisk } from '$lib/api/client';
 import type { DiskInfo } from '$lib/api/client';
 
 // --- Stores ---
@@ -85,6 +85,30 @@ export async function deleteDiskAction(diskId: string): Promise<boolean> {
     return true;
   } catch (err) {
     diskError.set(err instanceof Error ? err.message : 'Failed to delete disk');
+    return false;
+  }
+}
+
+export async function attachDiskAction(diskId: string, vmId: string): Promise<boolean> {
+  try {
+    diskError.set(null);
+    await attachDisk(diskId, vmId);
+    await fetchDisks();
+    return true;
+  } catch (err) {
+    diskError.set(err instanceof Error ? err.message : 'Failed to attach disk');
+    return false;
+  }
+}
+
+export async function detachDiskAction(diskId: string): Promise<boolean> {
+  try {
+    diskError.set(null);
+    await detachDisk(diskId);
+    await fetchDisks();
+    return true;
+  } catch (err) {
+    diskError.set(err instanceof Error ? err.message : 'Failed to detach disk');
     return false;
   }
 }

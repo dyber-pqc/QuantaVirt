@@ -13,6 +13,59 @@ use anyhow::{Context, Result};
 use std::path::Path;
 use std::sync::Arc;
 
+// ---------------------------------------------------------------------------
+// PQC-hybrid TLS detection (shared between server and client sides)
+// ---------------------------------------------------------------------------
+
+/// Summary of the PQC-TLS configuration detected at startup.
+#[derive(Clone, Debug)]
+pub struct PqcTlsInfo {
+    /// Whether PQC hybrid key exchange is available.
+    pub pqc_available: bool,
+    /// Name of the crypto provider in use.
+    pub provider: String,
+    /// Key exchange algorithm string.
+    pub kex_algorithm: String,
+}
+
+/// Detect whether the aws-lc-rs provider offers X25519MLKEM768 hybrid key
+/// exchange for outbound (client) connections to QuantaCenter.
+///
+/// When the group is present, both the agent's server socket and its
+/// reqwest-based client to QuantaCenter will negotiate PQC-hybrid TLS.
+/// If not available, standard X25519 key exchange is used transparently.
+pub fn configure_pqc_client() -> PqcTlsInfo {
+    let provider = rustls::crypto::aws_lc_rs::default_provider();
+    let has_mlkem = provider.kx_groups.iter().any(|g| {
+        let name = format!("{:?}", g.name());
+        name.contains("MLKEM") || name.contains("mlkem")
+    });
+
+    if has_mlkem {
+        tracing::info!(
+            "PQC-hybrid TLS (client): enabled — outbound connections prefer X25519MLKEM768"
+        );
+        PqcTlsInfo {
+            pqc_available: true,
+            provider: "aws-lc-rs".to_string(),
+            kex_algorithm: "x25519_mlkem768".to_string(),
+        }
+    } else {
+        tracing::info!(
+            "PQC-hybrid TLS (client): not available — using standard X25519 key exchange"
+        );
+        PqcTlsInfo {
+            pqc_available: false,
+            provider: "aws-lc-rs".to_string(),
+            kex_algorithm: "x25519".to_string(),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Server TLS configuration
+// ---------------------------------------------------------------------------
+
 /// Build a rustls ServerConfig with post-quantum key exchange enabled.
 pub fn build_server_config(config: &TlsConfig) -> Result<Arc<rustls::ServerConfig>> {
     let (cert_pem, key_pem) = load_or_generate_certs(config)?;

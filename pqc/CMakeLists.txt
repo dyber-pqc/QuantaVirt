@@ -7,6 +7,7 @@ file(GLOB_RECURSE PQC_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/keystore/*.c
     ${CMAKE_CURRENT_SOURCE_DIR}/quac100/*.c
     ${CMAKE_CURRENT_SOURCE_DIR}/rng/*.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/oqs/*.c
 )
 
 add_library(quantavirt_pqc STATIC ${PQC_SOURCES})
@@ -27,3 +28,22 @@ target_include_directories(quantavirt_pqc PRIVATE
     ${CMAKE_SOURCE_DIR}/hypervisor/include
     ${CMAKE_SOURCE_DIR}/boot/include
 )
+
+# ---------------------------------------------------------------------------
+# Optional liboqs integration
+# When liboqs is installed, the OQS adapter delegates to the OQS reference
+# implementations.  Otherwise, the adapter falls back to QuantaVirt's
+# built-in ML-KEM / ML-DSA code.
+# ---------------------------------------------------------------------------
+find_package(PkgConfig QUIET)
+if(PkgConfig_FOUND)
+    pkg_check_modules(OQS QUIET liboqs)
+endif()
+if(OQS_FOUND)
+    target_compile_definitions(quantavirt_pqc PRIVATE HAVE_LIBOQS)
+    target_include_directories(quantavirt_pqc PRIVATE ${OQS_INCLUDE_DIRS})
+    target_link_libraries(quantavirt_pqc ${OQS_LIBRARIES})
+    message(STATUS "liboqs found — using OQS reference implementations")
+else()
+    message(STATUS "liboqs NOT found — using built-in PQC implementations")
+endif()

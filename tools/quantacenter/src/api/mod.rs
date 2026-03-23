@@ -57,6 +57,10 @@ pub struct AppState {
     pub vault_key: Option<[u8; 32]>,
     /// Whether TLS is enabled (reported in health check).
     pub tls_enabled: bool,
+    /// Whether PQC-hybrid key exchange (X25519MLKEM768) is available.
+    pub pqc_tls_available: bool,
+    /// Active TLS key exchange algorithm (e.g. "x25519_mlkem768" or "x25519").
+    pub tls_kex_algorithm: String,
     /// Background service health tracker.
     pub service_registry: Arc<ServiceRegistry>,
 }

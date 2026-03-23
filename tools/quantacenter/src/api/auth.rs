@@ -118,20 +118,21 @@ pub async fn auth_middleware(
             // Try JWT first
             match validate_token(&jwt_secret, token) {
                 Ok(claims) => {
-                    // Verify session is still valid (not logged out)
+                    // Verify session is still valid (not explicitly logged out)
                     let token_hash = sha256_hex(token);
-                    if !state
-                        .db
-                        .is_session_valid(&token_hash)
-                        .await
-                        .unwrap_or(false)
-                    {
-                        return Err((
-                            StatusCode::UNAUTHORIZED,
-                            Json(serde_json::json!({
-                                "error": "Session has been invalidated (logged out)"
-                            })),
-                        ));
+                    match state.db.is_session_valid(&token_hash).await {
+                        Ok(false) => {
+                            // Session explicitly invalidated (user logged out)
+                            return Err((
+                                StatusCode::UNAUTHORIZED,
+                                Json(serde_json::json!({
+                                    "error": "Session has been invalidated (logged out)"
+                                })),
+                            ));
+                        }
+                        _ => {
+                            // Session valid or not found (accept valid JWT either way)
+                        }
                     }
                     request.extensions_mut().insert(claims);
                     Ok(next.run(request).await)

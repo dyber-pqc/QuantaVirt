@@ -140,7 +140,10 @@ pub async fn apply_stack(db: &Database, def: &StackDefinition) -> Result<ApplyRe
                     host_id: Some(host_id.clone()),
                 };
 
-                match db.insert_vm(&vm_id, &host_id, &create_req).await {
+                match db
+                    .insert_vm(&vm_id, Some(host_id.as_str()), &create_req)
+                    .await
+                {
                     Ok(_) => {
                         let _ = db.add_stack_vm(&stack_id, &vm_id).await;
                         let _ = db

@@ -258,11 +258,11 @@ export async function getHealth(): Promise<ClusterHealth> {
 
 export const getClusterStatus = (): Promise<ClusterStatus> => apiGet('/api/v1/cluster/status');
 export const getClusterHealth = (): Promise<ClusterHealth> => apiGet('/api/v1/cluster/health');
-export const getClusterEvents = (limit = 50): Promise<EventInfo[]> => apiGet(`/api/v1/cluster/events?limit=${limit}`);
+export const getClusterEvents = (limit = 50): Promise<EventInfo[]> => apiGet<any>(`/api/v1/cluster/events?limit=${limit}`).then(r => r.data || r);
 
 // --- Hosts ---
 
-export const listHosts = (): Promise<HostInfo[]> => apiGet('/api/v1/hosts');
+export const listHosts = (): Promise<HostInfo[]> => apiGet<any>('/api/v1/hosts').then(r => r.data || r);
 export const getHost = (id: string): Promise<HostInfo> => apiGet(`/api/v1/hosts/${id}`);
 export const registerHost = (name: string, address: string, vcpus_total?: number, memory_mb?: number, pqc_capable?: boolean): Promise<HostInfo> =>
   apiPost('/api/v1/hosts', { name, address, vcpus_total, memory_mb, pqc_capable });
@@ -271,7 +271,7 @@ export const setHostMaintenance = (id: string, enable: boolean): Promise<HostInf
 
 // --- VMs ---
 
-export const listVms = (): Promise<VmInfo[]> => apiGet('/api/v1/vms');
+export const listVms = (): Promise<VmInfo[]> => apiGet<any>('/api/v1/vms').then(r => r.data || r);
 export const getVm = (id: string): Promise<VmInfo> => apiGet(`/api/v1/vms/${id}`);
 export const createVm = (name: string, vcpus: number, memoryMb: number, pqcEnabled = false, hostId?: string): Promise<VmInfo> =>
   apiPost('/api/v1/vms', { name, vcpus, memory_mb: memoryMb, pqc_enabled: pqcEnabled, host_id: hostId || null });
@@ -281,7 +281,7 @@ export const deleteVm = (id: string): Promise<void> => apiDel(`/api/v1/vms/${id}
 
 // --- Storage ---
 
-export const listDisks = (): Promise<DiskInfo[]> => apiGet('/api/v1/storage');
+export const listDisks = (): Promise<DiskInfo[]> => apiGet<any>('/api/v1/storage').then(r => r.data || r);
 export const getDisk = (id: string): Promise<DiskInfo> => apiGet(`/api/v1/storage/${id}`);
 export const createDisk = (name: string, sizeBytes: number, format = 'qcow2', hostId?: string): Promise<DiskInfo> =>
   apiPost('/api/v1/storage', { name, size_bytes: sizeBytes, format, host_id: hostId || null });
@@ -299,7 +299,7 @@ export const getCryptoStatus = (): Promise<CryptoSummary> => apiGet('/api/v1/cry
 
 // --- Migrations ---
 
-export const listMigrations = (): Promise<MigrationInfo[]> => apiGet('/api/v1/migrations');
+export const listMigrations = (): Promise<MigrationInfo[]> => apiGet<any>('/api/v1/migrations').then(r => r.data || r);
 export const triggerMigration = (vmId: string, dstHostId: string): Promise<MigrationInfo> =>
   apiPost('/api/v1/migrations/trigger', { vm_id: vmId, dst_host_id: dstHostId });
 
@@ -368,11 +368,11 @@ export const queryMetrics = (host: string, metric: string, range = '1h'): Promis
   apiGet(`/api/v1/metrics/query?host=${host}&metric=${metric}&range=${range}`);
 export const getHostMetricsSummary = (hostId: string): Promise<MetricSample[]> =>
   apiGet(`/api/v1/metrics/hosts/${hostId}/summary`);
-export const listAlertRules = (): Promise<AlertRule[]> => apiGet('/api/v1/metrics/alerts');
+export const listAlertRules = (): Promise<AlertRule[]> => apiGet<any>('/api/v1/metrics/alerts').then(r => r.data || r);
 export const createAlertRule = (rule: Partial<AlertRule>): Promise<AlertRule> =>
   apiPost('/api/v1/metrics/alerts', rule);
 export const deleteAlertRule = (id: string): Promise<void> => apiDel(`/api/v1/metrics/alerts/${id}`);
-export const getFiringAlerts = (): Promise<AlertEvent[]> => apiGet('/api/v1/metrics/alerts/firing');
+export const getFiringAlerts = (): Promise<AlertEvent[]> => apiGet<any>('/api/v1/metrics/alerts/firing').then(r => r.data || r);
 
 // --- DRS (Distributed Resource Scheduler) ---
 
@@ -427,7 +427,7 @@ export interface RegistrySummary {
 }
 
 export const listImages = (type?: string): Promise<ImageInfo[]> =>
-  apiGet(`/api/v1/images${type ? `?type=${type}` : ''}`);
+  apiGet<any>(`/api/v1/images${type ? `?type=${type}` : ''}`).then(r => r.data || r);
 export const getImage = (id: string): Promise<ImageInfo> => apiGet(`/api/v1/images/${id}`);
 export const createImage = (data: Partial<ImageInfo>): Promise<ImageInfo> =>
   apiPost('/api/v1/images', data);
@@ -452,7 +452,7 @@ export interface ApplyResult {
   errors: string[];
 }
 
-export const listStacks = (): Promise<StackInfo[]> => apiGet('/api/v1/stacks');
+export const listStacks = (): Promise<StackInfo[]> => apiGet<any>('/api/v1/stacks').then(r => r.data || r);
 export const getStack = (name: string): Promise<StackInfo> => apiGet(`/api/v1/stacks/${name}`);
 export const applyStack = (definition: string): Promise<ApplyResult> =>
   apiPost('/api/v1/stacks/apply', { definition });
@@ -484,7 +484,7 @@ export interface FailoverResult {
 }
 
 export const getDrStatus = (): Promise<DrStatus> => apiGet('/api/v1/dr/status');
-export const listDrPairs = (): Promise<DrPair[]> => apiGet('/api/v1/dr/pairs');
+export const listDrPairs = (): Promise<DrPair[]> => apiGet<any>('/api/v1/dr/pairs').then(r => r.data || r);
 export const createDrPair = (remoteUrl: string): Promise<DrPair> =>
   apiPost('/api/v1/dr/pairs', { remote_url: remoteUrl });
 export const deleteDrPair = (id: string): Promise<void> => apiDel(`/api/v1/dr/pairs/${id}`);
@@ -545,14 +545,14 @@ export interface VolumeHealth {
 }
 
 export const getSanStatus = (): Promise<SanStatus> => apiGet('/api/v1/san/status');
-export const listSanPools = (): Promise<SanPool[]> => apiGet('/api/v1/san/pools');
+export const listSanPools = (): Promise<SanPool[]> => apiGet<any>('/api/v1/san/pools').then(r => r.data || r);
 export const getSanPool = (id: string): Promise<SanPool> => apiGet(`/api/v1/san/pools/${id}`);
 export const createSanPool = (name: string): Promise<SanPool> =>
   apiPost('/api/v1/san/pools', { name });
 export const deleteSanPool = (id: string): Promise<void> => apiDel(`/api/v1/san/pools/${id}`);
 export const listPoolMembers = (poolId: string): Promise<PoolMember[]> =>
-  apiGet(`/api/v1/san/pools/${poolId}/members`);
-export const listSanVolumes = (): Promise<SanVolume[]> => apiGet('/api/v1/san/volumes');
+  apiGet<any>(`/api/v1/san/pools/${poolId}/members`).then(r => r.data || r);
+export const listSanVolumes = (): Promise<SanVolume[]> => apiGet<any>('/api/v1/san/volumes').then(r => r.data || r);
 export const getSanVolume = (id: string): Promise<SanVolume> => apiGet(`/api/v1/san/volumes/${id}`);
 export const createSanVolume = (name: string, poolId: string, sizeBytes: number, replicas = 3): Promise<SanVolume> =>
   apiPost('/api/v1/san/volumes', { name, pool_id: poolId, size_bytes: sizeBytes, replicas });
@@ -620,21 +620,21 @@ export interface SdnPort {
 }
 
 export const getSdnStatus = (): Promise<SdnStatus> => apiGet('/api/v1/sdn/status');
-export const listSdnNetworks = (): Promise<SdnNetwork[]> => apiGet('/api/v1/sdn/networks');
+export const listSdnNetworks = (): Promise<SdnNetwork[]> => apiGet<any>('/api/v1/sdn/networks').then(r => r.data || r);
 export const getSdnNetwork = (id: string): Promise<SdnNetwork> => apiGet(`/api/v1/sdn/networks/${id}`);
 export const createSdnNetwork = (name: string, vni: number, subnet: string, gateway?: string): Promise<SdnNetwork> =>
   apiPost('/api/v1/sdn/networks', { name, vni, subnet, gateway });
 export const deleteSdnNetwork = (id: string): Promise<void> => apiDel(`/api/v1/sdn/networks/${id}`);
-export const listSdnPorts = (): Promise<SdnPort[]> => apiGet('/api/v1/sdn/ports');
+export const listSdnPorts = (): Promise<SdnPort[]> => apiGet<any>('/api/v1/sdn/ports').then(r => r.data || r);
 export const createSdnPort = (networkId: string, vmId: string, mac: string, hostId: string, ip?: string): Promise<SdnPort> =>
   apiPost('/api/v1/sdn/ports', { network_id: networkId, vm_id: vmId, mac, host_id: hostId, ip });
 export const deleteSdnPort = (id: string): Promise<void> => apiDel(`/api/v1/sdn/ports/${id}`);
-export const listSecurityGroups = (): Promise<SecurityGroup[]> => apiGet('/api/v1/sdn/security-groups');
+export const listSecurityGroups = (): Promise<SecurityGroup[]> => apiGet<any>('/api/v1/sdn/security-groups').then(r => r.data || r);
 export const createSecurityGroup = (name: string, networkId: string, description = ''): Promise<SecurityGroup> =>
   apiPost('/api/v1/sdn/security-groups', { name, network_id: networkId, description });
 export const deleteSecurityGroup = (id: string): Promise<void> => apiDel(`/api/v1/sdn/security-groups/${id}`);
 export const listFirewallRules = (sgId: string): Promise<FirewallRule[]> =>
-  apiGet(`/api/v1/sdn/security-groups/${sgId}/rules`);
+  apiGet<any>(`/api/v1/sdn/security-groups/${sgId}/rules`).then(r => r.data || r);
 export const createFirewallRule = (sgId: string, direction: string, action: string, protocol?: string, portMin?: number, portMax?: number): Promise<FirewallRule> =>
   apiPost(`/api/v1/sdn/security-groups/${sgId}/rules`, { direction, action, protocol, port_min: portMin, port_max: portMax });
 export const deleteFirewallRule = (id: string): Promise<void> => apiDel(`/api/v1/sdn/rules/${id}`);
@@ -679,7 +679,7 @@ export interface GuestDiskUsage {
   used_gb: number;
 }
 
-export const listGuestAgents = (): Promise<GuestAgentInfo[]> => apiGet('/api/v1/guest/agents');
+export const listGuestAgents = (): Promise<GuestAgentInfo[]> => apiGet<any>('/api/v1/guest/agents').then(r => r.data || r);
 export const getGuestAgent = (vmId: string): Promise<GuestAgentInfo> =>
   apiGet(`/api/v1/guest/agents/${vmId}`);
 export const guestShutdown = (vmId: string, mode = 'graceful'): Promise<unknown> =>

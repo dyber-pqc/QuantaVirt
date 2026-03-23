@@ -33,13 +33,15 @@ pub struct CreateVm {
 }
 
 fn map_vm(row: &tokio_postgres::Row) -> Vm {
+    let vcpus: i32 = row.get(4);
+    let memory_mb: i32 = row.get(5);
     Vm {
         id: row.get(0),
         name: row.get(1),
         host_id: row.get(2),
         state: row.get(3),
-        vcpus: row.get(4),
-        memory_mb: row.get(5),
+        vcpus: vcpus as i64,
+        memory_mb: memory_mb as i64,
         pqc_enabled: row.get(6),
         created_at: row.get(7),
         started_at: row.get(8),
@@ -50,8 +52,10 @@ const VM_COLS: &str = "id, name, host_id, state, vcpus, memory_mb, \
     pqc_enabled, created_at, started_at";
 
 impl Database {
-    pub async fn insert_vm(&self, id: &str, host_id: &str, req: &CreateVm) -> Result<Vm> {
+    pub async fn insert_vm(&self, id: &str, host_id: Option<&str>, req: &CreateVm) -> Result<Vm> {
         let client = self.pool.get().await?;
+        let vcpus_i32 = req.vcpus as i32;
+        let memory_i32 = req.memory_mb as i32;
         client
             .execute(
                 "INSERT INTO vms (id, name, host_id, vcpus, memory_mb, pqc_enabled) \
@@ -60,8 +64,8 @@ impl Database {
                     &id,
                     &req.name.as_str(),
                     &host_id,
-                    &req.vcpus,
-                    &req.memory_mb,
+                    &vcpus_i32,
+                    &memory_i32,
                     &req.pqc_enabled,
                 ],
             )

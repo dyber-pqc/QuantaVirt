@@ -30,26 +30,19 @@ async fn create_vm(
     State(state): State<Arc<AppState>>,
     Json(req): Json<CreateVm>,
 ) -> Result<(StatusCode, Json<crate::db::vms::Vm>), (StatusCode, Json<ErrorResponse>)> {
-    // Pick a host via the scheduler
-    let host_id = if let Some(ref hid) = req.host_id {
-        hid.clone()
+    // Pick a host via the scheduler (optional — VM can be created without one)
+    let host_id: Option<String> = if let Some(ref hid) = req.host_id {
+        Some(hid.clone())
     } else {
-        match scheduler::pick_host(&state.db, req.vcpus, req.memory_mb).await {
-            Ok(id) => id,
-            Err(e) => {
-                return Err((
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    Json(ErrorResponse {
-                        error: format!("No suitable host: {}", e),
-                    }),
-                ));
-            }
-        }
+        scheduler::pick_host(&state.db, req.vcpus, req.memory_mb)
+            .await
+            .ok()
     };
 
     let id = uuid::Uuid::new_v4().to_string();
-    match state.db.insert_vm(&id, &host_id, &req).await {
+    match state.db.insert_vm(&id, host_id.as_deref(), &req).await {
         Ok(vm) => {
+            let host_label = host_id.as_deref().unwrap_or("none");
             let _ = state
                 .db
                 .insert_event(
@@ -58,11 +51,11 @@ async fn create_vm(
                     "created",
                     Some(&format!(
                         "host={}, vcpus={}, mem={}MB",
-                        host_id, req.vcpus, req.memory_mb
+                        host_label, req.vcpus, req.memory_mb
                     )),
                 )
                 .await;
-            tracing::info!("VM created: {} on host {}", req.name, host_id);
+            tracing::info!("VM created: {} on host {}", req.name, host_label);
             Ok((StatusCode::CREATED, Json(vm)))
         }
         Err(e) => Err((

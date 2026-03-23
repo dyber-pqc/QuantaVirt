@@ -14,6 +14,76 @@ use anyhow::{Context, Result};
 use std::path::Path;
 use std::sync::Arc;
 
+// ---------------------------------------------------------------------------
+// PQC-hybrid TLS detection and status
+// ---------------------------------------------------------------------------
+
+/// Summary of the PQC-TLS configuration detected at startup.
+#[derive(Clone, Debug)]
+pub struct PqcTlsInfo {
+    /// Whether PQC hybrid key exchange is available.
+    pub pqc_available: bool,
+    /// Name of the crypto provider in use (e.g. "aws-lc-rs").
+    pub provider: String,
+    /// Key exchange algorithm string advertised to peers.
+    pub kex_algorithm: String,
+}
+
+/// Probe the aws-lc-rs crypto provider to determine whether ML-KEM-768
+/// hybrid key exchange (X25519MLKEM768) is available at runtime.
+///
+/// The aws-lc-rs default provider ships X25519MLKEM768 when built with
+/// the `unstable` feature.  We inspect the provider's supported key
+/// exchange groups to confirm.  If the group is absent (e.g. an older
+/// aws-lc-rs build or a different provider), we fall back gracefully and
+/// report standard key exchange only.
+pub fn configure_pqc_hybrid() -> PqcTlsInfo {
+    let provider = rustls::crypto::aws_lc_rs::default_provider();
+    let has_mlkem = provider.kx_groups.iter().any(|g| {
+        // The Debug repr of the group includes the name; match on that.
+        let name = format!("{:?}", g.name());
+        name.contains("MLKEM") || name.contains("mlkem")
+    });
+
+    if has_mlkem {
+        tracing::info!("PQC-hybrid TLS: enabled (X25519MLKEM768 via aws-lc-rs)");
+        PqcTlsInfo {
+            pqc_available: true,
+            provider: "aws-lc-rs".to_string(),
+            kex_algorithm: "x25519_mlkem768".to_string(),
+        }
+    } else {
+        tracing::warn!(
+            "PQC-hybrid TLS: not available — aws-lc-rs provider lacks X25519MLKEM768; \
+             falling back to standard key exchange (X25519)"
+        );
+        PqcTlsInfo {
+            pqc_available: false,
+            provider: "aws-lc-rs".to_string(),
+            kex_algorithm: "x25519".to_string(),
+        }
+    }
+}
+
+/// Return a human-readable summary suitable for the startup banner.
+pub fn pqc_tls_info(info: &PqcTlsInfo) -> String {
+    if info.pqc_available {
+        format!(
+            "PQC-hybrid TLS: enabled ({}) [provider={}]",
+            info.kex_algorithm, info.provider
+        )
+    } else {
+        format!(
+            "PQC-hybrid TLS: not available (standard TLS) [provider={}]",
+            info.provider
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Server TLS configuration
+// ---------------------------------------------------------------------------
+
 /// Build a rustls ServerConfig with post-quantum key exchange enabled.
 /// Uses aws-lc-rs crypto provider which includes X25519MLKEM768
 /// (ML-KEM-768 hybrid with X25519) for TLS 1.3.

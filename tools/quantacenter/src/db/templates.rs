@@ -341,7 +341,7 @@ impl Database {
         let new_vm = self
             .insert_vm(
                 new_vm_id,
-                host_id,
+                Some(host_id),
                 &CreateVm {
                     name: req.name.clone(),
                     vcpus: source.vcpus,
@@ -461,7 +461,7 @@ impl Database {
         let vm = self
             .insert_vm(
                 new_vm_id,
-                host_id,
+                Some(host_id),
                 &CreateVm {
                     name: req.name.clone(),
                     vcpus,

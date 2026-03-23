@@ -33,6 +33,10 @@ pub struct HealthStatus {
     pub status: String,
     pub database: String,
     pub tls: String,
+    /// Whether PQC-hybrid key exchange is active for this server.
+    pub pqc_tls: bool,
+    /// TLS key exchange algorithm in use (e.g. "x25519_mlkem768").
+    pub tls_kex: String,
     /// Background service health: service name → alive.
     pub services: HashMap<String, bool>,
 }
@@ -56,7 +60,7 @@ async fn cluster_status(State(state): State<Arc<AppState>>) -> Json<ClusterStatu
 
     Json(ClusterStatus {
         version: env!("CARGO_PKG_VERSION").to_string(),
-        pqc_tls: true,
+        pqc_tls: state.pqc_tls_available,
         hosts_total: hosts.len() as i64,
         hosts_online,
         vms_total,
@@ -81,7 +85,11 @@ async fn cluster_health(State(state): State<Arc<AppState>>) -> impl IntoResponse
 
     // 2. TLS status
     let tls = if state.tls_enabled {
-        "pqc-tls-1.3-mlkem768".to_string()
+        if state.pqc_tls_available {
+            format!("pqc-tls-1.3-{}", state.tls_kex_algorithm)
+        } else {
+            "tls-1.3-standard".to_string()
+        }
     } else {
         "disabled".to_string()
     };
@@ -109,6 +117,8 @@ async fn cluster_health(State(state): State<Arc<AppState>>) -> impl IntoResponse
             status: status.to_string(),
             database: db_status,
             tls,
+            pqc_tls: state.pqc_tls_available,
+            tls_kex: state.tls_kex_algorithm.clone(),
             services,
         }),
     )

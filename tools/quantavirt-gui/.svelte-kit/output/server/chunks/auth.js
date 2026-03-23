@@ -1,0 +1,1 @@
+import{d as t,w as n}from"./index.js";const i={token:null,username:null,role:null,expiresAt:null},r=n(i),s=t(r,e=>!(!e.token||e.expiresAt&&Date.now()/1e3>e.expiresAt));t(r,e=>e.role==="admin");export{r as a,s as i};

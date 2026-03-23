@@ -190,6 +190,10 @@ async fn main() -> Result<()> {
         }
     };
 
+    // Detect PQC-hybrid TLS capability
+    let pqc_info = tls::configure_pqc_hybrid();
+    tracing::info!("{}", tls::pqc_tls_info(&pqc_info));
+
     // Build app state
     let rate_limiter = api::rate_limit::RateLimiter::new(cfg.rate_limit.clone());
     let service_registry = Arc::new(services::ServiceRegistry::new());
@@ -200,6 +204,8 @@ async fn main() -> Result<()> {
         rate_limiter,
         vault_key,
         tls_enabled: cfg.tls.enabled,
+        pqc_tls_available: pqc_info.pqc_available,
+        tls_kex_algorithm: pqc_info.kex_algorithm.clone(),
         service_registry: service_registry.clone(),
     });
 

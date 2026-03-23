@@ -6,7 +6,7 @@
 // ===========================================================================
 
 import { writable, derived } from 'svelte/store';
-import { listHosts } from '$lib/api/client';
+import { listHosts, registerHost, deregisterHost, setHostMaintenance } from '$lib/api/client';
 import type { HostInfo } from '$lib/api/client';
 
 // --- Stores ---
@@ -75,5 +75,47 @@ export async function fetchHosts(): Promise<void> {
     hostError.set(err instanceof Error ? err.message : 'Failed to fetch hosts');
   } finally {
     hostLoading.set(false);
+  }
+}
+
+export async function registerHostAction(
+  name: string,
+  address: string,
+  vcpusTotal?: number,
+  memoryMb?: number,
+  pqcCapable?: boolean
+): Promise<HostInfo | null> {
+  try {
+    hostError.set(null);
+    const host = await registerHost(name, address, vcpusTotal, memoryMb, pqcCapable);
+    await fetchHosts();
+    return host;
+  } catch (err) {
+    hostError.set(err instanceof Error ? err.message : 'Failed to register host');
+    return null;
+  }
+}
+
+export async function deregisterHostAction(hostId: string): Promise<boolean> {
+  try {
+    hostError.set(null);
+    await deregisterHost(hostId);
+    hosts.update(($hosts) => $hosts.filter((h) => h.id !== hostId));
+    return true;
+  } catch (err) {
+    hostError.set(err instanceof Error ? err.message : 'Failed to deregister host');
+    return false;
+  }
+}
+
+export async function setHostMaintenanceAction(hostId: string, enable: boolean): Promise<boolean> {
+  try {
+    hostError.set(null);
+    await setHostMaintenance(hostId, enable);
+    await fetchHosts();
+    return true;
+  } catch (err) {
+    hostError.set(err instanceof Error ? err.message : 'Failed to set maintenance mode');
+    return false;
   }
 }

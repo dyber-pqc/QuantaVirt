@@ -136,6 +136,17 @@ async fn main() -> Result<()> {
     tracing::info!("Node name: {}", node_name);
     tracing::info!("Self address: {}", self_address);
 
+    // Detect PQC-hybrid TLS capability for outbound connections
+    let pqc_info = tls::configure_pqc_client();
+    if pqc_info.pqc_available {
+        tracing::info!(
+            "PQC-hybrid TLS: enabled ({}) for connections to QuantaCenter",
+            pqc_info.kex_algorithm
+        );
+    } else {
+        tracing::info!("PQC-hybrid TLS: not available (standard TLS for QuantaCenter connections)");
+    }
+
     // Build app state
     let agent_state = Arc::new(state::AgentState::new(cfg.clone(), node_name, self_address));
 

@@ -16,9 +16,12 @@
       "_ssr.js"
     ]
   },
-  "_client.js": {
-    "file": "chunks/client.js",
-    "name": "client"
+  "_auth.js": {
+    "file": "chunks/auth.js",
+    "name": "auth",
+    "imports": [
+      "_index.js"
+    ]
   },
   "_environment.js": {
     "file": "chunks/environment.js",
@@ -107,10 +110,10 @@
     "imports": [
       "_ssr.js",
       "_index.js",
-      "_client.js"
+      "_auth.js"
     ],
     "css": [
-      "_app/immutable/assets/_layout.O-DhgcoR.css"
+      "_app/immutable/assets/_layout.CzKdQpmQ.css"
     ]
   },
   "src/routes/+page.svelte": {
@@ -167,7 +170,7 @@
     "isEntry": true,
     "imports": [
       "_ssr.js",
-      "_client.js"
+      "_auth.js"
     ]
   },
   "src/routes/storage/+page.svelte": {
