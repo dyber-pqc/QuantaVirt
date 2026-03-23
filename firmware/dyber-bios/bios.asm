@@ -52,7 +52,7 @@ rom_start:
 ;   keyboard.asm -> int09_handler (IRQ 1), int16_handler
 ;   timer.asm    -> int08_handler (IRQ 0), int1a_handler, int1c_handler
 ;   boot.asm     -> int19_handler, boot_detect_devices, boot_print_string
-;   pci.asm      -> pci_scan_bus, int1a_pci_dispatch
+;   pci.asm      -> pci_enumerate, int1a_pci_dispatch
 ; ===========================================================================
 %include "video.asm"
 %include "disk.asm"
@@ -81,40 +81,68 @@ post_entry:
     xor ax, ax
     mov ds, ax
 
+    ; ----- Initialize serial port FIRST (for debug output) -----
+    call serial_init
+    mov al, '1'
+    call serial_putchar
+
     ; ----- Initialize BIOS Data Area (BDA) -----
     call bda_init
+    mov al, '2'
+    call serial_putchar
 
     ; ----- Set up Interrupt Vector Table (IVT) -----
     call ivt_init
+    mov al, '3'
+    call serial_putchar
 
     ; ----- Initialize the 8259A PIC -----
     call pic_init
+    mov al, '4'
+    call serial_putchar
 
     ; ----- Initialize the 8254 PIT -- channel 0 at 18.2 Hz -----
     call pit_init
+    mov al, '5'
+    call serial_putchar
 
     ; ----- Enable A20 gate -----
     call a20_enable
+    mov al, '6'
+    call serial_putchar
+
+    mov al, 0x0D
+    call serial_putchar
+    mov al, 0x0A
+    call serial_putchar
 
     ; ----- Initialize video (set mode 3, clear screen) -----
-    mov ax, 0x0003              ; AH=0x00, AL=0x03
-    int 0x10
+    ; Skip VGA register programming in serial-only mode — just set BDA
+    push es
+    mov ax, 0x0040
+    mov es, ax
+    mov byte [es:0x0049], 0x03  ; Video mode 3
+    mov word [es:0x004A], 80    ; Columns
+    mov word [es:0x004C], 4000  ; Page size (80*25*2)
+    mov word [es:0x0050], 0     ; Cursor pos page 0
+    mov byte [es:0x0062], 0     ; Active page
+    pop es
 
-    ; ----- Detect memory size -----
-    call detect_memory
+    ; ----- Detect memory size (simple — use CMOS) -----
+    ; Read extended memory from CMOS registers 0x17/0x18
+    mov al, 0x17
+    out 0x70, al
+    in al, 0x71
+    mov bl, al
+    mov al, 0x18
+    out 0x70, al
+    in al, 0x71
+    mov bh, al                  ; BX = KB above 1MB
+    shr bx, 10                  ; / 1024 -> MB
+    inc bx                      ; + 1 MB conventional
+    mov [mem_total_mb], bx
 
-    ; Read total MB for banner display
-    ; detect_memory stores KB-above-1MB at 0x7E14 (MEM_SIZE_ABOVE1M)
-    ; Total MB = (KB_above_1MB / 1024) + 1
-    xor eax, eax
-    mov ax, 0x0000
-    mov ds, ax
-    mov eax, [ds:0x7E14]        ; KB above 1MB
-    shr eax, 10                 ; / 1024 -> MB above 1MB
-    inc eax                     ; + 1 MB conventional
-    mov [mem_total_mb], ax
-
-    ; Also store conventional memory in BDA
+    ; Store conventional memory in BDA
     push es
     mov ax, 0x0040
     mov es, ax
@@ -125,14 +153,23 @@ post_entry:
     xor ax, ax
     mov ds, ax
 
+    mov al, '7'
+    call serial_putchar
+
     ; ----- Display POST banner -----
     call post_banner
+
+    mov al, '8'
+    call serial_putchar
 
     ; ----- Detect boot devices (IDE scan) -----
     call boot_detect_devices
 
+    mov al, '9'
+    call serial_putchar
+
     ; ----- Initialize PCI bus (scan for devices) -----
-    call pci_scan_bus
+    call pci_enumerate
 
     ; ----- Enable interrupts -----
     sti
@@ -591,15 +628,17 @@ print_string:
     push ax
     push bx
     push si
+    push ds
+    push cs
+    pop ds                  ; DS = CS = 0xF000 (ROM segment)
 .loop:
     lodsb                   ; AL = [DS:SI], SI++
     or al, al              ; Null terminator?
     jz .done
-    mov ah, 0x0E           ; Teletype output
-    mov bx, 0x0007         ; Page 0, attribute white-on-black
-    int 0x10
+    call serial_putchar     ; Output to COM1 (serial console)
     jmp .loop
 .done:
+    pop ds
     pop si
     pop bx
     pop ax
@@ -841,6 +880,76 @@ msg_divzero:
 
 
 ; ===========================================================================
+;              Serial Port (COM1) — Mirror POST output
+; ===========================================================================
+; Initializes COM1 at 115200 baud and provides serial_putchar/serial_print
+; so POST messages appear on serial console (QEMU -serial stdio).
+; ===========================================================================
+
+serial_init:
+    ; COM1 base = 0x3F8
+    ; Set DLAB (Divisor Latch Access Bit) in LCR
+    mov dx, 0x3FB               ; LCR (Line Control Register)
+    mov al, 0x80                ; DLAB = 1
+    out dx, al
+
+    ; Set divisor to 1 (115200 baud)
+    mov dx, 0x3F8               ; DLL (divisor low)
+    mov al, 0x01
+    out dx, al
+    mov dx, 0x3F9               ; DLM (divisor high)
+    xor al, al
+    out dx, al
+
+    ; 8N1 (8 data bits, no parity, 1 stop bit)
+    mov dx, 0x3FB               ; LCR
+    mov al, 0x03                ; 8N1, DLAB=0
+    out dx, al
+
+    ; Enable FIFO
+    mov dx, 0x3FA               ; FCR (FIFO Control Register)
+    mov al, 0xC7                ; Enable FIFO, clear, 14-byte threshold
+    out dx, al
+
+    ; Enable DTR + RTS
+    mov dx, 0x3FC               ; MCR (Modem Control Register)
+    mov al, 0x03                ; DTR=1, RTS=1
+    out dx, al
+
+    ret
+
+; serial_putchar: Send character in AL to COM1
+serial_putchar:
+    push dx
+    push ax
+    mov dx, 0x3FD               ; LSR (Line Status Register)
+.wait_tx:
+    in al, dx
+    test al, 0x20               ; Bit 5 = THRE (Transmit Holding Register Empty)
+    jz .wait_tx
+    pop ax
+    mov dx, 0x3F8               ; THR (Transmit Holding Register)
+    out dx, al
+    pop dx
+    ret
+
+; serial_print: Print null-terminated string at DS:SI to COM1
+serial_print:
+    push si
+    push ax
+.loop:
+    lodsb
+    test al, al
+    jz .done
+    call serial_putchar
+    jmp .loop
+.done:
+    pop ax
+    pop si
+    ret
+
+
+; ===========================================================================
 ;                 Padding and Reset Vector
 ; ===========================================================================
 ; Pad the ROM image to exactly 256KB (0x40000 bytes).
@@ -848,8 +957,8 @@ msg_divzero:
 ; It must contain a far jump to the POST entry point.
 ; ===========================================================================
 
-; Pad with 0xFF up to the reset vector location
-times (0x3FFF0 - ($ - $$)) db 0xFF
+; Pad with 0xFF up to the reset vector location (64KB ROM)
+times (0xFFF0 - ($ - $$)) db 0xFF
 
 ; Reset vector (16 bytes at end of ROM)
 reset_vector:
