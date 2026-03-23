@@ -88,9 +88,21 @@
         showRegisterHost = true;
         break;
       case 'start-vm':
+        if ($selection.id) {
+          import('$lib/api/client').then(m => m.startVm($selection.id!).then(() => vmPanel?.refresh()));
+        }
+        break;
       case 'stop-vm':
+        if ($selection.id) {
+          import('$lib/api/client').then(m => m.stopVm($selection.id!).then(() => vmPanel?.refresh()));
+        }
+        break;
       case 'delete-vm':
-        vmPanel?.refresh();
+        if ($selection.id && confirm('Delete this VM? This cannot be undone.')) {
+          import('$lib/api/client').then(m => m.deleteVm($selection.id!).then(() => {
+            import('$lib/stores/navigation').then(n => n.selectNode('datacenter', null, 'Datacenter'));
+          }));
+        }
         break;
       case 'create-disk':
         storagePanel?.openCreate();
