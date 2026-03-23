@@ -4,7 +4,7 @@
  * Copyright (c) 2024 Dyber, Inc.
  * SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
  * ===========================================================================
- * IDE/ATA controller emulation for legacy PATA/IDE disk devices.
+ * IDE/ATA controller emulation for legacy PATA/IDE disk and CD-ROM devices.
  *
  * Features:
  *   - Dual-channel IDE controller (primary/secondary)
@@ -12,6 +12,8 @@
  *   - PIO data transfer modes (PIO 0-4)
  *   - DMA data transfer (single-word and multi-word)
  *   - ATA command set: IDENTIFY, READ, WRITE, FLUSH
+ *   - ATAPI command set: IDENTIFY PACKET, PACKET (CD-ROM)
+ *   - SCSI CDB: READ_10, READ_TOC, READ_CAPACITY, INQUIRY, etc.
  *   - 28-bit and 48-bit LBA addressing
  *   - Bus Master DMA (BMDMA) support
  *   - Standard ISA I/O port interface
@@ -146,6 +148,26 @@
 #define ATA_CMD_IDLE            0xE3
 #define ATA_CMD_CHECK_POWER     0xE5
 
+/* ATAPI Commands */
+#define ATA_CMD_IDENTIFY_PACKET 0xA1  /* ATAPI Identify */
+#define ATA_CMD_PACKET          0xA0  /* ATAPI Packet Command */
+
+/* ATAPI SCSI commands (in CDB) */
+#define SCSI_CMD_TEST_UNIT_READY  0x00
+#define SCSI_CMD_REQUEST_SENSE    0x03
+#define SCSI_CMD_INQUIRY          0x12
+#define SCSI_CMD_READ_CAPACITY    0x25
+#define SCSI_CMD_READ_10          0x28
+#define SCSI_CMD_READ_TOC         0x43
+#define SCSI_CMD_GET_CONFIGURATION 0x46
+#define SCSI_CMD_MODE_SENSE       0x5A
+
+/* CD-ROM sector size */
+#define CDROM_SECTOR_SIZE 2048
+
+/* ATAPI transfer buffer — holds up to 32 CD-ROM sectors for READ_10 */
+#define ATAPI_MAX_TRANSFER (CDROM_SECTOR_SIZE * 32)
+
 /* Sector size */
 #define IDE_SECTOR_SIZE 512
 
@@ -189,6 +211,11 @@ typedef struct ide_drive {
 
     /* Multiple mode sector count */
     uint8_t mult_sectors;
+
+    /* ATAPI/CD-ROM */
+    bool is_atapi;              /* true for CD-ROM, false for HDD */
+    uint8_t sense_key;          /* Last sense key */
+    uint8_t asc;                /* Additional sense code */
 
     /* Statistics */
     uint64_t read_ops;
@@ -246,6 +273,17 @@ typedef struct ide_channel {
     uint8_t bmdma_status;
     uint32_t bmdma_prdt_addr;
 
+    /* ATAPI packet state */
+    uint8_t packet_buf[12];      /* ATAPI command packet (CDB) */
+    int packet_buf_offset;       /* Bytes received into packet_buf */
+    bool awaiting_packet;        /* Waiting for 12-byte CDB from data port */
+
+    /* ATAPI data transfer buffer (larger than PIO for CD-ROM sectors) */
+    uint8_t *atapi_buf;          /* Dynamically allocated or NULL */
+    int atapi_buf_size;          /* Total valid bytes */
+    int atapi_buf_offset;        /* Current read offset */
+    bool atapi_transfer_active;  /* ATAPI data transfer in progress */
+
     /* Pending interrupt */
     bool irq_pending;
 
@@ -277,6 +315,9 @@ typedef struct ide_state {
  * Helper Functions
  * ===========================================================================
  */
+
+/* Forward declaration for ATAPI packet processing (called from PIO write) */
+static void ide_atapi_process_packet(ide_state_t *s, ide_channel_t *ch);
 
 static ide_drive_t *ide_get_selected_drive(ide_channel_t *ch) {
     return &ch->drives[ch->selected_drive];
@@ -497,6 +538,24 @@ static void ide_pio_start_write(ide_state_t *s, ide_channel_t *ch, int size) {
 static uint16_t ide_pio_read_data(ide_state_t *s, ide_channel_t *ch) {
     uint16_t val = 0;
 
+    /* ATAPI data transfer — read from atapi_buf */
+    if (ch->atapi_transfer_active && ch->atapi_buf) {
+        if (ch->atapi_buf_offset + 1 < ch->atapi_buf_size) {
+            val = ch->atapi_buf[ch->atapi_buf_offset] |
+                  (ch->atapi_buf[ch->atapi_buf_offset + 1] << 8);
+            ch->atapi_buf_offset += 2;
+        }
+
+        if (ch->atapi_buf_offset >= ch->atapi_buf_size) {
+            ch->atapi_transfer_active = false;
+            ch->status &= ~IDE_STATUS_DRQ;
+            ide_set_ready(ch);
+            ide_raise_irq(s, ch);
+        }
+        return val;
+    }
+
+    /* Standard PIO read */
     if (ch->pio_buf_offset + 1 < ch->pio_buf_size) {
         val = ch->pio_buf[ch->pio_buf_offset] |
               (ch->pio_buf[ch->pio_buf_offset + 1] << 8);
@@ -514,6 +573,26 @@ static uint16_t ide_pio_read_data(ide_state_t *s, ide_channel_t *ch) {
 
 static void ide_pio_write_data(ide_state_t *s, ide_channel_t *ch,
                                uint16_t val) {
+    /* ATAPI: intercept 12-byte CDB reception */
+    if (ch->awaiting_packet) {
+        if (ch->packet_buf_offset < 12) {
+            ch->packet_buf[ch->packet_buf_offset] = val & 0xFF;
+            if (ch->packet_buf_offset + 1 < 12) {
+                ch->packet_buf[ch->packet_buf_offset + 1] = (val >> 8) & 0xFF;
+            }
+            ch->packet_buf_offset += 2;
+        }
+
+        /* All 12 bytes received (6 x 16-bit writes) */
+        if (ch->packet_buf_offset >= 12) {
+            ch->awaiting_packet = false;
+            ch->status &= ~IDE_STATUS_DRQ;
+            ch->status |= IDE_STATUS_BSY;
+            ide_atapi_process_packet(s, ch);
+        }
+        return;
+    }
+
     if (ch->pio_buf_offset + 1 < ch->pio_buf_size) {
         ch->pio_buf[ch->pio_buf_offset] = val & 0xFF;
         ch->pio_buf[ch->pio_buf_offset + 1] = (val >> 8) & 0xFF;
@@ -910,11 +989,373 @@ static void ide_cmd_execute_diag(ide_state_t *s, ide_channel_t *ch) {
     ch->error = 0x01;
     ide_set_ready(ch);
 
-    /* Set signature for ATA device */
+    /* Set signature based on device type */
     ch->sector_count = 0x01;
     ch->lba_low = 0x01;
-    ch->lba_mid = 0x00;
-    ch->lba_high = 0x00;
+
+    ide_drive_t *diag_drive = ide_get_selected_drive(ch);
+    if (diag_drive->present && diag_drive->is_atapi) {
+        ch->lba_mid = 0x14;   /* ATAPI signature */
+        ch->lba_high = 0xEB;
+    } else {
+        ch->lba_mid = 0x00;   /* ATA signature */
+        ch->lba_high = 0x00;
+    }
+}
+
+/* ===========================================================================
+ * ATAPI (CD-ROM) Command Processing
+ * ===========================================================================
+ */
+
+static void ide_atapi_set_error(ide_channel_t *ch, ide_drive_t *drive,
+                                 uint8_t sense_key, uint8_t asc) {
+    drive->sense_key = sense_key;
+    drive->asc = asc;
+    ch->error = (sense_key << 4) | IDE_ERROR_ABRT;
+    ch->status = IDE_STATUS_DRDY | IDE_STATUS_ERR;
+}
+
+static void ide_atapi_start_transfer(ide_state_t *s, ide_channel_t *ch,
+                                      const void *data, int size) {
+    /* Allocate ATAPI buffer if needed */
+    if (!ch->atapi_buf) {
+        ch->atapi_buf = kmalloc(ATAPI_MAX_TRANSFER, GFP_KERNEL);
+        if (!ch->atapi_buf) {
+            ide_set_error(ch, IDE_ERROR_ABRT);
+            return;
+        }
+    }
+    int xfer = size;
+    if (xfer > ATAPI_MAX_TRANSFER)
+        xfer = ATAPI_MAX_TRANSFER;
+    memcpy(ch->atapi_buf, data, xfer);
+    ch->atapi_buf_size = xfer;
+    ch->atapi_buf_offset = 0;
+    ch->atapi_transfer_active = true;
+
+    /* Set byte count in LBA_MID/LBA_HIGH (transfer size) */
+    ch->lba_mid = xfer & 0xFF;
+    ch->lba_high = (xfer >> 8) & 0xFF;
+
+    /* Set DRQ, clear BSY */
+    ch->status = IDE_STATUS_DRDY | IDE_STATUS_DSC | IDE_STATUS_DRQ;
+    ch->error = 0;
+    ide_raise_irq(s, ch);
+}
+
+static void ide_atapi_cmd_no_data(ide_state_t *s, ide_channel_t *ch) {
+    ch->atapi_transfer_active = false;
+    ch->status = IDE_STATUS_DRDY | IDE_STATUS_DSC;
+    ch->error = 0;
+    ide_raise_irq(s, ch);
+}
+
+static void ide_build_identify_packet(ide_drive_t *drive) {
+    uint16_t *p = drive->identify;
+
+    memset(p, 0, 512);
+
+    /* Word 0: General configuration — ATAPI device */
+    p[0] = (1 << 15) |  /* ATA device: 0, ATAPI: 1 */
+           (1 << 14) |  /* Removable media */
+           (0x05 << 8) | /* Command packet set: CD-ROM (0x05) */
+           (1 << 5) |   /* DRQ within 50us of PACKET */
+           0x01;         /* 12-byte command packet */
+
+    /* Words 10-19: Serial number (20 ASCII bytes, swapped) */
+    memcpy(&p[10], "QV-CDROM-001        ", 20);
+
+    /* Words 23-26: Firmware revision (8 ASCII bytes) */
+    memcpy(&p[23], "1.0     ", 8);
+
+    /* Words 27-46: Model number (40 ASCII bytes) */
+    memcpy(&p[27], "QuantaVirt ATAPI DVD-ROM                ", 40);
+
+    /* Word 49: Capabilities */
+    p[49] = (1 << 9) |  /* LBA supported */
+            (1 << 8);   /* DMA supported */
+
+    /* Word 53: Fields validity */
+    p[53] = 0x0006;      /* Words 64-70, 88 valid */
+
+    /* Word 63: Multiword DMA modes */
+    p[63] = 0x0007;
+
+    /* Word 64: PIO modes supported */
+    p[64] = 0x0003;      /* PIO 3, PIO 4 */
+
+    /* Word 65-68: Timing */
+    p[65] = 120;
+    p[66] = 120;
+    p[67] = 240;
+    p[68] = 120;
+
+    /* Word 80: ATA/ATAPI version */
+    p[80] = 0x00F0;      /* ATA/ATAPI-4 through 7 */
+
+    /* Word 82: Command set supported */
+    p[82] = (1 << 14) | (1 << 4); /* NOP, removable media */
+
+    /* Word 83: Command set supported (2) */
+    p[83] = (1 << 14);
+
+    /* Word 84: Command set supported (3) */
+    p[84] = (1 << 14);
+
+    /* Word 85-87: Command set enabled */
+    p[85] = p[82];
+    p[86] = p[83];
+    p[87] = (1 << 14);
+}
+
+static void ide_cmd_identify_packet(ide_state_t *s, ide_channel_t *ch) {
+    ide_drive_t *drive = ide_get_selected_drive(ch);
+
+    if (!drive->present || !drive->is_atapi) {
+        ide_set_error(ch, IDE_ERROR_ABRT);
+        return;
+    }
+
+    ide_build_identify_packet(drive);
+    ide_pio_start_read(s, ch, drive->identify, 512);
+}
+
+static void ide_atapi_process_packet(ide_state_t *s, ide_channel_t *ch) {
+    ide_drive_t *drive = ide_get_selected_drive(ch);
+    uint8_t *cdb = ch->packet_buf;
+    uint8_t scsi_cmd = cdb[0];
+
+    if (!drive->present || !drive->backend) {
+        ide_atapi_set_error(ch, drive, 0x02, 0x3A); /* NOT READY, medium not present */
+        ide_raise_irq(s, ch);
+        return;
+    }
+
+    switch (scsi_cmd) {
+    case SCSI_CMD_TEST_UNIT_READY: {
+        /* Unit is ready — just succeed */
+        drive->sense_key = 0;
+        drive->asc = 0;
+        ide_atapi_cmd_no_data(s, ch);
+        break;
+    }
+
+    case SCSI_CMD_REQUEST_SENSE: {
+        uint8_t alloc_len = cdb[4];
+        uint8_t sense[18];
+        memset(sense, 0, sizeof(sense));
+        sense[0] = 0x70;               /* Current errors, fixed format */
+        sense[2] = drive->sense_key;    /* Sense key */
+        sense[7] = 10;                  /* Additional sense length */
+        sense[12] = drive->asc;         /* ASC */
+        sense[13] = 0;                  /* ASCQ */
+        int len = alloc_len < 18 ? alloc_len : 18;
+        ide_atapi_start_transfer(s, ch, sense, len);
+        break;
+    }
+
+    case SCSI_CMD_INQUIRY: {
+        uint8_t alloc_len = cdb[4];
+        uint8_t inq[36];
+        memset(inq, 0, sizeof(inq));
+        inq[0] = 0x05;                 /* Peripheral device type: CD-ROM */
+        inq[1] = 0x80;                 /* Removable media */
+        inq[2] = 0x05;                 /* SPC-3 version */
+        inq[3] = 0x32;                 /* Response data format: SPC-3 */
+        inq[4] = 31;                   /* Additional length */
+        /* Vendor (bytes 8-15) */
+        memcpy(&inq[8],  "Dyber   ", 8);
+        /* Product (bytes 16-31) */
+        memcpy(&inq[16], "QV ATAPI DVD-ROM", 16);
+        /* Revision (bytes 32-35) */
+        memcpy(&inq[32], "1.0 ", 4);
+        int len = alloc_len < 36 ? alloc_len : 36;
+        ide_atapi_start_transfer(s, ch, inq, len);
+        break;
+    }
+
+    case SCSI_CMD_READ_CAPACITY: {
+        uint8_t buf[8];
+        uint32_t last_lba = (drive->total_sectors > 0)
+                            ? (uint32_t)(drive->total_sectors - 1) : 0;
+        /* Big-endian LBA of last block */
+        buf[0] = (last_lba >> 24) & 0xFF;
+        buf[1] = (last_lba >> 16) & 0xFF;
+        buf[2] = (last_lba >> 8) & 0xFF;
+        buf[3] = last_lba & 0xFF;
+        /* Big-endian block size */
+        buf[4] = (CDROM_SECTOR_SIZE >> 24) & 0xFF;
+        buf[5] = (CDROM_SECTOR_SIZE >> 16) & 0xFF;
+        buf[6] = (CDROM_SECTOR_SIZE >> 8) & 0xFF;
+        buf[7] = CDROM_SECTOR_SIZE & 0xFF;
+        ide_atapi_start_transfer(s, ch, buf, 8);
+        break;
+    }
+
+    case SCSI_CMD_READ_10: {
+        /* LBA from CDB bytes 2-5 (big-endian) */
+        uint32_t lba = ((uint32_t)cdb[2] << 24) |
+                       ((uint32_t)cdb[3] << 16) |
+                       ((uint32_t)cdb[4] << 8) |
+                       (uint32_t)cdb[5];
+        /* Transfer length from CDB bytes 7-8 (big-endian) */
+        uint16_t count = ((uint16_t)cdb[7] << 8) | (uint16_t)cdb[8];
+
+        if (count == 0) {
+            /* No data to transfer */
+            ide_atapi_cmd_no_data(s, ch);
+            break;
+        }
+
+        if (lba + count > drive->total_sectors) {
+            ide_atapi_set_error(ch, drive, 0x05, 0x21); /* ILLEGAL REQUEST, LBA out of range */
+            ide_raise_irq(s, ch);
+            break;
+        }
+
+        /* Limit to buffer capacity */
+        uint32_t max_sectors = ATAPI_MAX_TRANSFER / CDROM_SECTOR_SIZE;
+        if (count > max_sectors)
+            count = (uint16_t)max_sectors;
+
+        uint32_t bytes = count * CDROM_SECTOR_SIZE;
+        uint64_t offset = (uint64_t)lba * CDROM_SECTOR_SIZE;
+
+        /* Allocate ATAPI buffer if needed */
+        if (!ch->atapi_buf) {
+            ch->atapi_buf = kmalloc(ATAPI_MAX_TRANSFER, GFP_KERNEL);
+            if (!ch->atapi_buf) {
+                ide_atapi_set_error(ch, drive, 0x03, 0x00); /* MEDIUM ERROR */
+                ide_raise_irq(s, ch);
+                break;
+            }
+        }
+
+        ssize_t ret = blk_read(drive->backend, offset, ch->atapi_buf, bytes);
+        if (ret < 0) {
+            ide_atapi_set_error(ch, drive, 0x03, 0x11); /* MEDIUM ERROR, read error */
+            ide_raise_irq(s, ch);
+            break;
+        }
+
+        drive->read_ops++;
+        ch->atapi_buf_size = bytes;
+        ch->atapi_buf_offset = 0;
+        ch->atapi_transfer_active = true;
+
+        /* Set byte count */
+        ch->lba_mid = bytes & 0xFF;
+        ch->lba_high = (bytes >> 8) & 0xFF;
+
+        ch->status = IDE_STATUS_DRDY | IDE_STATUS_DSC | IDE_STATUS_DRQ;
+        ch->error = 0;
+        ide_raise_irq(s, ch);
+        break;
+    }
+
+    case SCSI_CMD_READ_TOC: {
+        /* Return a minimal TOC with one data track */
+        uint8_t toc[20];
+        memset(toc, 0, sizeof(toc));
+        uint32_t last_lba = (drive->total_sectors > 0)
+                            ? (uint32_t)(drive->total_sectors - 1) : 0;
+
+        /* TOC header: length (excluding 2-byte header) */
+        toc[0] = 0;              /* TOC data length MSB */
+        toc[1] = 18;             /* TOC data length LSB */
+        toc[2] = 1;              /* First track */
+        toc[3] = 1;              /* Last track */
+
+        /* Track 1 descriptor */
+        toc[4] = 0;              /* Reserved */
+        toc[5] = 0x14;           /* ADR=1, CONTROL=4 (data track) */
+        toc[6] = 1;              /* Track number */
+        toc[7] = 0;              /* Reserved */
+        /* Track 1 start LBA = 0 (big-endian) */
+        toc[8] = 0; toc[9] = 0; toc[10] = 0; toc[11] = 0;
+
+        /* Lead-out (track 0xAA) */
+        toc[12] = 0;             /* Reserved */
+        toc[13] = 0x14;          /* ADR=1, CONTROL=4 */
+        toc[14] = 0xAA;          /* Lead-out track */
+        toc[15] = 0;             /* Reserved */
+        /* Lead-out start LBA (big-endian) */
+        toc[16] = (last_lba >> 24) & 0xFF;
+        toc[17] = (last_lba >> 16) & 0xFF;
+        toc[18] = (last_lba >> 8) & 0xFF;
+        toc[19] = last_lba & 0xFF;
+
+        uint16_t alloc_len = ((uint16_t)cdb[7] << 8) | (uint16_t)cdb[8];
+        int len = alloc_len < 20 ? alloc_len : 20;
+        ide_atapi_start_transfer(s, ch, toc, len);
+        break;
+    }
+
+    case SCSI_CMD_GET_CONFIGURATION: {
+        /* Return minimal feature header with CD-ROM profile (0x0008) */
+        uint8_t buf[16];
+        memset(buf, 0, sizeof(buf));
+        /* Feature header */
+        buf[0] = 0; buf[1] = 0; buf[2] = 0; buf[3] = 12; /* data length */
+        buf[6] = 0x00; buf[7] = 0x08;  /* Current profile: CD-ROM */
+        /* Profile list feature (0x0000) */
+        buf[8] = 0x00; buf[9] = 0x00;  /* Feature code: Profile List */
+        buf[10] = 0x03;                 /* Version=0, Persistent=1, Current=1 */
+        buf[11] = 4;                    /* Additional length */
+        buf[12] = 0x00; buf[13] = 0x08; /* Profile: CD-ROM */
+        buf[14] = 0x01;                 /* Current profile */
+        buf[15] = 0;
+
+        uint16_t alloc_len = ((uint16_t)cdb[7] << 8) | (uint16_t)cdb[8];
+        int len = alloc_len < 16 ? alloc_len : 16;
+        ide_atapi_start_transfer(s, ch, buf, len);
+        break;
+    }
+
+    case SCSI_CMD_MODE_SENSE: {
+        /* Return minimal mode parameter header */
+        uint8_t buf[8];
+        memset(buf, 0, sizeof(buf));
+        buf[0] = 0;     /* Mode data length MSB */
+        buf[1] = 6;     /* Mode data length LSB */
+        buf[2] = 0;     /* Medium type */
+        buf[3] = 0;     /* Device-specific parameter */
+        buf[6] = 0;     /* Block descriptor length MSB */
+        buf[7] = 0;     /* Block descriptor length LSB */
+
+        uint16_t alloc_len = ((uint16_t)cdb[7] << 8) | (uint16_t)cdb[8];
+        int len = alloc_len < 8 ? alloc_len : 8;
+        ide_atapi_start_transfer(s, ch, buf, len);
+        break;
+    }
+
+    default:
+        pr_warn("ide: ATAPI unknown SCSI command 0x%02x\n", scsi_cmd);
+        ide_atapi_set_error(ch, drive, 0x05, 0x20); /* ILLEGAL REQUEST, invalid command */
+        ide_raise_irq(s, ch);
+        break;
+    }
+}
+
+static void ide_cmd_packet(ide_state_t *s, ide_channel_t *ch) {
+    ide_drive_t *drive = ide_get_selected_drive(ch);
+
+    if (!drive->present || !drive->is_atapi) {
+        ide_set_error(ch, IDE_ERROR_ABRT);
+        return;
+    }
+
+    /* Set up to receive 12-byte CDB via data port writes */
+    ch->awaiting_packet = true;
+    ch->packet_buf_offset = 0;
+    memset(ch->packet_buf, 0, 12);
+
+    /* Signal DRQ — guest should now write 12 bytes (6 x 16-bit words) */
+    ch->status = IDE_STATUS_DRDY | IDE_STATUS_DSC | IDE_STATUS_DRQ;
+    ch->error = 0;
+    /* Per ATA/ATAPI spec, no IRQ on initial DRQ for PACKET command
+     * (CoD=1, IO=0 in sector count register) */
 }
 
 static void ide_process_command(ide_state_t *s, ide_channel_t *ch,
@@ -931,7 +1372,24 @@ static void ide_process_command(ide_state_t *s, ide_channel_t *ch,
 
     switch (cmd) {
     case ATA_CMD_IDENTIFY:
-        ide_cmd_identify(s, ch);
+        /* ATAPI devices must use IDENTIFY PACKET (0xA1), not 0xEC */
+        if (drive->is_atapi) {
+            ide_set_error(ch, IDE_ERROR_ABRT);
+            /* Set ATAPI signature so host knows to try 0xA1 */
+            ch->lba_mid = 0x14;
+            ch->lba_high = 0xEB;
+            ide_raise_irq(s, ch);
+        } else {
+            ide_cmd_identify(s, ch);
+        }
+        break;
+
+    case ATA_CMD_IDENTIFY_PACKET:
+        ide_cmd_identify_packet(s, ch);
+        break;
+
+    case ATA_CMD_PACKET:
+        ide_cmd_packet(s, ch);
         break;
 
     case ATA_CMD_READ_SECTORS:
@@ -1019,9 +1477,14 @@ static void ide_process_command(ide_state_t *s, ide_channel_t *ch,
         ch->error = 0x01;
         ch->sector_count = 0x01;
         ch->lba_low = 0x01;
-        ch->lba_mid = 0x00;
-        ch->lba_high = 0x00;
         ch->device = 0x00;
+        if (drive->is_atapi) {
+            ch->lba_mid = 0x14;
+            ch->lba_high = 0xEB;
+        } else {
+            ch->lba_mid = 0x00;
+            ch->lba_high = 0x00;
+        }
         ide_set_ready(ch);
         break;
 
@@ -1045,17 +1508,31 @@ static void ide_software_reset(ide_state_t *s, ide_channel_t *ch) {
     ch->error = 0x01; /* Diagnostic pass */
     ch->selected_drive = 0;
 
-    /* ATA device signature */
+    /* Set device signature based on type */
     ch->sector_count = 0x01;
     ch->lba_low = 0x01;
-    ch->lba_mid = 0x00;
-    ch->lba_high = 0x00;
     ch->device = 0x00;
+
+    /* Check if the selected drive is ATAPI — set signature accordingly */
+    ide_drive_t *sel_drive = ide_get_selected_drive(ch);
+    if (sel_drive->present && sel_drive->is_atapi) {
+        ch->lba_mid = 0x14;   /* ATAPI signature */
+        ch->lba_high = 0xEB;
+    } else {
+        ch->lba_mid = 0x00;   /* ATA signature */
+        ch->lba_high = 0x00;
+    }
 
     /* Cancel any pending DMA */
     ch->dma_active = false;
     ch->pio_buf_offset = 0;
     ch->pio_buf_size = 0;
+
+    /* Cancel any pending ATAPI state */
+    ch->awaiting_packet = false;
+    ch->atapi_transfer_active = false;
+    ch->atapi_buf_offset = 0;
+    ch->atapi_buf_size = 0;
 
     /* HOB reset */
     ch->hob_latch = false;
@@ -1416,12 +1893,18 @@ void ide_destroy(ide_state_t *s) {
         return;
 
     for (int ch = 0; ch < IDE_NUM_CHANNELS; ch++) {
+        /* Free ATAPI transfer buffer */
+        if (s->channels[ch].atapi_buf) {
+            kfree(s->channels[ch].atapi_buf);
+            s->channels[ch].atapi_buf = NULL;
+        }
         for (int drv = 0; drv < IDE_DRIVES_PER_CHANNEL; drv++) {
             ide_drive_t *d = &s->channels[ch].drives[drv];
             if (d->present) {
-                pr_info("ide: Drive %d/%d stats: reads=%lu writes=%lu "
+                pr_info("ide: Drive %d/%d%s stats: reads=%lu writes=%lu "
                         "flushes=%lu\n",
-                        ch, drv, d->read_ops, d->write_ops, d->flush_ops);
+                        ch, drv, d->is_atapi ? " (CD-ROM)" : "",
+                        d->read_ops, d->write_ops, d->flush_ops);
             }
         }
     }
@@ -1542,4 +2025,51 @@ void ide_reset(ide_state_t *s) {
     }
 
     pr_info("ide: Controller reset\n");
+}
+
+int ide_attach_cdrom(ide_state_t *s, int channel, int drive_num,
+                     blk_backend_t *backend) {
+    if (!s || !backend)
+        return -EINVAL;
+    if (channel < 0 || channel >= IDE_NUM_CHANNELS)
+        return -EINVAL;
+    if (drive_num < 0 || drive_num >= IDE_DRIVES_PER_CHANNEL)
+        return -EINVAL;
+
+    ide_channel_t *ch = &s->channels[channel];
+    ide_drive_t *drive = &ch->drives[drive_num];
+
+    if (drive->present) {
+        return -EEXIST;
+    }
+
+    drive->present = true;
+    drive->drive_num = drive_num;
+    drive->backend = backend;
+    drive->is_atapi = true;
+    drive->total_sectors = blk_get_size(backend) / CDROM_SECTOR_SIZE;
+    drive->mult_sectors = 0;
+    drive->sense_key = 0;
+    drive->asc = 0;
+
+    /* No CHS geometry for CD-ROM */
+    drive->cylinders = 0;
+    drive->heads = 0;
+    drive->sectors_per_track = 0;
+
+    /* Build ATAPI identify data */
+    ide_build_identify_packet(drive);
+
+    /* Set ATAPI signature in channel registers */
+    if (ch->selected_drive == drive_num) {
+        ch->status = IDE_STATUS_DRDY | IDE_STATUS_DSC;
+        ch->lba_mid = 0x14;
+        ch->lba_high = 0xEB;
+    }
+
+    pr_info("ide: Attached CD-ROM %d/%d (sectors=%lu, size=%lu MB)\n",
+            channel, drive_num, drive->total_sectors,
+            (drive->total_sectors * CDROM_SECTOR_SIZE) / (1024 * 1024));
+
+    return 0;
 }
