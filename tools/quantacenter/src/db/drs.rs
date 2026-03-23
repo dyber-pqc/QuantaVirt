@@ -13,8 +13,8 @@ use serde::{Deserialize, Serialize};
 pub struct DrsConfig {
     pub mode: String,
     pub threshold: f64,
-    pub max_migrations_per_cycle: i64,
-    pub interval_secs: i64,
+    pub max_migrations_per_cycle: i32,
+    pub interval_secs: i32,
     pub enabled: bool,
 }
 

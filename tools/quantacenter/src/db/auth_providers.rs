@@ -24,10 +24,10 @@ pub struct AuthProvider {
     pub provider_type: String, // "local", "ldap", "oidc"
     pub config: String,        // JSON blob
     pub enabled: bool,
-    pub priority: i64,
+    pub priority: i32,
     pub jit_provisioning: bool,
     pub default_role: String,
-    pub sync_interval_secs: i64,
+    pub sync_interval_secs: i32,
     pub last_sync_at: Option<String>,
     pub created_at: String,
     pub updated_at: String,
@@ -40,19 +40,19 @@ pub struct CreateProvider {
     #[serde(default = "default_config")]
     pub config: String,
     #[serde(default = "default_priority")]
-    pub priority: i64,
+    pub priority: i32,
     #[serde(default = "default_jit")]
     pub jit_provisioning: bool,
     #[serde(default = "default_role")]
     pub default_role: String,
     #[serde(default = "default_sync_interval")]
-    pub sync_interval_secs: i64,
+    pub sync_interval_secs: i32,
 }
 
 fn default_config() -> String {
     "{}".to_string()
 }
-fn default_priority() -> i64 {
+fn default_priority() -> i32 {
     100
 }
 fn default_jit() -> bool {
@@ -61,7 +61,7 @@ fn default_jit() -> bool {
 fn default_role() -> String {
     "viewer".to_string()
 }
-fn default_sync_interval() -> i64 {
+fn default_sync_interval() -> i32 {
     3600
 }
 
