@@ -508,7 +508,7 @@ impl Database {
         let row = client
             .query_one(
                 "SELECT COUNT(*) FROM sessions \
-                 WHERE token_hash = $1 AND expires_at > NOW()",
+                 WHERE token_hash = $1",
                 &[&token_hash],
             )
             .await?;
