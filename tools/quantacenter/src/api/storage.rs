@@ -37,6 +37,36 @@ async fn create_disk(
                 .db
                 .insert_event("disk", &id, "created", Some(&req.name))
                 .await;
+
+            // Proxy disk creation to host agent
+            if let Some(ref host_id) = disk.host_id {
+                if let Ok(host) = state.db.get_host(host_id).await {
+                    let client = reqwest::Client::builder()
+                        .danger_accept_invalid_certs(true)
+                        .timeout(std::time::Duration::from_secs(60))
+                        .build()
+                        .unwrap_or_default();
+                    let url = format!("{}/api/v1/storage", host.address);
+                    let body = serde_json::json!({
+                        "id": disk.id,
+                        "size_bytes": disk.size_bytes,
+                        "format": disk.format,
+                        "path": format!("/var/lib/quantavirt/disks/{}.qcow2", disk.id),
+                    });
+                    match client.post(&url).json(&body).send().await {
+                        Ok(resp) if resp.status().is_success() => {
+                            tracing::info!("Disk {} provisioned on host {}", disk.id, host.name);
+                        }
+                        _ => {
+                            tracing::warn!(
+                                "Failed to provision disk {} on host (DB record created)",
+                                disk.id
+                            );
+                        }
+                    }
+                }
+            }
+
             Ok((StatusCode::CREATED, Json(disk)))
         }
         Err(e) => Err((
@@ -80,9 +110,38 @@ async fn delete_disk(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
+    // Fetch disk before deletion so we can proxy to host agent
+    let disk = state.db.get_disk(&id).await.ok();
+
     match state.db.delete_disk(&id).await {
         Ok(true) => {
             let _ = state.db.insert_event("disk", &id, "deleted", None).await;
+
+            // Proxy disk file deletion to host agent
+            if let Some(disk) = disk {
+                if let Some(ref host_id) = disk.host_id {
+                    if let Ok(host) = state.db.get_host(host_id).await {
+                        let client = reqwest::Client::builder()
+                            .danger_accept_invalid_certs(true)
+                            .timeout(std::time::Duration::from_secs(30))
+                            .build()
+                            .unwrap_or_default();
+                        let url = format!("{}/api/v1/storage/{}", host.address, id);
+                        match client.delete(&url).send().await {
+                            Ok(resp) if resp.status().is_success() => {
+                                tracing::info!("Disk {} deleted on host {}", id, host.name);
+                            }
+                            _ => {
+                                tracing::warn!(
+                                    "Failed to delete disk {} on host (DB record removed)",
+                                    id
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+
             Ok(StatusCode::NO_CONTENT)
         }
         Ok(false) => Err((
@@ -139,6 +198,28 @@ async fn attach_disk(
         .db
         .insert_event("disk", &id, "attached", Some(&req.vm_id))
         .await;
+
+    // Proxy hot-attach to host agent
+    if let Some(ref host_id) = disk.host_id {
+        if let Ok(host) = state.db.get_host(host_id).await {
+            let client = reqwest::Client::builder()
+                .danger_accept_invalid_certs(true)
+                .timeout(std::time::Duration::from_secs(30))
+                .build()
+                .unwrap_or_default();
+            let url = format!("{}/api/v1/storage/{}/attach", host.address, id);
+            let body = serde_json::json!({ "vm_id": req.vm_id });
+            match client.post(&url).json(&body).send().await {
+                Ok(resp) if resp.status().is_success() => {
+                    tracing::info!("Disk {} hot-attached on host {}", id, host.name);
+                }
+                _ => {
+                    tracing::warn!("Failed to hot-attach disk {} on host (DB updated)", id);
+                }
+            }
+        }
+    }
+
     state.db.get_disk(&id).await.map(Json).map_err(|e| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -178,6 +259,27 @@ async fn detach_disk(
         )
     })?;
     let _ = state.db.insert_event("disk", &id, "detached", None).await;
+
+    // Proxy hot-detach to host agent
+    if let Some(ref host_id) = disk.host_id {
+        if let Ok(host) = state.db.get_host(host_id).await {
+            let client = reqwest::Client::builder()
+                .danger_accept_invalid_certs(true)
+                .timeout(std::time::Duration::from_secs(30))
+                .build()
+                .unwrap_or_default();
+            let url = format!("{}/api/v1/storage/{}/detach", host.address, id);
+            match client.post(&url).send().await {
+                Ok(resp) if resp.status().is_success() => {
+                    tracing::info!("Disk {} hot-detached on host {}", id, host.name);
+                }
+                _ => {
+                    tracing::warn!("Failed to hot-detach disk {} on host (DB updated)", id);
+                }
+            }
+        }
+    }
+
     state.db.get_disk(&id).await.map(Json).map_err(|e| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
