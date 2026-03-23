@@ -68,8 +68,8 @@ impl Database {
                     &id,
                     &req.name.as_str(),
                     &req.address.as_str(),
-                    &req.vcpus_total.unwrap_or(0),
-                    &req.memory_mb.unwrap_or(0),
+                    &(req.vcpus_total.unwrap_or(0) as i32),
+                    &(req.memory_mb.unwrap_or(0) as i32),
                     &req.pqc_capable.unwrap_or(false),
                 ],
             )
