@@ -14,12 +14,12 @@ fn map_sdn_network(row: &tokio_postgres::Row) -> SdnNetwork {
     SdnNetwork {
         id: row.get(0),
         name: row.get(1),
-        vni: row.get(2),
+        vni: row.get::<_, i32>(2) as i64,
         subnet: row.get(3),
         gateway: row.get(4),
         dhcp_start: row.get(5),
         dhcp_end: row.get(6),
-        mtu: row.get(7),
+        mtu: row.get::<_, i32>(7) as i64,
         pqc_encrypted: row.get::<usize, bool>(8),
         state: row.get(9),
         created_at: row.get(10),
@@ -32,12 +32,12 @@ fn map_firewall_rule(row: &tokio_postgres::Row) -> FirewallRule {
         sg_id: row.get(1),
         direction: row.get(2),
         protocol: row.get(3),
-        port_min: row.get(4),
-        port_max: row.get(5),
+        port_min: row.get::<_, Option<i32>>(4).map(|v| v as i64),
+        port_max: row.get::<_, Option<i32>>(5).map(|v| v as i64),
         remote_sg_id: row.get(6),
         remote_cidr: row.get(7),
         action: row.get(8),
-        priority: row.get(9),
+        priority: row.get::<_, i32>(9) as i64,
     }
 }
 
@@ -75,7 +75,7 @@ impl Database {
                 &[
                     &id,
                     &name,
-                    &vni,
+                    &(vni as i32),
                     &subnet,
                     &gateway as &(dyn tokio_postgres::types::ToSql + Sync),
                     &dhcp_start as &(dyn tokio_postgres::types::ToSql + Sync),
@@ -212,14 +212,16 @@ impl Database {
     ) -> Result<FirewallRule> {
         let id = uuid::Uuid::new_v4().to_string();
         let client = self.pool.get().await?;
+        let port_min_i32 = port_min.map(|v| v as i32);
+        let port_max_i32 = port_max.map(|v| v as i32);
         client.execute(
             "INSERT INTO sdn_rules (id, sg_id, direction, protocol, port_min, port_max, action, priority) \
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
             &[&id, &sg_id, &direction,
               &protocol as &(dyn tokio_postgres::types::ToSql + Sync),
-              &port_min as &(dyn tokio_postgres::types::ToSql + Sync),
-              &port_max as &(dyn tokio_postgres::types::ToSql + Sync),
-              &action, &priority],
+              &port_min_i32 as &(dyn tokio_postgres::types::ToSql + Sync),
+              &port_max_i32 as &(dyn tokio_postgres::types::ToSql + Sync),
+              &action, &(priority as i32)],
         ).await?;
         self.get_firewall_rule(&id).await
     }

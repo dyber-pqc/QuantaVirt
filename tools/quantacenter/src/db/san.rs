@@ -27,7 +27,7 @@ fn map_san_volume(row: &tokio_postgres::Row) -> SanVolume {
         name: row.get(1),
         pool_id: row.get(2),
         size_bytes: row.get(3),
-        replicas: row.get(4),
+        replicas: row.get::<_, i32>(4) as i64,
         state: row.get(5),
         encryption_enabled: row.get::<usize, bool>(6),
         vm_id: row.get(7),
@@ -184,7 +184,7 @@ impl Database {
         let client = self.pool.get().await?;
         client.execute(
             "INSERT INTO san_volumes (id, name, pool_id, size_bytes, replicas) VALUES ($1, $2, $3, $4, $5)",
-            &[&id, &name, &pool_id, &size_bytes, &replicas],
+            &[&id, &name, &pool_id, &size_bytes, &(replicas as i32)],
         ).await?;
         self.get_san_volume(&id).await
     }
@@ -251,7 +251,7 @@ impl Database {
         let client = self.pool.get().await?;
         client.execute(
             "INSERT INTO san_chunks (volume_id, chunk_idx, host_id, disk_path) VALUES ($1, $2, $3, $4)",
-            &[&volume_id, &chunk_idx, &host_id, &disk_path],
+            &[&volume_id, &(chunk_idx as i32), &host_id, &disk_path],
         ).await?;
         Ok(())
     }

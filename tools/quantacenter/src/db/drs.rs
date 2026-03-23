@@ -55,8 +55,8 @@ impl Database {
         Ok(DrsConfig {
             mode: row.get(0),
             threshold: row.get(1),
-            max_migrations_per_cycle: row.get(2),
-            interval_secs: row.get(3),
+            max_migrations_per_cycle: row.get::<_, i32>(2),
+            interval_secs: row.get::<_, i32>(3),
             enabled: row.get::<usize, bool>(4),
         })
     }

@@ -58,7 +58,7 @@ impl Database {
                 "INSERT INTO ha_policies (vm_id, enabled, priority, restart_order) \
              VALUES ($1, $2, $3, 0) \
              ON CONFLICT(vm_id) DO UPDATE SET enabled = $2, priority = $3",
-                &[&vm_id, &enabled, &priority],
+                &[&vm_id, &enabled, &(priority as i32)],
             )
             .await?;
         Ok(())
@@ -76,8 +76,8 @@ impl Database {
         Ok(row.map(|r| HaPolicy {
             vm_id: r.get(0),
             enabled: r.get::<usize, bool>(1),
-            priority: r.get(2),
-            restart_order: r.get(3),
+            priority: r.get::<_, i32>(2) as i64,
+            restart_order: r.get::<_, i32>(3) as i64,
         }))
     }
 
@@ -96,8 +96,8 @@ impl Database {
             .map(|row| HaPolicy {
                 vm_id: row.get(0),
                 enabled: row.get::<usize, bool>(1),
-                priority: row.get(2),
-                restart_order: row.get(3),
+                priority: row.get::<_, i32>(2) as i64,
+                restart_order: row.get::<_, i32>(3) as i64,
             })
             .collect())
     }

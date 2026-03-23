@@ -67,7 +67,7 @@ impl Database {
         Ok(rows
             .iter()
             .map(|row| Event {
-                id: row.get(0),
+                id: row.get::<_, i32>(0) as i64,
                 timestamp: row.get(1),
                 entity_type: row.get(2),
                 entity_id: row.get(3),
@@ -98,7 +98,7 @@ impl Database {
         let data = rows
             .iter()
             .map(|row| Event {
-                id: row.get(0),
+                id: row.get::<_, i32>(0) as i64,
                 timestamp: row.get(1),
                 entity_type: row.get(2),
                 entity_id: row.get(3),

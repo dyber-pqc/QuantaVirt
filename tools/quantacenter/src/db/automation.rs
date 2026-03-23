@@ -26,7 +26,7 @@ fn map_stack(row: &tokio_postgres::Row) -> Stack {
         name: row.get(1),
         definition: row.get(2),
         state: row.get(3),
-        vm_count: row.get(4),
+        vm_count: row.get::<_, i32>(4) as i64,
         created_at: row.get(5),
         updated_at: row.get(6),
     }
@@ -117,7 +117,7 @@ impl Database {
         client
             .execute(
                 "UPDATE stacks SET definition = $1, vm_count = $2, updated_at = $3 WHERE id = $4",
-                &[&definition, &vm_count, &now, &id],
+                &[&definition, &(vm_count as i32), &now, &id],
             )
             .await?;
         Ok(())

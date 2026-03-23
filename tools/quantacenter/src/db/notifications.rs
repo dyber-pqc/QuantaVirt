@@ -108,12 +108,12 @@ fn map_notification_row(row: &tokio_postgres::Row) -> NotificationEntry {
     NotificationEntry {
         id: row.get(0),
         channel_id: row.get(1),
-        alert_id: row.get(2),
+        alert_id: row.get::<_, Option<i32>>(2).map(|v| v as i64),
         subject: row.get(3),
         body: row.get(4),
         state: row.get(5),
         error: row.get(6),
-        attempt: row.get(7),
+        attempt: row.get::<_, i32>(7) as i64,
         created_at: row.get(8),
         sent_at: row.get(9),
     }
@@ -351,13 +351,14 @@ impl Database {
         body: &str,
     ) -> Result<i64> {
         let client = self.pool.get().await?;
+        let alert_id_i32 = alert_id.map(|v| v as i32);
         let row = client
             .query_one(
                 "INSERT INTO notification_log (channel_id, alert_id, subject, body) \
              VALUES ($1, $2, $3, $4) RETURNING id",
                 &[
                     &channel_id,
-                    &alert_id as &(dyn tokio_postgres::types::ToSql + Sync),
+                    &alert_id_i32 as &(dyn tokio_postgres::types::ToSql + Sync),
                     &subject,
                     &body,
                 ],
@@ -383,7 +384,7 @@ impl Database {
         let client = self.pool.get().await?;
         client.execute(
             "UPDATE notification_log SET state = 'failed', error = $1, attempt = $2 WHERE id = $3",
-            &[&error, &attempt, &id],
+            &[&error, &(attempt as i32), &id],
         ).await?;
         Ok(())
     }

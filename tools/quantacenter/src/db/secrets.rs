@@ -72,7 +72,7 @@ fn map_secret(row: &tokio_postgres::Row) -> Secret {
         description: row.get(2),
         project_id: row.get(3),
         created_by: row.get(4),
-        current_version: row.get(5),
+        current_version: row.get::<_, i32>(5) as i64,
         created_at: row.get(6),
         updated_at: row.get(7),
     }
@@ -82,7 +82,7 @@ fn map_secret_version(row: &tokio_postgres::Row) -> SecretVersion {
     SecretVersion {
         id: row.get(0),
         secret_id: row.get(1),
-        version: row.get(2),
+        version: row.get::<_, i32>(2) as i64,
         created_by: row.get(3),
         created_at: row.get(4),
     }
@@ -309,6 +309,7 @@ impl Database {
         created_by: Option<&str>,
     ) -> Result<SecretVersion> {
         let client = self.pool.get().await?;
+        let version_i32 = version as i32;
         let row = client
             .query_one(
                 "INSERT INTO secret_versions (secret_id, version, encrypted_value, created_by)
@@ -316,7 +317,7 @@ impl Database {
              RETURNING id, secret_id, version, created_by, created_at",
                 &[
                     &secret_id,
-                    &version,
+                    &version_i32,
                     &encrypted_value,
                     &created_by as &(dyn tokio_postgres::types::ToSql + Sync),
                 ],
@@ -328,7 +329,7 @@ impl Database {
         client
             .execute(
                 "UPDATE secrets SET current_version = $1, updated_at = NOW() WHERE id = $2",
-                &[&version, &secret_id],
+                &[&version_i32, &secret_id],
             )
             .await?;
 
@@ -342,11 +343,12 @@ impl Database {
         version: i64,
     ) -> Result<Option<Vec<u8>>> {
         let client = self.pool.get().await?;
+        let version_i32 = version as i32;
         let row = client
             .query_opt(
                 "SELECT encrypted_value FROM secret_versions
              WHERE secret_id = $1 AND version = $2",
-                &[&secret_id, &version],
+                &[&secret_id, &version_i32],
             )
             .await?;
         Ok(row.map(|r| r.get::<usize, Vec<u8>>(0)))

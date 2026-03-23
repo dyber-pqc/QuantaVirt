@@ -112,7 +112,7 @@ fn map_webhook_row(row: &tokio_postgres::Row) -> Webhook {
         secret: row.get(3),
         events: row.get(4),
         enabled: row.get::<usize, bool>(5),
-        retry_count: row.get(6),
+        retry_count: row.get::<_, i32>(6) as i64,
         project_id: row.get(7),
         created_by: row.get(8),
         created_at: row.get(9),
@@ -126,9 +126,9 @@ fn map_delivery_row(row: &tokio_postgres::Row) -> WebhookDelivery {
         webhook_id: row.get(1),
         event_type: row.get(2),
         payload: row.get(3),
-        status_code: row.get(4),
+        status_code: row.get::<_, Option<i32>>(4).map(|v| v as i64),
         response: row.get(5),
-        attempt: row.get(6),
+        attempt: row.get::<_, i32>(6) as i64,
         state: row.get(7),
         created_at: row.get(8),
         delivered_at: row.get(9),
@@ -162,7 +162,7 @@ impl Database {
                     &req.url,
                     &req.secret,
                     &events_json,
-                    &req.retry_count,
+                    &(req.retry_count as i32),
                     &created_by as &(dyn tokio_postgres::types::ToSql + Sync),
                     &project_id as &(dyn tokio_postgres::types::ToSql + Sync),
                 ],
@@ -344,7 +344,7 @@ impl Database {
             client
                 .execute(
                     "UPDATE webhooks SET retry_count = $1, updated_at = NOW() WHERE id = $2",
-                    &[&retry_count, &id],
+                    &[&(retry_count as i32), &id],
                 )
                 .await?;
         }
@@ -404,7 +404,7 @@ impl Database {
                 "UPDATE webhook_deliveries SET state = 'sent', status_code = $1, \
              response = $2, delivered_at = NOW() WHERE id = $3",
                 &[
-                    &status_code,
+                    &(status_code as i32),
                     &response as &(dyn tokio_postgres::types::ToSql + Sync),
                     &id,
                 ],
@@ -427,9 +427,9 @@ impl Database {
                 "UPDATE webhook_deliveries SET state = 'failed', status_code = $1, \
              response = $2, attempt = $3 WHERE id = $4",
                 &[
-                    &status_code as &(dyn tokio_postgres::types::ToSql + Sync),
+                    &status_code.map(|v| v as i32) as &(dyn tokio_postgres::types::ToSql + Sync),
                     &response as &(dyn tokio_postgres::types::ToSql + Sync),
-                    &attempt,
+                    &(attempt as i32),
                     &id,
                 ],
             )

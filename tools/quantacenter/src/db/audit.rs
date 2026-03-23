@@ -85,7 +85,7 @@ fn map_audit_entry(row: &tokio_postgres::Row) -> AuditEntry {
         user_agent: row.get(8),
         request_method: row.get(9),
         request_path: row.get(10),
-        status_code: row.get(11),
+        status_code: row.get::<_, Option<i32>>(11).map(|v| v as i64),
         old_value: row.get(12),
         new_value: row.get(13),
     }
@@ -118,7 +118,7 @@ impl Database {
                     &entry.user_agent as &(dyn tokio_postgres::types::ToSql + Sync),
                     &entry.request_method as &(dyn tokio_postgres::types::ToSql + Sync),
                     &entry.request_path as &(dyn tokio_postgres::types::ToSql + Sync),
-                    &entry.status_code as &(dyn tokio_postgres::types::ToSql + Sync),
+                    &entry.status_code.map(|v| v as i32) as &(dyn tokio_postgres::types::ToSql + Sync),
                     &entry.old_value as &(dyn tokio_postgres::types::ToSql + Sync),
                     &entry.new_value as &(dyn tokio_postgres::types::ToSql + Sync),
                 ],

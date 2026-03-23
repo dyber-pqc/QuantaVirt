@@ -55,7 +55,7 @@ impl Database {
             remote_url: row.get(1),
             state: row.get(2),
             last_sync: row.get(3),
-            replication_lag_secs: row.get(4),
+            replication_lag_secs: row.get::<_, i32>(4) as i64,
             created_at: row.get(5),
         })
     }
@@ -77,7 +77,7 @@ impl Database {
                 remote_url: row.get(1),
                 state: row.get(2),
                 last_sync: row.get(3),
-                replication_lag_secs: row.get(4),
+                replication_lag_secs: row.get::<_, i32>(4) as i64,
                 created_at: row.get(5),
             })
             .collect())

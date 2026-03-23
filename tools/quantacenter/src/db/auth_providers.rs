@@ -303,7 +303,7 @@ impl Database {
             client
                 .execute(
                     "UPDATE auth_providers SET priority = $1, updated_at = $2 WHERE id = $3",
-                    &[&priority, &now, &id],
+                    &[&(priority as i32), &now, &id],
                 )
                 .await?;
         }
@@ -324,7 +324,7 @@ impl Database {
         if let Some(sync_secs) = req.sync_interval_secs {
             client.execute(
                 "UPDATE auth_providers SET sync_interval_secs = $1, updated_at = $2 WHERE id = $3",
-                &[&sync_secs, &now, &id],
+                &[&(sync_secs as i32), &now, &id],
             ).await?;
         }
         self.get_auth_provider(id).await
