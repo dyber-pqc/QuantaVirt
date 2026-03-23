@@ -46,9 +46,7 @@ pub struct FreezeGuard {
 
 impl FreezeGuard {
     pub fn new() -> Self {
-        Self {
-            frozen: Vec::new(),
-        }
+        Self { frozen: Vec::new() }
     }
 
     /// Record a mount point as frozen.

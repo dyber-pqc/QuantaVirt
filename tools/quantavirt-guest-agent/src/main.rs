@@ -28,9 +28,7 @@ use clap::Parser;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use protocol::{
-    ExecPayload, ExecResultPayload, MessageType, ShutdownPayload, TimeSyncPayload,
-};
+use protocol::{ExecPayload, ExecResultPayload, MessageType, ShutdownPayload, TimeSyncPayload};
 
 #[derive(Parser)]
 #[command(name = "quantavirt-guest-agent")]
@@ -102,9 +100,7 @@ fn main() -> Result<()> {
         // --- Read next frame from host ---
         match transport.read_frame() {
             Ok(Some(frame)) => {
-                if let Err(e) =
-                    dispatch_message(&mut transport, &mut freeze_guard, frame)
-                {
+                if let Err(e) = dispatch_message(&mut transport, &mut freeze_guard, frame) {
                     tracing::error!("Error dispatching message: {}", e);
                 }
             }
@@ -195,7 +191,11 @@ fn dispatch_message(
         // --- Exec ---
         MessageType::ExecRequest => {
             let payload: ExecPayload = protocol::decode_json_payload(&frame.payload)?;
-            tracing::info!("Received ExecRequest: {} {:?}", payload.command, payload.args);
+            tracing::info!(
+                "Received ExecRequest: {} {:?}",
+                payload.command,
+                payload.args
+            );
 
             let result = match exec::execute_command(
                 &payload.command,
@@ -221,7 +221,10 @@ fn dispatch_message(
         // --- Time Sync ---
         MessageType::TimeSyncRequest => {
             let payload: TimeSyncPayload = protocol::decode_json_payload(&frame.payload)?;
-            tracing::debug!("Received TimeSyncRequest: host_ts={}ms", payload.host_timestamp_ms);
+            tracing::debug!(
+                "Received TimeSyncRequest: host_ts={}ms",
+                payload.host_timestamp_ms
+            );
 
             let result = time_sync::sync_time(payload.host_timestamp_ms)?;
             let resp_payload = serde_json::json!({
@@ -288,10 +291,7 @@ fn dispatch_message(
                 // Guest -> host: read the file and send it as data frames.
                 match file_transfer::read_file(&payload.path) {
                     Ok(data) => {
-                        let resp = protocol::encode_frame(
-                            MessageType::FileTransferData,
-                            &data,
-                        );
+                        let resp = protocol::encode_frame(MessageType::FileTransferData, &data);
                         transport.write_frame(&resp)?;
                     }
                     Err(e) => {
