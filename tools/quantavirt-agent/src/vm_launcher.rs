@@ -461,9 +461,13 @@ impl VmManager {
 
                 let monitor_addr = {
                     #[cfg(windows)]
-                    { format!("tcp:127.0.0.1:{}", qmp_port) }
+                    {
+                        format!("tcp:127.0.0.1:{}", qmp_port)
+                    }
                     #[cfg(not(windows))]
-                    { vm.monitor_socket.display().to_string() }
+                    {
+                        vm.monitor_socket.display().to_string()
+                    }
                 };
                 tracing::info!(
                     "VM {} started successfully (PID: {:?}, VNC :{}, monitor: {})",

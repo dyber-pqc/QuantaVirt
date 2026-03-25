@@ -76,7 +76,10 @@ async fn start_vm(
         Ok(vm) => Ok(Json(vm)),
         Err(e) => {
             tracing::error!("Failed to start VM {}: {}", id, e);
-            Err((StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: e })))
+            Err((
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ErrorResponse { error: e }),
+            ))
         }
     }
 }
