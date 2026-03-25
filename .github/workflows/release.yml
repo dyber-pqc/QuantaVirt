@@ -106,12 +106,9 @@ jobs:
 
       - name: Build Rust components (cross-compile)
         run: |
-          cat > .cargo/config-arm64.toml << 'EOF'
-          [target.aarch64-unknown-linux-gnu]
-          linker = "aarch64-linux-gnu-gcc"
-          EOF
-          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc \
-            cargo build --workspace --release --exclude quantacenter --exclude quantavirt-gui \
+          mkdir -p .cargo
+          printf '[target.aarch64-unknown-linux-gnu]\nlinker = "aarch64-linux-gnu-gcc"\n' > .cargo/config.toml
+          cargo build --workspace --release --exclude quantacenter --exclude quantavirt-gui \
             --target aarch64-unknown-linux-gnu || true
 
       - name: Create tarball
