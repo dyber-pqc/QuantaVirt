@@ -327,7 +327,13 @@ mod tests {
             proc_path: "/nonexistent".to_string(),
             sys_path: "/nonexistent".to_string(),
         };
-        let ctrl = crate::controller::VmController::new(None);
+        let tmp =
+            std::env::temp_dir().join(format!("quantavirt-metrics-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&tmp);
+        let ctrl = crate::controller::VmController {
+            vms: std::sync::Mutex::new(std::collections::HashMap::new()),
+            vm_manager: crate::vm_launcher::VmManager::new_with_dir(tmp),
+        };
         ctrl.register_vm(&crate::controller::RegisterVmRequest {
             id: "vm-1".to_string(),
             name: "test".to_string(),

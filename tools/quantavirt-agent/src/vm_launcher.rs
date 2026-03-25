@@ -244,6 +244,17 @@ impl VmManager {
         }
     }
 
+    /// Create a VmManager with a custom base directory (for testing).
+    #[cfg(test)]
+    pub fn new_with_dir(base_dir: PathBuf) -> Self {
+        Self {
+            vms: Mutex::new(HashMap::new()),
+            base_dir,
+            kvm_available: false,
+            qemu_binary: "qemu-system-x86_64".to_string(),
+        }
+    }
+
     /// Platform-specific default base directory for VM runtime data.
     fn default_base_dir() -> PathBuf {
         if cfg!(target_os = "windows") {

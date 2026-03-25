@@ -160,9 +160,9 @@ fn default_boot_order() -> String {
 /// to in-memory state tracking when QEMU is unavailable.
 pub struct VmController {
     /// In-memory VM inventory (state tracking for QuantaCenter).
-    vms: Mutex<HashMap<String, VmRecord>>,
+    pub(crate) vms: Mutex<HashMap<String, VmRecord>>,
     /// Real QEMU process manager.
-    vm_manager: VmManager,
+    pub(crate) vm_manager: VmManager,
 }
 
 impl VmController {
@@ -608,7 +608,17 @@ mod tests {
     use super::*;
 
     fn make_controller() -> VmController {
-        VmController::new(None)
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let tmp =
+            std::env::temp_dir().join(format!("quantavirt-test-{}-{}", std::process::id(), n));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let _ = std::fs::create_dir_all(&tmp);
+        VmController {
+            vms: Mutex::new(HashMap::new()),
+            vm_manager: crate::vm_launcher::VmManager::new_with_dir(tmp),
+        }
     }
 
     fn make_vm_req(id: &str, name: &str, vcpus: i64, mem: i64) -> RegisterVmRequest {
