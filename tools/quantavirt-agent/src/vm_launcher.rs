@@ -370,6 +370,7 @@ impl VmManager {
         cmd.arg("-vnc").arg(format!(":{}", vnc_display));
 
         // QMP monitor — TCP on Windows, Unix socket on Linux
+        #[cfg(windows)]
         let qmp_port = 4444 + vnc_display;
         #[cfg(windows)]
         {
@@ -424,6 +425,7 @@ impl VmManager {
 
         // Spawn QEMU
         match cmd.spawn() {
+            #[allow(unused_mut)]
             Ok(mut child) => {
                 #[cfg(not(windows))]
                 {
