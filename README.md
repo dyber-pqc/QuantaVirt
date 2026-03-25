@@ -21,7 +21,7 @@ QuantaVirt works as a **standalone PQC hypervisor** using software implementatio
 ```
 +--------------------------------------------------------------+
 |                    QuantaCenter Management                    |
-|    GUI (Svelte/Tauri) / REST API / CLI / QuantaVNC / Metrics   |
+|    GUI (Svelte/Tauri) / REST API / CLI / QuantaVNC / Metrics  |
 +--------------------------------------------------------------+
 |                                                               |
 |  +---------------------+  +--------------------------------+  |
