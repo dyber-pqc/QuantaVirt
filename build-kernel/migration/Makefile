@@ -346,6 +346,30 @@ transport/tcp.c.s:
 	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f migration/CMakeFiles/quantavirt_migration.dir/build.make migration/CMakeFiles/quantavirt_migration.dir/transport/tcp.c.s
 .PHONY : transport/tcp.c.s
 
+vm_state_serialize.o: vm_state_serialize.c.o
+.PHONY : vm_state_serialize.o
+
+# target to build an object file
+vm_state_serialize.c.o:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f migration/CMakeFiles/quantavirt_migration.dir/build.make migration/CMakeFiles/quantavirt_migration.dir/vm_state_serialize.c.o
+.PHONY : vm_state_serialize.c.o
+
+vm_state_serialize.i: vm_state_serialize.c.i
+.PHONY : vm_state_serialize.i
+
+# target to preprocess a source file
+vm_state_serialize.c.i:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f migration/CMakeFiles/quantavirt_migration.dir/build.make migration/CMakeFiles/quantavirt_migration.dir/vm_state_serialize.c.i
+.PHONY : vm_state_serialize.c.i
+
+vm_state_serialize.s: vm_state_serialize.c.s
+.PHONY : vm_state_serialize.s
+
+# target to generate assembly for a file
+vm_state_serialize.c.s:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f migration/CMakeFiles/quantavirt_migration.dir/build.make migration/CMakeFiles/quantavirt_migration.dir/vm_state_serialize.c.s
+.PHONY : vm_state_serialize.c.s
+
 # Help Target
 help:
 	@echo "The following are some of the valid targets for this Makefile:"
@@ -382,6 +406,9 @@ help:
 	@echo "... transport/tcp.o"
 	@echo "... transport/tcp.i"
 	@echo "... transport/tcp.s"
+	@echo "... vm_state_serialize.o"
+	@echo "... vm_state_serialize.i"
+	@echo "... vm_state_serialize.s"
 .PHONY : help
 
 

@@ -9,7 +9,7 @@ use super::AppState;
 use crate::api::hosts::ErrorResponse;
 use crate::db::registry::CreateImage;
 use axum::{
-    extract::{Path, Query, State},
+    extract::{Multipart, Path, Query, State},
     http::StatusCode,
     routing::get,
     Json, Router,
@@ -17,9 +17,19 @@ use axum::{
 use serde::Deserialize;
 use std::sync::Arc;
 
+/// Default image storage directory (platform-specific).
+fn default_image_dir() -> std::path::PathBuf {
+    if cfg!(windows) {
+        std::path::PathBuf::from(r"C:\ProgramData\QuantaVirt\images")
+    } else {
+        std::path::PathBuf::from("/var/lib/quantavirt/images")
+    }
+}
+
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/", get(list_images).post(create_image))
+        .route("/upload", axum::routing::post(upload_iso))
         .route("/:id", get(get_image).delete(delete_image))
         .route("/:id/tags", axum::routing::put(update_tags))
         .route("/summary", get(summary))
@@ -150,6 +160,123 @@ async fn update_tags(
             }),
         )
     })
+}
+
+/// POST /api/v1/images/upload — accepts multipart form data with an ISO file.
+///
+/// Expected fields:
+///   - `name`: image display name (text)
+///   - `file`: the ISO file (binary)
+///
+/// Saves the file to the configurable image directory and records it in the DB.
+async fn upload_iso(
+    State(state): State<Arc<AppState>>,
+    mut multipart: Multipart,
+) -> Result<(StatusCode, Json<crate::db::registry::Image>), (StatusCode, Json<ErrorResponse>)> {
+    let mut name: Option<String> = None;
+    let mut file_data: Option<Vec<u8>> = None;
+    let mut original_filename: Option<String> = None;
+
+    while let Ok(Some(field)) = multipart.next_field().await {
+        let field_name = field.name().unwrap_or("").to_string();
+        match field_name.as_str() {
+            "name" => {
+                name = field.text().await.ok();
+            }
+            "file" => {
+                original_filename = field.file_name().map(|s| s.to_string());
+                file_data = field.bytes().await.ok().map(|b| b.to_vec());
+            }
+            _ => {}
+        }
+    }
+
+    let name = name.unwrap_or_else(|| {
+        original_filename
+            .as_deref()
+            .unwrap_or("unnamed.iso")
+            .to_string()
+    });
+    let file_data = file_data.ok_or_else(|| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(ErrorResponse {
+                error: "Missing 'file' field in multipart upload".to_string(),
+            }),
+        )
+    })?;
+
+    let size_bytes = file_data.len() as i64;
+
+    // Determine save directory and ensure it exists
+    let image_dir = default_image_dir();
+    tokio::fs::create_dir_all(&image_dir).await.map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: format!("Failed to create image directory: {}", e),
+            }),
+        )
+    })?;
+
+    // Generate unique filename to avoid collisions
+    let id = uuid::Uuid::new_v4().to_string();
+    let safe_name = name.replace(['/', '\\', '.'], "_");
+    let filename = format!("{}_{}.iso", safe_name, &id[..8]);
+    let file_path = image_dir.join(&filename);
+
+    // Write file to disk
+    tokio::fs::write(&file_path, &file_data)
+        .await
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ErrorResponse {
+                    error: format!("Failed to save ISO file: {}", e),
+                }),
+            )
+        })?;
+
+    let path_str = file_path.to_string_lossy().to_string();
+
+    // Record in DB
+    let req = CreateImage {
+        name: name.clone(),
+        version: "1.0".to_string(),
+        image_type: "iso".to_string(),
+        format: "iso".to_string(),
+        size_bytes,
+        checksum: None,
+        tags: "[]".to_string(),
+        file_path: Some(path_str),
+        description: original_filename.map(|f| format!("Uploaded ISO: {}", f)),
+    };
+
+    match state.db.insert_image(&id, &req).await {
+        Ok(image) => {
+            let _ = state
+                .db
+                .insert_event(
+                    "image",
+                    &id,
+                    "uploaded",
+                    Some(&format!("{} ({} bytes)", name, size_bytes)),
+                )
+                .await;
+            tracing::info!("ISO uploaded: {} ({} bytes)", name, size_bytes);
+            Ok((StatusCode::CREATED, Json(image)))
+        }
+        Err(e) => {
+            // Clean up the file if DB insert fails
+            let _ = tokio::fs::remove_file(&file_path).await;
+            Err((
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ErrorResponse {
+                    error: format!("Failed to record image: {}", e),
+                }),
+            ))
+        }
+    }
 }
 
 async fn summary(State(state): State<Arc<AppState>>) -> Json<crate::registry::RegistrySummary> {

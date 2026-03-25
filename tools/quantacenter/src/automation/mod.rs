@@ -138,6 +138,9 @@ pub async fn apply_stack(db: &Database, def: &StackDefinition) -> Result<ApplyRe
                     memory_mb: vm_def.memory_mb,
                     pqc_enabled: vm_def.pqc_enabled,
                     host_id: Some(host_id.clone()),
+                    iso_path: None,
+                    disk_size_gb: None,
+                    boot_order: None,
                 };
 
                 match db

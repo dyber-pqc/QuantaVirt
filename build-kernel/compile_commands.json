@@ -421,6 +421,12 @@
 },
 {
   "directory": "/mnt/h/quantavirt-main/build-kernel/hypervisor",
+  "command": "/usr/bin/cc -DQUANTAVIRT_KERNEL -D__X86_64__ -I/mnt/h/quantavirt-main/hypervisor/include -I/mnt/h/quantavirt-main/hypervisor/include/quantavirt -I/mnt/h/quantavirt-main/hypervisor/arch/x86_64 -I/mnt/h/quantavirt-main/hypervisor/core -I/mnt/h/quantavirt-main/pqc/include -I/mnt/h/quantavirt-main/boot/include -O3 -DNDEBUG -std=gnu11 -Wall -Wextra -fno-strict-aliasing -fno-common -ffreestanding -fno-builtin -mno-red-zone -fno-pic -fno-pie -fno-stack-protector -Wno-builtin-declaration-mismatch -Wno-unused-function -Wno-unused-variable -Wno-unused-parameter -o CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/psp_mailbox.c.o -c /mnt/h/quantavirt-main/hypervisor/arch/x86_64/svm/psp_mailbox.c",
+  "file": "/mnt/h/quantavirt-main/hypervisor/arch/x86_64/svm/psp_mailbox.c",
+  "output": "hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/psp_mailbox.c.o"
+},
+{
+  "directory": "/mnt/h/quantavirt-main/build-kernel/hypervisor",
   "command": "/usr/bin/cc -DQUANTAVIRT_KERNEL -D__X86_64__ -I/mnt/h/quantavirt-main/hypervisor/include -I/mnt/h/quantavirt-main/hypervisor/include/quantavirt -I/mnt/h/quantavirt-main/hypervisor/arch/x86_64 -I/mnt/h/quantavirt-main/hypervisor/core -I/mnt/h/quantavirt-main/pqc/include -I/mnt/h/quantavirt-main/boot/include -O3 -DNDEBUG -std=gnu11 -Wall -Wextra -fno-strict-aliasing -fno-common -ffreestanding -fno-builtin -mno-red-zone -fno-pic -fno-pie -fno-stack-protector -Wno-builtin-declaration-mismatch -Wno-unused-function -Wno-unused-variable -Wno-unused-parameter -o CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/sev.c.o -c /mnt/h/quantavirt-main/hypervisor/arch/x86_64/svm/sev.c",
   "file": "/mnt/h/quantavirt-main/hypervisor/arch/x86_64/svm/sev.c",
   "output": "hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/sev.c.o"
@@ -1369,6 +1375,12 @@
 },
 {
   "directory": "/mnt/h/quantavirt-main/build-kernel/devices",
+  "command": "/usr/bin/cc -DQUANTAVIRT_KERNEL -D__X86_64__ -I/mnt/h/quantavirt-main/devices -I/mnt/h/quantavirt-main/hypervisor/include -I/mnt/h/quantavirt-main/boot/include -I/mnt/h/quantavirt-main/pqc/include -O3 -DNDEBUG -std=gnu11 -Wall -Wextra -fno-strict-aliasing -fno-common -ffreestanding -fno-builtin -mno-red-zone -fno-pic -fno-pie -fno-stack-protector -Wno-builtin-declaration-mismatch -Wno-unused-function -Wno-unused-variable -Wno-unused-parameter -o CMakeFiles/quantavirt_devices.dir/network/backends/sdn_backend.c.o -c /mnt/h/quantavirt-main/devices/network/backends/sdn_backend.c",
+  "file": "/mnt/h/quantavirt-main/devices/network/backends/sdn_backend.c",
+  "output": "devices/CMakeFiles/quantavirt_devices.dir/network/backends/sdn_backend.c.o"
+},
+{
+  "directory": "/mnt/h/quantavirt-main/build-kernel/devices",
   "command": "/usr/bin/cc -DQUANTAVIRT_KERNEL -D__X86_64__ -I/mnt/h/quantavirt-main/devices -I/mnt/h/quantavirt-main/hypervisor/include -I/mnt/h/quantavirt-main/boot/include -I/mnt/h/quantavirt-main/pqc/include -O3 -DNDEBUG -std=gnu11 -Wall -Wextra -fno-strict-aliasing -fno-common -ffreestanding -fno-builtin -mno-red-zone -fno-pic -fno-pie -fno-stack-protector -Wno-builtin-declaration-mismatch -Wno-unused-function -Wno-unused-variable -Wno-unused-parameter -o CMakeFiles/quantavirt_devices.dir/network/backends/tap.c.o -c /mnt/h/quantavirt-main/devices/network/backends/tap.c",
   "file": "/mnt/h/quantavirt-main/devices/network/backends/tap.c",
   "output": "devices/CMakeFiles/quantavirt_devices.dir/network/backends/tap.c.o"
@@ -1456,6 +1468,12 @@
   "command": "/usr/bin/cc -DQUANTAVIRT_KERNEL -D__X86_64__ -I/mnt/h/quantavirt-main/devices -I/mnt/h/quantavirt-main/hypervisor/include -I/mnt/h/quantavirt-main/boot/include -I/mnt/h/quantavirt-main/pqc/include -O3 -DNDEBUG -std=gnu11 -Wall -Wextra -fno-strict-aliasing -fno-common -ffreestanding -fno-builtin -mno-red-zone -fno-pic -fno-pie -fno-stack-protector -Wno-builtin-declaration-mismatch -Wno-unused-function -Wno-unused-variable -Wno-unused-parameter -o CMakeFiles/quantavirt_devices.dir/storage/backends/raw.c.o -c /mnt/h/quantavirt-main/devices/storage/backends/raw.c",
   "file": "/mnt/h/quantavirt-main/devices/storage/backends/raw.c",
   "output": "devices/CMakeFiles/quantavirt_devices.dir/storage/backends/raw.c.o"
+},
+{
+  "directory": "/mnt/h/quantavirt-main/build-kernel/devices",
+  "command": "/usr/bin/cc -DQUANTAVIRT_KERNEL -D__X86_64__ -I/mnt/h/quantavirt-main/devices -I/mnt/h/quantavirt-main/hypervisor/include -I/mnt/h/quantavirt-main/boot/include -I/mnt/h/quantavirt-main/pqc/include -O3 -DNDEBUG -std=gnu11 -Wall -Wextra -fno-strict-aliasing -fno-common -ffreestanding -fno-builtin -mno-red-zone -fno-pic -fno-pie -fno-stack-protector -Wno-builtin-declaration-mismatch -Wno-unused-function -Wno-unused-variable -Wno-unused-parameter -o CMakeFiles/quantavirt_devices.dir/storage/backends/san_backend.c.o -c /mnt/h/quantavirt-main/devices/storage/backends/san_backend.c",
+  "file": "/mnt/h/quantavirt-main/devices/storage/backends/san_backend.c",
+  "output": "devices/CMakeFiles/quantavirt_devices.dir/storage/backends/san_backend.c.o"
 },
 {
   "directory": "/mnt/h/quantavirt-main/build-kernel/devices",
@@ -1615,6 +1633,12 @@
 },
 {
   "directory": "/mnt/h/quantavirt-main/build-kernel/security",
+  "command": "/usr/bin/cc -DQUANTAVIRT_KERNEL -D__X86_64__ -I/mnt/h/quantavirt-main/security -I/mnt/h/quantavirt-main/hypervisor/include -I/mnt/h/quantavirt-main/boot/include -I/mnt/h/quantavirt-main/pqc/include -O3 -DNDEBUG -std=gnu11 -Wall -Wextra -fno-strict-aliasing -fno-common -ffreestanding -fno-builtin -mno-red-zone -fno-pic -fno-pie -fno-stack-protector -Wno-builtin-declaration-mismatch -Wno-unused-function -Wno-unused-variable -Wno-unused-parameter -o CMakeFiles/quantavirt_security.dir/confidential_computing/cca_smc.c.o -c /mnt/h/quantavirt-main/security/confidential_computing/cca_smc.c",
+  "file": "/mnt/h/quantavirt-main/security/confidential_computing/cca_smc.c",
+  "output": "security/CMakeFiles/quantavirt_security.dir/confidential_computing/cca_smc.c.o"
+},
+{
+  "directory": "/mnt/h/quantavirt-main/build-kernel/security",
   "command": "/usr/bin/cc -DQUANTAVIRT_KERNEL -D__X86_64__ -I/mnt/h/quantavirt-main/security -I/mnt/h/quantavirt-main/hypervisor/include -I/mnt/h/quantavirt-main/boot/include -I/mnt/h/quantavirt-main/pqc/include -O3 -DNDEBUG -std=gnu11 -Wall -Wextra -fno-strict-aliasing -fno-common -ffreestanding -fno-builtin -mno-red-zone -fno-pic -fno-pie -fno-stack-protector -Wno-builtin-declaration-mismatch -Wno-unused-function -Wno-unused-variable -Wno-unused-parameter -o CMakeFiles/quantavirt_security.dir/confidential_computing/pqc_confidential.c.o -c /mnt/h/quantavirt-main/security/confidential_computing/pqc_confidential.c",
   "file": "/mnt/h/quantavirt-main/security/confidential_computing/pqc_confidential.c",
   "output": "security/CMakeFiles/quantavirt_security.dir/confidential_computing/pqc_confidential.c.o"
@@ -1633,15 +1657,33 @@
 },
 {
   "directory": "/mnt/h/quantavirt-main/build-kernel/security",
+  "command": "/usr/bin/cc -DQUANTAVIRT_KERNEL -D__X86_64__ -I/mnt/h/quantavirt-main/security -I/mnt/h/quantavirt-main/hypervisor/include -I/mnt/h/quantavirt-main/boot/include -I/mnt/h/quantavirt-main/pqc/include -O3 -DNDEBUG -std=gnu11 -Wall -Wextra -fno-strict-aliasing -fno-common -ffreestanding -fno-builtin -mno-red-zone -fno-pic -fno-pie -fno-stack-protector -Wno-builtin-declaration-mismatch -Wno-unused-function -Wno-unused-variable -Wno-unused-parameter -o CMakeFiles/quantavirt_security.dir/confidential_computing/sev_snp_rmp.c.o -c /mnt/h/quantavirt-main/security/confidential_computing/sev_snp_rmp.c",
+  "file": "/mnt/h/quantavirt-main/security/confidential_computing/sev_snp_rmp.c",
+  "output": "security/CMakeFiles/quantavirt_security.dir/confidential_computing/sev_snp_rmp.c.o"
+},
+{
+  "directory": "/mnt/h/quantavirt-main/build-kernel/security",
   "command": "/usr/bin/cc -DQUANTAVIRT_KERNEL -D__X86_64__ -I/mnt/h/quantavirt-main/security -I/mnt/h/quantavirt-main/hypervisor/include -I/mnt/h/quantavirt-main/boot/include -I/mnt/h/quantavirt-main/pqc/include -O3 -DNDEBUG -std=gnu11 -Wall -Wextra -fno-strict-aliasing -fno-common -ffreestanding -fno-builtin -mno-red-zone -fno-pic -fno-pie -fno-stack-protector -Wno-builtin-declaration-mismatch -Wno-unused-function -Wno-unused-variable -Wno-unused-parameter -o CMakeFiles/quantavirt_security.dir/confidential_computing/tdx.c.o -c /mnt/h/quantavirt-main/security/confidential_computing/tdx.c",
   "file": "/mnt/h/quantavirt-main/security/confidential_computing/tdx.c",
   "output": "security/CMakeFiles/quantavirt_security.dir/confidential_computing/tdx.c.o"
 },
 {
   "directory": "/mnt/h/quantavirt-main/build-kernel/security",
+  "command": "/usr/bin/cc -DQUANTAVIRT_KERNEL -D__X86_64__ -I/mnt/h/quantavirt-main/security -I/mnt/h/quantavirt-main/hypervisor/include -I/mnt/h/quantavirt-main/boot/include -I/mnt/h/quantavirt-main/pqc/include -O3 -DNDEBUG -std=gnu11 -Wall -Wextra -fno-strict-aliasing -fno-common -ffreestanding -fno-builtin -mno-red-zone -fno-pic -fno-pie -fno-stack-protector -Wno-builtin-declaration-mismatch -Wno-unused-function -Wno-unused-variable -Wno-unused-parameter -o CMakeFiles/quantavirt_security.dir/confidential_computing/tdx_seamcall.c.o -c /mnt/h/quantavirt-main/security/confidential_computing/tdx_seamcall.c",
+  "file": "/mnt/h/quantavirt-main/security/confidential_computing/tdx_seamcall.c",
+  "output": "security/CMakeFiles/quantavirt_security.dir/confidential_computing/tdx_seamcall.c.o"
+},
+{
+  "directory": "/mnt/h/quantavirt-main/build-kernel/security",
   "command": "/usr/bin/cc -DQUANTAVIRT_KERNEL -D__X86_64__ -I/mnt/h/quantavirt-main/security -I/mnt/h/quantavirt-main/hypervisor/include -I/mnt/h/quantavirt-main/boot/include -I/mnt/h/quantavirt-main/pqc/include -O3 -DNDEBUG -std=gnu11 -Wall -Wextra -fno-strict-aliasing -fno-common -ffreestanding -fno-builtin -mno-red-zone -fno-pic -fno-pie -fno-stack-protector -Wno-builtin-declaration-mismatch -Wno-unused-function -Wno-unused-variable -Wno-unused-parameter -o CMakeFiles/quantavirt_security.dir/introspection/anomaly_detection.c.o -c /mnt/h/quantavirt-main/security/introspection/anomaly_detection.c",
   "file": "/mnt/h/quantavirt-main/security/introspection/anomaly_detection.c",
   "output": "security/CMakeFiles/quantavirt_security.dir/introspection/anomaly_detection.c.o"
+},
+{
+  "directory": "/mnt/h/quantavirt-main/build-kernel/security",
+  "command": "/usr/bin/cc -DQUANTAVIRT_KERNEL -D__X86_64__ -I/mnt/h/quantavirt-main/security -I/mnt/h/quantavirt-main/hypervisor/include -I/mnt/h/quantavirt-main/boot/include -I/mnt/h/quantavirt-main/pqc/include -O3 -DNDEBUG -std=gnu11 -Wall -Wextra -fno-strict-aliasing -fno-common -ffreestanding -fno-builtin -mno-red-zone -fno-pic -fno-pie -fno-stack-protector -Wno-builtin-declaration-mismatch -Wno-unused-function -Wno-unused-variable -Wno-unused-parameter -o CMakeFiles/quantavirt_security.dir/introspection/introspection_hooks.c.o -c /mnt/h/quantavirt-main/security/introspection/introspection_hooks.c",
+  "file": "/mnt/h/quantavirt-main/security/introspection/introspection_hooks.c",
+  "output": "security/CMakeFiles/quantavirt_security.dir/introspection/introspection_hooks.c.o"
 },
 {
   "directory": "/mnt/h/quantavirt-main/build-kernel/security",
@@ -1678,6 +1720,30 @@
   "command": "/usr/bin/cc -DQUANTAVIRT_KERNEL -D__X86_64__ -I/mnt/h/quantavirt-main/security -I/mnt/h/quantavirt-main/hypervisor/include -I/mnt/h/quantavirt-main/boot/include -I/mnt/h/quantavirt-main/pqc/include -O3 -DNDEBUG -std=gnu11 -Wall -Wextra -fno-strict-aliasing -fno-common -ffreestanding -fno-builtin -mno-red-zone -fno-pic -fno-pie -fno-stack-protector -Wno-builtin-declaration-mismatch -Wno-unused-function -Wno-unused-variable -Wno-unused-parameter -o CMakeFiles/quantavirt_security.dir/secure_boot/signature_verify.c.o -c /mnt/h/quantavirt-main/security/secure_boot/signature_verify.c",
   "file": "/mnt/h/quantavirt-main/security/secure_boot/signature_verify.c",
   "output": "security/CMakeFiles/quantavirt_security.dir/secure_boot/signature_verify.c.o"
+},
+{
+  "directory": "/mnt/h/quantavirt-main/build-kernel/security",
+  "command": "/usr/bin/cc -DQUANTAVIRT_KERNEL -D__X86_64__ -I/mnt/h/quantavirt-main/security -I/mnt/h/quantavirt-main/hypervisor/include -I/mnt/h/quantavirt-main/boot/include -I/mnt/h/quantavirt-main/pqc/include -O3 -DNDEBUG -std=gnu11 -Wall -Wextra -fno-strict-aliasing -fno-common -ffreestanding -fno-builtin -mno-red-zone -fno-pic -fno-pie -fno-stack-protector -Wno-builtin-declaration-mismatch -Wno-unused-function -Wno-unused-variable -Wno-unused-parameter -o CMakeFiles/quantavirt_security.dir/side_channel/l1tf.c.o -c /mnt/h/quantavirt-main/security/side_channel/l1tf.c",
+  "file": "/mnt/h/quantavirt-main/security/side_channel/l1tf.c",
+  "output": "security/CMakeFiles/quantavirt_security.dir/side_channel/l1tf.c.o"
+},
+{
+  "directory": "/mnt/h/quantavirt-main/build-kernel/security",
+  "command": "/usr/bin/cc -DQUANTAVIRT_KERNEL -D__X86_64__ -I/mnt/h/quantavirt-main/security -I/mnt/h/quantavirt-main/hypervisor/include -I/mnt/h/quantavirt-main/boot/include -I/mnt/h/quantavirt-main/pqc/include -O3 -DNDEBUG -std=gnu11 -Wall -Wextra -fno-strict-aliasing -fno-common -ffreestanding -fno-builtin -mno-red-zone -fno-pic -fno-pie -fno-stack-protector -Wno-builtin-declaration-mismatch -Wno-unused-function -Wno-unused-variable -Wno-unused-parameter -o CMakeFiles/quantavirt_security.dir/side_channel/mds_taa.c.o -c /mnt/h/quantavirt-main/security/side_channel/mds_taa.c",
+  "file": "/mnt/h/quantavirt-main/security/side_channel/mds_taa.c",
+  "output": "security/CMakeFiles/quantavirt_security.dir/side_channel/mds_taa.c.o"
+},
+{
+  "directory": "/mnt/h/quantavirt-main/build-kernel/security",
+  "command": "/usr/bin/cc -DQUANTAVIRT_KERNEL -D__X86_64__ -I/mnt/h/quantavirt-main/security -I/mnt/h/quantavirt-main/hypervisor/include -I/mnt/h/quantavirt-main/boot/include -I/mnt/h/quantavirt-main/pqc/include -O3 -DNDEBUG -std=gnu11 -Wall -Wextra -fno-strict-aliasing -fno-common -ffreestanding -fno-builtin -mno-red-zone -fno-pic -fno-pie -fno-stack-protector -Wno-builtin-declaration-mismatch -Wno-unused-function -Wno-unused-variable -Wno-unused-parameter -o CMakeFiles/quantavirt_security.dir/side_channel/mitigations_init.c.o -c /mnt/h/quantavirt-main/security/side_channel/mitigations_init.c",
+  "file": "/mnt/h/quantavirt-main/security/side_channel/mitigations_init.c",
+  "output": "security/CMakeFiles/quantavirt_security.dir/side_channel/mitigations_init.c.o"
+},
+{
+  "directory": "/mnt/h/quantavirt-main/build-kernel/security",
+  "command": "/usr/bin/cc -DQUANTAVIRT_KERNEL -D__X86_64__ -I/mnt/h/quantavirt-main/security -I/mnt/h/quantavirt-main/hypervisor/include -I/mnt/h/quantavirt-main/boot/include -I/mnt/h/quantavirt-main/pqc/include -O3 -DNDEBUG -std=gnu11 -Wall -Wextra -fno-strict-aliasing -fno-common -ffreestanding -fno-builtin -mno-red-zone -fno-pic -fno-pie -fno-stack-protector -Wno-builtin-declaration-mismatch -Wno-unused-function -Wno-unused-variable -Wno-unused-parameter -o CMakeFiles/quantavirt_security.dir/side_channel/spectre_v2.c.o -c /mnt/h/quantavirt-main/security/side_channel/spectre_v2.c",
+  "file": "/mnt/h/quantavirt-main/security/side_channel/spectre_v2.c",
+  "output": "security/CMakeFiles/quantavirt_security.dir/side_channel/spectre_v2.c.o"
 },
 {
   "directory": "/mnt/h/quantavirt-main/build-kernel/security",
@@ -1758,6 +1824,12 @@
   "output": "migration/CMakeFiles/quantavirt_migration.dir/transport/tcp.c.o"
 },
 {
+  "directory": "/mnt/h/quantavirt-main/build-kernel/migration",
+  "command": "/usr/bin/cc -DQUANTAVIRT_KERNEL -D__X86_64__ -I/mnt/h/quantavirt-main/migration -I/mnt/h/quantavirt-main/hypervisor/include -I/mnt/h/quantavirt-main/boot/include -I/mnt/h/quantavirt-main/pqc/include -O3 -DNDEBUG -std=gnu11 -Wall -Wextra -fno-strict-aliasing -fno-common -ffreestanding -fno-builtin -mno-red-zone -fno-pic -fno-pie -fno-stack-protector -Wno-builtin-declaration-mismatch -Wno-unused-function -Wno-unused-variable -Wno-unused-parameter -o CMakeFiles/quantavirt_migration.dir/vm_state_serialize.c.o -c /mnt/h/quantavirt-main/migration/vm_state_serialize.c",
+  "file": "/mnt/h/quantavirt-main/migration/vm_state_serialize.c",
+  "output": "migration/CMakeFiles/quantavirt_migration.dir/vm_state_serialize.c.o"
+},
+{
   "directory": "/mnt/h/quantavirt-main/build-kernel/management",
   "command": "/usr/bin/cc -DQUANTAVIRT_KERNEL -D__X86_64__ -I/mnt/h/quantavirt-main/management -I/mnt/h/quantavirt-main/hypervisor/include -I/mnt/h/quantavirt-main/boot/include -I/mnt/h/quantavirt-main/pqc/include -O3 -DNDEBUG -std=gnu11 -Wall -Wextra -fno-strict-aliasing -fno-common -ffreestanding -fno-builtin -mno-red-zone -fno-pic -fno-pie -fno-stack-protector -Wno-builtin-declaration-mismatch -Wno-unused-function -Wno-unused-variable -Wno-unused-parameter -o CMakeFiles/quantavirt_management.dir/api/crypto_api.c.o -c /mnt/h/quantavirt-main/management/api/crypto_api.c",
   "file": "/mnt/h/quantavirt-main/management/api/crypto_api.c",
@@ -1771,6 +1843,12 @@
 },
 {
   "directory": "/mnt/h/quantavirt-main/build-kernel/management",
+  "command": "/usr/bin/cc -DQUANTAVIRT_KERNEL -D__X86_64__ -I/mnt/h/quantavirt-main/management -I/mnt/h/quantavirt-main/hypervisor/include -I/mnt/h/quantavirt-main/boot/include -I/mnt/h/quantavirt-main/pqc/include -O3 -DNDEBUG -std=gnu11 -Wall -Wextra -fno-strict-aliasing -fno-common -ffreestanding -fno-builtin -mno-red-zone -fno-pic -fno-pie -fno-stack-protector -Wno-builtin-declaration-mismatch -Wno-unused-function -Wno-unused-variable -Wno-unused-parameter -o CMakeFiles/quantavirt_management.dir/api/http2_framing.c.o -c /mnt/h/quantavirt-main/management/api/http2_framing.c",
+  "file": "/mnt/h/quantavirt-main/management/api/http2_framing.c",
+  "output": "management/CMakeFiles/quantavirt_management.dir/api/http2_framing.c.o"
+},
+{
+  "directory": "/mnt/h/quantavirt-main/build-kernel/management",
   "command": "/usr/bin/cc -DQUANTAVIRT_KERNEL -D__X86_64__ -I/mnt/h/quantavirt-main/management -I/mnt/h/quantavirt-main/hypervisor/include -I/mnt/h/quantavirt-main/boot/include -I/mnt/h/quantavirt-main/pqc/include -O3 -DNDEBUG -std=gnu11 -Wall -Wextra -fno-strict-aliasing -fno-common -ffreestanding -fno-builtin -mno-red-zone -fno-pic -fno-pie -fno-stack-protector -Wno-builtin-declaration-mismatch -Wno-unused-function -Wno-unused-variable -Wno-unused-parameter -o CMakeFiles/quantavirt_management.dir/api/metrics_api.c.o -c /mnt/h/quantavirt-main/management/api/metrics_api.c",
   "file": "/mnt/h/quantavirt-main/management/api/metrics_api.c",
   "output": "management/CMakeFiles/quantavirt_management.dir/api/metrics_api.c.o"
@@ -1780,6 +1858,12 @@
   "command": "/usr/bin/cc -DQUANTAVIRT_KERNEL -D__X86_64__ -I/mnt/h/quantavirt-main/management -I/mnt/h/quantavirt-main/hypervisor/include -I/mnt/h/quantavirt-main/boot/include -I/mnt/h/quantavirt-main/pqc/include -O3 -DNDEBUG -std=gnu11 -Wall -Wextra -fno-strict-aliasing -fno-common -ffreestanding -fno-builtin -mno-red-zone -fno-pic -fno-pie -fno-stack-protector -Wno-builtin-declaration-mismatch -Wno-unused-function -Wno-unused-variable -Wno-unused-parameter -o CMakeFiles/quantavirt_management.dir/api/network_api.c.o -c /mnt/h/quantavirt-main/management/api/network_api.c",
   "file": "/mnt/h/quantavirt-main/management/api/network_api.c",
   "output": "management/CMakeFiles/quantavirt_management.dir/api/network_api.c.o"
+},
+{
+  "directory": "/mnt/h/quantavirt-main/build-kernel/management",
+  "command": "/usr/bin/cc -DQUANTAVIRT_KERNEL -D__X86_64__ -I/mnt/h/quantavirt-main/management -I/mnt/h/quantavirt-main/hypervisor/include -I/mnt/h/quantavirt-main/boot/include -I/mnt/h/quantavirt-main/pqc/include -O3 -DNDEBUG -std=gnu11 -Wall -Wextra -fno-strict-aliasing -fno-common -ffreestanding -fno-builtin -mno-red-zone -fno-pic -fno-pie -fno-stack-protector -Wno-builtin-declaration-mismatch -Wno-unused-function -Wno-unused-variable -Wno-unused-parameter -o CMakeFiles/quantavirt_management.dir/api/protobuf_codec.c.o -c /mnt/h/quantavirt-main/management/api/protobuf_codec.c",
+  "file": "/mnt/h/quantavirt-main/management/api/protobuf_codec.c",
+  "output": "management/CMakeFiles/quantavirt_management.dir/api/protobuf_codec.c.o"
 },
 {
   "directory": "/mnt/h/quantavirt-main/build-kernel/management",
@@ -1810,6 +1894,12 @@
   "command": "/usr/bin/cc -DQUANTAVIRT_KERNEL -D__X86_64__ -I/mnt/h/quantavirt-main/management -I/mnt/h/quantavirt-main/hypervisor/include -I/mnt/h/quantavirt-main/boot/include -I/mnt/h/quantavirt-main/pqc/include -O3 -DNDEBUG -std=gnu11 -Wall -Wextra -fno-strict-aliasing -fno-common -ffreestanding -fno-builtin -mno-red-zone -fno-pic -fno-pie -fno-stack-protector -Wno-builtin-declaration-mismatch -Wno-unused-function -Wno-unused-variable -Wno-unused-parameter -o CMakeFiles/quantavirt_management.dir/config/config_parser.c.o -c /mnt/h/quantavirt-main/management/config/config_parser.c",
   "file": "/mnt/h/quantavirt-main/management/config/config_parser.c",
   "output": "management/CMakeFiles/quantavirt_management.dir/config/config_parser.c.o"
+},
+{
+  "directory": "/mnt/h/quantavirt-main/build-kernel/management",
+  "command": "/usr/bin/cc -DQUANTAVIRT_KERNEL -D__X86_64__ -I/mnt/h/quantavirt-main/management -I/mnt/h/quantavirt-main/hypervisor/include -I/mnt/h/quantavirt-main/boot/include -I/mnt/h/quantavirt-main/pqc/include -O3 -DNDEBUG -std=gnu11 -Wall -Wextra -fno-strict-aliasing -fno-common -ffreestanding -fno-builtin -mno-red-zone -fno-pic -fno-pie -fno-stack-protector -Wno-builtin-declaration-mismatch -Wno-unused-function -Wno-unused-variable -Wno-unused-parameter -o CMakeFiles/quantavirt_management.dir/config/config_reload.c.o -c /mnt/h/quantavirt-main/management/config/config_reload.c",
+  "file": "/mnt/h/quantavirt-main/management/config/config_reload.c",
+  "output": "management/CMakeFiles/quantavirt_management.dir/config/config_reload.c.o"
 },
 {
   "directory": "/mnt/h/quantavirt-main/build-kernel/management",

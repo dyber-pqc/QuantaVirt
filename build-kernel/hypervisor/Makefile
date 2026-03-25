@@ -658,6 +658,30 @@ arch/x86_64/svm/npt.c.s:
 	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f hypervisor/CMakeFiles/quantavirt_hypervisor.dir/build.make hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/npt.c.s
 .PHONY : arch/x86_64/svm/npt.c.s
 
+arch/x86_64/svm/psp_mailbox.o: arch/x86_64/svm/psp_mailbox.c.o
+.PHONY : arch/x86_64/svm/psp_mailbox.o
+
+# target to build an object file
+arch/x86_64/svm/psp_mailbox.c.o:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f hypervisor/CMakeFiles/quantavirt_hypervisor.dir/build.make hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/psp_mailbox.c.o
+.PHONY : arch/x86_64/svm/psp_mailbox.c.o
+
+arch/x86_64/svm/psp_mailbox.i: arch/x86_64/svm/psp_mailbox.c.i
+.PHONY : arch/x86_64/svm/psp_mailbox.i
+
+# target to preprocess a source file
+arch/x86_64/svm/psp_mailbox.c.i:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f hypervisor/CMakeFiles/quantavirt_hypervisor.dir/build.make hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/psp_mailbox.c.i
+.PHONY : arch/x86_64/svm/psp_mailbox.c.i
+
+arch/x86_64/svm/psp_mailbox.s: arch/x86_64/svm/psp_mailbox.c.s
+.PHONY : arch/x86_64/svm/psp_mailbox.s
+
+# target to generate assembly for a file
+arch/x86_64/svm/psp_mailbox.c.s:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f hypervisor/CMakeFiles/quantavirt_hypervisor.dir/build.make hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/psp_mailbox.c.s
+.PHONY : arch/x86_64/svm/psp_mailbox.c.s
+
 arch/x86_64/svm/sev.o: arch/x86_64/svm/sev.c.o
 .PHONY : arch/x86_64/svm/sev.o
 
@@ -2677,6 +2701,9 @@ help:
 	@echo "... arch/x86_64/svm/npt.o"
 	@echo "... arch/x86_64/svm/npt.i"
 	@echo "... arch/x86_64/svm/npt.s"
+	@echo "... arch/x86_64/svm/psp_mailbox.o"
+	@echo "... arch/x86_64/svm/psp_mailbox.i"
+	@echo "... arch/x86_64/svm/psp_mailbox.s"
 	@echo "... arch/x86_64/svm/sev.o"
 	@echo "... arch/x86_64/svm/sev.i"
 	@echo "... arch/x86_64/svm/sev.s"

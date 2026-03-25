@@ -28,7 +28,7 @@ use axum::{
     http::{Method, StatusCode},
     middleware::Next,
     response::Response,
-    Json,
+    Extension, Json,
 };
 
 type RbacError = (StatusCode, Json<serde_json::Value>);
@@ -128,10 +128,47 @@ pub async fn admin_write_viewer_read(request: Request, next: Next) -> Result<Res
 // API: Permission info endpoint
 // ---------------------------------------------------------------------------
 
-/// Returns the full permission matrix as JSON.
+/// Returns the full permission matrix and the current user's effective permissions.
 /// Mounted at GET /api/v1/auth/permissions.
-pub async fn get_permissions() -> Json<serde_json::Value> {
+pub async fn get_permissions(Extension(claims): Extension<Claims>) -> Json<serde_json::Value> {
+    let user_role = &claims.role;
+    let level = role_level(user_role);
+
+    // Build per-resource effective permissions for the current user
+    let operator_level = role_level("operator");
+    let admin_level = role_level("admin");
+
+    // Helper: determine if the user can read/write a given resource group
+    let can_read = true; // All authenticated users (viewer+) can read
+    let can_write_operator = level >= operator_level;
+    let can_write_admin = level >= admin_level;
+
     Json(serde_json::json!({
+        "user": {
+            "user_id": claims.sub,
+            "username": claims.username,
+            "role": claims.role,
+        },
+        "effective_permissions": {
+            "hosts":       { "read": can_read, "write": can_write_operator },
+            "vms":         { "read": can_read, "write": can_write_operator },
+            "storage":     { "read": can_read, "write": can_write_operator },
+            "networks":    { "read": can_read, "write": can_write_operator },
+            "migrations":  { "read": can_read, "write": can_write_operator },
+            "images":      { "read": can_read, "write": can_write_operator },
+            "stacks":      { "read": can_read, "write": can_write_operator },
+            "metrics":     { "read": can_read, "write": can_write_operator },
+            "san":         { "read": can_read, "write": can_write_operator },
+            "sdn":         { "read": can_read, "write": can_write_operator },
+            "guest":       { "read": can_read, "write": can_write_operator },
+            "ha":          { "read": can_read, "write": can_write_admin },
+            "drs":         { "read": can_read, "write": can_write_admin },
+            "dr":          { "read": can_read, "write": can_write_admin },
+            "policies":    { "read": can_read, "write": can_write_admin },
+            "users":       { "read": can_write_admin, "write": can_write_admin },
+            "cluster":     { "read": can_read, "write": false },
+            "crypto":      { "read": can_read, "write": false },
+        },
         "roles": ["admin", "operator", "viewer"],
         "hierarchy": "admin > operator > viewer",
         "permissions": {
@@ -176,7 +213,7 @@ pub async fn get_permissions() -> Json<serde_json::Value> {
                 "write": "operator"
             },
             "images": {
-                "description": "Image registry (create, tag, delete)",
+                "description": "Image registry (create, tag, delete, upload)",
                 "read": "viewer",
                 "write": "operator"
             },

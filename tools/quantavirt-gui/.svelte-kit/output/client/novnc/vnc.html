@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<!--
+  QuantaVirt noVNC Console
+  Copyright (c) 2024 Dyber, Inc.
+  SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
+
+  Connects to a QEMU VNC display via WebSocket using the noVNC library.
+  Query parameters:
+    path        - WebSocket path (e.g., "websockify?token=xxx")
+    token       - Authentication token (optional)
+    autoconnect - Auto-connect on load (default: true)
+    resize      - Resize mode: "scale", "remote", or "off" (default: "scale")
+    host        - WebSocket host (default: window.location.hostname)
+    port        - WebSocket port (default: window.location.port)
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>QuantaVirt Console</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background: #0f172a;
+      color: #e2e8f0;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+      height: 100vh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    #toolbar {
+      background: #1e293b;
+      border-bottom: 1px solid #334155;
+      padding: 8px 16px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-shrink: 0;
+      z-index: 10;
+    }
+
+    #toolbar .logo {
+      font-weight: 700;
+      font-size: 14px;
+      color: #38bdf8;
+      letter-spacing: 0.5px;
+    }
+
+    #toolbar .separator {
+      width: 1px;
+      height: 20px;
+      background: #475569;
+    }
+
+    #toolbar .status {
+      font-size: 13px;
+      color: #94a3b8;
+    }
+
+    #toolbar .status.connected { color: #4ade80; }
+    #toolbar .status.error { color: #f87171; }
+
+    #toolbar button {
+      background: #334155;
+      color: #e2e8f0;
+      border: 1px solid #475569;
+      border-radius: 4px;
+      padding: 4px 12px;
+      font-size: 12px;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+
+    #toolbar button:hover { background: #475569; }
+
+    .toolbar-spacer { flex: 1; }
+
+    #screen-container {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      position: relative;
+    }
+
+    #overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: rgba(15, 23, 42, 0.92);
+      z-index: 5;
+      transition: opacity 0.3s;
+    }
+
+    #overlay.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .spinner {
+      width: 40px;
+      height: 40px;
+      border: 3px solid #334155;
+      border-top-color: #38bdf8;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      margin-bottom: 16px;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    #overlay-text {
+      font-size: 15px;
+      color: #94a3b8;
+    }
+
+    #overlay-error {
+      font-size: 13px;
+      color: #f87171;
+      margin-top: 8px;
+      max-width: 400px;
+      text-align: center;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="toolbar">
+    <span class="logo">QuantaVirt</span>
+    <span class="separator"></span>
+    <span id="status-text" class="status">Initializing...</span>
+    <span class="toolbar-spacer"></span>
+    <button id="btn-fullscreen" title="Toggle fullscreen">Fullscreen</button>
+    <button id="btn-ctrlaltdel" title="Send Ctrl+Alt+Del">Ctrl+Alt+Del</button>
+    <button id="btn-disconnect" title="Disconnect">Disconnect</button>
+  </div>
+
+  <div id="screen-container">
+    <div id="overlay">
+      <div class="spinner"></div>
+      <div id="overlay-text">Connecting to VM...</div>
+      <div id="overlay-error"></div>
+    </div>
+    <!-- noVNC renders into this container -->
+  </div>
+
+  <script type="module">
+    import RFB from 'https://cdn.jsdelivr.net/npm/@novnc/novnc@1.5.0/core/rfb.js';
+
+    // ---------------------------------------------------------------
+    // Parse query parameters
+    // ---------------------------------------------------------------
+    const params = new URLSearchParams(window.location.search);
+    const wsPath      = params.get('path') || '';
+    const token       = params.get('token') || '';
+    const autoConnect = (params.get('autoconnect') || 'true') === 'true';
+    const resizeMode  = params.get('resize') || 'scale';
+    const wsHost      = params.get('host') || window.location.hostname;
+    const wsPort      = params.get('port') || window.location.port;
+
+    // ---------------------------------------------------------------
+    // DOM references
+    // ---------------------------------------------------------------
+    const container     = document.getElementById('screen-container');
+    const overlay       = document.getElementById('overlay');
+    const overlayText   = document.getElementById('overlay-text');
+    const overlayError  = document.getElementById('overlay-error');
+    const statusText    = document.getElementById('status-text');
+    const btnFullscreen = document.getElementById('btn-fullscreen');
+    const btnCtrlAltDel = document.getElementById('btn-ctrlaltdel');
+    const btnDisconnect = document.getElementById('btn-disconnect');
+
+    let rfb = null;
+
+    // ---------------------------------------------------------------
+    // Build WebSocket URL
+    // ---------------------------------------------------------------
+    function buildWsUrl() {
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      let url = `${protocol}//${wsHost}`;
+      if (wsPort) url += `:${wsPort}`;
+      if (wsPath) url += `/${wsPath.replace(/^\//, '')}`;
+      if (token) {
+        const sep = url.includes('?') ? '&' : '?';
+        url += `${sep}token=${encodeURIComponent(token)}`;
+      }
+      return url;
+    }
+
+    // ---------------------------------------------------------------
+    // Connect
+    // ---------------------------------------------------------------
+    function connect() {
+      overlay.classList.remove('hidden');
+      overlayText.textContent = 'Connecting to VM...';
+      overlayError.style.display = 'none';
+      statusText.textContent = 'Connecting...';
+      statusText.className = 'status';
+
+      const url = buildWsUrl();
+
+      try {
+        rfb = new RFB(container, url, {
+          credentials: token ? { password: token } : undefined,
+        });
+      } catch (err) {
+        showError('Failed to create VNC connection: ' + err.message);
+        return;
+      }
+
+      // Resize policy
+      rfb.scaleViewport = (resizeMode === 'scale');
+      rfb.resizeSession = (resizeMode === 'remote');
+
+      // Visual settings matching QuantaVirt dark theme
+      rfb.background = '#0f172a';
+
+      // Event handlers
+      rfb.addEventListener('connect', () => {
+        overlay.classList.add('hidden');
+        statusText.textContent = 'Connected';
+        statusText.className = 'status connected';
+      });
+
+      rfb.addEventListener('disconnect', (ev) => {
+        const clean = ev.detail.clean;
+        if (clean) {
+          statusText.textContent = 'Disconnected';
+          statusText.className = 'status';
+          overlayText.textContent = 'Disconnected from VM.';
+          overlay.classList.remove('hidden');
+        } else {
+          showError('Connection lost unexpectedly.');
+        }
+      });
+
+      rfb.addEventListener('credentialsrequired', () => {
+        if (token) {
+          rfb.sendCredentials({ password: token });
+        } else {
+          showError('VNC server requires authentication. Supply a token parameter.');
+        }
+      });
+    }
+
+    // ---------------------------------------------------------------
+    // Show error
+    // ---------------------------------------------------------------
+    function showError(msg) {
+      overlay.classList.remove('hidden');
+      overlayText.textContent = 'Connection Failed';
+      overlayError.textContent = msg;
+      overlayError.style.display = 'block';
+      statusText.textContent = 'Error';
+      statusText.className = 'status error';
+    }
+
+    // ---------------------------------------------------------------
+    // Toolbar actions
+    // ---------------------------------------------------------------
+    btnFullscreen.addEventListener('click', () => {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      } else {
+        document.exitFullscreen().catch(() => {});
+      }
+    });
+
+    btnCtrlAltDel.addEventListener('click', () => {
+      if (rfb) rfb.sendCtrlAltDel();
+    });
+
+    btnDisconnect.addEventListener('click', () => {
+      if (rfb) {
+        rfb.disconnect();
+        rfb = null;
+      }
+    });
+
+    // ---------------------------------------------------------------
+    // Auto-connect
+    // ---------------------------------------------------------------
+    if (autoConnect) {
+      connect();
+    } else {
+      overlayText.textContent = 'Click Connect to start.';
+      overlay.querySelector('.spinner').style.display = 'none';
+      statusText.textContent = 'Ready';
+    }
+  </script>
+</body>
+</html>

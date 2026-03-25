@@ -195,6 +195,20 @@ migration/CMakeFiles/quantavirt_migration.dir/transport/tcp.c.s: cmake_force
 	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_migration.dir/transport/tcp.c.s"
 	cd /mnt/h/quantavirt-main/build-kernel/migration && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/migration/transport/tcp.c -o CMakeFiles/quantavirt_migration.dir/transport/tcp.c.s
 
+migration/CMakeFiles/quantavirt_migration.dir/vm_state_serialize.c.o: migration/CMakeFiles/quantavirt_migration.dir/flags.make
+migration/CMakeFiles/quantavirt_migration.dir/vm_state_serialize.c.o: /mnt/h/quantavirt-main/migration/vm_state_serialize.c
+migration/CMakeFiles/quantavirt_migration.dir/vm_state_serialize.c.o: migration/CMakeFiles/quantavirt_migration.dir/compiler_depend.ts
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_10) "Building C object migration/CMakeFiles/quantavirt_migration.dir/vm_state_serialize.c.o"
+	cd /mnt/h/quantavirt-main/build-kernel/migration && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT migration/CMakeFiles/quantavirt_migration.dir/vm_state_serialize.c.o -MF CMakeFiles/quantavirt_migration.dir/vm_state_serialize.c.o.d -o CMakeFiles/quantavirt_migration.dir/vm_state_serialize.c.o -c /mnt/h/quantavirt-main/migration/vm_state_serialize.c
+
+migration/CMakeFiles/quantavirt_migration.dir/vm_state_serialize.c.i: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Preprocessing C source to CMakeFiles/quantavirt_migration.dir/vm_state_serialize.c.i"
+	cd /mnt/h/quantavirt-main/build-kernel/migration && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -E /mnt/h/quantavirt-main/migration/vm_state_serialize.c > CMakeFiles/quantavirt_migration.dir/vm_state_serialize.c.i
+
+migration/CMakeFiles/quantavirt_migration.dir/vm_state_serialize.c.s: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_migration.dir/vm_state_serialize.c.s"
+	cd /mnt/h/quantavirt-main/build-kernel/migration && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/migration/vm_state_serialize.c -o CMakeFiles/quantavirt_migration.dir/vm_state_serialize.c.s
+
 # Object files for target quantavirt_migration
 quantavirt_migration_OBJECTS = \
 "CMakeFiles/quantavirt_migration.dir/compression.c.o" \
@@ -205,7 +219,8 @@ quantavirt_migration_OBJECTS = \
 "CMakeFiles/quantavirt_migration.dir/precopy.c.o" \
 "CMakeFiles/quantavirt_migration.dir/transport/pqc_tunnel.c.o" \
 "CMakeFiles/quantavirt_migration.dir/transport/rdma.c.o" \
-"CMakeFiles/quantavirt_migration.dir/transport/tcp.c.o"
+"CMakeFiles/quantavirt_migration.dir/transport/tcp.c.o" \
+"CMakeFiles/quantavirt_migration.dir/vm_state_serialize.c.o"
 
 # External object files for target quantavirt_migration
 quantavirt_migration_EXTERNAL_OBJECTS =
@@ -219,9 +234,10 @@ migration/libquantavirt_migration.a: migration/CMakeFiles/quantavirt_migration.d
 migration/libquantavirt_migration.a: migration/CMakeFiles/quantavirt_migration.dir/transport/pqc_tunnel.c.o
 migration/libquantavirt_migration.a: migration/CMakeFiles/quantavirt_migration.dir/transport/rdma.c.o
 migration/libquantavirt_migration.a: migration/CMakeFiles/quantavirt_migration.dir/transport/tcp.c.o
+migration/libquantavirt_migration.a: migration/CMakeFiles/quantavirt_migration.dir/vm_state_serialize.c.o
 migration/libquantavirt_migration.a: migration/CMakeFiles/quantavirt_migration.dir/build.make
 migration/libquantavirt_migration.a: migration/CMakeFiles/quantavirt_migration.dir/link.txt
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --bold --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_10) "Linking C static library libquantavirt_migration.a"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --bold --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_11) "Linking C static library libquantavirt_migration.a"
 	cd /mnt/h/quantavirt-main/build-kernel/migration && $(CMAKE_COMMAND) -P CMakeFiles/quantavirt_migration.dir/cmake_clean_target.cmake
 	cd /mnt/h/quantavirt-main/build-kernel/migration && $(CMAKE_COMMAND) -E cmake_link_script CMakeFiles/quantavirt_migration.dir/link.txt --verbose=$(VERBOSE)
 

@@ -270,12 +270,24 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/npt.c.o: /mnt/h/
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h \
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
 
+hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/psp_mailbox.c.o: /mnt/h/quantavirt-main/hypervisor/arch/x86_64/svm/psp_mailbox.c \
+  /mnt/h/quantavirt-main/boot/include/boot/multiboot2.h \
+  /mnt/h/quantavirt-main/boot/include/boot/page_alloc.h \
+  /mnt/h/quantavirt-main/boot/include/boot/print.h \
+  /mnt/h/quantavirt-main/boot/include/boot/string.h \
+  /mnt/h/quantavirt-main/boot/include/boot/types.h \
+  /mnt/h/quantavirt-main/hypervisor/arch/x86_64/svm/psp_mailbox.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
+
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/sev.c.o: /mnt/h/quantavirt-main/hypervisor/arch/x86_64/svm/sev.c \
   /mnt/h/quantavirt-main/boot/include/boot/multiboot2.h \
   /mnt/h/quantavirt-main/boot/include/boot/page_alloc.h \
   /mnt/h/quantavirt-main/boot/include/boot/print.h \
   /mnt/h/quantavirt-main/boot/include/boot/string.h \
   /mnt/h/quantavirt-main/boot/include/boot/types.h \
+  /mnt/h/quantavirt-main/hypervisor/arch/x86_64/svm/psp_mailbox.h \
   /mnt/h/quantavirt-main/hypervisor/arch/x86_64/svm/vmcb.h \
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h \
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h \
@@ -1099,6 +1111,10 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vm_state.c.o: /mnt/h/qua
 
 /mnt/h/quantavirt-main/hypervisor/core/mm/vmalloc.c:
 
+/mnt/h/quantavirt-main/hypervisor/core/mm/slab.c:
+
+/mnt/h/quantavirt-main/hypervisor/core/mm/page_alloc.c:
+
 /mnt/h/quantavirt-main/hypervisor/arch/x86_64/svm/svm_ops.c:
 
 /mnt/h/quantavirt-main/hypervisor/core/sched/scheduler.c:
@@ -1107,15 +1123,15 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vm_state.c.o: /mnt/h/qua
 
 /mnt/h/quantavirt-main/hypervisor/arch/x86_64/cpu/cpuid.c:
 
+/mnt/h/quantavirt-main/hypervisor/arch/x86_64/svm/psp_mailbox.c:
+
+/mnt/h/quantavirt-main/hypervisor/arch/x86_64/interrupts/nmi.c:
+
 /mnt/h/quantavirt-main/hypervisor/arch/x86_64/svm/vmcb.h:
 
 /mnt/h/quantavirt-main/boot/include/boot/tss.h:
 
 /mnt/h/quantavirt-main/hypervisor/arch/x86_64/vmx/vmentry.c:
-
-/mnt/h/quantavirt-main/hypervisor/arch/x86_64/vmx/vmcs_fields.h:
-
-/mnt/h/quantavirt-main/hypervisor/core/lib/sort.c:
 
 /mnt/h/quantavirt-main/hypervisor/arch/x86_64/svm/sev.c:
 
@@ -1131,6 +1147,8 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vm_state.c.o: /mnt/h/qua
 
 /mnt/h/quantavirt-main/hypervisor/include/quantavirt/spinlock.h:
 
+/mnt/h/quantavirt-main/hypervisor/arch/x86_64/svm/psp_mailbox.h:
+
 /mnt/h/quantavirt-main/hypervisor/arch/x86_64/mm/pat.c:
 
 /mnt/h/quantavirt-main/hypervisor/arch/x86_64/vmx/ept.h:
@@ -1138,8 +1156,6 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vm_state.c.o: /mnt/h/qua
 /mnt/h/quantavirt-main/hypervisor/core/irq/msi.c:
 
 /mnt/h/quantavirt-main/hypervisor/arch/x86_64/svm/vmexit_svm.c:
-
-/mnt/h/quantavirt-main/hypervisor/core/mm/page_alloc.c:
 
 /mnt/h/quantavirt-main/hypervisor/include/quantavirt/mm.h:
 
@@ -1239,6 +1255,10 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vm_state.c.o: /mnt/h/qua
 
 /mnt/h/quantavirt-main/hypervisor/core/mm/memory_regions.c:
 
+/mnt/h/quantavirt-main/hypervisor/core/irq/irq_chip.c:
+
+/mnt/h/quantavirt-main/hypervisor/include/quantavirt/cpuid_defs.h:
+
 /mnt/h/quantavirt-main/hypervisor/arch/x86_64/mm/physical.c:
 
 /mnt/h/quantavirt-main/hypervisor/arch/x86_64/mm/paging.h:
@@ -1261,11 +1281,13 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vm_state.c.o: /mnt/h/qua
 
 /mnt/h/quantavirt-main/hypervisor/arch/x86_64/interrupts/idt.h:
 
-/mnt/h/quantavirt-main/hypervisor/arch/x86_64/interrupts/nmi.c:
-
 /mnt/h/quantavirt-main/hypervisor/arch/x86_64/interrupts/ioapic.c:
 
 /mnt/h/quantavirt-main/hypervisor/include/quantavirt/pqc.h:
+
+/mnt/h/quantavirt-main/hypervisor/arch/x86_64/vmx/vmcs_fields.h:
+
+/mnt/h/quantavirt-main/hypervisor/core/lib/sort.c:
 
 /mnt/h/quantavirt-main/hypervisor/include/quantavirt/vm.h:
 
@@ -1357,10 +1379,6 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vm_state.c.o: /mnt/h/qua
 
 /mnt/h/quantavirt-main/hypervisor/include/quantavirt/version.h:
 
-/mnt/h/quantavirt-main/hypervisor/include/quantavirt/cpuid_defs.h:
-
-/mnt/h/quantavirt-main/hypervisor/core/irq/irq_chip.c:
-
 /mnt/h/quantavirt-main/hypervisor/core/irq/irq_core.c:
 
 /mnt/h/quantavirt-main/hypervisor/core/irq/irq_routing.c:
@@ -1368,5 +1386,3 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vm_state.c.o: /mnt/h/qua
 /mnt/h/quantavirt-main/hypervisor/core/lib/bitmap.c:
 
 /mnt/h/quantavirt-main/hypervisor/core/lib/string.c:
-
-/mnt/h/quantavirt-main/hypervisor/core/mm/slab.c:

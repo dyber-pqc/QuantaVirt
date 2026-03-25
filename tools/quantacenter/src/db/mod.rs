@@ -301,6 +301,12 @@ impl Database {
             .batch_execute(sql_016)
             .await
             .context("Failed to run migration 016_phase8b")?;
+        // VM ISO / disk size columns
+        let sql_017 = include_str!("../../migrations/017_vm_iso_disk.sql");
+        client
+            .batch_execute(sql_017)
+            .await
+            .context("Failed to run migration 017_vm_iso_disk")?;
         Ok(())
     }
 

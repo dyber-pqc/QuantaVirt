@@ -45,6 +45,11 @@
   $: cpuPct = status && status.vcpus_total > 0 ? Math.round((status.vcpus_used / status.vcpus_total) * 100) : 0;
   $: memPct = status && status.memory_total_mb > 0 ? Math.round((status.memory_used_mb / status.memory_total_mb) * 100) : 0;
 
+  // Derive host counts from loaded hosts array (health endpoint doesn't provide these)
+  $: hostsOnline = hosts.filter(h => h.state === 'online').length;
+  $: hostsOffline = hosts.filter(h => h.state === 'offline').length;
+  $: hostsMaintenance = hosts.filter(h => h.state === 'maintenance').length;
+
   function barColor(pct: number): string {
     if (pct > 90) return 'red';
     if (pct > 70) return 'yellow';
@@ -143,15 +148,15 @@
           <h3 class="text-xs font-semibold text-white mb-2">Cluster Health</h3>
           <div class="grid grid-cols-4 gap-3">
             <div class="text-center">
-              <div class="text-sm font-bold text-green-400">{health.hosts_online}</div>
+              <div class="text-sm font-bold text-green-400">{hostsOnline}</div>
               <div class="text-2xs text-pve-text-muted">Online</div>
             </div>
             <div class="text-center">
-              <div class="text-sm font-bold text-red-400">{health.hosts_offline}</div>
+              <div class="text-sm font-bold text-red-400">{hostsOffline}</div>
               <div class="text-2xs text-pve-text-muted">Offline</div>
             </div>
             <div class="text-center">
-              <div class="text-sm font-bold text-yellow-400">{health.hosts_maintenance}</div>
+              <div class="text-sm font-bold text-yellow-400">{hostsMaintenance}</div>
               <div class="text-2xs text-pve-text-muted">Maintenance</div>
             </div>
             <div class="text-center">

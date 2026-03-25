@@ -17,6 +17,8 @@ export interface VmInfo {
   pqc_enabled: boolean;
   created_at: string;
   started_at: string | null;
+  iso_path: string | null;
+  disk_size_gb: number | null;
 }
 
 export interface HostInfo {
@@ -70,9 +72,11 @@ export interface ClusterStatus {
 
 export interface ClusterHealth {
   status: string;
-  hosts_online: number;
-  hosts_offline: number;
-  hosts_maintenance: number;
+  database: string;
+  tls: string;
+  pqc_tls: boolean;
+  tls_kex: string;
+  services: Record<string, boolean>;
 }
 
 export interface EventInfo {
@@ -273,8 +277,8 @@ export const setHostMaintenance = (id: string, enable: boolean): Promise<HostInf
 
 export const listVms = (): Promise<VmInfo[]> => apiGet<any>('/api/v1/vms').then(r => r.data || r);
 export const getVm = (id: string): Promise<VmInfo> => apiGet(`/api/v1/vms/${id}`);
-export const createVm = (name: string, vcpus: number, memoryMb: number, pqcEnabled = false, hostId?: string): Promise<VmInfo> =>
-  apiPost('/api/v1/vms', { name, vcpus, memory_mb: memoryMb, pqc_enabled: pqcEnabled, host_id: hostId || null });
+export const createVm = (name: string, vcpus: number, memoryMb: number, pqcEnabled = false, hostId?: string, isoPath?: string, diskSizeGb?: number, bootOrder?: string): Promise<VmInfo> =>
+  apiPost('/api/v1/vms', { name, vcpus, memory_mb: memoryMb, pqc_enabled: pqcEnabled, host_id: hostId || null, iso_path: isoPath || null, disk_size_gb: diskSizeGb ?? null, boot_order: bootOrder || null });
 export const startVm = (id: string): Promise<VmInfo> => apiPost(`/api/v1/vms/${id}/start`);
 export const stopVm = (id: string): Promise<VmInfo> => apiPost(`/api/v1/vms/${id}/stop`);
 export const deleteVm = (id: string): Promise<void> => apiDel(`/api/v1/vms/${id}`);
@@ -446,6 +450,67 @@ export const createImage = (data: Partial<ImageInfo>): Promise<ImageInfo> =>
   apiPost('/api/v1/images', data);
 export const deleteImage = (id: string): Promise<void> => apiDel(`/api/v1/images/${id}`);
 export const getRegistrySummary = (): Promise<RegistrySummary> => apiGet('/api/v1/images/summary');
+
+/** Upload an ISO file to the image registry via multipart form data. */
+export async function uploadImage(
+  file: File,
+  name: string,
+  onProgress?: (percent: number) => void
+): Promise<ImageInfo> {
+  const formData = new FormData();
+  formData.append('name', name);
+  formData.append('file', file);
+
+  // Use XMLHttpRequest for progress tracking
+  if (onProgress) {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `${baseUrl}/api/v1/images/upload`);
+
+      // Set auth header
+      if (typeof localStorage !== 'undefined') {
+        const token = localStorage.getItem('quantavirt_token');
+        if (token) {
+          xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+        }
+      }
+
+      xhr.upload.addEventListener('progress', (e) => {
+        if (e.lengthComputable) {
+          onProgress(Math.round((e.loaded / e.total) * 100));
+        }
+      });
+
+      xhr.addEventListener('load', () => {
+        if (xhr.status === 201) {
+          resolve(JSON.parse(xhr.responseText));
+        } else {
+          try {
+            const err = JSON.parse(xhr.responseText);
+            reject(new Error(err.error || xhr.statusText));
+          } catch {
+            reject(new Error(xhr.statusText));
+          }
+        }
+      });
+
+      xhr.addEventListener('error', () => reject(new Error('Upload failed')));
+      xhr.send(formData);
+    });
+  }
+
+  // Simple fetch fallback (no progress)
+  const res = await fetch(`${baseUrl}/api/v1/images/upload`, {
+    method: 'POST',
+    headers: { ...getAuthHeaders() },
+    body: formData,
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({ error: res.statusText }));
+    throw new Error(data.error || res.statusText);
+  }
+  return res.json();
+}
 
 // --- Stacks (IaC) ---
 

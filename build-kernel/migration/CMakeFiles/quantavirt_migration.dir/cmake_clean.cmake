@@ -17,6 +17,8 @@ file(REMOVE_RECURSE
   "CMakeFiles/quantavirt_migration.dir/transport/rdma.c.o.d"
   "CMakeFiles/quantavirt_migration.dir/transport/tcp.c.o"
   "CMakeFiles/quantavirt_migration.dir/transport/tcp.c.o.d"
+  "CMakeFiles/quantavirt_migration.dir/vm_state_serialize.c.o"
+  "CMakeFiles/quantavirt_migration.dir/vm_state_serialize.c.o.d"
   "libquantavirt_migration.a"
   "libquantavirt_migration.pdb"
 )

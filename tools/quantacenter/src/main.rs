@@ -284,6 +284,18 @@ async fn main() -> Result<()> {
     );
 
     if cfg.tls.enabled {
+        // Auto-generate self-signed certificate if no cert files exist
+        let cert_file = cfg.tls.cert_dir.join("quantacenter.crt");
+        let key_file = cfg.tls.cert_dir.join("quantacenter.key");
+        let has_explicit = cfg.tls.cert_path.is_some() && cfg.tls.key_path.is_some();
+        if !has_explicit && (!cert_file.exists() || !key_file.exists()) {
+            tracing::info!("No TLS certificates found — auto-generating self-signed certificate");
+            tls::generate_self_signed_cert("localhost", &cert_file, &key_file)?;
+            tracing::warn!(
+                "Auto-generated self-signed TLS certificate (replace with CA-signed cert for production)"
+            );
+        }
+
         // PQC-TLS mode
         let tls_config = tls::build_server_config(&cfg.tls)?;
 

@@ -209,10 +209,24 @@ security/CMakeFiles/quantavirt_security.dir/confidential_computing/cca.c.s: cmak
 	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_security.dir/confidential_computing/cca.c.s"
 	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/security/confidential_computing/cca.c -o CMakeFiles/quantavirt_security.dir/confidential_computing/cca.c.s
 
+security/CMakeFiles/quantavirt_security.dir/confidential_computing/cca_smc.c.o: security/CMakeFiles/quantavirt_security.dir/flags.make
+security/CMakeFiles/quantavirt_security.dir/confidential_computing/cca_smc.c.o: /mnt/h/quantavirt-main/security/confidential_computing/cca_smc.c
+security/CMakeFiles/quantavirt_security.dir/confidential_computing/cca_smc.c.o: security/CMakeFiles/quantavirt_security.dir/compiler_depend.ts
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_11) "Building C object security/CMakeFiles/quantavirt_security.dir/confidential_computing/cca_smc.c.o"
+	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT security/CMakeFiles/quantavirt_security.dir/confidential_computing/cca_smc.c.o -MF CMakeFiles/quantavirt_security.dir/confidential_computing/cca_smc.c.o.d -o CMakeFiles/quantavirt_security.dir/confidential_computing/cca_smc.c.o -c /mnt/h/quantavirt-main/security/confidential_computing/cca_smc.c
+
+security/CMakeFiles/quantavirt_security.dir/confidential_computing/cca_smc.c.i: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Preprocessing C source to CMakeFiles/quantavirt_security.dir/confidential_computing/cca_smc.c.i"
+	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -E /mnt/h/quantavirt-main/security/confidential_computing/cca_smc.c > CMakeFiles/quantavirt_security.dir/confidential_computing/cca_smc.c.i
+
+security/CMakeFiles/quantavirt_security.dir/confidential_computing/cca_smc.c.s: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_security.dir/confidential_computing/cca_smc.c.s"
+	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/security/confidential_computing/cca_smc.c -o CMakeFiles/quantavirt_security.dir/confidential_computing/cca_smc.c.s
+
 security/CMakeFiles/quantavirt_security.dir/confidential_computing/pqc_confidential.c.o: security/CMakeFiles/quantavirt_security.dir/flags.make
 security/CMakeFiles/quantavirt_security.dir/confidential_computing/pqc_confidential.c.o: /mnt/h/quantavirt-main/security/confidential_computing/pqc_confidential.c
 security/CMakeFiles/quantavirt_security.dir/confidential_computing/pqc_confidential.c.o: security/CMakeFiles/quantavirt_security.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_11) "Building C object security/CMakeFiles/quantavirt_security.dir/confidential_computing/pqc_confidential.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_12) "Building C object security/CMakeFiles/quantavirt_security.dir/confidential_computing/pqc_confidential.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT security/CMakeFiles/quantavirt_security.dir/confidential_computing/pqc_confidential.c.o -MF CMakeFiles/quantavirt_security.dir/confidential_computing/pqc_confidential.c.o.d -o CMakeFiles/quantavirt_security.dir/confidential_computing/pqc_confidential.c.o -c /mnt/h/quantavirt-main/security/confidential_computing/pqc_confidential.c
 
 security/CMakeFiles/quantavirt_security.dir/confidential_computing/pqc_confidential.c.i: cmake_force
@@ -226,7 +240,7 @@ security/CMakeFiles/quantavirt_security.dir/confidential_computing/pqc_confident
 security/CMakeFiles/quantavirt_security.dir/confidential_computing/sev_es.c.o: security/CMakeFiles/quantavirt_security.dir/flags.make
 security/CMakeFiles/quantavirt_security.dir/confidential_computing/sev_es.c.o: /mnt/h/quantavirt-main/security/confidential_computing/sev_es.c
 security/CMakeFiles/quantavirt_security.dir/confidential_computing/sev_es.c.o: security/CMakeFiles/quantavirt_security.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_12) "Building C object security/CMakeFiles/quantavirt_security.dir/confidential_computing/sev_es.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_13) "Building C object security/CMakeFiles/quantavirt_security.dir/confidential_computing/sev_es.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT security/CMakeFiles/quantavirt_security.dir/confidential_computing/sev_es.c.o -MF CMakeFiles/quantavirt_security.dir/confidential_computing/sev_es.c.o.d -o CMakeFiles/quantavirt_security.dir/confidential_computing/sev_es.c.o -c /mnt/h/quantavirt-main/security/confidential_computing/sev_es.c
 
 security/CMakeFiles/quantavirt_security.dir/confidential_computing/sev_es.c.i: cmake_force
@@ -240,7 +254,7 @@ security/CMakeFiles/quantavirt_security.dir/confidential_computing/sev_es.c.s: c
 security/CMakeFiles/quantavirt_security.dir/confidential_computing/sev_snp.c.o: security/CMakeFiles/quantavirt_security.dir/flags.make
 security/CMakeFiles/quantavirt_security.dir/confidential_computing/sev_snp.c.o: /mnt/h/quantavirt-main/security/confidential_computing/sev_snp.c
 security/CMakeFiles/quantavirt_security.dir/confidential_computing/sev_snp.c.o: security/CMakeFiles/quantavirt_security.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_13) "Building C object security/CMakeFiles/quantavirt_security.dir/confidential_computing/sev_snp.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_14) "Building C object security/CMakeFiles/quantavirt_security.dir/confidential_computing/sev_snp.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT security/CMakeFiles/quantavirt_security.dir/confidential_computing/sev_snp.c.o -MF CMakeFiles/quantavirt_security.dir/confidential_computing/sev_snp.c.o.d -o CMakeFiles/quantavirt_security.dir/confidential_computing/sev_snp.c.o -c /mnt/h/quantavirt-main/security/confidential_computing/sev_snp.c
 
 security/CMakeFiles/quantavirt_security.dir/confidential_computing/sev_snp.c.i: cmake_force
@@ -251,10 +265,24 @@ security/CMakeFiles/quantavirt_security.dir/confidential_computing/sev_snp.c.s: 
 	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_security.dir/confidential_computing/sev_snp.c.s"
 	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/security/confidential_computing/sev_snp.c -o CMakeFiles/quantavirt_security.dir/confidential_computing/sev_snp.c.s
 
+security/CMakeFiles/quantavirt_security.dir/confidential_computing/sev_snp_rmp.c.o: security/CMakeFiles/quantavirt_security.dir/flags.make
+security/CMakeFiles/quantavirt_security.dir/confidential_computing/sev_snp_rmp.c.o: /mnt/h/quantavirt-main/security/confidential_computing/sev_snp_rmp.c
+security/CMakeFiles/quantavirt_security.dir/confidential_computing/sev_snp_rmp.c.o: security/CMakeFiles/quantavirt_security.dir/compiler_depend.ts
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_15) "Building C object security/CMakeFiles/quantavirt_security.dir/confidential_computing/sev_snp_rmp.c.o"
+	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT security/CMakeFiles/quantavirt_security.dir/confidential_computing/sev_snp_rmp.c.o -MF CMakeFiles/quantavirt_security.dir/confidential_computing/sev_snp_rmp.c.o.d -o CMakeFiles/quantavirt_security.dir/confidential_computing/sev_snp_rmp.c.o -c /mnt/h/quantavirt-main/security/confidential_computing/sev_snp_rmp.c
+
+security/CMakeFiles/quantavirt_security.dir/confidential_computing/sev_snp_rmp.c.i: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Preprocessing C source to CMakeFiles/quantavirt_security.dir/confidential_computing/sev_snp_rmp.c.i"
+	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -E /mnt/h/quantavirt-main/security/confidential_computing/sev_snp_rmp.c > CMakeFiles/quantavirt_security.dir/confidential_computing/sev_snp_rmp.c.i
+
+security/CMakeFiles/quantavirt_security.dir/confidential_computing/sev_snp_rmp.c.s: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_security.dir/confidential_computing/sev_snp_rmp.c.s"
+	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/security/confidential_computing/sev_snp_rmp.c -o CMakeFiles/quantavirt_security.dir/confidential_computing/sev_snp_rmp.c.s
+
 security/CMakeFiles/quantavirt_security.dir/confidential_computing/tdx.c.o: security/CMakeFiles/quantavirt_security.dir/flags.make
 security/CMakeFiles/quantavirt_security.dir/confidential_computing/tdx.c.o: /mnt/h/quantavirt-main/security/confidential_computing/tdx.c
 security/CMakeFiles/quantavirt_security.dir/confidential_computing/tdx.c.o: security/CMakeFiles/quantavirt_security.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_14) "Building C object security/CMakeFiles/quantavirt_security.dir/confidential_computing/tdx.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_16) "Building C object security/CMakeFiles/quantavirt_security.dir/confidential_computing/tdx.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT security/CMakeFiles/quantavirt_security.dir/confidential_computing/tdx.c.o -MF CMakeFiles/quantavirt_security.dir/confidential_computing/tdx.c.o.d -o CMakeFiles/quantavirt_security.dir/confidential_computing/tdx.c.o -c /mnt/h/quantavirt-main/security/confidential_computing/tdx.c
 
 security/CMakeFiles/quantavirt_security.dir/confidential_computing/tdx.c.i: cmake_force
@@ -265,10 +293,24 @@ security/CMakeFiles/quantavirt_security.dir/confidential_computing/tdx.c.s: cmak
 	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_security.dir/confidential_computing/tdx.c.s"
 	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/security/confidential_computing/tdx.c -o CMakeFiles/quantavirt_security.dir/confidential_computing/tdx.c.s
 
+security/CMakeFiles/quantavirt_security.dir/confidential_computing/tdx_seamcall.c.o: security/CMakeFiles/quantavirt_security.dir/flags.make
+security/CMakeFiles/quantavirt_security.dir/confidential_computing/tdx_seamcall.c.o: /mnt/h/quantavirt-main/security/confidential_computing/tdx_seamcall.c
+security/CMakeFiles/quantavirt_security.dir/confidential_computing/tdx_seamcall.c.o: security/CMakeFiles/quantavirt_security.dir/compiler_depend.ts
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_17) "Building C object security/CMakeFiles/quantavirt_security.dir/confidential_computing/tdx_seamcall.c.o"
+	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT security/CMakeFiles/quantavirt_security.dir/confidential_computing/tdx_seamcall.c.o -MF CMakeFiles/quantavirt_security.dir/confidential_computing/tdx_seamcall.c.o.d -o CMakeFiles/quantavirt_security.dir/confidential_computing/tdx_seamcall.c.o -c /mnt/h/quantavirt-main/security/confidential_computing/tdx_seamcall.c
+
+security/CMakeFiles/quantavirt_security.dir/confidential_computing/tdx_seamcall.c.i: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Preprocessing C source to CMakeFiles/quantavirt_security.dir/confidential_computing/tdx_seamcall.c.i"
+	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -E /mnt/h/quantavirt-main/security/confidential_computing/tdx_seamcall.c > CMakeFiles/quantavirt_security.dir/confidential_computing/tdx_seamcall.c.i
+
+security/CMakeFiles/quantavirt_security.dir/confidential_computing/tdx_seamcall.c.s: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_security.dir/confidential_computing/tdx_seamcall.c.s"
+	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/security/confidential_computing/tdx_seamcall.c -o CMakeFiles/quantavirt_security.dir/confidential_computing/tdx_seamcall.c.s
+
 security/CMakeFiles/quantavirt_security.dir/introspection/anomaly_detection.c.o: security/CMakeFiles/quantavirt_security.dir/flags.make
 security/CMakeFiles/quantavirt_security.dir/introspection/anomaly_detection.c.o: /mnt/h/quantavirt-main/security/introspection/anomaly_detection.c
 security/CMakeFiles/quantavirt_security.dir/introspection/anomaly_detection.c.o: security/CMakeFiles/quantavirt_security.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_15) "Building C object security/CMakeFiles/quantavirt_security.dir/introspection/anomaly_detection.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_18) "Building C object security/CMakeFiles/quantavirt_security.dir/introspection/anomaly_detection.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT security/CMakeFiles/quantavirt_security.dir/introspection/anomaly_detection.c.o -MF CMakeFiles/quantavirt_security.dir/introspection/anomaly_detection.c.o.d -o CMakeFiles/quantavirt_security.dir/introspection/anomaly_detection.c.o -c /mnt/h/quantavirt-main/security/introspection/anomaly_detection.c
 
 security/CMakeFiles/quantavirt_security.dir/introspection/anomaly_detection.c.i: cmake_force
@@ -279,10 +321,24 @@ security/CMakeFiles/quantavirt_security.dir/introspection/anomaly_detection.c.s:
 	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_security.dir/introspection/anomaly_detection.c.s"
 	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/security/introspection/anomaly_detection.c -o CMakeFiles/quantavirt_security.dir/introspection/anomaly_detection.c.s
 
+security/CMakeFiles/quantavirt_security.dir/introspection/introspection_hooks.c.o: security/CMakeFiles/quantavirt_security.dir/flags.make
+security/CMakeFiles/quantavirt_security.dir/introspection/introspection_hooks.c.o: /mnt/h/quantavirt-main/security/introspection/introspection_hooks.c
+security/CMakeFiles/quantavirt_security.dir/introspection/introspection_hooks.c.o: security/CMakeFiles/quantavirt_security.dir/compiler_depend.ts
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_19) "Building C object security/CMakeFiles/quantavirt_security.dir/introspection/introspection_hooks.c.o"
+	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT security/CMakeFiles/quantavirt_security.dir/introspection/introspection_hooks.c.o -MF CMakeFiles/quantavirt_security.dir/introspection/introspection_hooks.c.o.d -o CMakeFiles/quantavirt_security.dir/introspection/introspection_hooks.c.o -c /mnt/h/quantavirt-main/security/introspection/introspection_hooks.c
+
+security/CMakeFiles/quantavirt_security.dir/introspection/introspection_hooks.c.i: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Preprocessing C source to CMakeFiles/quantavirt_security.dir/introspection/introspection_hooks.c.i"
+	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -E /mnt/h/quantavirt-main/security/introspection/introspection_hooks.c > CMakeFiles/quantavirt_security.dir/introspection/introspection_hooks.c.i
+
+security/CMakeFiles/quantavirt_security.dir/introspection/introspection_hooks.c.s: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_security.dir/introspection/introspection_hooks.c.s"
+	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/security/introspection/introspection_hooks.c -o CMakeFiles/quantavirt_security.dir/introspection/introspection_hooks.c.s
+
 security/CMakeFiles/quantavirt_security.dir/introspection/memory_monitor.c.o: security/CMakeFiles/quantavirt_security.dir/flags.make
 security/CMakeFiles/quantavirt_security.dir/introspection/memory_monitor.c.o: /mnt/h/quantavirt-main/security/introspection/memory_monitor.c
 security/CMakeFiles/quantavirt_security.dir/introspection/memory_monitor.c.o: security/CMakeFiles/quantavirt_security.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_16) "Building C object security/CMakeFiles/quantavirt_security.dir/introspection/memory_monitor.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_20) "Building C object security/CMakeFiles/quantavirt_security.dir/introspection/memory_monitor.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT security/CMakeFiles/quantavirt_security.dir/introspection/memory_monitor.c.o -MF CMakeFiles/quantavirt_security.dir/introspection/memory_monitor.c.o.d -o CMakeFiles/quantavirt_security.dir/introspection/memory_monitor.c.o -c /mnt/h/quantavirt-main/security/introspection/memory_monitor.c
 
 security/CMakeFiles/quantavirt_security.dir/introspection/memory_monitor.c.i: cmake_force
@@ -296,7 +352,7 @@ security/CMakeFiles/quantavirt_security.dir/introspection/memory_monitor.c.s: cm
 security/CMakeFiles/quantavirt_security.dir/introspection/syscall_monitor.c.o: security/CMakeFiles/quantavirt_security.dir/flags.make
 security/CMakeFiles/quantavirt_security.dir/introspection/syscall_monitor.c.o: /mnt/h/quantavirt-main/security/introspection/syscall_monitor.c
 security/CMakeFiles/quantavirt_security.dir/introspection/syscall_monitor.c.o: security/CMakeFiles/quantavirt_security.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_17) "Building C object security/CMakeFiles/quantavirt_security.dir/introspection/syscall_monitor.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_21) "Building C object security/CMakeFiles/quantavirt_security.dir/introspection/syscall_monitor.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT security/CMakeFiles/quantavirt_security.dir/introspection/syscall_monitor.c.o -MF CMakeFiles/quantavirt_security.dir/introspection/syscall_monitor.c.o.d -o CMakeFiles/quantavirt_security.dir/introspection/syscall_monitor.c.o -c /mnt/h/quantavirt-main/security/introspection/syscall_monitor.c
 
 security/CMakeFiles/quantavirt_security.dir/introspection/syscall_monitor.c.i: cmake_force
@@ -310,7 +366,7 @@ security/CMakeFiles/quantavirt_security.dir/introspection/syscall_monitor.c.s: c
 security/CMakeFiles/quantavirt_security.dir/secure_boot/chain_of_trust.c.o: security/CMakeFiles/quantavirt_security.dir/flags.make
 security/CMakeFiles/quantavirt_security.dir/secure_boot/chain_of_trust.c.o: /mnt/h/quantavirt-main/security/secure_boot/chain_of_trust.c
 security/CMakeFiles/quantavirt_security.dir/secure_boot/chain_of_trust.c.o: security/CMakeFiles/quantavirt_security.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_18) "Building C object security/CMakeFiles/quantavirt_security.dir/secure_boot/chain_of_trust.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_22) "Building C object security/CMakeFiles/quantavirt_security.dir/secure_boot/chain_of_trust.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT security/CMakeFiles/quantavirt_security.dir/secure_boot/chain_of_trust.c.o -MF CMakeFiles/quantavirt_security.dir/secure_boot/chain_of_trust.c.o.d -o CMakeFiles/quantavirt_security.dir/secure_boot/chain_of_trust.c.o -c /mnt/h/quantavirt-main/security/secure_boot/chain_of_trust.c
 
 security/CMakeFiles/quantavirt_security.dir/secure_boot/chain_of_trust.c.i: cmake_force
@@ -324,7 +380,7 @@ security/CMakeFiles/quantavirt_security.dir/secure_boot/chain_of_trust.c.s: cmak
 security/CMakeFiles/quantavirt_security.dir/secure_boot/measured_boot.c.o: security/CMakeFiles/quantavirt_security.dir/flags.make
 security/CMakeFiles/quantavirt_security.dir/secure_boot/measured_boot.c.o: /mnt/h/quantavirt-main/security/secure_boot/measured_boot.c
 security/CMakeFiles/quantavirt_security.dir/secure_boot/measured_boot.c.o: security/CMakeFiles/quantavirt_security.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_19) "Building C object security/CMakeFiles/quantavirt_security.dir/secure_boot/measured_boot.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_23) "Building C object security/CMakeFiles/quantavirt_security.dir/secure_boot/measured_boot.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT security/CMakeFiles/quantavirt_security.dir/secure_boot/measured_boot.c.o -MF CMakeFiles/quantavirt_security.dir/secure_boot/measured_boot.c.o.d -o CMakeFiles/quantavirt_security.dir/secure_boot/measured_boot.c.o -c /mnt/h/quantavirt-main/security/secure_boot/measured_boot.c
 
 security/CMakeFiles/quantavirt_security.dir/secure_boot/measured_boot.c.i: cmake_force
@@ -338,7 +394,7 @@ security/CMakeFiles/quantavirt_security.dir/secure_boot/measured_boot.c.s: cmake
 security/CMakeFiles/quantavirt_security.dir/secure_boot/pqc_secure_boot.c.o: security/CMakeFiles/quantavirt_security.dir/flags.make
 security/CMakeFiles/quantavirt_security.dir/secure_boot/pqc_secure_boot.c.o: /mnt/h/quantavirt-main/security/secure_boot/pqc_secure_boot.c
 security/CMakeFiles/quantavirt_security.dir/secure_boot/pqc_secure_boot.c.o: security/CMakeFiles/quantavirt_security.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_20) "Building C object security/CMakeFiles/quantavirt_security.dir/secure_boot/pqc_secure_boot.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_24) "Building C object security/CMakeFiles/quantavirt_security.dir/secure_boot/pqc_secure_boot.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT security/CMakeFiles/quantavirt_security.dir/secure_boot/pqc_secure_boot.c.o -MF CMakeFiles/quantavirt_security.dir/secure_boot/pqc_secure_boot.c.o.d -o CMakeFiles/quantavirt_security.dir/secure_boot/pqc_secure_boot.c.o -c /mnt/h/quantavirt-main/security/secure_boot/pqc_secure_boot.c
 
 security/CMakeFiles/quantavirt_security.dir/secure_boot/pqc_secure_boot.c.i: cmake_force
@@ -352,7 +408,7 @@ security/CMakeFiles/quantavirt_security.dir/secure_boot/pqc_secure_boot.c.s: cma
 security/CMakeFiles/quantavirt_security.dir/secure_boot/signature_verify.c.o: security/CMakeFiles/quantavirt_security.dir/flags.make
 security/CMakeFiles/quantavirt_security.dir/secure_boot/signature_verify.c.o: /mnt/h/quantavirt-main/security/secure_boot/signature_verify.c
 security/CMakeFiles/quantavirt_security.dir/secure_boot/signature_verify.c.o: security/CMakeFiles/quantavirt_security.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_21) "Building C object security/CMakeFiles/quantavirt_security.dir/secure_boot/signature_verify.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_25) "Building C object security/CMakeFiles/quantavirt_security.dir/secure_boot/signature_verify.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT security/CMakeFiles/quantavirt_security.dir/secure_boot/signature_verify.c.o -MF CMakeFiles/quantavirt_security.dir/secure_boot/signature_verify.c.o.d -o CMakeFiles/quantavirt_security.dir/secure_boot/signature_verify.c.o -c /mnt/h/quantavirt-main/security/secure_boot/signature_verify.c
 
 security/CMakeFiles/quantavirt_security.dir/secure_boot/signature_verify.c.i: cmake_force
@@ -363,10 +419,66 @@ security/CMakeFiles/quantavirt_security.dir/secure_boot/signature_verify.c.s: cm
 	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_security.dir/secure_boot/signature_verify.c.s"
 	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/security/secure_boot/signature_verify.c -o CMakeFiles/quantavirt_security.dir/secure_boot/signature_verify.c.s
 
+security/CMakeFiles/quantavirt_security.dir/side_channel/l1tf.c.o: security/CMakeFiles/quantavirt_security.dir/flags.make
+security/CMakeFiles/quantavirt_security.dir/side_channel/l1tf.c.o: /mnt/h/quantavirt-main/security/side_channel/l1tf.c
+security/CMakeFiles/quantavirt_security.dir/side_channel/l1tf.c.o: security/CMakeFiles/quantavirt_security.dir/compiler_depend.ts
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_26) "Building C object security/CMakeFiles/quantavirt_security.dir/side_channel/l1tf.c.o"
+	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT security/CMakeFiles/quantavirt_security.dir/side_channel/l1tf.c.o -MF CMakeFiles/quantavirt_security.dir/side_channel/l1tf.c.o.d -o CMakeFiles/quantavirt_security.dir/side_channel/l1tf.c.o -c /mnt/h/quantavirt-main/security/side_channel/l1tf.c
+
+security/CMakeFiles/quantavirt_security.dir/side_channel/l1tf.c.i: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Preprocessing C source to CMakeFiles/quantavirt_security.dir/side_channel/l1tf.c.i"
+	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -E /mnt/h/quantavirt-main/security/side_channel/l1tf.c > CMakeFiles/quantavirt_security.dir/side_channel/l1tf.c.i
+
+security/CMakeFiles/quantavirt_security.dir/side_channel/l1tf.c.s: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_security.dir/side_channel/l1tf.c.s"
+	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/security/side_channel/l1tf.c -o CMakeFiles/quantavirt_security.dir/side_channel/l1tf.c.s
+
+security/CMakeFiles/quantavirt_security.dir/side_channel/mds_taa.c.o: security/CMakeFiles/quantavirt_security.dir/flags.make
+security/CMakeFiles/quantavirt_security.dir/side_channel/mds_taa.c.o: /mnt/h/quantavirt-main/security/side_channel/mds_taa.c
+security/CMakeFiles/quantavirt_security.dir/side_channel/mds_taa.c.o: security/CMakeFiles/quantavirt_security.dir/compiler_depend.ts
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_27) "Building C object security/CMakeFiles/quantavirt_security.dir/side_channel/mds_taa.c.o"
+	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT security/CMakeFiles/quantavirt_security.dir/side_channel/mds_taa.c.o -MF CMakeFiles/quantavirt_security.dir/side_channel/mds_taa.c.o.d -o CMakeFiles/quantavirt_security.dir/side_channel/mds_taa.c.o -c /mnt/h/quantavirt-main/security/side_channel/mds_taa.c
+
+security/CMakeFiles/quantavirt_security.dir/side_channel/mds_taa.c.i: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Preprocessing C source to CMakeFiles/quantavirt_security.dir/side_channel/mds_taa.c.i"
+	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -E /mnt/h/quantavirt-main/security/side_channel/mds_taa.c > CMakeFiles/quantavirt_security.dir/side_channel/mds_taa.c.i
+
+security/CMakeFiles/quantavirt_security.dir/side_channel/mds_taa.c.s: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_security.dir/side_channel/mds_taa.c.s"
+	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/security/side_channel/mds_taa.c -o CMakeFiles/quantavirt_security.dir/side_channel/mds_taa.c.s
+
+security/CMakeFiles/quantavirt_security.dir/side_channel/mitigations_init.c.o: security/CMakeFiles/quantavirt_security.dir/flags.make
+security/CMakeFiles/quantavirt_security.dir/side_channel/mitigations_init.c.o: /mnt/h/quantavirt-main/security/side_channel/mitigations_init.c
+security/CMakeFiles/quantavirt_security.dir/side_channel/mitigations_init.c.o: security/CMakeFiles/quantavirt_security.dir/compiler_depend.ts
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_28) "Building C object security/CMakeFiles/quantavirt_security.dir/side_channel/mitigations_init.c.o"
+	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT security/CMakeFiles/quantavirt_security.dir/side_channel/mitigations_init.c.o -MF CMakeFiles/quantavirt_security.dir/side_channel/mitigations_init.c.o.d -o CMakeFiles/quantavirt_security.dir/side_channel/mitigations_init.c.o -c /mnt/h/quantavirt-main/security/side_channel/mitigations_init.c
+
+security/CMakeFiles/quantavirt_security.dir/side_channel/mitigations_init.c.i: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Preprocessing C source to CMakeFiles/quantavirt_security.dir/side_channel/mitigations_init.c.i"
+	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -E /mnt/h/quantavirt-main/security/side_channel/mitigations_init.c > CMakeFiles/quantavirt_security.dir/side_channel/mitigations_init.c.i
+
+security/CMakeFiles/quantavirt_security.dir/side_channel/mitigations_init.c.s: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_security.dir/side_channel/mitigations_init.c.s"
+	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/security/side_channel/mitigations_init.c -o CMakeFiles/quantavirt_security.dir/side_channel/mitigations_init.c.s
+
+security/CMakeFiles/quantavirt_security.dir/side_channel/spectre_v2.c.o: security/CMakeFiles/quantavirt_security.dir/flags.make
+security/CMakeFiles/quantavirt_security.dir/side_channel/spectre_v2.c.o: /mnt/h/quantavirt-main/security/side_channel/spectre_v2.c
+security/CMakeFiles/quantavirt_security.dir/side_channel/spectre_v2.c.o: security/CMakeFiles/quantavirt_security.dir/compiler_depend.ts
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_29) "Building C object security/CMakeFiles/quantavirt_security.dir/side_channel/spectre_v2.c.o"
+	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT security/CMakeFiles/quantavirt_security.dir/side_channel/spectre_v2.c.o -MF CMakeFiles/quantavirt_security.dir/side_channel/spectre_v2.c.o.d -o CMakeFiles/quantavirt_security.dir/side_channel/spectre_v2.c.o -c /mnt/h/quantavirt-main/security/side_channel/spectre_v2.c
+
+security/CMakeFiles/quantavirt_security.dir/side_channel/spectre_v2.c.i: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Preprocessing C source to CMakeFiles/quantavirt_security.dir/side_channel/spectre_v2.c.i"
+	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -E /mnt/h/quantavirt-main/security/side_channel/spectre_v2.c > CMakeFiles/quantavirt_security.dir/side_channel/spectre_v2.c.i
+
+security/CMakeFiles/quantavirt_security.dir/side_channel/spectre_v2.c.s: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_security.dir/side_channel/spectre_v2.c.s"
+	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/security/side_channel/spectre_v2.c -o CMakeFiles/quantavirt_security.dir/side_channel/spectre_v2.c.s
+
 security/CMakeFiles/quantavirt_security.dir/vm_isolation/cfi.c.o: security/CMakeFiles/quantavirt_security.dir/flags.make
 security/CMakeFiles/quantavirt_security.dir/vm_isolation/cfi.c.o: /mnt/h/quantavirt-main/security/vm_isolation/cfi.c
 security/CMakeFiles/quantavirt_security.dir/vm_isolation/cfi.c.o: security/CMakeFiles/quantavirt_security.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_22) "Building C object security/CMakeFiles/quantavirt_security.dir/vm_isolation/cfi.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_30) "Building C object security/CMakeFiles/quantavirt_security.dir/vm_isolation/cfi.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT security/CMakeFiles/quantavirt_security.dir/vm_isolation/cfi.c.o -MF CMakeFiles/quantavirt_security.dir/vm_isolation/cfi.c.o.d -o CMakeFiles/quantavirt_security.dir/vm_isolation/cfi.c.o -c /mnt/h/quantavirt-main/security/vm_isolation/cfi.c
 
 security/CMakeFiles/quantavirt_security.dir/vm_isolation/cfi.c.i: cmake_force
@@ -380,7 +492,7 @@ security/CMakeFiles/quantavirt_security.dir/vm_isolation/cfi.c.s: cmake_force
 security/CMakeFiles/quantavirt_security.dir/vm_isolation/memory_encryption.c.o: security/CMakeFiles/quantavirt_security.dir/flags.make
 security/CMakeFiles/quantavirt_security.dir/vm_isolation/memory_encryption.c.o: /mnt/h/quantavirt-main/security/vm_isolation/memory_encryption.c
 security/CMakeFiles/quantavirt_security.dir/vm_isolation/memory_encryption.c.o: security/CMakeFiles/quantavirt_security.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_23) "Building C object security/CMakeFiles/quantavirt_security.dir/vm_isolation/memory_encryption.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_31) "Building C object security/CMakeFiles/quantavirt_security.dir/vm_isolation/memory_encryption.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT security/CMakeFiles/quantavirt_security.dir/vm_isolation/memory_encryption.c.o -MF CMakeFiles/quantavirt_security.dir/vm_isolation/memory_encryption.c.o.d -o CMakeFiles/quantavirt_security.dir/vm_isolation/memory_encryption.c.o -c /mnt/h/quantavirt-main/security/vm_isolation/memory_encryption.c
 
 security/CMakeFiles/quantavirt_security.dir/vm_isolation/memory_encryption.c.i: cmake_force
@@ -394,7 +506,7 @@ security/CMakeFiles/quantavirt_security.dir/vm_isolation/memory_encryption.c.s: 
 security/CMakeFiles/quantavirt_security.dir/vm_isolation/memory_integrity.c.o: security/CMakeFiles/quantavirt_security.dir/flags.make
 security/CMakeFiles/quantavirt_security.dir/vm_isolation/memory_integrity.c.o: /mnt/h/quantavirt-main/security/vm_isolation/memory_integrity.c
 security/CMakeFiles/quantavirt_security.dir/vm_isolation/memory_integrity.c.o: security/CMakeFiles/quantavirt_security.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_24) "Building C object security/CMakeFiles/quantavirt_security.dir/vm_isolation/memory_integrity.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_32) "Building C object security/CMakeFiles/quantavirt_security.dir/vm_isolation/memory_integrity.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT security/CMakeFiles/quantavirt_security.dir/vm_isolation/memory_integrity.c.o -MF CMakeFiles/quantavirt_security.dir/vm_isolation/memory_integrity.c.o.d -o CMakeFiles/quantavirt_security.dir/vm_isolation/memory_integrity.c.o -c /mnt/h/quantavirt-main/security/vm_isolation/memory_integrity.c
 
 security/CMakeFiles/quantavirt_security.dir/vm_isolation/memory_integrity.c.i: cmake_force
@@ -408,7 +520,7 @@ security/CMakeFiles/quantavirt_security.dir/vm_isolation/memory_integrity.c.s: c
 security/CMakeFiles/quantavirt_security.dir/vm_isolation/shadow_stack.c.o: security/CMakeFiles/quantavirt_security.dir/flags.make
 security/CMakeFiles/quantavirt_security.dir/vm_isolation/shadow_stack.c.o: /mnt/h/quantavirt-main/security/vm_isolation/shadow_stack.c
 security/CMakeFiles/quantavirt_security.dir/vm_isolation/shadow_stack.c.o: security/CMakeFiles/quantavirt_security.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_25) "Building C object security/CMakeFiles/quantavirt_security.dir/vm_isolation/shadow_stack.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_33) "Building C object security/CMakeFiles/quantavirt_security.dir/vm_isolation/shadow_stack.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/security && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT security/CMakeFiles/quantavirt_security.dir/vm_isolation/shadow_stack.c.o -MF CMakeFiles/quantavirt_security.dir/vm_isolation/shadow_stack.c.o.d -o CMakeFiles/quantavirt_security.dir/vm_isolation/shadow_stack.c.o -c /mnt/h/quantavirt-main/security/vm_isolation/shadow_stack.c
 
 security/CMakeFiles/quantavirt_security.dir/vm_isolation/shadow_stack.c.i: cmake_force
@@ -431,17 +543,25 @@ quantavirt_security_OBJECTS = \
 "CMakeFiles/quantavirt_security.dir/attestation/remote_attestation.c.o" \
 "CMakeFiles/quantavirt_security.dir/attestation/vm_measurement.c.o" \
 "CMakeFiles/quantavirt_security.dir/confidential_computing/cca.c.o" \
+"CMakeFiles/quantavirt_security.dir/confidential_computing/cca_smc.c.o" \
 "CMakeFiles/quantavirt_security.dir/confidential_computing/pqc_confidential.c.o" \
 "CMakeFiles/quantavirt_security.dir/confidential_computing/sev_es.c.o" \
 "CMakeFiles/quantavirt_security.dir/confidential_computing/sev_snp.c.o" \
+"CMakeFiles/quantavirt_security.dir/confidential_computing/sev_snp_rmp.c.o" \
 "CMakeFiles/quantavirt_security.dir/confidential_computing/tdx.c.o" \
+"CMakeFiles/quantavirt_security.dir/confidential_computing/tdx_seamcall.c.o" \
 "CMakeFiles/quantavirt_security.dir/introspection/anomaly_detection.c.o" \
+"CMakeFiles/quantavirt_security.dir/introspection/introspection_hooks.c.o" \
 "CMakeFiles/quantavirt_security.dir/introspection/memory_monitor.c.o" \
 "CMakeFiles/quantavirt_security.dir/introspection/syscall_monitor.c.o" \
 "CMakeFiles/quantavirt_security.dir/secure_boot/chain_of_trust.c.o" \
 "CMakeFiles/quantavirt_security.dir/secure_boot/measured_boot.c.o" \
 "CMakeFiles/quantavirt_security.dir/secure_boot/pqc_secure_boot.c.o" \
 "CMakeFiles/quantavirt_security.dir/secure_boot/signature_verify.c.o" \
+"CMakeFiles/quantavirt_security.dir/side_channel/l1tf.c.o" \
+"CMakeFiles/quantavirt_security.dir/side_channel/mds_taa.c.o" \
+"CMakeFiles/quantavirt_security.dir/side_channel/mitigations_init.c.o" \
+"CMakeFiles/quantavirt_security.dir/side_channel/spectre_v2.c.o" \
 "CMakeFiles/quantavirt_security.dir/vm_isolation/cfi.c.o" \
 "CMakeFiles/quantavirt_security.dir/vm_isolation/memory_encryption.c.o" \
 "CMakeFiles/quantavirt_security.dir/vm_isolation/memory_integrity.c.o" \
@@ -460,24 +580,32 @@ security/libquantavirt_security.a: security/CMakeFiles/quantavirt_security.dir/a
 security/libquantavirt_security.a: security/CMakeFiles/quantavirt_security.dir/attestation/remote_attestation.c.o
 security/libquantavirt_security.a: security/CMakeFiles/quantavirt_security.dir/attestation/vm_measurement.c.o
 security/libquantavirt_security.a: security/CMakeFiles/quantavirt_security.dir/confidential_computing/cca.c.o
+security/libquantavirt_security.a: security/CMakeFiles/quantavirt_security.dir/confidential_computing/cca_smc.c.o
 security/libquantavirt_security.a: security/CMakeFiles/quantavirt_security.dir/confidential_computing/pqc_confidential.c.o
 security/libquantavirt_security.a: security/CMakeFiles/quantavirt_security.dir/confidential_computing/sev_es.c.o
 security/libquantavirt_security.a: security/CMakeFiles/quantavirt_security.dir/confidential_computing/sev_snp.c.o
+security/libquantavirt_security.a: security/CMakeFiles/quantavirt_security.dir/confidential_computing/sev_snp_rmp.c.o
 security/libquantavirt_security.a: security/CMakeFiles/quantavirt_security.dir/confidential_computing/tdx.c.o
+security/libquantavirt_security.a: security/CMakeFiles/quantavirt_security.dir/confidential_computing/tdx_seamcall.c.o
 security/libquantavirt_security.a: security/CMakeFiles/quantavirt_security.dir/introspection/anomaly_detection.c.o
+security/libquantavirt_security.a: security/CMakeFiles/quantavirt_security.dir/introspection/introspection_hooks.c.o
 security/libquantavirt_security.a: security/CMakeFiles/quantavirt_security.dir/introspection/memory_monitor.c.o
 security/libquantavirt_security.a: security/CMakeFiles/quantavirt_security.dir/introspection/syscall_monitor.c.o
 security/libquantavirt_security.a: security/CMakeFiles/quantavirt_security.dir/secure_boot/chain_of_trust.c.o
 security/libquantavirt_security.a: security/CMakeFiles/quantavirt_security.dir/secure_boot/measured_boot.c.o
 security/libquantavirt_security.a: security/CMakeFiles/quantavirt_security.dir/secure_boot/pqc_secure_boot.c.o
 security/libquantavirt_security.a: security/CMakeFiles/quantavirt_security.dir/secure_boot/signature_verify.c.o
+security/libquantavirt_security.a: security/CMakeFiles/quantavirt_security.dir/side_channel/l1tf.c.o
+security/libquantavirt_security.a: security/CMakeFiles/quantavirt_security.dir/side_channel/mds_taa.c.o
+security/libquantavirt_security.a: security/CMakeFiles/quantavirt_security.dir/side_channel/mitigations_init.c.o
+security/libquantavirt_security.a: security/CMakeFiles/quantavirt_security.dir/side_channel/spectre_v2.c.o
 security/libquantavirt_security.a: security/CMakeFiles/quantavirt_security.dir/vm_isolation/cfi.c.o
 security/libquantavirt_security.a: security/CMakeFiles/quantavirt_security.dir/vm_isolation/memory_encryption.c.o
 security/libquantavirt_security.a: security/CMakeFiles/quantavirt_security.dir/vm_isolation/memory_integrity.c.o
 security/libquantavirt_security.a: security/CMakeFiles/quantavirt_security.dir/vm_isolation/shadow_stack.c.o
 security/libquantavirt_security.a: security/CMakeFiles/quantavirt_security.dir/build.make
 security/libquantavirt_security.a: security/CMakeFiles/quantavirt_security.dir/link.txt
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --bold --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_26) "Linking C static library libquantavirt_security.a"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --bold --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_34) "Linking C static library libquantavirt_security.a"
 	cd /mnt/h/quantavirt-main/build-kernel/security && $(CMAKE_COMMAND) -P CMakeFiles/quantavirt_security.dir/cmake_clean_target.cmake
 	cd /mnt/h/quantavirt-main/build-kernel/security && $(CMAKE_COMMAND) -E cmake_link_script CMakeFiles/quantavirt_security.dir/link.txt --verbose=$(VERBOSE)
 

@@ -14,10 +14,10 @@
 use axum::{
     extract::{Path, State},
     http::StatusCode,
-    routing::{get, post},
+    routing::{delete, get, post},
     Json, Router,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
@@ -100,6 +100,150 @@ async fn unregister_vm(
     }
 }
 
+/// Request body for backup/restore endpoints.
+#[derive(Deserialize)]
+struct BackupRestoreRequest {
+    path: String,
+}
+
+/// Response for a successful backup operation.
+#[derive(Serialize)]
+struct BackupResponse {
+    message: String,
+    metadata_path: String,
+}
+
+/// POST /api/v1/vms/:id/backup — Backup a VM's disk and metadata.
+async fn backup_vm(
+    State(state): State<Arc<AgentState>>,
+    Path(id): Path<String>,
+    Json(req): Json<BackupRestoreRequest>,
+) -> Result<Json<BackupResponse>, (StatusCode, Json<ErrorResponse>)> {
+    match state.vm_controller.backup_vm(&id, &req.path).await {
+        Ok(meta_path) => Ok(Json(BackupResponse {
+            message: format!("VM {} backed up successfully", id),
+            metadata_path: meta_path,
+        })),
+        Err(e) => Err((StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e }))),
+    }
+}
+
+/// POST /api/v1/vms/:id/restore — Restore a VM from a backup.
+async fn restore_vm(
+    State(state): State<Arc<AgentState>>,
+    Path(id): Path<String>,
+    Json(req): Json<BackupRestoreRequest>,
+) -> Result<Json<VmRecord>, (StatusCode, Json<ErrorResponse>)> {
+    match state.vm_controller.restore_vm(&id, &req.path).await {
+        Ok(vm) => Ok(Json(vm)),
+        Err(e) => Err((StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e }))),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Snapshot management (Feature 2)
+// ---------------------------------------------------------------------------
+
+/// Request body for snapshot create/restore.
+#[derive(Deserialize)]
+struct SnapshotRequest {
+    name: String,
+}
+
+/// Response for snapshot operations.
+#[derive(Serialize)]
+struct SnapshotResponse {
+    message: String,
+}
+
+/// POST /api/v1/vms/:id/snapshot — Create a VM snapshot.
+async fn create_snapshot(
+    State(state): State<Arc<AgentState>>,
+    Path(id): Path<String>,
+    Json(req): Json<SnapshotRequest>,
+) -> Result<Json<SnapshotResponse>, (StatusCode, Json<ErrorResponse>)> {
+    match state.vm_controller.snapshot_vm(&id, &req.name) {
+        Ok(()) => Ok(Json(SnapshotResponse {
+            message: format!("Snapshot '{}' created for VM {}", req.name, id),
+        })),
+        Err(e) => Err((StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e }))),
+    }
+}
+
+/// POST /api/v1/vms/:id/snapshot/restore — Restore a VM snapshot.
+async fn restore_snapshot(
+    State(state): State<Arc<AgentState>>,
+    Path(id): Path<String>,
+    Json(req): Json<SnapshotRequest>,
+) -> Result<Json<SnapshotResponse>, (StatusCode, Json<ErrorResponse>)> {
+    match state.vm_controller.restore_snapshot(&id, &req.name) {
+        Ok(()) => Ok(Json(SnapshotResponse {
+            message: format!("Snapshot '{}' restored for VM {}", req.name, id),
+        })),
+        Err(e) => Err((StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e }))),
+    }
+}
+
+/// DELETE /api/v1/vms/:id/snapshot/:name — Delete a VM snapshot.
+async fn delete_snapshot(
+    State(state): State<Arc<AgentState>>,
+    Path((id, name)): Path<(String, String)>,
+) -> Result<Json<SnapshotResponse>, (StatusCode, Json<ErrorResponse>)> {
+    match state.vm_controller.delete_snapshot(&id, &name) {
+        Ok(()) => Ok(Json(SnapshotResponse {
+            message: format!("Snapshot '{}' deleted for VM {}", name, id),
+        })),
+        Err(e) => Err((StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e }))),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Live migration (Feature 3)
+// ---------------------------------------------------------------------------
+
+/// Request body for live migration.
+#[derive(Deserialize)]
+struct MigrateRequest {
+    dest_uri: String,
+}
+
+/// Response for migration operations.
+#[derive(Serialize)]
+struct MigrateResponse {
+    message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    status: Option<String>,
+}
+
+/// POST /api/v1/vms/:id/migrate — Start live migration.
+async fn migrate_vm(
+    State(state): State<Arc<AgentState>>,
+    Path(id): Path<String>,
+    Json(req): Json<MigrateRequest>,
+) -> Result<Json<MigrateResponse>, (StatusCode, Json<ErrorResponse>)> {
+    match state.vm_controller.migrate_vm(&id, &req.dest_uri) {
+        Ok(()) => Ok(Json(MigrateResponse {
+            message: format!("Migration initiated for VM {} to {}", id, req.dest_uri),
+            status: Some("active".to_string()),
+        })),
+        Err(e) => Err((StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e }))),
+    }
+}
+
+/// GET /api/v1/vms/:id/migrate/status — Query migration status.
+async fn migrate_status(
+    State(state): State<Arc<AgentState>>,
+    Path(id): Path<String>,
+) -> Result<Json<MigrateResponse>, (StatusCode, Json<ErrorResponse>)> {
+    match state.vm_controller.migrate_status(&id) {
+        Ok(status) => Ok(Json(MigrateResponse {
+            message: format!("Migration status for VM {}", id),
+            status: Some(status),
+        })),
+        Err(e) => Err((StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e }))),
+    }
+}
+
 /// GET /api/v1/vms/summary — Resource allocation summary.
 async fn vm_summary(State(state): State<Arc<AgentState>>) -> Json<ResourceSummary> {
     Json(state.vm_controller.resource_summary())
@@ -113,7 +257,14 @@ pub fn router(state: Arc<AgentState>) -> Router {
         .route("/:id", get(get_vm).delete(unregister_vm))
         .route("/:id/status", get(get_vm))
         .route("/:id/start", post(start_vm))
-        .route("/:id/stop", post(stop_vm));
+        .route("/:id/stop", post(stop_vm))
+        .route("/:id/backup", post(backup_vm))
+        .route("/:id/restore", post(restore_vm))
+        .route("/:id/snapshot", post(create_snapshot))
+        .route("/:id/snapshot/restore", post(restore_snapshot))
+        .route("/:id/snapshot/:name", delete(delete_snapshot))
+        .route("/:id/migrate", post(migrate_vm))
+        .route("/:id/migrate/status", get(migrate_status));
 
     // Guest agent routes use their own state (Arc<GuestBridge>)
     let guest_routes = crate::guest::api::routes().with_state(state.guest_bridge.clone());

@@ -8,4 +8,5 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/sev.c.o: \
  /mnt/h/quantavirt-main/boot/include/boot/page_alloc.h \
  /mnt/h/quantavirt-main/boot/include/boot/multiboot2.h \
  /mnt/h/quantavirt-main/boot/include/boot/string.h \
- /mnt/h/quantavirt-main/hypervisor/arch/x86_64/svm/vmcb.h
+ /mnt/h/quantavirt-main/hypervisor/arch/x86_64/svm/vmcb.h \
+ /mnt/h/quantavirt-main/hypervisor/arch/x86_64/svm/psp_mailbox.h

@@ -334,6 +334,11 @@ mod tests {
             vcpus: 4,
             memory_mb: 8192,
             pqc_enabled: false,
+            disk_path: None,
+            cdrom_path: None,
+            disk_size_gb: None,
+            firmware: "bios".to_string(),
+            boot_order: "cdn".to_string(),
         })
         .unwrap();
         let info = collect_system_info_with_vms(&config, &ctrl);

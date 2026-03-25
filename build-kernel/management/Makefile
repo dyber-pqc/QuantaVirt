@@ -178,6 +178,30 @@ api/grpc_server.c.s:
 	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f management/CMakeFiles/quantavirt_management.dir/build.make management/CMakeFiles/quantavirt_management.dir/api/grpc_server.c.s
 .PHONY : api/grpc_server.c.s
 
+api/http2_framing.o: api/http2_framing.c.o
+.PHONY : api/http2_framing.o
+
+# target to build an object file
+api/http2_framing.c.o:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f management/CMakeFiles/quantavirt_management.dir/build.make management/CMakeFiles/quantavirt_management.dir/api/http2_framing.c.o
+.PHONY : api/http2_framing.c.o
+
+api/http2_framing.i: api/http2_framing.c.i
+.PHONY : api/http2_framing.i
+
+# target to preprocess a source file
+api/http2_framing.c.i:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f management/CMakeFiles/quantavirt_management.dir/build.make management/CMakeFiles/quantavirt_management.dir/api/http2_framing.c.i
+.PHONY : api/http2_framing.c.i
+
+api/http2_framing.s: api/http2_framing.c.s
+.PHONY : api/http2_framing.s
+
+# target to generate assembly for a file
+api/http2_framing.c.s:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f management/CMakeFiles/quantavirt_management.dir/build.make management/CMakeFiles/quantavirt_management.dir/api/http2_framing.c.s
+.PHONY : api/http2_framing.c.s
+
 api/metrics_api.o: api/metrics_api.c.o
 .PHONY : api/metrics_api.o
 
@@ -225,6 +249,30 @@ api/network_api.s: api/network_api.c.s
 api/network_api.c.s:
 	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f management/CMakeFiles/quantavirt_management.dir/build.make management/CMakeFiles/quantavirt_management.dir/api/network_api.c.s
 .PHONY : api/network_api.c.s
+
+api/protobuf_codec.o: api/protobuf_codec.c.o
+.PHONY : api/protobuf_codec.o
+
+# target to build an object file
+api/protobuf_codec.c.o:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f management/CMakeFiles/quantavirt_management.dir/build.make management/CMakeFiles/quantavirt_management.dir/api/protobuf_codec.c.o
+.PHONY : api/protobuf_codec.c.o
+
+api/protobuf_codec.i: api/protobuf_codec.c.i
+.PHONY : api/protobuf_codec.i
+
+# target to preprocess a source file
+api/protobuf_codec.c.i:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f management/CMakeFiles/quantavirt_management.dir/build.make management/CMakeFiles/quantavirt_management.dir/api/protobuf_codec.c.i
+.PHONY : api/protobuf_codec.c.i
+
+api/protobuf_codec.s: api/protobuf_codec.c.s
+.PHONY : api/protobuf_codec.s
+
+# target to generate assembly for a file
+api/protobuf_codec.c.s:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f management/CMakeFiles/quantavirt_management.dir/build.make management/CMakeFiles/quantavirt_management.dir/api/protobuf_codec.c.s
+.PHONY : api/protobuf_codec.c.s
 
 api/rest_server.o: api/rest_server.c.o
 .PHONY : api/rest_server.o
@@ -345,6 +393,30 @@ config/config_parser.s: config/config_parser.c.s
 config/config_parser.c.s:
 	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f management/CMakeFiles/quantavirt_management.dir/build.make management/CMakeFiles/quantavirt_management.dir/config/config_parser.c.s
 .PHONY : config/config_parser.c.s
+
+config/config_reload.o: config/config_reload.c.o
+.PHONY : config/config_reload.o
+
+# target to build an object file
+config/config_reload.c.o:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f management/CMakeFiles/quantavirt_management.dir/build.make management/CMakeFiles/quantavirt_management.dir/config/config_reload.c.o
+.PHONY : config/config_reload.c.o
+
+config/config_reload.i: config/config_reload.c.i
+.PHONY : config/config_reload.i
+
+# target to preprocess a source file
+config/config_reload.c.i:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f management/CMakeFiles/quantavirt_management.dir/build.make management/CMakeFiles/quantavirt_management.dir/config/config_reload.c.i
+.PHONY : config/config_reload.c.i
+
+config/config_reload.s: config/config_reload.c.s
+.PHONY : config/config_reload.s
+
+# target to generate assembly for a file
+config/config_reload.c.s:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f management/CMakeFiles/quantavirt_management.dir/build.make management/CMakeFiles/quantavirt_management.dir/config/config_reload.c.s
+.PHONY : config/config_reload.c.s
 
 config/json_config.o: config/json_config.c.o
 .PHONY : config/json_config.o
@@ -601,12 +673,18 @@ help:
 	@echo "... api/grpc_server.o"
 	@echo "... api/grpc_server.i"
 	@echo "... api/grpc_server.s"
+	@echo "... api/http2_framing.o"
+	@echo "... api/http2_framing.i"
+	@echo "... api/http2_framing.s"
 	@echo "... api/metrics_api.o"
 	@echo "... api/metrics_api.i"
 	@echo "... api/metrics_api.s"
 	@echo "... api/network_api.o"
 	@echo "... api/network_api.i"
 	@echo "... api/network_api.s"
+	@echo "... api/protobuf_codec.o"
+	@echo "... api/protobuf_codec.i"
+	@echo "... api/protobuf_codec.s"
 	@echo "... api/rest_server.o"
 	@echo "... api/rest_server.i"
 	@echo "... api/rest_server.s"
@@ -622,6 +700,9 @@ help:
 	@echo "... config/config_parser.o"
 	@echo "... config/config_parser.i"
 	@echo "... config/config_parser.s"
+	@echo "... config/config_reload.o"
+	@echo "... config/config_reload.i"
+	@echo "... config/config_reload.s"
 	@echo "... config/json_config.o"
 	@echo "... config/json_config.i"
 	@echo "... config/json_config.s"

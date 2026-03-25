@@ -72,10 +72,10 @@ export async function fetchVms(): Promise<void> {
   }
 }
 
-export async function createVmAction(name: string, vcpus: number, memoryMb: number, pqcEnabled = false, hostId?: string): Promise<VmInfo | null> {
+export async function createVmAction(name: string, vcpus: number, memoryMb: number, pqcEnabled = false, hostId?: string, isoPath?: string, diskSizeGb?: number, bootOrder?: string): Promise<VmInfo | null> {
   try {
     vmError.set(null);
-    const vm = await createVm(name, vcpus, memoryMb, pqcEnabled, hostId);
+    const vm = await createVm(name, vcpus, memoryMb, pqcEnabled, hostId, isoPath, diskSizeGb, bootOrder);
     await fetchVms(); // Refresh list
     return vm;
   } catch (err) {

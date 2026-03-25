@@ -65,6 +65,12 @@ pub struct VmRecord {
     pub vnc_port: Option<u16>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pid: Option<u32>,
+    /// Real CPU usage percentage (from /proc or tasklist).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cpu_percent: Option<f64>,
+    /// Real resident memory in bytes (from /proc or tasklist).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory_bytes: Option<u64>,
 }
 
 /// Summary of resource allocation across all tracked VMs.
@@ -93,6 +99,10 @@ pub struct RegisterVmRequest {
     /// Path to CD-ROM ISO image (optional).
     #[serde(default)]
     pub cdrom_path: Option<String>,
+    /// Disk size in GB -- if no disk_path is provided and this is > 0,
+    /// a QCOW2 disk image will be auto-created in the VM runtime directory.
+    #[serde(default)]
+    pub disk_size_gb: Option<i64>,
     /// Firmware type: "bios" (default), "uefi", or "dyber".
     #[serde(default = "default_firmware")]
     pub firmware: String,
@@ -148,6 +158,7 @@ impl VmController {
             boot_order: req.boot_order.clone(),
             pqc_enabled: req.pqc_enabled,
             firmware: req.firmware.clone(),
+            disk_size_gb: req.disk_size_gb.unwrap_or(0).max(0) as u32,
         };
 
         // Create in VmManager (allocates VNC port, creates runtime dir)
@@ -174,6 +185,8 @@ impl VmController {
             error: None,
             vnc_port,
             pid: None,
+            cpu_percent: None,
+            memory_bytes: None,
         };
 
         let mut vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
@@ -280,6 +293,66 @@ impl VmController {
         }
     }
 
+    /// Backup a VM — delegates to VmManager and updates controller state.
+    pub async fn backup_vm(&self, id: &str, backup_path: &str) -> Result<String, String> {
+        {
+            let vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
+            if !vms.contains_key(id) {
+                return Err(format!("VM {} not found", id));
+            }
+        }
+
+        let meta_path = self.vm_manager.backup_vm(id, backup_path)?;
+
+        // Refresh state after backup (VM may have been stopped/restarted)
+        if let Ok(status) = self.vm_manager.get_vm_status(id) {
+            let mut vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
+            if let Some(vm) = vms.get_mut(id) {
+                vm.state = VmState::from(status.state);
+                vm.pid = status.pid;
+                vm.started_at = status.started_at;
+                vm.error = status.error;
+            }
+        }
+
+        tracing::info!(
+            "Controller: backup complete for VM {} -> {}",
+            id,
+            backup_path
+        );
+        Ok(meta_path)
+    }
+
+    /// Restore a VM from a backup — delegates to VmManager and updates controller state.
+    pub async fn restore_vm(&self, id: &str, backup_path: &str) -> Result<VmRecord, String> {
+        {
+            let vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
+            if !vms.contains_key(id) {
+                return Err(format!("VM {} not found", id));
+            }
+        }
+
+        self.vm_manager.restore_vm(id, backup_path)?;
+
+        // Refresh state after restore
+        if let Ok(status) = self.vm_manager.get_vm_status(id) {
+            let mut vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
+            if let Some(vm) = vms.get_mut(id) {
+                vm.state = VmState::from(status.state);
+                vm.pid = status.pid;
+                vm.started_at = status.started_at;
+                vm.error = status.error;
+            }
+        }
+
+        tracing::info!(
+            "Controller: restore complete for VM {} from {}",
+            id,
+            backup_path
+        );
+        self.get_vm(id)
+    }
+
     /// Unregister a VM from the controller. Stops it if running.
     pub fn unregister_vm(&self, id: &str) -> Result<(), String> {
         // Delete from VmManager (stops process, cleans up)
@@ -304,6 +377,14 @@ impl VmController {
                 vm.pid = status.pid;
                 vm.started_at = status.started_at;
                 vm.error = status.error;
+                // Populate real resource usage
+                if let Some((cpu, mem)) = self.vm_manager.get_vm_resource_usage(id) {
+                    vm.cpu_percent = Some(cpu);
+                    vm.memory_bytes = Some(mem);
+                } else {
+                    vm.cpu_percent = None;
+                    vm.memory_bytes = None;
+                }
                 return Ok(vm.clone());
             }
         }
@@ -326,10 +407,98 @@ impl VmController {
                 vm.pid = status.pid;
                 vm.started_at = status.started_at.clone();
                 vm.error = status.error.clone();
+                // Populate real resource usage
+                if let Some((cpu, mem)) = self.vm_manager.get_vm_resource_usage(&status.id) {
+                    vm.cpu_percent = Some(cpu);
+                    vm.memory_bytes = Some(mem);
+                } else {
+                    vm.cpu_percent = None;
+                    vm.memory_bytes = None;
+                }
             }
         }
 
         vms.values().cloned().collect()
+    }
+
+    /// Aggregate CPU and memory usage across all running VMs.
+    /// Returns (total_cpu_percent, total_memory_bytes).
+    pub fn aggregate_resource_usage(&self) -> (f64, u64) {
+        let vms = self.vms.lock().unwrap_or_else(|e| e.into_inner());
+        let mut total_cpu: f64 = 0.0;
+        let mut total_mem: u64 = 0;
+        for (id, vm) in vms.iter() {
+            if vm.state == VmState::Running {
+                if let Some((cpu, mem)) = self.vm_manager.get_vm_resource_usage(id) {
+                    total_cpu += cpu;
+                    total_mem += mem;
+                }
+            }
+        }
+        (total_cpu, total_mem)
+    }
+
+    // -----------------------------------------------------------------------
+    // Snapshot management (delegates to VmManager QMP commands)
+    // -----------------------------------------------------------------------
+
+    /// Create a VM snapshot via QMP savevm.
+    pub fn snapshot_vm(&self, id: &str, name: &str) -> Result<(), String> {
+        {
+            let vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
+            if !vms.contains_key(id) {
+                return Err(format!("VM {} not found", id));
+            }
+        }
+        self.vm_manager.snapshot_vm(id, name)
+    }
+
+    /// Restore a VM snapshot via QMP loadvm.
+    pub fn restore_snapshot(&self, id: &str, name: &str) -> Result<(), String> {
+        {
+            let vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
+            if !vms.contains_key(id) {
+                return Err(format!("VM {} not found", id));
+            }
+        }
+        self.vm_manager.restore_snapshot(id, name)
+    }
+
+    /// Delete a VM snapshot via QMP delvm.
+    pub fn delete_snapshot(&self, id: &str, name: &str) -> Result<(), String> {
+        {
+            let vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
+            if !vms.contains_key(id) {
+                return Err(format!("VM {} not found", id));
+            }
+        }
+        self.vm_manager.delete_snapshot(id, name)
+    }
+
+    // -----------------------------------------------------------------------
+    // Live migration (delegates to VmManager QMP commands)
+    // -----------------------------------------------------------------------
+
+    /// Start live migration of a VM to a destination URI.
+    pub fn migrate_vm(&self, id: &str, dest_uri: &str) -> Result<(), String> {
+        {
+            let vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
+            if !vms.contains_key(id) {
+                return Err(format!("VM {} not found", id));
+            }
+        }
+        self.vm_manager.migrate_vm(id, dest_uri)
+    }
+
+    /// Query migration status for a VM.
+    pub fn migrate_status(&self, id: &str) -> Result<String, String> {
+        {
+            let vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
+            if !vms.contains_key(id) {
+                return Err(format!("VM {} not found", id));
+            }
+        }
+        self.vm_manager.migrate_status(id)
     }
 
     /// Get resource allocation summary.
@@ -374,6 +543,7 @@ mod tests {
             pqc_enabled: false,
             disk_path: None,
             cdrom_path: None,
+            disk_size_gb: None,
             firmware: "bios".to_string(),
             boot_order: "cdn".to_string(),
         }
@@ -487,10 +657,14 @@ mod tests {
             error: None,
             vnc_port: Some(5901),
             pid: Some(12345),
+            cpu_percent: Some(15.3),
+            memory_bytes: Some(2147483648),
         };
         let json = serde_json::to_string(&record).unwrap();
         assert!(json.contains("\"state\":\"running\""));
         assert!(json.contains("\"pqc_enabled\":true"));
+        assert!(json.contains("\"cpu_percent\":15.3"));
+        assert!(json.contains("\"memory_bytes\":2147483648"));
     }
 
     #[test]

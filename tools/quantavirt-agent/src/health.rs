@@ -36,6 +36,10 @@ pub struct SystemHealthResponse {
     pub pqc_capable: bool,
     pub version: Option<String>,
     pub vms_running: i64,
+    /// Aggregate CPU usage of all running VMs (percentage).
+    pub vms_cpu_percent: f64,
+    /// Aggregate resident memory of all running VM processes (bytes).
+    pub vms_memory_bytes: u64,
 }
 
 /// GET /health — Simple liveness probe.
@@ -54,6 +58,9 @@ pub async fn health_check(State(state): State<Arc<AgentState>>) -> Json<HealthRe
 pub async fn system_health(State(state): State<Arc<AgentState>>) -> Json<SystemHealthResponse> {
     let sys = metrics::collect_system_info_with_vms(&state.config.system, &state.vm_controller);
 
+    // Aggregate per-VM resource usage from running VMs
+    let (vms_cpu, vms_mem) = state.vm_controller.aggregate_resource_usage();
+
     Json(SystemHealthResponse {
         vcpus_total: sys.vcpus_total,
         vcpus_used: sys.vcpus_used,
@@ -62,6 +69,8 @@ pub async fn system_health(State(state): State<Arc<AgentState>>) -> Json<SystemH
         pqc_capable: state.pqc_capable,
         version: Some(env!("CARGO_PKG_VERSION").to_string()),
         vms_running: sys.vms_running,
+        vms_cpu_percent: vms_cpu,
+        vms_memory_bytes: vms_mem,
     })
 }
 
@@ -79,11 +88,15 @@ mod tests {
             pqc_capable: true,
             version: Some("0.1.0".to_string()),
             vms_running: 3,
+            vms_cpu_percent: 25.5,
+            vms_memory_bytes: 4294967296,
         };
         let json = serde_json::to_string(&resp).unwrap();
         assert!(json.contains("\"vcpus_total\":16"));
         assert!(json.contains("\"pqc_capable\":true"));
         assert!(json.contains("\"vms_running\":3"));
+        assert!(json.contains("\"vms_cpu_percent\":25.5"));
+        assert!(json.contains("\"vms_memory_bytes\":4294967296"));
     }
 
     #[test]
@@ -95,12 +108,16 @@ mod tests {
             "memory_used": 8192,
             "pqc_capable": false,
             "version": "0.1.0",
-            "vms_running": 1
+            "vms_running": 1,
+            "vms_cpu_percent": 10.0,
+            "vms_memory_bytes": 1073741824
         }"#;
         let resp: SystemHealthResponse = serde_json::from_str(json).unwrap();
         assert_eq!(resp.vcpus_total, 8);
         assert_eq!(resp.memory_mb, 32768);
         assert!(!resp.pqc_capable);
+        assert_eq!(resp.vms_cpu_percent, 10.0);
+        assert_eq!(resp.vms_memory_bytes, 1073741824);
     }
 
     #[test]

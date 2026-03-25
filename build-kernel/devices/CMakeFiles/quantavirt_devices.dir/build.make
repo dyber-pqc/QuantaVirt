@@ -517,10 +517,24 @@ devices/CMakeFiles/quantavirt_devices.dir/network/backends/pqc_tunnel.c.s: cmake
 	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_devices.dir/network/backends/pqc_tunnel.c.s"
 	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/devices/network/backends/pqc_tunnel.c -o CMakeFiles/quantavirt_devices.dir/network/backends/pqc_tunnel.c.s
 
+devices/CMakeFiles/quantavirt_devices.dir/network/backends/sdn_backend.c.o: devices/CMakeFiles/quantavirt_devices.dir/flags.make
+devices/CMakeFiles/quantavirt_devices.dir/network/backends/sdn_backend.c.o: /mnt/h/quantavirt-main/devices/network/backends/sdn_backend.c
+devices/CMakeFiles/quantavirt_devices.dir/network/backends/sdn_backend.c.o: devices/CMakeFiles/quantavirt_devices.dir/compiler_depend.ts
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_33) "Building C object devices/CMakeFiles/quantavirt_devices.dir/network/backends/sdn_backend.c.o"
+	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT devices/CMakeFiles/quantavirt_devices.dir/network/backends/sdn_backend.c.o -MF CMakeFiles/quantavirt_devices.dir/network/backends/sdn_backend.c.o.d -o CMakeFiles/quantavirt_devices.dir/network/backends/sdn_backend.c.o -c /mnt/h/quantavirt-main/devices/network/backends/sdn_backend.c
+
+devices/CMakeFiles/quantavirt_devices.dir/network/backends/sdn_backend.c.i: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Preprocessing C source to CMakeFiles/quantavirt_devices.dir/network/backends/sdn_backend.c.i"
+	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -E /mnt/h/quantavirt-main/devices/network/backends/sdn_backend.c > CMakeFiles/quantavirt_devices.dir/network/backends/sdn_backend.c.i
+
+devices/CMakeFiles/quantavirt_devices.dir/network/backends/sdn_backend.c.s: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_devices.dir/network/backends/sdn_backend.c.s"
+	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/devices/network/backends/sdn_backend.c -o CMakeFiles/quantavirt_devices.dir/network/backends/sdn_backend.c.s
+
 devices/CMakeFiles/quantavirt_devices.dir/network/backends/tap.c.o: devices/CMakeFiles/quantavirt_devices.dir/flags.make
 devices/CMakeFiles/quantavirt_devices.dir/network/backends/tap.c.o: /mnt/h/quantavirt-main/devices/network/backends/tap.c
 devices/CMakeFiles/quantavirt_devices.dir/network/backends/tap.c.o: devices/CMakeFiles/quantavirt_devices.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_33) "Building C object devices/CMakeFiles/quantavirt_devices.dir/network/backends/tap.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_34) "Building C object devices/CMakeFiles/quantavirt_devices.dir/network/backends/tap.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT devices/CMakeFiles/quantavirt_devices.dir/network/backends/tap.c.o -MF CMakeFiles/quantavirt_devices.dir/network/backends/tap.c.o.d -o CMakeFiles/quantavirt_devices.dir/network/backends/tap.c.o -c /mnt/h/quantavirt-main/devices/network/backends/tap.c
 
 devices/CMakeFiles/quantavirt_devices.dir/network/backends/tap.c.i: cmake_force
@@ -534,7 +548,7 @@ devices/CMakeFiles/quantavirt_devices.dir/network/backends/tap.c.s: cmake_force
 devices/CMakeFiles/quantavirt_devices.dir/network/backends/vhost.c.o: devices/CMakeFiles/quantavirt_devices.dir/flags.make
 devices/CMakeFiles/quantavirt_devices.dir/network/backends/vhost.c.o: /mnt/h/quantavirt-main/devices/network/backends/vhost.c
 devices/CMakeFiles/quantavirt_devices.dir/network/backends/vhost.c.o: devices/CMakeFiles/quantavirt_devices.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_34) "Building C object devices/CMakeFiles/quantavirt_devices.dir/network/backends/vhost.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_35) "Building C object devices/CMakeFiles/quantavirt_devices.dir/network/backends/vhost.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT devices/CMakeFiles/quantavirt_devices.dir/network/backends/vhost.c.o -MF CMakeFiles/quantavirt_devices.dir/network/backends/vhost.c.o.d -o CMakeFiles/quantavirt_devices.dir/network/backends/vhost.c.o -c /mnt/h/quantavirt-main/devices/network/backends/vhost.c
 
 devices/CMakeFiles/quantavirt_devices.dir/network/backends/vhost.c.i: cmake_force
@@ -548,7 +562,7 @@ devices/CMakeFiles/quantavirt_devices.dir/network/backends/vhost.c.s: cmake_forc
 devices/CMakeFiles/quantavirt_devices.dir/network/e1000.c.o: devices/CMakeFiles/quantavirt_devices.dir/flags.make
 devices/CMakeFiles/quantavirt_devices.dir/network/e1000.c.o: /mnt/h/quantavirt-main/devices/network/e1000.c
 devices/CMakeFiles/quantavirt_devices.dir/network/e1000.c.o: devices/CMakeFiles/quantavirt_devices.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_35) "Building C object devices/CMakeFiles/quantavirt_devices.dir/network/e1000.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_36) "Building C object devices/CMakeFiles/quantavirt_devices.dir/network/e1000.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT devices/CMakeFiles/quantavirt_devices.dir/network/e1000.c.o -MF CMakeFiles/quantavirt_devices.dir/network/e1000.c.o.d -o CMakeFiles/quantavirt_devices.dir/network/e1000.c.o -c /mnt/h/quantavirt-main/devices/network/e1000.c
 
 devices/CMakeFiles/quantavirt_devices.dir/network/e1000.c.i: cmake_force
@@ -562,7 +576,7 @@ devices/CMakeFiles/quantavirt_devices.dir/network/e1000.c.s: cmake_force
 devices/CMakeFiles/quantavirt_devices.dir/network/e1000e.c.o: devices/CMakeFiles/quantavirt_devices.dir/flags.make
 devices/CMakeFiles/quantavirt_devices.dir/network/e1000e.c.o: /mnt/h/quantavirt-main/devices/network/e1000e.c
 devices/CMakeFiles/quantavirt_devices.dir/network/e1000e.c.o: devices/CMakeFiles/quantavirt_devices.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_36) "Building C object devices/CMakeFiles/quantavirt_devices.dir/network/e1000e.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_37) "Building C object devices/CMakeFiles/quantavirt_devices.dir/network/e1000e.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT devices/CMakeFiles/quantavirt_devices.dir/network/e1000e.c.o -MF CMakeFiles/quantavirt_devices.dir/network/e1000e.c.o.d -o CMakeFiles/quantavirt_devices.dir/network/e1000e.c.o -c /mnt/h/quantavirt-main/devices/network/e1000e.c
 
 devices/CMakeFiles/quantavirt_devices.dir/network/e1000e.c.i: cmake_force
@@ -576,7 +590,7 @@ devices/CMakeFiles/quantavirt_devices.dir/network/e1000e.c.s: cmake_force
 devices/CMakeFiles/quantavirt_devices.dir/network/rtl8139.c.o: devices/CMakeFiles/quantavirt_devices.dir/flags.make
 devices/CMakeFiles/quantavirt_devices.dir/network/rtl8139.c.o: /mnt/h/quantavirt-main/devices/network/rtl8139.c
 devices/CMakeFiles/quantavirt_devices.dir/network/rtl8139.c.o: devices/CMakeFiles/quantavirt_devices.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_37) "Building C object devices/CMakeFiles/quantavirt_devices.dir/network/rtl8139.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_38) "Building C object devices/CMakeFiles/quantavirt_devices.dir/network/rtl8139.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT devices/CMakeFiles/quantavirt_devices.dir/network/rtl8139.c.o -MF CMakeFiles/quantavirt_devices.dir/network/rtl8139.c.o.d -o CMakeFiles/quantavirt_devices.dir/network/rtl8139.c.o -c /mnt/h/quantavirt-main/devices/network/rtl8139.c
 
 devices/CMakeFiles/quantavirt_devices.dir/network/rtl8139.c.i: cmake_force
@@ -590,7 +604,7 @@ devices/CMakeFiles/quantavirt_devices.dir/network/rtl8139.c.s: cmake_force
 devices/CMakeFiles/quantavirt_devices.dir/network/virtio_net.c.o: devices/CMakeFiles/quantavirt_devices.dir/flags.make
 devices/CMakeFiles/quantavirt_devices.dir/network/virtio_net.c.o: /mnt/h/quantavirt-main/devices/network/virtio_net.c
 devices/CMakeFiles/quantavirt_devices.dir/network/virtio_net.c.o: devices/CMakeFiles/quantavirt_devices.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_38) "Building C object devices/CMakeFiles/quantavirt_devices.dir/network/virtio_net.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_39) "Building C object devices/CMakeFiles/quantavirt_devices.dir/network/virtio_net.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT devices/CMakeFiles/quantavirt_devices.dir/network/virtio_net.c.o -MF CMakeFiles/quantavirt_devices.dir/network/virtio_net.c.o.d -o CMakeFiles/quantavirt_devices.dir/network/virtio_net.c.o -c /mnt/h/quantavirt-main/devices/network/virtio_net.c
 
 devices/CMakeFiles/quantavirt_devices.dir/network/virtio_net.c.i: cmake_force
@@ -604,7 +618,7 @@ devices/CMakeFiles/quantavirt_devices.dir/network/virtio_net.c.s: cmake_force
 devices/CMakeFiles/quantavirt_devices.dir/serial/pty.c.o: devices/CMakeFiles/quantavirt_devices.dir/flags.make
 devices/CMakeFiles/quantavirt_devices.dir/serial/pty.c.o: /mnt/h/quantavirt-main/devices/serial/pty.c
 devices/CMakeFiles/quantavirt_devices.dir/serial/pty.c.o: devices/CMakeFiles/quantavirt_devices.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_39) "Building C object devices/CMakeFiles/quantavirt_devices.dir/serial/pty.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_40) "Building C object devices/CMakeFiles/quantavirt_devices.dir/serial/pty.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT devices/CMakeFiles/quantavirt_devices.dir/serial/pty.c.o -MF CMakeFiles/quantavirt_devices.dir/serial/pty.c.o.d -o CMakeFiles/quantavirt_devices.dir/serial/pty.c.o -c /mnt/h/quantavirt-main/devices/serial/pty.c
 
 devices/CMakeFiles/quantavirt_devices.dir/serial/pty.c.i: cmake_force
@@ -618,7 +632,7 @@ devices/CMakeFiles/quantavirt_devices.dir/serial/pty.c.s: cmake_force
 devices/CMakeFiles/quantavirt_devices.dir/serial/uart_8250.c.o: devices/CMakeFiles/quantavirt_devices.dir/flags.make
 devices/CMakeFiles/quantavirt_devices.dir/serial/uart_8250.c.o: /mnt/h/quantavirt-main/devices/serial/uart_8250.c
 devices/CMakeFiles/quantavirt_devices.dir/serial/uart_8250.c.o: devices/CMakeFiles/quantavirt_devices.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_40) "Building C object devices/CMakeFiles/quantavirt_devices.dir/serial/uart_8250.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_41) "Building C object devices/CMakeFiles/quantavirt_devices.dir/serial/uart_8250.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT devices/CMakeFiles/quantavirt_devices.dir/serial/uart_8250.c.o -MF CMakeFiles/quantavirt_devices.dir/serial/uart_8250.c.o.d -o CMakeFiles/quantavirt_devices.dir/serial/uart_8250.c.o -c /mnt/h/quantavirt-main/devices/serial/uart_8250.c
 
 devices/CMakeFiles/quantavirt_devices.dir/serial/uart_8250.c.i: cmake_force
@@ -632,7 +646,7 @@ devices/CMakeFiles/quantavirt_devices.dir/serial/uart_8250.c.s: cmake_force
 devices/CMakeFiles/quantavirt_devices.dir/serial/virtio_console.c.o: devices/CMakeFiles/quantavirt_devices.dir/flags.make
 devices/CMakeFiles/quantavirt_devices.dir/serial/virtio_console.c.o: /mnt/h/quantavirt-main/devices/serial/virtio_console.c
 devices/CMakeFiles/quantavirt_devices.dir/serial/virtio_console.c.o: devices/CMakeFiles/quantavirt_devices.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_41) "Building C object devices/CMakeFiles/quantavirt_devices.dir/serial/virtio_console.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_42) "Building C object devices/CMakeFiles/quantavirt_devices.dir/serial/virtio_console.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT devices/CMakeFiles/quantavirt_devices.dir/serial/virtio_console.c.o -MF CMakeFiles/quantavirt_devices.dir/serial/virtio_console.c.o.d -o CMakeFiles/quantavirt_devices.dir/serial/virtio_console.c.o -c /mnt/h/quantavirt-main/devices/serial/virtio_console.c
 
 devices/CMakeFiles/quantavirt_devices.dir/serial/virtio_console.c.i: cmake_force
@@ -646,7 +660,7 @@ devices/CMakeFiles/quantavirt_devices.dir/serial/virtio_console.c.s: cmake_force
 devices/CMakeFiles/quantavirt_devices.dir/storage/ahci.c.o: devices/CMakeFiles/quantavirt_devices.dir/flags.make
 devices/CMakeFiles/quantavirt_devices.dir/storage/ahci.c.o: /mnt/h/quantavirt-main/devices/storage/ahci.c
 devices/CMakeFiles/quantavirt_devices.dir/storage/ahci.c.o: devices/CMakeFiles/quantavirt_devices.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_42) "Building C object devices/CMakeFiles/quantavirt_devices.dir/storage/ahci.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_43) "Building C object devices/CMakeFiles/quantavirt_devices.dir/storage/ahci.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT devices/CMakeFiles/quantavirt_devices.dir/storage/ahci.c.o -MF CMakeFiles/quantavirt_devices.dir/storage/ahci.c.o.d -o CMakeFiles/quantavirt_devices.dir/storage/ahci.c.o -c /mnt/h/quantavirt-main/devices/storage/ahci.c
 
 devices/CMakeFiles/quantavirt_devices.dir/storage/ahci.c.i: cmake_force
@@ -660,7 +674,7 @@ devices/CMakeFiles/quantavirt_devices.dir/storage/ahci.c.s: cmake_force
 devices/CMakeFiles/quantavirt_devices.dir/storage/backends/encrypted.c.o: devices/CMakeFiles/quantavirt_devices.dir/flags.make
 devices/CMakeFiles/quantavirt_devices.dir/storage/backends/encrypted.c.o: /mnt/h/quantavirt-main/devices/storage/backends/encrypted.c
 devices/CMakeFiles/quantavirt_devices.dir/storage/backends/encrypted.c.o: devices/CMakeFiles/quantavirt_devices.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_43) "Building C object devices/CMakeFiles/quantavirt_devices.dir/storage/backends/encrypted.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_44) "Building C object devices/CMakeFiles/quantavirt_devices.dir/storage/backends/encrypted.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT devices/CMakeFiles/quantavirt_devices.dir/storage/backends/encrypted.c.o -MF CMakeFiles/quantavirt_devices.dir/storage/backends/encrypted.c.o.d -o CMakeFiles/quantavirt_devices.dir/storage/backends/encrypted.c.o -c /mnt/h/quantavirt-main/devices/storage/backends/encrypted.c
 
 devices/CMakeFiles/quantavirt_devices.dir/storage/backends/encrypted.c.i: cmake_force
@@ -674,7 +688,7 @@ devices/CMakeFiles/quantavirt_devices.dir/storage/backends/encrypted.c.s: cmake_
 devices/CMakeFiles/quantavirt_devices.dir/storage/backends/file.c.o: devices/CMakeFiles/quantavirt_devices.dir/flags.make
 devices/CMakeFiles/quantavirt_devices.dir/storage/backends/file.c.o: /mnt/h/quantavirt-main/devices/storage/backends/file.c
 devices/CMakeFiles/quantavirt_devices.dir/storage/backends/file.c.o: devices/CMakeFiles/quantavirt_devices.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_44) "Building C object devices/CMakeFiles/quantavirt_devices.dir/storage/backends/file.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_45) "Building C object devices/CMakeFiles/quantavirt_devices.dir/storage/backends/file.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT devices/CMakeFiles/quantavirt_devices.dir/storage/backends/file.c.o -MF CMakeFiles/quantavirt_devices.dir/storage/backends/file.c.o.d -o CMakeFiles/quantavirt_devices.dir/storage/backends/file.c.o -c /mnt/h/quantavirt-main/devices/storage/backends/file.c
 
 devices/CMakeFiles/quantavirt_devices.dir/storage/backends/file.c.i: cmake_force
@@ -688,7 +702,7 @@ devices/CMakeFiles/quantavirt_devices.dir/storage/backends/file.c.s: cmake_force
 devices/CMakeFiles/quantavirt_devices.dir/storage/backends/network.c.o: devices/CMakeFiles/quantavirt_devices.dir/flags.make
 devices/CMakeFiles/quantavirt_devices.dir/storage/backends/network.c.o: /mnt/h/quantavirt-main/devices/storage/backends/network.c
 devices/CMakeFiles/quantavirt_devices.dir/storage/backends/network.c.o: devices/CMakeFiles/quantavirt_devices.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_45) "Building C object devices/CMakeFiles/quantavirt_devices.dir/storage/backends/network.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_46) "Building C object devices/CMakeFiles/quantavirt_devices.dir/storage/backends/network.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT devices/CMakeFiles/quantavirt_devices.dir/storage/backends/network.c.o -MF CMakeFiles/quantavirt_devices.dir/storage/backends/network.c.o.d -o CMakeFiles/quantavirt_devices.dir/storage/backends/network.c.o -c /mnt/h/quantavirt-main/devices/storage/backends/network.c
 
 devices/CMakeFiles/quantavirt_devices.dir/storage/backends/network.c.i: cmake_force
@@ -702,7 +716,7 @@ devices/CMakeFiles/quantavirt_devices.dir/storage/backends/network.c.s: cmake_fo
 devices/CMakeFiles/quantavirt_devices.dir/storage/backends/qcow2.c.o: devices/CMakeFiles/quantavirt_devices.dir/flags.make
 devices/CMakeFiles/quantavirt_devices.dir/storage/backends/qcow2.c.o: /mnt/h/quantavirt-main/devices/storage/backends/qcow2.c
 devices/CMakeFiles/quantavirt_devices.dir/storage/backends/qcow2.c.o: devices/CMakeFiles/quantavirt_devices.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_46) "Building C object devices/CMakeFiles/quantavirt_devices.dir/storage/backends/qcow2.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_47) "Building C object devices/CMakeFiles/quantavirt_devices.dir/storage/backends/qcow2.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT devices/CMakeFiles/quantavirt_devices.dir/storage/backends/qcow2.c.o -MF CMakeFiles/quantavirt_devices.dir/storage/backends/qcow2.c.o.d -o CMakeFiles/quantavirt_devices.dir/storage/backends/qcow2.c.o -c /mnt/h/quantavirt-main/devices/storage/backends/qcow2.c
 
 devices/CMakeFiles/quantavirt_devices.dir/storage/backends/qcow2.c.i: cmake_force
@@ -716,7 +730,7 @@ devices/CMakeFiles/quantavirt_devices.dir/storage/backends/qcow2.c.s: cmake_forc
 devices/CMakeFiles/quantavirt_devices.dir/storage/backends/raw.c.o: devices/CMakeFiles/quantavirt_devices.dir/flags.make
 devices/CMakeFiles/quantavirt_devices.dir/storage/backends/raw.c.o: /mnt/h/quantavirt-main/devices/storage/backends/raw.c
 devices/CMakeFiles/quantavirt_devices.dir/storage/backends/raw.c.o: devices/CMakeFiles/quantavirt_devices.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_47) "Building C object devices/CMakeFiles/quantavirt_devices.dir/storage/backends/raw.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_48) "Building C object devices/CMakeFiles/quantavirt_devices.dir/storage/backends/raw.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT devices/CMakeFiles/quantavirt_devices.dir/storage/backends/raw.c.o -MF CMakeFiles/quantavirt_devices.dir/storage/backends/raw.c.o.d -o CMakeFiles/quantavirt_devices.dir/storage/backends/raw.c.o -c /mnt/h/quantavirt-main/devices/storage/backends/raw.c
 
 devices/CMakeFiles/quantavirt_devices.dir/storage/backends/raw.c.i: cmake_force
@@ -727,10 +741,24 @@ devices/CMakeFiles/quantavirt_devices.dir/storage/backends/raw.c.s: cmake_force
 	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_devices.dir/storage/backends/raw.c.s"
 	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/devices/storage/backends/raw.c -o CMakeFiles/quantavirt_devices.dir/storage/backends/raw.c.s
 
+devices/CMakeFiles/quantavirt_devices.dir/storage/backends/san_backend.c.o: devices/CMakeFiles/quantavirt_devices.dir/flags.make
+devices/CMakeFiles/quantavirt_devices.dir/storage/backends/san_backend.c.o: /mnt/h/quantavirt-main/devices/storage/backends/san_backend.c
+devices/CMakeFiles/quantavirt_devices.dir/storage/backends/san_backend.c.o: devices/CMakeFiles/quantavirt_devices.dir/compiler_depend.ts
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_49) "Building C object devices/CMakeFiles/quantavirt_devices.dir/storage/backends/san_backend.c.o"
+	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT devices/CMakeFiles/quantavirt_devices.dir/storage/backends/san_backend.c.o -MF CMakeFiles/quantavirt_devices.dir/storage/backends/san_backend.c.o.d -o CMakeFiles/quantavirt_devices.dir/storage/backends/san_backend.c.o -c /mnt/h/quantavirt-main/devices/storage/backends/san_backend.c
+
+devices/CMakeFiles/quantavirt_devices.dir/storage/backends/san_backend.c.i: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Preprocessing C source to CMakeFiles/quantavirt_devices.dir/storage/backends/san_backend.c.i"
+	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -E /mnt/h/quantavirt-main/devices/storage/backends/san_backend.c > CMakeFiles/quantavirt_devices.dir/storage/backends/san_backend.c.i
+
+devices/CMakeFiles/quantavirt_devices.dir/storage/backends/san_backend.c.s: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_devices.dir/storage/backends/san_backend.c.s"
+	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/devices/storage/backends/san_backend.c -o CMakeFiles/quantavirt_devices.dir/storage/backends/san_backend.c.s
+
 devices/CMakeFiles/quantavirt_devices.dir/storage/ide.c.o: devices/CMakeFiles/quantavirt_devices.dir/flags.make
 devices/CMakeFiles/quantavirt_devices.dir/storage/ide.c.o: /mnt/h/quantavirt-main/devices/storage/ide.c
 devices/CMakeFiles/quantavirt_devices.dir/storage/ide.c.o: devices/CMakeFiles/quantavirt_devices.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_48) "Building C object devices/CMakeFiles/quantavirt_devices.dir/storage/ide.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_50) "Building C object devices/CMakeFiles/quantavirt_devices.dir/storage/ide.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT devices/CMakeFiles/quantavirt_devices.dir/storage/ide.c.o -MF CMakeFiles/quantavirt_devices.dir/storage/ide.c.o.d -o CMakeFiles/quantavirt_devices.dir/storage/ide.c.o -c /mnt/h/quantavirt-main/devices/storage/ide.c
 
 devices/CMakeFiles/quantavirt_devices.dir/storage/ide.c.i: cmake_force
@@ -744,7 +772,7 @@ devices/CMakeFiles/quantavirt_devices.dir/storage/ide.c.s: cmake_force
 devices/CMakeFiles/quantavirt_devices.dir/storage/nvme.c.o: devices/CMakeFiles/quantavirt_devices.dir/flags.make
 devices/CMakeFiles/quantavirt_devices.dir/storage/nvme.c.o: /mnt/h/quantavirt-main/devices/storage/nvme.c
 devices/CMakeFiles/quantavirt_devices.dir/storage/nvme.c.o: devices/CMakeFiles/quantavirt_devices.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_49) "Building C object devices/CMakeFiles/quantavirt_devices.dir/storage/nvme.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_51) "Building C object devices/CMakeFiles/quantavirt_devices.dir/storage/nvme.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT devices/CMakeFiles/quantavirt_devices.dir/storage/nvme.c.o -MF CMakeFiles/quantavirt_devices.dir/storage/nvme.c.o.d -o CMakeFiles/quantavirt_devices.dir/storage/nvme.c.o -c /mnt/h/quantavirt-main/devices/storage/nvme.c
 
 devices/CMakeFiles/quantavirt_devices.dir/storage/nvme.c.i: cmake_force
@@ -758,7 +786,7 @@ devices/CMakeFiles/quantavirt_devices.dir/storage/nvme.c.s: cmake_force
 devices/CMakeFiles/quantavirt_devices.dir/storage/scsi.c.o: devices/CMakeFiles/quantavirt_devices.dir/flags.make
 devices/CMakeFiles/quantavirt_devices.dir/storage/scsi.c.o: /mnt/h/quantavirt-main/devices/storage/scsi.c
 devices/CMakeFiles/quantavirt_devices.dir/storage/scsi.c.o: devices/CMakeFiles/quantavirt_devices.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_50) "Building C object devices/CMakeFiles/quantavirt_devices.dir/storage/scsi.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_52) "Building C object devices/CMakeFiles/quantavirt_devices.dir/storage/scsi.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT devices/CMakeFiles/quantavirt_devices.dir/storage/scsi.c.o -MF CMakeFiles/quantavirt_devices.dir/storage/scsi.c.o.d -o CMakeFiles/quantavirt_devices.dir/storage/scsi.c.o -c /mnt/h/quantavirt-main/devices/storage/scsi.c
 
 devices/CMakeFiles/quantavirt_devices.dir/storage/scsi.c.i: cmake_force
@@ -772,7 +800,7 @@ devices/CMakeFiles/quantavirt_devices.dir/storage/scsi.c.s: cmake_force
 devices/CMakeFiles/quantavirt_devices.dir/storage/virtio_blk.c.o: devices/CMakeFiles/quantavirt_devices.dir/flags.make
 devices/CMakeFiles/quantavirt_devices.dir/storage/virtio_blk.c.o: /mnt/h/quantavirt-main/devices/storage/virtio_blk.c
 devices/CMakeFiles/quantavirt_devices.dir/storage/virtio_blk.c.o: devices/CMakeFiles/quantavirt_devices.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_51) "Building C object devices/CMakeFiles/quantavirt_devices.dir/storage/virtio_blk.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_53) "Building C object devices/CMakeFiles/quantavirt_devices.dir/storage/virtio_blk.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT devices/CMakeFiles/quantavirt_devices.dir/storage/virtio_blk.c.o -MF CMakeFiles/quantavirt_devices.dir/storage/virtio_blk.c.o.d -o CMakeFiles/quantavirt_devices.dir/storage/virtio_blk.c.o -c /mnt/h/quantavirt-main/devices/storage/virtio_blk.c
 
 devices/CMakeFiles/quantavirt_devices.dir/storage/virtio_blk.c.i: cmake_force
@@ -786,7 +814,7 @@ devices/CMakeFiles/quantavirt_devices.dir/storage/virtio_blk.c.s: cmake_force
 devices/CMakeFiles/quantavirt_devices.dir/tpm/tpm_core.c.o: devices/CMakeFiles/quantavirt_devices.dir/flags.make
 devices/CMakeFiles/quantavirt_devices.dir/tpm/tpm_core.c.o: /mnt/h/quantavirt-main/devices/tpm/tpm_core.c
 devices/CMakeFiles/quantavirt_devices.dir/tpm/tpm_core.c.o: devices/CMakeFiles/quantavirt_devices.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_52) "Building C object devices/CMakeFiles/quantavirt_devices.dir/tpm/tpm_core.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_54) "Building C object devices/CMakeFiles/quantavirt_devices.dir/tpm/tpm_core.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT devices/CMakeFiles/quantavirt_devices.dir/tpm/tpm_core.c.o -MF CMakeFiles/quantavirt_devices.dir/tpm/tpm_core.c.o.d -o CMakeFiles/quantavirt_devices.dir/tpm/tpm_core.c.o -c /mnt/h/quantavirt-main/devices/tpm/tpm_core.c
 
 devices/CMakeFiles/quantavirt_devices.dir/tpm/tpm_core.c.i: cmake_force
@@ -800,7 +828,7 @@ devices/CMakeFiles/quantavirt_devices.dir/tpm/tpm_core.c.s: cmake_force
 devices/CMakeFiles/quantavirt_devices.dir/tpm/tpm_crb.c.o: devices/CMakeFiles/quantavirt_devices.dir/flags.make
 devices/CMakeFiles/quantavirt_devices.dir/tpm/tpm_crb.c.o: /mnt/h/quantavirt-main/devices/tpm/tpm_crb.c
 devices/CMakeFiles/quantavirt_devices.dir/tpm/tpm_crb.c.o: devices/CMakeFiles/quantavirt_devices.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_53) "Building C object devices/CMakeFiles/quantavirt_devices.dir/tpm/tpm_crb.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_55) "Building C object devices/CMakeFiles/quantavirt_devices.dir/tpm/tpm_crb.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT devices/CMakeFiles/quantavirt_devices.dir/tpm/tpm_crb.c.o -MF CMakeFiles/quantavirt_devices.dir/tpm/tpm_crb.c.o.d -o CMakeFiles/quantavirt_devices.dir/tpm/tpm_crb.c.o -c /mnt/h/quantavirt-main/devices/tpm/tpm_crb.c
 
 devices/CMakeFiles/quantavirt_devices.dir/tpm/tpm_crb.c.i: cmake_force
@@ -814,7 +842,7 @@ devices/CMakeFiles/quantavirt_devices.dir/tpm/tpm_crb.c.s: cmake_force
 devices/CMakeFiles/quantavirt_devices.dir/tpm/tpm_pqc.c.o: devices/CMakeFiles/quantavirt_devices.dir/flags.make
 devices/CMakeFiles/quantavirt_devices.dir/tpm/tpm_pqc.c.o: /mnt/h/quantavirt-main/devices/tpm/tpm_pqc.c
 devices/CMakeFiles/quantavirt_devices.dir/tpm/tpm_pqc.c.o: devices/CMakeFiles/quantavirt_devices.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_54) "Building C object devices/CMakeFiles/quantavirt_devices.dir/tpm/tpm_pqc.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_56) "Building C object devices/CMakeFiles/quantavirt_devices.dir/tpm/tpm_pqc.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT devices/CMakeFiles/quantavirt_devices.dir/tpm/tpm_pqc.c.o -MF CMakeFiles/quantavirt_devices.dir/tpm/tpm_pqc.c.o.d -o CMakeFiles/quantavirt_devices.dir/tpm/tpm_pqc.c.o -c /mnt/h/quantavirt-main/devices/tpm/tpm_pqc.c
 
 devices/CMakeFiles/quantavirt_devices.dir/tpm/tpm_pqc.c.i: cmake_force
@@ -828,7 +856,7 @@ devices/CMakeFiles/quantavirt_devices.dir/tpm/tpm_pqc.c.s: cmake_force
 devices/CMakeFiles/quantavirt_devices.dir/tpm/tpm_tis.c.o: devices/CMakeFiles/quantavirt_devices.dir/flags.make
 devices/CMakeFiles/quantavirt_devices.dir/tpm/tpm_tis.c.o: /mnt/h/quantavirt-main/devices/tpm/tpm_tis.c
 devices/CMakeFiles/quantavirt_devices.dir/tpm/tpm_tis.c.o: devices/CMakeFiles/quantavirt_devices.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_55) "Building C object devices/CMakeFiles/quantavirt_devices.dir/tpm/tpm_tis.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_57) "Building C object devices/CMakeFiles/quantavirt_devices.dir/tpm/tpm_tis.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT devices/CMakeFiles/quantavirt_devices.dir/tpm/tpm_tis.c.o -MF CMakeFiles/quantavirt_devices.dir/tpm/tpm_tis.c.o.d -o CMakeFiles/quantavirt_devices.dir/tpm/tpm_tis.c.o -c /mnt/h/quantavirt-main/devices/tpm/tpm_tis.c
 
 devices/CMakeFiles/quantavirt_devices.dir/tpm/tpm_tis.c.i: cmake_force
@@ -842,7 +870,7 @@ devices/CMakeFiles/quantavirt_devices.dir/tpm/tpm_tis.c.s: cmake_force
 devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_balloon.c.o: devices/CMakeFiles/quantavirt_devices.dir/flags.make
 devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_balloon.c.o: /mnt/h/quantavirt-main/devices/virtio/virtio_balloon.c
 devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_balloon.c.o: devices/CMakeFiles/quantavirt_devices.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_56) "Building C object devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_balloon.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_58) "Building C object devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_balloon.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_balloon.c.o -MF CMakeFiles/quantavirt_devices.dir/virtio/virtio_balloon.c.o.d -o CMakeFiles/quantavirt_devices.dir/virtio/virtio_balloon.c.o -c /mnt/h/quantavirt-main/devices/virtio/virtio_balloon.c
 
 devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_balloon.c.i: cmake_force
@@ -856,7 +884,7 @@ devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_balloon.c.s: cmake_force
 devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_core.c.o: devices/CMakeFiles/quantavirt_devices.dir/flags.make
 devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_core.c.o: /mnt/h/quantavirt-main/devices/virtio/virtio_core.c
 devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_core.c.o: devices/CMakeFiles/quantavirt_devices.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_57) "Building C object devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_core.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_59) "Building C object devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_core.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_core.c.o -MF CMakeFiles/quantavirt_devices.dir/virtio/virtio_core.c.o.d -o CMakeFiles/quantavirt_devices.dir/virtio/virtio_core.c.o -c /mnt/h/quantavirt-main/devices/virtio/virtio_core.c
 
 devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_core.c.i: cmake_force
@@ -870,7 +898,7 @@ devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_core.c.s: cmake_force
 devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_crypto.c.o: devices/CMakeFiles/quantavirt_devices.dir/flags.make
 devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_crypto.c.o: /mnt/h/quantavirt-main/devices/virtio/virtio_crypto.c
 devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_crypto.c.o: devices/CMakeFiles/quantavirt_devices.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_58) "Building C object devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_crypto.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_60) "Building C object devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_crypto.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_crypto.c.o -MF CMakeFiles/quantavirt_devices.dir/virtio/virtio_crypto.c.o.d -o CMakeFiles/quantavirt_devices.dir/virtio/virtio_crypto.c.o -c /mnt/h/quantavirt-main/devices/virtio/virtio_crypto.c
 
 devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_crypto.c.i: cmake_force
@@ -884,7 +912,7 @@ devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_crypto.c.s: cmake_force
 devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_fs.c.o: devices/CMakeFiles/quantavirt_devices.dir/flags.make
 devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_fs.c.o: /mnt/h/quantavirt-main/devices/virtio/virtio_fs.c
 devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_fs.c.o: devices/CMakeFiles/quantavirt_devices.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_59) "Building C object devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_fs.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_61) "Building C object devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_fs.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_fs.c.o -MF CMakeFiles/quantavirt_devices.dir/virtio/virtio_fs.c.o.d -o CMakeFiles/quantavirt_devices.dir/virtio/virtio_fs.c.o -c /mnt/h/quantavirt-main/devices/virtio/virtio_fs.c
 
 devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_fs.c.i: cmake_force
@@ -898,7 +926,7 @@ devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_fs.c.s: cmake_force
 devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_mmio.c.o: devices/CMakeFiles/quantavirt_devices.dir/flags.make
 devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_mmio.c.o: /mnt/h/quantavirt-main/devices/virtio/virtio_mmio.c
 devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_mmio.c.o: devices/CMakeFiles/quantavirt_devices.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_60) "Building C object devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_mmio.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_62) "Building C object devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_mmio.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_mmio.c.o -MF CMakeFiles/quantavirt_devices.dir/virtio/virtio_mmio.c.o.d -o CMakeFiles/quantavirt_devices.dir/virtio/virtio_mmio.c.o -c /mnt/h/quantavirt-main/devices/virtio/virtio_mmio.c
 
 devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_mmio.c.i: cmake_force
@@ -912,7 +940,7 @@ devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_mmio.c.s: cmake_force
 devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_pci.c.o: devices/CMakeFiles/quantavirt_devices.dir/flags.make
 devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_pci.c.o: /mnt/h/quantavirt-main/devices/virtio/virtio_pci.c
 devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_pci.c.o: devices/CMakeFiles/quantavirt_devices.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_61) "Building C object devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_pci.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_63) "Building C object devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_pci.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_pci.c.o -MF CMakeFiles/quantavirt_devices.dir/virtio/virtio_pci.c.o.d -o CMakeFiles/quantavirt_devices.dir/virtio/virtio_pci.c.o -c /mnt/h/quantavirt-main/devices/virtio/virtio_pci.c
 
 devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_pci.c.i: cmake_force
@@ -926,7 +954,7 @@ devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_pci.c.s: cmake_force
 devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_rng.c.o: devices/CMakeFiles/quantavirt_devices.dir/flags.make
 devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_rng.c.o: /mnt/h/quantavirt-main/devices/virtio/virtio_rng.c
 devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_rng.c.o: devices/CMakeFiles/quantavirt_devices.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_62) "Building C object devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_rng.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_64) "Building C object devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_rng.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_rng.c.o -MF CMakeFiles/quantavirt_devices.dir/virtio/virtio_rng.c.o.d -o CMakeFiles/quantavirt_devices.dir/virtio/virtio_rng.c.o -c /mnt/h/quantavirt-main/devices/virtio/virtio_rng.c
 
 devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_rng.c.i: cmake_force
@@ -940,7 +968,7 @@ devices/CMakeFiles/quantavirt_devices.dir/virtio/virtio_rng.c.s: cmake_force
 devices/CMakeFiles/quantavirt_devices.dir/virtio/virtqueue.c.o: devices/CMakeFiles/quantavirt_devices.dir/flags.make
 devices/CMakeFiles/quantavirt_devices.dir/virtio/virtqueue.c.o: /mnt/h/quantavirt-main/devices/virtio/virtqueue.c
 devices/CMakeFiles/quantavirt_devices.dir/virtio/virtqueue.c.o: devices/CMakeFiles/quantavirt_devices.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_63) "Building C object devices/CMakeFiles/quantavirt_devices.dir/virtio/virtqueue.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_65) "Building C object devices/CMakeFiles/quantavirt_devices.dir/virtio/virtqueue.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/devices && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT devices/CMakeFiles/quantavirt_devices.dir/virtio/virtqueue.c.o -MF CMakeFiles/quantavirt_devices.dir/virtio/virtqueue.c.o.d -o CMakeFiles/quantavirt_devices.dir/virtio/virtqueue.c.o -c /mnt/h/quantavirt-main/devices/virtio/virtqueue.c
 
 devices/CMakeFiles/quantavirt_devices.dir/virtio/virtqueue.c.i: cmake_force
@@ -985,6 +1013,7 @@ quantavirt_devices_OBJECTS = \
 "CMakeFiles/quantavirt_devices.dir/network/backends/bridge.c.o" \
 "CMakeFiles/quantavirt_devices.dir/network/backends/nat.c.o" \
 "CMakeFiles/quantavirt_devices.dir/network/backends/pqc_tunnel.c.o" \
+"CMakeFiles/quantavirt_devices.dir/network/backends/sdn_backend.c.o" \
 "CMakeFiles/quantavirt_devices.dir/network/backends/tap.c.o" \
 "CMakeFiles/quantavirt_devices.dir/network/backends/vhost.c.o" \
 "CMakeFiles/quantavirt_devices.dir/network/e1000.c.o" \
@@ -1000,6 +1029,7 @@ quantavirt_devices_OBJECTS = \
 "CMakeFiles/quantavirt_devices.dir/storage/backends/network.c.o" \
 "CMakeFiles/quantavirt_devices.dir/storage/backends/qcow2.c.o" \
 "CMakeFiles/quantavirt_devices.dir/storage/backends/raw.c.o" \
+"CMakeFiles/quantavirt_devices.dir/storage/backends/san_backend.c.o" \
 "CMakeFiles/quantavirt_devices.dir/storage/ide.c.o" \
 "CMakeFiles/quantavirt_devices.dir/storage/nvme.c.o" \
 "CMakeFiles/quantavirt_devices.dir/storage/scsi.c.o" \
@@ -1052,6 +1082,7 @@ devices/libquantavirt_devices.a: devices/CMakeFiles/quantavirt_devices.dir/input
 devices/libquantavirt_devices.a: devices/CMakeFiles/quantavirt_devices.dir/network/backends/bridge.c.o
 devices/libquantavirt_devices.a: devices/CMakeFiles/quantavirt_devices.dir/network/backends/nat.c.o
 devices/libquantavirt_devices.a: devices/CMakeFiles/quantavirt_devices.dir/network/backends/pqc_tunnel.c.o
+devices/libquantavirt_devices.a: devices/CMakeFiles/quantavirt_devices.dir/network/backends/sdn_backend.c.o
 devices/libquantavirt_devices.a: devices/CMakeFiles/quantavirt_devices.dir/network/backends/tap.c.o
 devices/libquantavirt_devices.a: devices/CMakeFiles/quantavirt_devices.dir/network/backends/vhost.c.o
 devices/libquantavirt_devices.a: devices/CMakeFiles/quantavirt_devices.dir/network/e1000.c.o
@@ -1067,6 +1098,7 @@ devices/libquantavirt_devices.a: devices/CMakeFiles/quantavirt_devices.dir/stora
 devices/libquantavirt_devices.a: devices/CMakeFiles/quantavirt_devices.dir/storage/backends/network.c.o
 devices/libquantavirt_devices.a: devices/CMakeFiles/quantavirt_devices.dir/storage/backends/qcow2.c.o
 devices/libquantavirt_devices.a: devices/CMakeFiles/quantavirt_devices.dir/storage/backends/raw.c.o
+devices/libquantavirt_devices.a: devices/CMakeFiles/quantavirt_devices.dir/storage/backends/san_backend.c.o
 devices/libquantavirt_devices.a: devices/CMakeFiles/quantavirt_devices.dir/storage/ide.c.o
 devices/libquantavirt_devices.a: devices/CMakeFiles/quantavirt_devices.dir/storage/nvme.c.o
 devices/libquantavirt_devices.a: devices/CMakeFiles/quantavirt_devices.dir/storage/scsi.c.o
@@ -1085,7 +1117,7 @@ devices/libquantavirt_devices.a: devices/CMakeFiles/quantavirt_devices.dir/virti
 devices/libquantavirt_devices.a: devices/CMakeFiles/quantavirt_devices.dir/virtio/virtqueue.c.o
 devices/libquantavirt_devices.a: devices/CMakeFiles/quantavirt_devices.dir/build.make
 devices/libquantavirt_devices.a: devices/CMakeFiles/quantavirt_devices.dir/link.txt
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --bold --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_64) "Linking C static library libquantavirt_devices.a"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --bold --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_66) "Linking C static library libquantavirt_devices.a"
 	cd /mnt/h/quantavirt-main/build-kernel/devices && $(CMAKE_COMMAND) -P CMakeFiles/quantavirt_devices.dir/cmake_clean_target.cmake
 	cd /mnt/h/quantavirt-main/build-kernel/devices && $(CMAKE_COMMAND) -E cmake_link_script CMakeFiles/quantavirt_devices.dir/link.txt --verbose=$(VERBOSE)
 

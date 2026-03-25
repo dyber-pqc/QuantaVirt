@@ -377,10 +377,24 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/npt.c.s: cmake_f
 	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/npt.c.s"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/hypervisor/arch/x86_64/svm/npt.c -o CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/npt.c.s
 
+hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/psp_mailbox.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
+hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/psp_mailbox.c.o: /mnt/h/quantavirt-main/hypervisor/arch/x86_64/svm/psp_mailbox.c
+hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/psp_mailbox.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_23) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/psp_mailbox.c.o"
+	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/psp_mailbox.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/psp_mailbox.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/psp_mailbox.c.o -c /mnt/h/quantavirt-main/hypervisor/arch/x86_64/svm/psp_mailbox.c
+
+hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/psp_mailbox.c.i: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Preprocessing C source to CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/psp_mailbox.c.i"
+	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -E /mnt/h/quantavirt-main/hypervisor/arch/x86_64/svm/psp_mailbox.c > CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/psp_mailbox.c.i
+
+hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/psp_mailbox.c.s: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/psp_mailbox.c.s"
+	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/hypervisor/arch/x86_64/svm/psp_mailbox.c -o CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/psp_mailbox.c.s
+
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/sev.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/sev.c.o: /mnt/h/quantavirt-main/hypervisor/arch/x86_64/svm/sev.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/sev.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_23) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/sev.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_24) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/sev.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/sev.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/sev.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/sev.c.o -c /mnt/h/quantavirt-main/hypervisor/arch/x86_64/svm/sev.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/sev.c.i: cmake_force
@@ -394,7 +408,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/sev.c.s: cmake_f
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/smv_arch.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/smv_arch.c.o: /mnt/h/quantavirt-main/hypervisor/arch/x86_64/svm/smv_arch.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/smv_arch.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_24) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/smv_arch.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_25) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/smv_arch.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/smv_arch.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/smv_arch.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/smv_arch.c.o -c /mnt/h/quantavirt-main/hypervisor/arch/x86_64/svm/smv_arch.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/smv_arch.c.i: cmake_force
@@ -408,7 +422,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/smv_arch.c.s: cm
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/svm_init.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/svm_init.c.o: /mnt/h/quantavirt-main/hypervisor/arch/x86_64/svm/svm_init.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/svm_init.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_25) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/svm_init.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_26) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/svm_init.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/svm_init.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/svm_init.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/svm_init.c.o -c /mnt/h/quantavirt-main/hypervisor/arch/x86_64/svm/svm_init.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/svm_init.c.i: cmake_force
@@ -422,7 +436,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/svm_init.c.s: cm
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/svm_ops.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/svm_ops.c.o: /mnt/h/quantavirt-main/hypervisor/arch/x86_64/svm/svm_ops.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/svm_ops.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_26) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/svm_ops.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_27) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/svm_ops.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/svm_ops.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/svm_ops.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/svm_ops.c.o -c /mnt/h/quantavirt-main/hypervisor/arch/x86_64/svm/svm_ops.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/svm_ops.c.i: cmake_force
@@ -436,7 +450,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/svm_ops.c.s: cma
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/vmcb.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/vmcb.c.o: /mnt/h/quantavirt-main/hypervisor/arch/x86_64/svm/vmcb.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/vmcb.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_27) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/vmcb.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_28) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/vmcb.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/vmcb.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/vmcb.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/vmcb.c.o -c /mnt/h/quantavirt-main/hypervisor/arch/x86_64/svm/vmcb.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/vmcb.c.i: cmake_force
@@ -450,7 +464,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/vmcb.c.s: cmake_
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/vmexit_svm.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/vmexit_svm.c.o: /mnt/h/quantavirt-main/hypervisor/arch/x86_64/svm/vmexit_svm.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/vmexit_svm.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_28) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/vmexit_svm.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_29) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/vmexit_svm.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/vmexit_svm.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/vmexit_svm.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/vmexit_svm.c.o -c /mnt/h/quantavirt-main/hypervisor/arch/x86_64/svm/vmexit_svm.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/vmexit_svm.c.i: cmake_force
@@ -464,7 +478,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/vmexit_svm.c.s: 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/apic.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/apic.c.o: /mnt/h/quantavirt-main/hypervisor/arch/x86_64/vmx/apic.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/apic.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_29) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/apic.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_30) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/apic.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/apic.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/apic.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/apic.c.o -c /mnt/h/quantavirt-main/hypervisor/arch/x86_64/vmx/apic.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/apic.c.i: cmake_force
@@ -478,7 +492,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/apic.c.s: cmake_
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/ept.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/ept.c.o: /mnt/h/quantavirt-main/hypervisor/arch/x86_64/vmx/ept.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/ept.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_30) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/ept.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_31) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/ept.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/ept.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/ept.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/ept.c.o -c /mnt/h/quantavirt-main/hypervisor/arch/x86_64/vmx/ept.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/ept.c.i: cmake_force
@@ -492,7 +506,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/ept.c.s: cmake_f
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/exception.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/exception.c.o: /mnt/h/quantavirt-main/hypervisor/arch/x86_64/vmx/exception.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/exception.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_31) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/exception.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_32) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/exception.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/exception.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/exception.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/exception.c.o -c /mnt/h/quantavirt-main/hypervisor/arch/x86_64/vmx/exception.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/exception.c.i: cmake_force
@@ -506,7 +520,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/exception.c.s: c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/interrupts.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/interrupts.c.o: /mnt/h/quantavirt-main/hypervisor/arch/x86_64/vmx/interrupts.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/interrupts.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_32) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/interrupts.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_33) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/interrupts.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/interrupts.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/interrupts.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/interrupts.c.o -c /mnt/h/quantavirt-main/hypervisor/arch/x86_64/vmx/interrupts.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/interrupts.c.i: cmake_force
@@ -520,7 +534,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/interrupts.c.s: 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/io_bitmap.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/io_bitmap.c.o: /mnt/h/quantavirt-main/hypervisor/arch/x86_64/vmx/io_bitmap.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/io_bitmap.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_33) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/io_bitmap.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_34) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/io_bitmap.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/io_bitmap.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/io_bitmap.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/io_bitmap.c.o -c /mnt/h/quantavirt-main/hypervisor/arch/x86_64/vmx/io_bitmap.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/io_bitmap.c.i: cmake_force
@@ -534,7 +548,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/io_bitmap.c.s: c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/msr.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/msr.c.o: /mnt/h/quantavirt-main/hypervisor/arch/x86_64/vmx/msr.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/msr.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_34) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/msr.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_35) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/msr.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/msr.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/msr.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/msr.c.o -c /mnt/h/quantavirt-main/hypervisor/arch/x86_64/vmx/msr.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/msr.c.i: cmake_force
@@ -548,7 +562,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/msr.c.s: cmake_f
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/msr_bitmap.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/msr_bitmap.c.o: /mnt/h/quantavirt-main/hypervisor/arch/x86_64/vmx/msr_bitmap.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/msr_bitmap.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_35) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/msr_bitmap.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_36) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/msr_bitmap.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/msr_bitmap.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/msr_bitmap.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/msr_bitmap.c.o -c /mnt/h/quantavirt-main/hypervisor/arch/x86_64/vmx/msr_bitmap.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/msr_bitmap.c.i: cmake_force
@@ -562,7 +576,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/msr_bitmap.c.s: 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/nested.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/nested.c.o: /mnt/h/quantavirt-main/hypervisor/arch/x86_64/vmx/nested.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/nested.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_36) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/nested.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_37) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/nested.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/nested.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/nested.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/nested.c.o -c /mnt/h/quantavirt-main/hypervisor/arch/x86_64/vmx/nested.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/nested.c.i: cmake_force
@@ -576,7 +590,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/nested.c.s: cmak
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/posted_interrupts.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/posted_interrupts.c.o: /mnt/h/quantavirt-main/hypervisor/arch/x86_64/vmx/posted_interrupts.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/posted_interrupts.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_37) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/posted_interrupts.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_38) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/posted_interrupts.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/posted_interrupts.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/posted_interrupts.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/posted_interrupts.c.o -c /mnt/h/quantavirt-main/hypervisor/arch/x86_64/vmx/posted_interrupts.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/posted_interrupts.c.i: cmake_force
@@ -590,7 +604,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/posted_interrupt
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmcs.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmcs.c.o: /mnt/h/quantavirt-main/hypervisor/arch/x86_64/vmx/vmcs.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmcs.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_38) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmcs.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_39) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmcs.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmcs.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmcs.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmcs.c.o -c /mnt/h/quantavirt-main/hypervisor/arch/x86_64/vmx/vmcs.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmcs.c.i: cmake_force
@@ -604,7 +618,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmcs.c.s: cmake_
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmentry.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmentry.c.o: /mnt/h/quantavirt-main/hypervisor/arch/x86_64/vmx/vmentry.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmentry.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_39) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmentry.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_40) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmentry.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmentry.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmentry.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmentry.c.o -c /mnt/h/quantavirt-main/hypervisor/arch/x86_64/vmx/vmentry.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmentry.c.i: cmake_force
@@ -618,7 +632,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmentry.c.s: cma
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmexit.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmexit.c.o: /mnt/h/quantavirt-main/hypervisor/arch/x86_64/vmx/vmexit.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmexit.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_40) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmexit.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_41) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmexit.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmexit.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmexit.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmexit.c.o -c /mnt/h/quantavirt-main/hypervisor/arch/x86_64/vmx/vmexit.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmexit.c.i: cmake_force
@@ -632,7 +646,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmexit.c.s: cmak
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmexit_handlers.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmexit_handlers.c.o: /mnt/h/quantavirt-main/hypervisor/arch/x86_64/vmx/vmexit_handlers.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmexit_handlers.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_41) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmexit_handlers.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_42) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmexit_handlers.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmexit_handlers.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmexit_handlers.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmexit_handlers.c.o -c /mnt/h/quantavirt-main/hypervisor/arch/x86_64/vmx/vmexit_handlers.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmexit_handlers.c.i: cmake_force
@@ -646,7 +660,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmexit_handlers.
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmx_arch.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmx_arch.c.o: /mnt/h/quantavirt-main/hypervisor/arch/x86_64/vmx/vmx_arch.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmx_arch.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_42) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmx_arch.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_43) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmx_arch.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmx_arch.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmx_arch.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmx_arch.c.o -c /mnt/h/quantavirt-main/hypervisor/arch/x86_64/vmx/vmx_arch.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmx_arch.c.i: cmake_force
@@ -660,7 +674,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmx_arch.c.s: cm
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmx_init.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmx_init.c.o: /mnt/h/quantavirt-main/hypervisor/arch/x86_64/vmx/vmx_init.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmx_init.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_43) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmx_init.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_44) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmx_init.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmx_init.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmx_init.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmx_init.c.o -c /mnt/h/quantavirt-main/hypervisor/arch/x86_64/vmx/vmx_init.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmx_init.c.i: cmake_force
@@ -674,7 +688,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmx_init.c.s: cm
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmx_ops.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmx_ops.c.o: /mnt/h/quantavirt-main/hypervisor/arch/x86_64/vmx/vmx_ops.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmx_ops.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_44) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmx_ops.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_45) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmx_ops.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmx_ops.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmx_ops.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmx_ops.c.o -c /mnt/h/quantavirt-main/hypervisor/arch/x86_64/vmx/vmx_ops.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmx_ops.c.i: cmake_force
@@ -688,7 +702,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vmx_ops.c.s: cma
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vpid.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vpid.c.o: /mnt/h/quantavirt-main/hypervisor/arch/x86_64/vmx/vpid.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vpid.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_45) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vpid.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_46) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vpid.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vpid.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vpid.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vpid.c.o -c /mnt/h/quantavirt-main/hypervisor/arch/x86_64/vmx/vpid.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vpid.c.i: cmake_force
@@ -702,7 +716,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/vmx/vpid.c.s: cmake_
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/event/event.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/event/event.c.o: /mnt/h/quantavirt-main/hypervisor/core/event/event.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/event/event.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_46) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/event/event.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_47) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/event/event.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/event/event.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/event/event.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/event/event.c.o -c /mnt/h/quantavirt-main/hypervisor/core/event/event.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/event/event.c.i: cmake_force
@@ -716,7 +730,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/event/event.c.s: cmake_forc
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/event/eventfd.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/event/eventfd.c.o: /mnt/h/quantavirt-main/hypervisor/core/event/eventfd.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/event/eventfd.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_47) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/event/eventfd.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_48) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/event/eventfd.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/event/eventfd.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/event/eventfd.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/event/eventfd.c.o -c /mnt/h/quantavirt-main/hypervisor/core/event/eventfd.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/event/eventfd.c.i: cmake_force
@@ -730,7 +744,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/event/eventfd.c.s: cmake_fo
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/event/signal.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/event/signal.c.o: /mnt/h/quantavirt-main/hypervisor/core/event/signal.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/event/signal.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_48) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/event/signal.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_49) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/event/signal.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/event/signal.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/event/signal.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/event/signal.c.o -c /mnt/h/quantavirt-main/hypervisor/core/event/signal.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/event/signal.c.i: cmake_force
@@ -744,7 +758,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/event/signal.c.s: cmake_for
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/acpi.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/acpi.c.o: /mnt/h/quantavirt-main/hypervisor/core/init/acpi.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/acpi.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_49) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/acpi.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_50) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/acpi.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/acpi.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/init/acpi.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/init/acpi.c.o -c /mnt/h/quantavirt-main/hypervisor/core/init/acpi.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/acpi.c.i: cmake_force
@@ -758,7 +772,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/acpi.c.s: cmake_force
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/cmdline.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/cmdline.c.o: /mnt/h/quantavirt-main/hypervisor/core/init/cmdline.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/cmdline.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_50) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/cmdline.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_51) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/cmdline.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/cmdline.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/init/cmdline.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/init/cmdline.c.o -c /mnt/h/quantavirt-main/hypervisor/core/init/cmdline.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/cmdline.c.i: cmake_force
@@ -772,7 +786,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/cmdline.c.s: cmake_for
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/early_init.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/early_init.c.o: /mnt/h/quantavirt-main/hypervisor/core/init/early_init.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/early_init.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_51) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/early_init.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_52) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/early_init.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/early_init.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/init/early_init.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/init/early_init.c.o -c /mnt/h/quantavirt-main/hypervisor/core/init/early_init.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/early_init.c.i: cmake_force
@@ -786,7 +800,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/early_init.c.s: cmake_
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/hypervisor.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/hypervisor.c.o: /mnt/h/quantavirt-main/hypervisor/core/init/hypervisor.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/hypervisor.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_52) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/hypervisor.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_53) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/hypervisor.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/hypervisor.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/init/hypervisor.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/init/hypervisor.c.o -c /mnt/h/quantavirt-main/hypervisor/core/init/hypervisor.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/hypervisor.c.i: cmake_force
@@ -800,7 +814,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/hypervisor.c.s: cmake_
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/late_init.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/late_init.c.o: /mnt/h/quantavirt-main/hypervisor/core/init/late_init.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/late_init.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_53) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/late_init.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_54) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/late_init.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/late_init.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/init/late_init.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/init/late_init.c.o -c /mnt/h/quantavirt-main/hypervisor/core/init/late_init.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/late_init.c.i: cmake_force
@@ -814,7 +828,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/late_init.c.s: cmake_f
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/main.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/main.c.o: /mnt/h/quantavirt-main/hypervisor/core/init/main.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/main.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_54) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/main.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_55) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/main.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/main.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/init/main.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/init/main.c.o -c /mnt/h/quantavirt-main/hypervisor/core/init/main.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/main.c.i: cmake_force
@@ -828,7 +842,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/init/main.c.s: cmake_force
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/amd_iommu.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/amd_iommu.c.o: /mnt/h/quantavirt-main/hypervisor/core/iommu/amd_iommu.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/amd_iommu.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_55) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/amd_iommu.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_56) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/amd_iommu.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/amd_iommu.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/iommu/amd_iommu.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/iommu/amd_iommu.c.o -c /mnt/h/quantavirt-main/hypervisor/core/iommu/amd_iommu.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/amd_iommu.c.i: cmake_force
@@ -842,7 +856,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/amd_iommu.c.s: cmake_
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/dma_remapping.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/dma_remapping.c.o: /mnt/h/quantavirt-main/hypervisor/core/iommu/dma_remapping.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/dma_remapping.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_56) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/dma_remapping.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_57) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/dma_remapping.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/dma_remapping.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/iommu/dma_remapping.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/iommu/dma_remapping.c.o -c /mnt/h/quantavirt-main/hypervisor/core/iommu/dma_remapping.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/dma_remapping.c.i: cmake_force
@@ -856,7 +870,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/dma_remapping.c.s: cm
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/intel_vtd.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/intel_vtd.c.o: /mnt/h/quantavirt-main/hypervisor/core/iommu/intel_vtd.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/intel_vtd.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_57) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/intel_vtd.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_58) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/intel_vtd.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/intel_vtd.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/iommu/intel_vtd.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/iommu/intel_vtd.c.o -c /mnt/h/quantavirt-main/hypervisor/core/iommu/intel_vtd.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/intel_vtd.c.i: cmake_force
@@ -870,7 +884,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/intel_vtd.c.s: cmake_
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/interrupt_remapping.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/interrupt_remapping.c.o: /mnt/h/quantavirt-main/hypervisor/core/iommu/interrupt_remapping.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/interrupt_remapping.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_58) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/interrupt_remapping.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_59) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/interrupt_remapping.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/interrupt_remapping.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/iommu/interrupt_remapping.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/iommu/interrupt_remapping.c.o -c /mnt/h/quantavirt-main/hypervisor/core/iommu/interrupt_remapping.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/interrupt_remapping.c.i: cmake_force
@@ -884,7 +898,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/interrupt_remapping.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/iommu.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/iommu.c.o: /mnt/h/quantavirt-main/hypervisor/core/iommu/iommu.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/iommu.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_59) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/iommu.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_60) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/iommu.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/iommu.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/iommu/iommu.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/iommu/iommu.c.o -c /mnt/h/quantavirt-main/hypervisor/core/iommu/iommu.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/iommu.c.i: cmake_force
@@ -898,7 +912,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/iommu/iommu.c.s: cmake_forc
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/irq/irq_chip.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/irq/irq_chip.c.o: /mnt/h/quantavirt-main/hypervisor/core/irq/irq_chip.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/irq/irq_chip.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_60) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/irq/irq_chip.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_61) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/irq/irq_chip.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/irq/irq_chip.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/irq/irq_chip.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/irq/irq_chip.c.o -c /mnt/h/quantavirt-main/hypervisor/core/irq/irq_chip.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/irq/irq_chip.c.i: cmake_force
@@ -912,7 +926,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/irq/irq_chip.c.s: cmake_for
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/irq/irq_core.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/irq/irq_core.c.o: /mnt/h/quantavirt-main/hypervisor/core/irq/irq_core.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/irq/irq_core.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_61) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/irq/irq_core.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_62) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/irq/irq_core.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/irq/irq_core.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/irq/irq_core.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/irq/irq_core.c.o -c /mnt/h/quantavirt-main/hypervisor/core/irq/irq_core.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/irq/irq_core.c.i: cmake_force
@@ -926,7 +940,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/irq/irq_core.c.s: cmake_for
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/irq/irq_routing.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/irq/irq_routing.c.o: /mnt/h/quantavirt-main/hypervisor/core/irq/irq_routing.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/irq/irq_routing.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_62) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/irq/irq_routing.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_63) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/irq/irq_routing.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/irq/irq_routing.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/irq/irq_routing.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/irq/irq_routing.c.o -c /mnt/h/quantavirt-main/hypervisor/core/irq/irq_routing.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/irq/irq_routing.c.i: cmake_force
@@ -940,7 +954,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/irq/irq_routing.c.s: cmake_
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/irq/msi.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/irq/msi.c.o: /mnt/h/quantavirt-main/hypervisor/core/irq/msi.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/irq/msi.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_63) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/irq/msi.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_64) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/irq/msi.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/irq/msi.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/irq/msi.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/irq/msi.c.o -c /mnt/h/quantavirt-main/hypervisor/core/irq/msi.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/irq/msi.c.i: cmake_force
@@ -954,7 +968,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/irq/msi.c.s: cmake_force
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/bitmap.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/bitmap.c.o: /mnt/h/quantavirt-main/hypervisor/core/lib/bitmap.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/bitmap.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_64) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/bitmap.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_65) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/bitmap.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/bitmap.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/lib/bitmap.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/lib/bitmap.c.o -c /mnt/h/quantavirt-main/hypervisor/core/lib/bitmap.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/bitmap.c.i: cmake_force
@@ -968,7 +982,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/bitmap.c.s: cmake_force
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/crc32.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/crc32.c.o: /mnt/h/quantavirt-main/hypervisor/core/lib/crc32.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/crc32.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_65) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/crc32.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_66) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/crc32.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/crc32.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/lib/crc32.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/lib/crc32.c.o -c /mnt/h/quantavirt-main/hypervisor/core/lib/crc32.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/crc32.c.i: cmake_force
@@ -982,7 +996,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/crc32.c.s: cmake_force
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/hashtable.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/hashtable.c.o: /mnt/h/quantavirt-main/hypervisor/core/lib/hashtable.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/hashtable.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_66) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/hashtable.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_67) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/hashtable.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/hashtable.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/lib/hashtable.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/lib/hashtable.c.o -c /mnt/h/quantavirt-main/hypervisor/core/lib/hashtable.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/hashtable.c.i: cmake_force
@@ -996,7 +1010,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/hashtable.c.s: cmake_fo
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/printf.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/printf.c.o: /mnt/h/quantavirt-main/hypervisor/core/lib/printf.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/printf.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_67) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/printf.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_68) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/printf.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/printf.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/lib/printf.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/lib/printf.c.o -c /mnt/h/quantavirt-main/hypervisor/core/lib/printf.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/printf.c.i: cmake_force
@@ -1010,7 +1024,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/printf.c.s: cmake_force
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/rbtree.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/rbtree.c.o: /mnt/h/quantavirt-main/hypervisor/core/lib/rbtree.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/rbtree.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_68) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/rbtree.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_69) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/rbtree.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/rbtree.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/lib/rbtree.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/lib/rbtree.c.o -c /mnt/h/quantavirt-main/hypervisor/core/lib/rbtree.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/rbtree.c.i: cmake_force
@@ -1024,7 +1038,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/rbtree.c.s: cmake_force
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/sort.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/sort.c.o: /mnt/h/quantavirt-main/hypervisor/core/lib/sort.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/sort.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_69) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/sort.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_70) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/sort.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/sort.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/lib/sort.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/lib/sort.c.o -c /mnt/h/quantavirt-main/hypervisor/core/lib/sort.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/sort.c.i: cmake_force
@@ -1038,7 +1052,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/sort.c.s: cmake_force
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/string.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/string.c.o: /mnt/h/quantavirt-main/hypervisor/core/lib/string.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/string.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_70) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/string.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_71) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/string.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/string.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/lib/string.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/lib/string.c.o -c /mnt/h/quantavirt-main/hypervisor/core/lib/string.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/string.c.i: cmake_force
@@ -1052,7 +1066,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/lib/string.c.s: cmake_force
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/balloon.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/balloon.c.o: /mnt/h/quantavirt-main/hypervisor/core/mm/balloon.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/balloon.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_71) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/balloon.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_72) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/balloon.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/balloon.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/mm/balloon.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/mm/balloon.c.o -c /mnt/h/quantavirt-main/hypervisor/core/mm/balloon.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/balloon.c.i: cmake_force
@@ -1066,7 +1080,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/balloon.c.s: cmake_force
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/guest_memory.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/guest_memory.c.o: /mnt/h/quantavirt-main/hypervisor/core/mm/guest_memory.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/guest_memory.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_72) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/guest_memory.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_73) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/guest_memory.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/guest_memory.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/mm/guest_memory.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/mm/guest_memory.c.o -c /mnt/h/quantavirt-main/hypervisor/core/mm/guest_memory.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/guest_memory.c.i: cmake_force
@@ -1080,7 +1094,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/guest_memory.c.s: cmake_
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/heap.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/heap.c.o: /mnt/h/quantavirt-main/hypervisor/core/mm/heap.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/heap.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_73) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/heap.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_74) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/heap.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/heap.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/mm/heap.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/mm/heap.c.o -c /mnt/h/quantavirt-main/hypervisor/core/mm/heap.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/heap.c.i: cmake_force
@@ -1094,7 +1108,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/heap.c.s: cmake_force
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/ksm.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/ksm.c.o: /mnt/h/quantavirt-main/hypervisor/core/mm/ksm.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/ksm.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_74) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/ksm.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_75) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/ksm.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/ksm.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/mm/ksm.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/mm/ksm.c.o -c /mnt/h/quantavirt-main/hypervisor/core/mm/ksm.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/ksm.c.i: cmake_force
@@ -1108,7 +1122,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/ksm.c.s: cmake_force
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/memory_regions.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/memory_regions.c.o: /mnt/h/quantavirt-main/hypervisor/core/mm/memory_regions.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/memory_regions.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_75) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/memory_regions.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_76) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/memory_regions.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/memory_regions.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/mm/memory_regions.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/mm/memory_regions.c.o -c /mnt/h/quantavirt-main/hypervisor/core/mm/memory_regions.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/memory_regions.c.i: cmake_force
@@ -1122,7 +1136,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/memory_regions.c.s: cmak
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/page_alloc.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/page_alloc.c.o: /mnt/h/quantavirt-main/hypervisor/core/mm/page_alloc.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/page_alloc.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_76) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/page_alloc.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_77) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/page_alloc.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/page_alloc.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/mm/page_alloc.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/mm/page_alloc.c.o -c /mnt/h/quantavirt-main/hypervisor/core/mm/page_alloc.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/page_alloc.c.i: cmake_force
@@ -1136,7 +1150,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/page_alloc.c.s: cmake_fo
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/slab.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/slab.c.o: /mnt/h/quantavirt-main/hypervisor/core/mm/slab.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/slab.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_77) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/slab.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_78) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/slab.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/slab.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/mm/slab.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/mm/slab.c.o -c /mnt/h/quantavirt-main/hypervisor/core/mm/slab.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/slab.c.i: cmake_force
@@ -1150,7 +1164,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/slab.c.s: cmake_force
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/vmalloc.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/vmalloc.c.o: /mnt/h/quantavirt-main/hypervisor/core/mm/vmalloc.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/vmalloc.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_78) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/vmalloc.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_79) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/vmalloc.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/vmalloc.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/mm/vmalloc.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/mm/vmalloc.c.o -c /mnt/h/quantavirt-main/hypervisor/core/mm/vmalloc.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/vmalloc.c.i: cmake_force
@@ -1164,7 +1178,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/mm/vmalloc.c.s: cmake_force
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/credit.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/credit.c.o: /mnt/h/quantavirt-main/hypervisor/core/sched/credit.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/credit.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_79) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/credit.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_80) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/credit.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/credit.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/sched/credit.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/sched/credit.c.o -c /mnt/h/quantavirt-main/hypervisor/core/sched/credit.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/credit.c.i: cmake_force
@@ -1178,7 +1192,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/credit.c.s: cmake_for
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/credit2.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/credit2.c.o: /mnt/h/quantavirt-main/hypervisor/core/sched/credit2.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/credit2.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_80) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/credit2.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_81) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/credit2.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/credit2.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/sched/credit2.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/sched/credit2.c.o -c /mnt/h/quantavirt-main/hypervisor/core/sched/credit2.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/credit2.c.i: cmake_force
@@ -1192,7 +1206,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/credit2.c.s: cmake_fo
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/load_balance.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/load_balance.c.o: /mnt/h/quantavirt-main/hypervisor/core/sched/load_balance.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/load_balance.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_81) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/load_balance.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_82) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/load_balance.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/load_balance.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/sched/load_balance.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/sched/load_balance.c.o -c /mnt/h/quantavirt-main/hypervisor/core/sched/load_balance.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/load_balance.c.i: cmake_force
@@ -1206,7 +1220,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/load_balance.c.s: cma
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/numa.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/numa.c.o: /mnt/h/quantavirt-main/hypervisor/core/sched/numa.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/numa.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_82) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/numa.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_83) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/numa.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/numa.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/sched/numa.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/sched/numa.c.o -c /mnt/h/quantavirt-main/hypervisor/core/sched/numa.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/numa.c.i: cmake_force
@@ -1220,7 +1234,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/numa.c.s: cmake_force
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/rt.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/rt.c.o: /mnt/h/quantavirt-main/hypervisor/core/sched/rt.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/rt.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_83) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/rt.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_84) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/rt.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/rt.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/sched/rt.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/sched/rt.c.o -c /mnt/h/quantavirt-main/hypervisor/core/sched/rt.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/rt.c.i: cmake_force
@@ -1234,7 +1248,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/rt.c.s: cmake_force
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/runqueue.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/runqueue.c.o: /mnt/h/quantavirt-main/hypervisor/core/sched/runqueue.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/runqueue.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_84) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/runqueue.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_85) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/runqueue.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/runqueue.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/sched/runqueue.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/sched/runqueue.c.o -c /mnt/h/quantavirt-main/hypervisor/core/sched/runqueue.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/runqueue.c.i: cmake_force
@@ -1248,7 +1262,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/runqueue.c.s: cmake_f
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/scheduler.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/scheduler.c.o: /mnt/h/quantavirt-main/hypervisor/core/sched/scheduler.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/scheduler.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_85) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/scheduler.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_86) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/scheduler.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/scheduler.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/sched/scheduler.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/sched/scheduler.c.o -c /mnt/h/quantavirt-main/hypervisor/core/sched/scheduler.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/scheduler.c.i: cmake_force
@@ -1262,7 +1276,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sched/scheduler.c.s: cmake_
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/mutex.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/mutex.c.o: /mnt/h/quantavirt-main/hypervisor/core/sync/mutex.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/mutex.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_86) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/mutex.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_87) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/mutex.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/mutex.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/sync/mutex.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/sync/mutex.c.o -c /mnt/h/quantavirt-main/hypervisor/core/sync/mutex.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/mutex.c.i: cmake_force
@@ -1276,7 +1290,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/mutex.c.s: cmake_force
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/rcu.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/rcu.c.o: /mnt/h/quantavirt-main/hypervisor/core/sync/rcu.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/rcu.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_87) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/rcu.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_88) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/rcu.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/rcu.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/sync/rcu.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/sync/rcu.c.o -c /mnt/h/quantavirt-main/hypervisor/core/sync/rcu.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/rcu.c.i: cmake_force
@@ -1290,7 +1304,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/rcu.c.s: cmake_force
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/rwlock.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/rwlock.c.o: /mnt/h/quantavirt-main/hypervisor/core/sync/rwlock.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/rwlock.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_88) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/rwlock.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_89) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/rwlock.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/rwlock.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/sync/rwlock.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/sync/rwlock.c.o -c /mnt/h/quantavirt-main/hypervisor/core/sync/rwlock.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/rwlock.c.i: cmake_force
@@ -1304,7 +1318,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/rwlock.c.s: cmake_forc
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/semaphore.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/semaphore.c.o: /mnt/h/quantavirt-main/hypervisor/core/sync/semaphore.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/semaphore.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_89) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/semaphore.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_90) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/semaphore.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/semaphore.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/sync/semaphore.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/sync/semaphore.c.o -c /mnt/h/quantavirt-main/hypervisor/core/sync/semaphore.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/semaphore.c.i: cmake_force
@@ -1318,7 +1332,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/semaphore.c.s: cmake_f
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/spinlock.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/spinlock.c.o: /mnt/h/quantavirt-main/hypervisor/core/sync/spinlock.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/spinlock.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_90) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/spinlock.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_91) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/spinlock.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/spinlock.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/sync/spinlock.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/sync/spinlock.c.o -c /mnt/h/quantavirt-main/hypervisor/core/sync/spinlock.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/spinlock.c.i: cmake_force
@@ -1332,7 +1346,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/sync/spinlock.c.s: cmake_fo
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/clocksource.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/clocksource.c.o: /mnt/h/quantavirt-main/hypervisor/core/time/clocksource.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/clocksource.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_91) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/clocksource.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_92) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/clocksource.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/clocksource.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/time/clocksource.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/time/clocksource.c.o -c /mnt/h/quantavirt-main/hypervisor/core/time/clocksource.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/clocksource.c.i: cmake_force
@@ -1346,7 +1360,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/clocksource.c.s: cmake
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/hpet.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/hpet.c.o: /mnt/h/quantavirt-main/hypervisor/core/time/hpet.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/hpet.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_92) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/hpet.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_93) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/hpet.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/hpet.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/time/hpet.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/time/hpet.c.o -c /mnt/h/quantavirt-main/hypervisor/core/time/hpet.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/hpet.c.i: cmake_force
@@ -1360,7 +1374,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/hpet.c.s: cmake_force
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/pit.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/pit.c.o: /mnt/h/quantavirt-main/hypervisor/core/time/pit.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/pit.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_93) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/pit.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_94) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/pit.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/pit.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/time/pit.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/time/pit.c.o -c /mnt/h/quantavirt-main/hypervisor/core/time/pit.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/pit.c.i: cmake_force
@@ -1374,7 +1388,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/pit.c.s: cmake_force
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/rtc.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/rtc.c.o: /mnt/h/quantavirt-main/hypervisor/core/time/rtc.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/rtc.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_94) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/rtc.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_95) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/rtc.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/rtc.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/time/rtc.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/time/rtc.c.o -c /mnt/h/quantavirt-main/hypervisor/core/time/rtc.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/rtc.c.i: cmake_force
@@ -1388,7 +1402,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/rtc.c.s: cmake_force
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/timer.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/timer.c.o: /mnt/h/quantavirt-main/hypervisor/core/time/timer.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/timer.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_95) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/timer.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_96) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/timer.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/timer.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/time/timer.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/time/timer.c.o -c /mnt/h/quantavirt-main/hypervisor/core/time/timer.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/timer.c.i: cmake_force
@@ -1402,7 +1416,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/timer.c.s: cmake_force
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/tsc.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/tsc.c.o: /mnt/h/quantavirt-main/hypervisor/core/time/tsc.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/tsc.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_96) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/tsc.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_97) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/tsc.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/tsc.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/time/tsc.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/time/tsc.c.o -c /mnt/h/quantavirt-main/hypervisor/core/time/tsc.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/tsc.c.i: cmake_force
@@ -1416,7 +1430,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/tsc.c.s: cmake_force
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/virtual_timer.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/virtual_timer.c.o: /mnt/h/quantavirt-main/hypervisor/core/time/virtual_timer.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/virtual_timer.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_97) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/virtual_timer.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_98) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/virtual_timer.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/virtual_timer.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/time/virtual_timer.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/time/virtual_timer.c.o -c /mnt/h/quantavirt-main/hypervisor/core/time/virtual_timer.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/virtual_timer.c.i: cmake_force
@@ -1430,7 +1444,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/time/virtual_timer.c.s: cma
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/migration.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/migration.c.o: /mnt/h/quantavirt-main/hypervisor/core/vm/migration.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/migration.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_98) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/migration.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_99) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/migration.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/migration.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/vm/migration.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/vm/migration.c.o -c /mnt/h/quantavirt-main/hypervisor/core/vm/migration.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/migration.c.i: cmake_force
@@ -1444,7 +1458,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/migration.c.s: cmake_for
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/snapshot.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/snapshot.c.o: /mnt/h/quantavirt-main/hypervisor/core/vm/snapshot.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/snapshot.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_99) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/snapshot.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_100) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/snapshot.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/snapshot.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/vm/snapshot.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/vm/snapshot.c.o -c /mnt/h/quantavirt-main/hypervisor/core/vm/snapshot.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/snapshot.c.i: cmake_force
@@ -1458,7 +1472,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/snapshot.c.s: cmake_forc
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vcpu.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vcpu.c.o: /mnt/h/quantavirt-main/hypervisor/core/vm/vcpu.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vcpu.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_100) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vcpu.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_101) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vcpu.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vcpu.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/vm/vcpu.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/vm/vcpu.c.o -c /mnt/h/quantavirt-main/hypervisor/core/vm/vcpu.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vcpu.c.i: cmake_force
@@ -1472,7 +1486,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vcpu.c.s: cmake_force
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vm.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vm.c.o: /mnt/h/quantavirt-main/hypervisor/core/vm/vm.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vm.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_101) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vm.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_102) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vm.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vm.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/vm/vm.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/vm/vm.c.o -c /mnt/h/quantavirt-main/hypervisor/core/vm/vm.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vm.c.i: cmake_force
@@ -1486,7 +1500,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vm.c.s: cmake_force
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vm_config.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vm_config.c.o: /mnt/h/quantavirt-main/hypervisor/core/vm/vm_config.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vm_config.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_102) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vm_config.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_103) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vm_config.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vm_config.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/vm/vm_config.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/vm/vm_config.c.o -c /mnt/h/quantavirt-main/hypervisor/core/vm/vm_config.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vm_config.c.i: cmake_force
@@ -1500,7 +1514,7 @@ hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vm_config.c.s: cmake_for
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vm_state.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/flags.make
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vm_state.c.o: /mnt/h/quantavirt-main/hypervisor/core/vm/vm_state.c
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vm_state.c.o: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_103) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vm_state.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_104) "Building C object hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vm_state.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vm_state.c.o -MF CMakeFiles/quantavirt_hypervisor.dir/core/vm/vm_state.c.o.d -o CMakeFiles/quantavirt_hypervisor.dir/core/vm/vm_state.c.o -c /mnt/h/quantavirt-main/hypervisor/core/vm/vm_state.c
 
 hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vm_state.c.i: cmake_force
@@ -1535,6 +1549,7 @@ quantavirt_hypervisor_OBJECTS = \
 "CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/avic.c.o" \
 "CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/intercepts.c.o" \
 "CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/npt.c.o" \
+"CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/psp_mailbox.c.o" \
 "CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/sev.c.o" \
 "CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/smv_arch.c.o" \
 "CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/svm_init.c.o" \
@@ -1642,6 +1657,7 @@ hypervisor/libquantavirt_hypervisor.a: hypervisor/CMakeFiles/quantavirt_hypervis
 hypervisor/libquantavirt_hypervisor.a: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/avic.c.o
 hypervisor/libquantavirt_hypervisor.a: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/intercepts.c.o
 hypervisor/libquantavirt_hypervisor.a: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/npt.c.o
+hypervisor/libquantavirt_hypervisor.a: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/psp_mailbox.c.o
 hypervisor/libquantavirt_hypervisor.a: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/sev.c.o
 hypervisor/libquantavirt_hypervisor.a: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/smv_arch.c.o
 hypervisor/libquantavirt_hypervisor.a: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/svm_init.c.o
@@ -1725,7 +1741,7 @@ hypervisor/libquantavirt_hypervisor.a: hypervisor/CMakeFiles/quantavirt_hypervis
 hypervisor/libquantavirt_hypervisor.a: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/core/vm/vm_state.c.o
 hypervisor/libquantavirt_hypervisor.a: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/build.make
 hypervisor/libquantavirt_hypervisor.a: hypervisor/CMakeFiles/quantavirt_hypervisor.dir/link.txt
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --bold --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_104) "Linking C static library libquantavirt_hypervisor.a"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --bold --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_105) "Linking C static library libquantavirt_hypervisor.a"
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && $(CMAKE_COMMAND) -P CMakeFiles/quantavirt_hypervisor.dir/cmake_clean_target.cmake
 	cd /mnt/h/quantavirt-main/build-kernel/hypervisor && $(CMAKE_COMMAND) -E cmake_link_script CMakeFiles/quantavirt_hypervisor.dir/link.txt --verbose=$(VERBOSE)
 

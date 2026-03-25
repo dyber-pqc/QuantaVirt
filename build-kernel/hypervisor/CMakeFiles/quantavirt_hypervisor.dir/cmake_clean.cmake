@@ -43,6 +43,8 @@ file(REMOVE_RECURSE
   "CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/intercepts.c.o.d"
   "CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/npt.c.o"
   "CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/npt.c.o.d"
+  "CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/psp_mailbox.c.o"
+  "CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/psp_mailbox.c.o.d"
   "CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/sev.c.o"
   "CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/sev.c.o.d"
   "CMakeFiles/quantavirt_hypervisor.dir/arch/x86_64/svm/smv_arch.c.o"

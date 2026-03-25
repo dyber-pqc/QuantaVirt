@@ -348,6 +348,9 @@ impl Database {
                     memory_mb: source.memory_mb,
                     pqc_enabled: source.pqc_enabled,
                     host_id: Some(host_id.to_string()),
+                    iso_path: source.iso_path.clone(),
+                    disk_size_gb: source.disk_size_gb,
+                    boot_order: None,
                 },
             )
             .await?;
@@ -468,6 +471,9 @@ impl Database {
                     memory_mb,
                     pqc_enabled,
                     host_id: Some(host_id.to_string()),
+                    iso_path: None,
+                    disk_size_gb: None,
+                    boot_order: None,
                 },
             )
             .await?;

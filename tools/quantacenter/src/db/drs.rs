@@ -13,8 +13,8 @@ use serde::{Deserialize, Serialize};
 pub struct DrsConfig {
     pub mode: String,
     pub threshold: f64,
-    pub max_migrations_per_cycle: i32,
-    pub interval_secs: i32,
+    pub max_migrations_per_cycle: i64,
+    pub interval_secs: i64,
     pub enabled: bool,
 }
 
@@ -55,8 +55,8 @@ impl Database {
         Ok(DrsConfig {
             mode: row.get(0),
             threshold: row.get(1),
-            max_migrations_per_cycle: row.get::<_, i32>(2),
-            interval_secs: row.get::<_, i32>(3),
+            max_migrations_per_cycle: row.get::<_, i32>(2) as i64,
+            interval_secs: row.get::<_, i32>(3) as i64,
             enabled: row.get::<usize, bool>(4),
         })
     }
@@ -71,8 +71,8 @@ impl Database {
                 &[
                     &config.mode,
                     &config.threshold,
-                    &config.max_migrations_per_cycle,
-                    &config.interval_secs,
+                    &(config.max_migrations_per_cycle as i32),
+                    &(config.interval_secs as i32),
                     &config.enabled,
                 ],
             )

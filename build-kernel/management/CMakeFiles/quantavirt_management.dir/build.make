@@ -97,10 +97,24 @@ management/CMakeFiles/quantavirt_management.dir/api/grpc_server.c.s: cmake_force
 	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_management.dir/api/grpc_server.c.s"
 	cd /mnt/h/quantavirt-main/build-kernel/management && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/management/api/grpc_server.c -o CMakeFiles/quantavirt_management.dir/api/grpc_server.c.s
 
+management/CMakeFiles/quantavirt_management.dir/api/http2_framing.c.o: management/CMakeFiles/quantavirt_management.dir/flags.make
+management/CMakeFiles/quantavirt_management.dir/api/http2_framing.c.o: /mnt/h/quantavirt-main/management/api/http2_framing.c
+management/CMakeFiles/quantavirt_management.dir/api/http2_framing.c.o: management/CMakeFiles/quantavirt_management.dir/compiler_depend.ts
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_3) "Building C object management/CMakeFiles/quantavirt_management.dir/api/http2_framing.c.o"
+	cd /mnt/h/quantavirt-main/build-kernel/management && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT management/CMakeFiles/quantavirt_management.dir/api/http2_framing.c.o -MF CMakeFiles/quantavirt_management.dir/api/http2_framing.c.o.d -o CMakeFiles/quantavirt_management.dir/api/http2_framing.c.o -c /mnt/h/quantavirt-main/management/api/http2_framing.c
+
+management/CMakeFiles/quantavirt_management.dir/api/http2_framing.c.i: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Preprocessing C source to CMakeFiles/quantavirt_management.dir/api/http2_framing.c.i"
+	cd /mnt/h/quantavirt-main/build-kernel/management && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -E /mnt/h/quantavirt-main/management/api/http2_framing.c > CMakeFiles/quantavirt_management.dir/api/http2_framing.c.i
+
+management/CMakeFiles/quantavirt_management.dir/api/http2_framing.c.s: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_management.dir/api/http2_framing.c.s"
+	cd /mnt/h/quantavirt-main/build-kernel/management && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/management/api/http2_framing.c -o CMakeFiles/quantavirt_management.dir/api/http2_framing.c.s
+
 management/CMakeFiles/quantavirt_management.dir/api/metrics_api.c.o: management/CMakeFiles/quantavirt_management.dir/flags.make
 management/CMakeFiles/quantavirt_management.dir/api/metrics_api.c.o: /mnt/h/quantavirt-main/management/api/metrics_api.c
 management/CMakeFiles/quantavirt_management.dir/api/metrics_api.c.o: management/CMakeFiles/quantavirt_management.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_3) "Building C object management/CMakeFiles/quantavirt_management.dir/api/metrics_api.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_4) "Building C object management/CMakeFiles/quantavirt_management.dir/api/metrics_api.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/management && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT management/CMakeFiles/quantavirt_management.dir/api/metrics_api.c.o -MF CMakeFiles/quantavirt_management.dir/api/metrics_api.c.o.d -o CMakeFiles/quantavirt_management.dir/api/metrics_api.c.o -c /mnt/h/quantavirt-main/management/api/metrics_api.c
 
 management/CMakeFiles/quantavirt_management.dir/api/metrics_api.c.i: cmake_force
@@ -114,7 +128,7 @@ management/CMakeFiles/quantavirt_management.dir/api/metrics_api.c.s: cmake_force
 management/CMakeFiles/quantavirt_management.dir/api/network_api.c.o: management/CMakeFiles/quantavirt_management.dir/flags.make
 management/CMakeFiles/quantavirt_management.dir/api/network_api.c.o: /mnt/h/quantavirt-main/management/api/network_api.c
 management/CMakeFiles/quantavirt_management.dir/api/network_api.c.o: management/CMakeFiles/quantavirt_management.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_4) "Building C object management/CMakeFiles/quantavirt_management.dir/api/network_api.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_5) "Building C object management/CMakeFiles/quantavirt_management.dir/api/network_api.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/management && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT management/CMakeFiles/quantavirt_management.dir/api/network_api.c.o -MF CMakeFiles/quantavirt_management.dir/api/network_api.c.o.d -o CMakeFiles/quantavirt_management.dir/api/network_api.c.o -c /mnt/h/quantavirt-main/management/api/network_api.c
 
 management/CMakeFiles/quantavirt_management.dir/api/network_api.c.i: cmake_force
@@ -125,10 +139,24 @@ management/CMakeFiles/quantavirt_management.dir/api/network_api.c.s: cmake_force
 	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_management.dir/api/network_api.c.s"
 	cd /mnt/h/quantavirt-main/build-kernel/management && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/management/api/network_api.c -o CMakeFiles/quantavirt_management.dir/api/network_api.c.s
 
+management/CMakeFiles/quantavirt_management.dir/api/protobuf_codec.c.o: management/CMakeFiles/quantavirt_management.dir/flags.make
+management/CMakeFiles/quantavirt_management.dir/api/protobuf_codec.c.o: /mnt/h/quantavirt-main/management/api/protobuf_codec.c
+management/CMakeFiles/quantavirt_management.dir/api/protobuf_codec.c.o: management/CMakeFiles/quantavirt_management.dir/compiler_depend.ts
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_6) "Building C object management/CMakeFiles/quantavirt_management.dir/api/protobuf_codec.c.o"
+	cd /mnt/h/quantavirt-main/build-kernel/management && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT management/CMakeFiles/quantavirt_management.dir/api/protobuf_codec.c.o -MF CMakeFiles/quantavirt_management.dir/api/protobuf_codec.c.o.d -o CMakeFiles/quantavirt_management.dir/api/protobuf_codec.c.o -c /mnt/h/quantavirt-main/management/api/protobuf_codec.c
+
+management/CMakeFiles/quantavirt_management.dir/api/protobuf_codec.c.i: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Preprocessing C source to CMakeFiles/quantavirt_management.dir/api/protobuf_codec.c.i"
+	cd /mnt/h/quantavirt-main/build-kernel/management && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -E /mnt/h/quantavirt-main/management/api/protobuf_codec.c > CMakeFiles/quantavirt_management.dir/api/protobuf_codec.c.i
+
+management/CMakeFiles/quantavirt_management.dir/api/protobuf_codec.c.s: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_management.dir/api/protobuf_codec.c.s"
+	cd /mnt/h/quantavirt-main/build-kernel/management && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/management/api/protobuf_codec.c -o CMakeFiles/quantavirt_management.dir/api/protobuf_codec.c.s
+
 management/CMakeFiles/quantavirt_management.dir/api/rest_server.c.o: management/CMakeFiles/quantavirt_management.dir/flags.make
 management/CMakeFiles/quantavirt_management.dir/api/rest_server.c.o: /mnt/h/quantavirt-main/management/api/rest_server.c
 management/CMakeFiles/quantavirt_management.dir/api/rest_server.c.o: management/CMakeFiles/quantavirt_management.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_5) "Building C object management/CMakeFiles/quantavirt_management.dir/api/rest_server.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_7) "Building C object management/CMakeFiles/quantavirt_management.dir/api/rest_server.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/management && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT management/CMakeFiles/quantavirt_management.dir/api/rest_server.c.o -MF CMakeFiles/quantavirt_management.dir/api/rest_server.c.o.d -o CMakeFiles/quantavirt_management.dir/api/rest_server.c.o -c /mnt/h/quantavirt-main/management/api/rest_server.c
 
 management/CMakeFiles/quantavirt_management.dir/api/rest_server.c.i: cmake_force
@@ -142,7 +170,7 @@ management/CMakeFiles/quantavirt_management.dir/api/rest_server.c.s: cmake_force
 management/CMakeFiles/quantavirt_management.dir/api/storage_api.c.o: management/CMakeFiles/quantavirt_management.dir/flags.make
 management/CMakeFiles/quantavirt_management.dir/api/storage_api.c.o: /mnt/h/quantavirt-main/management/api/storage_api.c
 management/CMakeFiles/quantavirt_management.dir/api/storage_api.c.o: management/CMakeFiles/quantavirt_management.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_6) "Building C object management/CMakeFiles/quantavirt_management.dir/api/storage_api.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_8) "Building C object management/CMakeFiles/quantavirt_management.dir/api/storage_api.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/management && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT management/CMakeFiles/quantavirt_management.dir/api/storage_api.c.o -MF CMakeFiles/quantavirt_management.dir/api/storage_api.c.o.d -o CMakeFiles/quantavirt_management.dir/api/storage_api.c.o -c /mnt/h/quantavirt-main/management/api/storage_api.c
 
 management/CMakeFiles/quantavirt_management.dir/api/storage_api.c.i: cmake_force
@@ -156,7 +184,7 @@ management/CMakeFiles/quantavirt_management.dir/api/storage_api.c.s: cmake_force
 management/CMakeFiles/quantavirt_management.dir/api/unix_socket.c.o: management/CMakeFiles/quantavirt_management.dir/flags.make
 management/CMakeFiles/quantavirt_management.dir/api/unix_socket.c.o: /mnt/h/quantavirt-main/management/api/unix_socket.c
 management/CMakeFiles/quantavirt_management.dir/api/unix_socket.c.o: management/CMakeFiles/quantavirt_management.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_7) "Building C object management/CMakeFiles/quantavirt_management.dir/api/unix_socket.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_9) "Building C object management/CMakeFiles/quantavirt_management.dir/api/unix_socket.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/management && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT management/CMakeFiles/quantavirt_management.dir/api/unix_socket.c.o -MF CMakeFiles/quantavirt_management.dir/api/unix_socket.c.o.d -o CMakeFiles/quantavirt_management.dir/api/unix_socket.c.o -c /mnt/h/quantavirt-main/management/api/unix_socket.c
 
 management/CMakeFiles/quantavirt_management.dir/api/unix_socket.c.i: cmake_force
@@ -170,7 +198,7 @@ management/CMakeFiles/quantavirt_management.dir/api/unix_socket.c.s: cmake_force
 management/CMakeFiles/quantavirt_management.dir/api/vm_api.c.o: management/CMakeFiles/quantavirt_management.dir/flags.make
 management/CMakeFiles/quantavirt_management.dir/api/vm_api.c.o: /mnt/h/quantavirt-main/management/api/vm_api.c
 management/CMakeFiles/quantavirt_management.dir/api/vm_api.c.o: management/CMakeFiles/quantavirt_management.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_8) "Building C object management/CMakeFiles/quantavirt_management.dir/api/vm_api.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_10) "Building C object management/CMakeFiles/quantavirt_management.dir/api/vm_api.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/management && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT management/CMakeFiles/quantavirt_management.dir/api/vm_api.c.o -MF CMakeFiles/quantavirt_management.dir/api/vm_api.c.o.d -o CMakeFiles/quantavirt_management.dir/api/vm_api.c.o -c /mnt/h/quantavirt-main/management/api/vm_api.c
 
 management/CMakeFiles/quantavirt_management.dir/api/vm_api.c.i: cmake_force
@@ -184,7 +212,7 @@ management/CMakeFiles/quantavirt_management.dir/api/vm_api.c.s: cmake_force
 management/CMakeFiles/quantavirt_management.dir/config/config_parser.c.o: management/CMakeFiles/quantavirt_management.dir/flags.make
 management/CMakeFiles/quantavirt_management.dir/config/config_parser.c.o: /mnt/h/quantavirt-main/management/config/config_parser.c
 management/CMakeFiles/quantavirt_management.dir/config/config_parser.c.o: management/CMakeFiles/quantavirt_management.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_9) "Building C object management/CMakeFiles/quantavirt_management.dir/config/config_parser.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_11) "Building C object management/CMakeFiles/quantavirt_management.dir/config/config_parser.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/management && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT management/CMakeFiles/quantavirt_management.dir/config/config_parser.c.o -MF CMakeFiles/quantavirt_management.dir/config/config_parser.c.o.d -o CMakeFiles/quantavirt_management.dir/config/config_parser.c.o -c /mnt/h/quantavirt-main/management/config/config_parser.c
 
 management/CMakeFiles/quantavirt_management.dir/config/config_parser.c.i: cmake_force
@@ -195,10 +223,24 @@ management/CMakeFiles/quantavirt_management.dir/config/config_parser.c.s: cmake_
 	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_management.dir/config/config_parser.c.s"
 	cd /mnt/h/quantavirt-main/build-kernel/management && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/management/config/config_parser.c -o CMakeFiles/quantavirt_management.dir/config/config_parser.c.s
 
+management/CMakeFiles/quantavirt_management.dir/config/config_reload.c.o: management/CMakeFiles/quantavirt_management.dir/flags.make
+management/CMakeFiles/quantavirt_management.dir/config/config_reload.c.o: /mnt/h/quantavirt-main/management/config/config_reload.c
+management/CMakeFiles/quantavirt_management.dir/config/config_reload.c.o: management/CMakeFiles/quantavirt_management.dir/compiler_depend.ts
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_12) "Building C object management/CMakeFiles/quantavirt_management.dir/config/config_reload.c.o"
+	cd /mnt/h/quantavirt-main/build-kernel/management && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT management/CMakeFiles/quantavirt_management.dir/config/config_reload.c.o -MF CMakeFiles/quantavirt_management.dir/config/config_reload.c.o.d -o CMakeFiles/quantavirt_management.dir/config/config_reload.c.o -c /mnt/h/quantavirt-main/management/config/config_reload.c
+
+management/CMakeFiles/quantavirt_management.dir/config/config_reload.c.i: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Preprocessing C source to CMakeFiles/quantavirt_management.dir/config/config_reload.c.i"
+	cd /mnt/h/quantavirt-main/build-kernel/management && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -E /mnt/h/quantavirt-main/management/config/config_reload.c > CMakeFiles/quantavirt_management.dir/config/config_reload.c.i
+
+management/CMakeFiles/quantavirt_management.dir/config/config_reload.c.s: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/quantavirt_management.dir/config/config_reload.c.s"
+	cd /mnt/h/quantavirt-main/build-kernel/management && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S /mnt/h/quantavirt-main/management/config/config_reload.c -o CMakeFiles/quantavirt_management.dir/config/config_reload.c.s
+
 management/CMakeFiles/quantavirt_management.dir/config/json_config.c.o: management/CMakeFiles/quantavirt_management.dir/flags.make
 management/CMakeFiles/quantavirt_management.dir/config/json_config.c.o: /mnt/h/quantavirt-main/management/config/json_config.c
 management/CMakeFiles/quantavirt_management.dir/config/json_config.c.o: management/CMakeFiles/quantavirt_management.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_10) "Building C object management/CMakeFiles/quantavirt_management.dir/config/json_config.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_13) "Building C object management/CMakeFiles/quantavirt_management.dir/config/json_config.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/management && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT management/CMakeFiles/quantavirt_management.dir/config/json_config.c.o -MF CMakeFiles/quantavirt_management.dir/config/json_config.c.o.d -o CMakeFiles/quantavirt_management.dir/config/json_config.c.o -c /mnt/h/quantavirt-main/management/config/json_config.c
 
 management/CMakeFiles/quantavirt_management.dir/config/json_config.c.i: cmake_force
@@ -212,7 +254,7 @@ management/CMakeFiles/quantavirt_management.dir/config/json_config.c.s: cmake_fo
 management/CMakeFiles/quantavirt_management.dir/config/vm_config.c.o: management/CMakeFiles/quantavirt_management.dir/flags.make
 management/CMakeFiles/quantavirt_management.dir/config/vm_config.c.o: /mnt/h/quantavirt-main/management/config/vm_config.c
 management/CMakeFiles/quantavirt_management.dir/config/vm_config.c.o: management/CMakeFiles/quantavirt_management.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_11) "Building C object management/CMakeFiles/quantavirt_management.dir/config/vm_config.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_14) "Building C object management/CMakeFiles/quantavirt_management.dir/config/vm_config.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/management && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT management/CMakeFiles/quantavirt_management.dir/config/vm_config.c.o -MF CMakeFiles/quantavirt_management.dir/config/vm_config.c.o.d -o CMakeFiles/quantavirt_management.dir/config/vm_config.c.o -c /mnt/h/quantavirt-main/management/config/vm_config.c
 
 management/CMakeFiles/quantavirt_management.dir/config/vm_config.c.i: cmake_force
@@ -226,7 +268,7 @@ management/CMakeFiles/quantavirt_management.dir/config/vm_config.c.s: cmake_forc
 management/CMakeFiles/quantavirt_management.dir/logging/console.c.o: management/CMakeFiles/quantavirt_management.dir/flags.make
 management/CMakeFiles/quantavirt_management.dir/logging/console.c.o: /mnt/h/quantavirt-main/management/logging/console.c
 management/CMakeFiles/quantavirt_management.dir/logging/console.c.o: management/CMakeFiles/quantavirt_management.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_12) "Building C object management/CMakeFiles/quantavirt_management.dir/logging/console.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_15) "Building C object management/CMakeFiles/quantavirt_management.dir/logging/console.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/management && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT management/CMakeFiles/quantavirt_management.dir/logging/console.c.o -MF CMakeFiles/quantavirt_management.dir/logging/console.c.o.d -o CMakeFiles/quantavirt_management.dir/logging/console.c.o -c /mnt/h/quantavirt-main/management/logging/console.c
 
 management/CMakeFiles/quantavirt_management.dir/logging/console.c.i: cmake_force
@@ -240,7 +282,7 @@ management/CMakeFiles/quantavirt_management.dir/logging/console.c.s: cmake_force
 management/CMakeFiles/quantavirt_management.dir/logging/file_logger.c.o: management/CMakeFiles/quantavirt_management.dir/flags.make
 management/CMakeFiles/quantavirt_management.dir/logging/file_logger.c.o: /mnt/h/quantavirt-main/management/logging/file_logger.c
 management/CMakeFiles/quantavirt_management.dir/logging/file_logger.c.o: management/CMakeFiles/quantavirt_management.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_13) "Building C object management/CMakeFiles/quantavirt_management.dir/logging/file_logger.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_16) "Building C object management/CMakeFiles/quantavirt_management.dir/logging/file_logger.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/management && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT management/CMakeFiles/quantavirt_management.dir/logging/file_logger.c.o -MF CMakeFiles/quantavirt_management.dir/logging/file_logger.c.o.d -o CMakeFiles/quantavirt_management.dir/logging/file_logger.c.o -c /mnt/h/quantavirt-main/management/logging/file_logger.c
 
 management/CMakeFiles/quantavirt_management.dir/logging/file_logger.c.i: cmake_force
@@ -254,7 +296,7 @@ management/CMakeFiles/quantavirt_management.dir/logging/file_logger.c.s: cmake_f
 management/CMakeFiles/quantavirt_management.dir/logging/logger.c.o: management/CMakeFiles/quantavirt_management.dir/flags.make
 management/CMakeFiles/quantavirt_management.dir/logging/logger.c.o: /mnt/h/quantavirt-main/management/logging/logger.c
 management/CMakeFiles/quantavirt_management.dir/logging/logger.c.o: management/CMakeFiles/quantavirt_management.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_14) "Building C object management/CMakeFiles/quantavirt_management.dir/logging/logger.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_17) "Building C object management/CMakeFiles/quantavirt_management.dir/logging/logger.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/management && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT management/CMakeFiles/quantavirt_management.dir/logging/logger.c.o -MF CMakeFiles/quantavirt_management.dir/logging/logger.c.o.d -o CMakeFiles/quantavirt_management.dir/logging/logger.c.o -c /mnt/h/quantavirt-main/management/logging/logger.c
 
 management/CMakeFiles/quantavirt_management.dir/logging/logger.c.i: cmake_force
@@ -268,7 +310,7 @@ management/CMakeFiles/quantavirt_management.dir/logging/logger.c.s: cmake_force
 management/CMakeFiles/quantavirt_management.dir/logging/syslog.c.o: management/CMakeFiles/quantavirt_management.dir/flags.make
 management/CMakeFiles/quantavirt_management.dir/logging/syslog.c.o: /mnt/h/quantavirt-main/management/logging/syslog.c
 management/CMakeFiles/quantavirt_management.dir/logging/syslog.c.o: management/CMakeFiles/quantavirt_management.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_15) "Building C object management/CMakeFiles/quantavirt_management.dir/logging/syslog.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_18) "Building C object management/CMakeFiles/quantavirt_management.dir/logging/syslog.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/management && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT management/CMakeFiles/quantavirt_management.dir/logging/syslog.c.o -MF CMakeFiles/quantavirt_management.dir/logging/syslog.c.o.d -o CMakeFiles/quantavirt_management.dir/logging/syslog.c.o -c /mnt/h/quantavirt-main/management/logging/syslog.c
 
 management/CMakeFiles/quantavirt_management.dir/logging/syslog.c.i: cmake_force
@@ -282,7 +324,7 @@ management/CMakeFiles/quantavirt_management.dir/logging/syslog.c.s: cmake_force
 management/CMakeFiles/quantavirt_management.dir/monitoring/alerting.c.o: management/CMakeFiles/quantavirt_management.dir/flags.make
 management/CMakeFiles/quantavirt_management.dir/monitoring/alerting.c.o: /mnt/h/quantavirt-main/management/monitoring/alerting.c
 management/CMakeFiles/quantavirt_management.dir/monitoring/alerting.c.o: management/CMakeFiles/quantavirt_management.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_16) "Building C object management/CMakeFiles/quantavirt_management.dir/monitoring/alerting.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_19) "Building C object management/CMakeFiles/quantavirt_management.dir/monitoring/alerting.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/management && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT management/CMakeFiles/quantavirt_management.dir/monitoring/alerting.c.o -MF CMakeFiles/quantavirt_management.dir/monitoring/alerting.c.o.d -o CMakeFiles/quantavirt_management.dir/monitoring/alerting.c.o -c /mnt/h/quantavirt-main/management/monitoring/alerting.c
 
 management/CMakeFiles/quantavirt_management.dir/monitoring/alerting.c.i: cmake_force
@@ -296,7 +338,7 @@ management/CMakeFiles/quantavirt_management.dir/monitoring/alerting.c.s: cmake_f
 management/CMakeFiles/quantavirt_management.dir/monitoring/health_check.c.o: management/CMakeFiles/quantavirt_management.dir/flags.make
 management/CMakeFiles/quantavirt_management.dir/monitoring/health_check.c.o: /mnt/h/quantavirt-main/management/monitoring/health_check.c
 management/CMakeFiles/quantavirt_management.dir/monitoring/health_check.c.o: management/CMakeFiles/quantavirt_management.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_17) "Building C object management/CMakeFiles/quantavirt_management.dir/monitoring/health_check.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_20) "Building C object management/CMakeFiles/quantavirt_management.dir/monitoring/health_check.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/management && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT management/CMakeFiles/quantavirt_management.dir/monitoring/health_check.c.o -MF CMakeFiles/quantavirt_management.dir/monitoring/health_check.c.o.d -o CMakeFiles/quantavirt_management.dir/monitoring/health_check.c.o -c /mnt/h/quantavirt-main/management/monitoring/health_check.c
 
 management/CMakeFiles/quantavirt_management.dir/monitoring/health_check.c.i: cmake_force
@@ -310,7 +352,7 @@ management/CMakeFiles/quantavirt_management.dir/monitoring/health_check.c.s: cma
 management/CMakeFiles/quantavirt_management.dir/monitoring/metrics_collector.c.o: management/CMakeFiles/quantavirt_management.dir/flags.make
 management/CMakeFiles/quantavirt_management.dir/monitoring/metrics_collector.c.o: /mnt/h/quantavirt-main/management/monitoring/metrics_collector.c
 management/CMakeFiles/quantavirt_management.dir/monitoring/metrics_collector.c.o: management/CMakeFiles/quantavirt_management.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_18) "Building C object management/CMakeFiles/quantavirt_management.dir/monitoring/metrics_collector.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_21) "Building C object management/CMakeFiles/quantavirt_management.dir/monitoring/metrics_collector.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/management && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT management/CMakeFiles/quantavirt_management.dir/monitoring/metrics_collector.c.o -MF CMakeFiles/quantavirt_management.dir/monitoring/metrics_collector.c.o.d -o CMakeFiles/quantavirt_management.dir/monitoring/metrics_collector.c.o -c /mnt/h/quantavirt-main/management/monitoring/metrics_collector.c
 
 management/CMakeFiles/quantavirt_management.dir/monitoring/metrics_collector.c.i: cmake_force
@@ -324,7 +366,7 @@ management/CMakeFiles/quantavirt_management.dir/monitoring/metrics_collector.c.s
 management/CMakeFiles/quantavirt_management.dir/monitoring/prometheus_exporter.c.o: management/CMakeFiles/quantavirt_management.dir/flags.make
 management/CMakeFiles/quantavirt_management.dir/monitoring/prometheus_exporter.c.o: /mnt/h/quantavirt-main/management/monitoring/prometheus_exporter.c
 management/CMakeFiles/quantavirt_management.dir/monitoring/prometheus_exporter.c.o: management/CMakeFiles/quantavirt_management.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_19) "Building C object management/CMakeFiles/quantavirt_management.dir/monitoring/prometheus_exporter.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_22) "Building C object management/CMakeFiles/quantavirt_management.dir/monitoring/prometheus_exporter.c.o"
 	cd /mnt/h/quantavirt-main/build-kernel/management && /usr/bin/cc $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT management/CMakeFiles/quantavirt_management.dir/monitoring/prometheus_exporter.c.o -MF CMakeFiles/quantavirt_management.dir/monitoring/prometheus_exporter.c.o.d -o CMakeFiles/quantavirt_management.dir/monitoring/prometheus_exporter.c.o -c /mnt/h/quantavirt-main/management/monitoring/prometheus_exporter.c
 
 management/CMakeFiles/quantavirt_management.dir/monitoring/prometheus_exporter.c.i: cmake_force
@@ -339,13 +381,16 @@ management/CMakeFiles/quantavirt_management.dir/monitoring/prometheus_exporter.c
 quantavirt_management_OBJECTS = \
 "CMakeFiles/quantavirt_management.dir/api/crypto_api.c.o" \
 "CMakeFiles/quantavirt_management.dir/api/grpc_server.c.o" \
+"CMakeFiles/quantavirt_management.dir/api/http2_framing.c.o" \
 "CMakeFiles/quantavirt_management.dir/api/metrics_api.c.o" \
 "CMakeFiles/quantavirt_management.dir/api/network_api.c.o" \
+"CMakeFiles/quantavirt_management.dir/api/protobuf_codec.c.o" \
 "CMakeFiles/quantavirt_management.dir/api/rest_server.c.o" \
 "CMakeFiles/quantavirt_management.dir/api/storage_api.c.o" \
 "CMakeFiles/quantavirt_management.dir/api/unix_socket.c.o" \
 "CMakeFiles/quantavirt_management.dir/api/vm_api.c.o" \
 "CMakeFiles/quantavirt_management.dir/config/config_parser.c.o" \
+"CMakeFiles/quantavirt_management.dir/config/config_reload.c.o" \
 "CMakeFiles/quantavirt_management.dir/config/json_config.c.o" \
 "CMakeFiles/quantavirt_management.dir/config/vm_config.c.o" \
 "CMakeFiles/quantavirt_management.dir/logging/console.c.o" \
@@ -362,13 +407,16 @@ quantavirt_management_EXTERNAL_OBJECTS =
 
 management/libquantavirt_management.a: management/CMakeFiles/quantavirt_management.dir/api/crypto_api.c.o
 management/libquantavirt_management.a: management/CMakeFiles/quantavirt_management.dir/api/grpc_server.c.o
+management/libquantavirt_management.a: management/CMakeFiles/quantavirt_management.dir/api/http2_framing.c.o
 management/libquantavirt_management.a: management/CMakeFiles/quantavirt_management.dir/api/metrics_api.c.o
 management/libquantavirt_management.a: management/CMakeFiles/quantavirt_management.dir/api/network_api.c.o
+management/libquantavirt_management.a: management/CMakeFiles/quantavirt_management.dir/api/protobuf_codec.c.o
 management/libquantavirt_management.a: management/CMakeFiles/quantavirt_management.dir/api/rest_server.c.o
 management/libquantavirt_management.a: management/CMakeFiles/quantavirt_management.dir/api/storage_api.c.o
 management/libquantavirt_management.a: management/CMakeFiles/quantavirt_management.dir/api/unix_socket.c.o
 management/libquantavirt_management.a: management/CMakeFiles/quantavirt_management.dir/api/vm_api.c.o
 management/libquantavirt_management.a: management/CMakeFiles/quantavirt_management.dir/config/config_parser.c.o
+management/libquantavirt_management.a: management/CMakeFiles/quantavirt_management.dir/config/config_reload.c.o
 management/libquantavirt_management.a: management/CMakeFiles/quantavirt_management.dir/config/json_config.c.o
 management/libquantavirt_management.a: management/CMakeFiles/quantavirt_management.dir/config/vm_config.c.o
 management/libquantavirt_management.a: management/CMakeFiles/quantavirt_management.dir/logging/console.c.o
@@ -381,7 +429,7 @@ management/libquantavirt_management.a: management/CMakeFiles/quantavirt_manageme
 management/libquantavirt_management.a: management/CMakeFiles/quantavirt_management.dir/monitoring/prometheus_exporter.c.o
 management/libquantavirt_management.a: management/CMakeFiles/quantavirt_management.dir/build.make
 management/libquantavirt_management.a: management/CMakeFiles/quantavirt_management.dir/link.txt
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --bold --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_20) "Linking C static library libquantavirt_management.a"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --bold --progress-dir=/mnt/h/quantavirt-main/build-kernel/CMakeFiles --progress-num=$(CMAKE_PROGRESS_23) "Linking C static library libquantavirt_management.a"
 	cd /mnt/h/quantavirt-main/build-kernel/management && $(CMAKE_COMMAND) -P CMakeFiles/quantavirt_management.dir/cmake_clean_target.cmake
 	cd /mnt/h/quantavirt-main/build-kernel/management && $(CMAKE_COMMAND) -E cmake_link_script CMakeFiles/quantavirt_management.dir/link.txt --verbose=$(VERBOSE)
 

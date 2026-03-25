@@ -118,7 +118,8 @@ impl Database {
                     &entry.user_agent as &(dyn tokio_postgres::types::ToSql + Sync),
                     &entry.request_method as &(dyn tokio_postgres::types::ToSql + Sync),
                     &entry.request_path as &(dyn tokio_postgres::types::ToSql + Sync),
-                    &entry.status_code.map(|v| v as i32) as &(dyn tokio_postgres::types::ToSql + Sync),
+                    &entry.status_code.map(|v| v as i32)
+                        as &(dyn tokio_postgres::types::ToSql + Sync),
                     &entry.old_value as &(dyn tokio_postgres::types::ToSql + Sync),
                     &entry.new_value as &(dyn tokio_postgres::types::ToSql + Sync),
                 ],

@@ -898,6 +898,30 @@ network/backends/pqc_tunnel.c.s:
 	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f devices/CMakeFiles/quantavirt_devices.dir/build.make devices/CMakeFiles/quantavirt_devices.dir/network/backends/pqc_tunnel.c.s
 .PHONY : network/backends/pqc_tunnel.c.s
 
+network/backends/sdn_backend.o: network/backends/sdn_backend.c.o
+.PHONY : network/backends/sdn_backend.o
+
+# target to build an object file
+network/backends/sdn_backend.c.o:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f devices/CMakeFiles/quantavirt_devices.dir/build.make devices/CMakeFiles/quantavirt_devices.dir/network/backends/sdn_backend.c.o
+.PHONY : network/backends/sdn_backend.c.o
+
+network/backends/sdn_backend.i: network/backends/sdn_backend.c.i
+.PHONY : network/backends/sdn_backend.i
+
+# target to preprocess a source file
+network/backends/sdn_backend.c.i:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f devices/CMakeFiles/quantavirt_devices.dir/build.make devices/CMakeFiles/quantavirt_devices.dir/network/backends/sdn_backend.c.i
+.PHONY : network/backends/sdn_backend.c.i
+
+network/backends/sdn_backend.s: network/backends/sdn_backend.c.s
+.PHONY : network/backends/sdn_backend.s
+
+# target to generate assembly for a file
+network/backends/sdn_backend.c.s:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f devices/CMakeFiles/quantavirt_devices.dir/build.make devices/CMakeFiles/quantavirt_devices.dir/network/backends/sdn_backend.c.s
+.PHONY : network/backends/sdn_backend.c.s
+
 network/backends/tap.o: network/backends/tap.c.o
 .PHONY : network/backends/tap.o
 
@@ -1257,6 +1281,30 @@ storage/backends/raw.s: storage/backends/raw.c.s
 storage/backends/raw.c.s:
 	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f devices/CMakeFiles/quantavirt_devices.dir/build.make devices/CMakeFiles/quantavirt_devices.dir/storage/backends/raw.c.s
 .PHONY : storage/backends/raw.c.s
+
+storage/backends/san_backend.o: storage/backends/san_backend.c.o
+.PHONY : storage/backends/san_backend.o
+
+# target to build an object file
+storage/backends/san_backend.c.o:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f devices/CMakeFiles/quantavirt_devices.dir/build.make devices/CMakeFiles/quantavirt_devices.dir/storage/backends/san_backend.c.o
+.PHONY : storage/backends/san_backend.c.o
+
+storage/backends/san_backend.i: storage/backends/san_backend.c.i
+.PHONY : storage/backends/san_backend.i
+
+# target to preprocess a source file
+storage/backends/san_backend.c.i:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f devices/CMakeFiles/quantavirt_devices.dir/build.make devices/CMakeFiles/quantavirt_devices.dir/storage/backends/san_backend.c.i
+.PHONY : storage/backends/san_backend.c.i
+
+storage/backends/san_backend.s: storage/backends/san_backend.c.s
+.PHONY : storage/backends/san_backend.s
+
+# target to generate assembly for a file
+storage/backends/san_backend.c.s:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f devices/CMakeFiles/quantavirt_devices.dir/build.make devices/CMakeFiles/quantavirt_devices.dir/storage/backends/san_backend.c.s
+.PHONY : storage/backends/san_backend.c.s
 
 storage/ide.o: storage/ide.c.o
 .PHONY : storage/ide.o
@@ -1747,6 +1795,9 @@ help:
 	@echo "... network/backends/pqc_tunnel.o"
 	@echo "... network/backends/pqc_tunnel.i"
 	@echo "... network/backends/pqc_tunnel.s"
+	@echo "... network/backends/sdn_backend.o"
+	@echo "... network/backends/sdn_backend.i"
+	@echo "... network/backends/sdn_backend.s"
 	@echo "... network/backends/tap.o"
 	@echo "... network/backends/tap.i"
 	@echo "... network/backends/tap.s"
@@ -1792,6 +1843,9 @@ help:
 	@echo "... storage/backends/raw.o"
 	@echo "... storage/backends/raw.i"
 	@echo "... storage/backends/raw.s"
+	@echo "... storage/backends/san_backend.o"
+	@echo "... storage/backends/san_backend.i"
+	@echo "... storage/backends/san_backend.s"
 	@echo "... storage/ide.o"
 	@echo "... storage/ide.i"
 	@echo "... storage/ide.s"

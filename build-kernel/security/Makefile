@@ -370,6 +370,30 @@ confidential_computing/cca.c.s:
 	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f security/CMakeFiles/quantavirt_security.dir/build.make security/CMakeFiles/quantavirt_security.dir/confidential_computing/cca.c.s
 .PHONY : confidential_computing/cca.c.s
 
+confidential_computing/cca_smc.o: confidential_computing/cca_smc.c.o
+.PHONY : confidential_computing/cca_smc.o
+
+# target to build an object file
+confidential_computing/cca_smc.c.o:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f security/CMakeFiles/quantavirt_security.dir/build.make security/CMakeFiles/quantavirt_security.dir/confidential_computing/cca_smc.c.o
+.PHONY : confidential_computing/cca_smc.c.o
+
+confidential_computing/cca_smc.i: confidential_computing/cca_smc.c.i
+.PHONY : confidential_computing/cca_smc.i
+
+# target to preprocess a source file
+confidential_computing/cca_smc.c.i:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f security/CMakeFiles/quantavirt_security.dir/build.make security/CMakeFiles/quantavirt_security.dir/confidential_computing/cca_smc.c.i
+.PHONY : confidential_computing/cca_smc.c.i
+
+confidential_computing/cca_smc.s: confidential_computing/cca_smc.c.s
+.PHONY : confidential_computing/cca_smc.s
+
+# target to generate assembly for a file
+confidential_computing/cca_smc.c.s:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f security/CMakeFiles/quantavirt_security.dir/build.make security/CMakeFiles/quantavirt_security.dir/confidential_computing/cca_smc.c.s
+.PHONY : confidential_computing/cca_smc.c.s
+
 confidential_computing/pqc_confidential.o: confidential_computing/pqc_confidential.c.o
 .PHONY : confidential_computing/pqc_confidential.o
 
@@ -442,6 +466,30 @@ confidential_computing/sev_snp.c.s:
 	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f security/CMakeFiles/quantavirt_security.dir/build.make security/CMakeFiles/quantavirt_security.dir/confidential_computing/sev_snp.c.s
 .PHONY : confidential_computing/sev_snp.c.s
 
+confidential_computing/sev_snp_rmp.o: confidential_computing/sev_snp_rmp.c.o
+.PHONY : confidential_computing/sev_snp_rmp.o
+
+# target to build an object file
+confidential_computing/sev_snp_rmp.c.o:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f security/CMakeFiles/quantavirt_security.dir/build.make security/CMakeFiles/quantavirt_security.dir/confidential_computing/sev_snp_rmp.c.o
+.PHONY : confidential_computing/sev_snp_rmp.c.o
+
+confidential_computing/sev_snp_rmp.i: confidential_computing/sev_snp_rmp.c.i
+.PHONY : confidential_computing/sev_snp_rmp.i
+
+# target to preprocess a source file
+confidential_computing/sev_snp_rmp.c.i:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f security/CMakeFiles/quantavirt_security.dir/build.make security/CMakeFiles/quantavirt_security.dir/confidential_computing/sev_snp_rmp.c.i
+.PHONY : confidential_computing/sev_snp_rmp.c.i
+
+confidential_computing/sev_snp_rmp.s: confidential_computing/sev_snp_rmp.c.s
+.PHONY : confidential_computing/sev_snp_rmp.s
+
+# target to generate assembly for a file
+confidential_computing/sev_snp_rmp.c.s:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f security/CMakeFiles/quantavirt_security.dir/build.make security/CMakeFiles/quantavirt_security.dir/confidential_computing/sev_snp_rmp.c.s
+.PHONY : confidential_computing/sev_snp_rmp.c.s
+
 confidential_computing/tdx.o: confidential_computing/tdx.c.o
 .PHONY : confidential_computing/tdx.o
 
@@ -466,6 +514,30 @@ confidential_computing/tdx.c.s:
 	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f security/CMakeFiles/quantavirt_security.dir/build.make security/CMakeFiles/quantavirt_security.dir/confidential_computing/tdx.c.s
 .PHONY : confidential_computing/tdx.c.s
 
+confidential_computing/tdx_seamcall.o: confidential_computing/tdx_seamcall.c.o
+.PHONY : confidential_computing/tdx_seamcall.o
+
+# target to build an object file
+confidential_computing/tdx_seamcall.c.o:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f security/CMakeFiles/quantavirt_security.dir/build.make security/CMakeFiles/quantavirt_security.dir/confidential_computing/tdx_seamcall.c.o
+.PHONY : confidential_computing/tdx_seamcall.c.o
+
+confidential_computing/tdx_seamcall.i: confidential_computing/tdx_seamcall.c.i
+.PHONY : confidential_computing/tdx_seamcall.i
+
+# target to preprocess a source file
+confidential_computing/tdx_seamcall.c.i:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f security/CMakeFiles/quantavirt_security.dir/build.make security/CMakeFiles/quantavirt_security.dir/confidential_computing/tdx_seamcall.c.i
+.PHONY : confidential_computing/tdx_seamcall.c.i
+
+confidential_computing/tdx_seamcall.s: confidential_computing/tdx_seamcall.c.s
+.PHONY : confidential_computing/tdx_seamcall.s
+
+# target to generate assembly for a file
+confidential_computing/tdx_seamcall.c.s:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f security/CMakeFiles/quantavirt_security.dir/build.make security/CMakeFiles/quantavirt_security.dir/confidential_computing/tdx_seamcall.c.s
+.PHONY : confidential_computing/tdx_seamcall.c.s
+
 introspection/anomaly_detection.o: introspection/anomaly_detection.c.o
 .PHONY : introspection/anomaly_detection.o
 
@@ -489,6 +561,30 @@ introspection/anomaly_detection.s: introspection/anomaly_detection.c.s
 introspection/anomaly_detection.c.s:
 	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f security/CMakeFiles/quantavirt_security.dir/build.make security/CMakeFiles/quantavirt_security.dir/introspection/anomaly_detection.c.s
 .PHONY : introspection/anomaly_detection.c.s
+
+introspection/introspection_hooks.o: introspection/introspection_hooks.c.o
+.PHONY : introspection/introspection_hooks.o
+
+# target to build an object file
+introspection/introspection_hooks.c.o:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f security/CMakeFiles/quantavirt_security.dir/build.make security/CMakeFiles/quantavirt_security.dir/introspection/introspection_hooks.c.o
+.PHONY : introspection/introspection_hooks.c.o
+
+introspection/introspection_hooks.i: introspection/introspection_hooks.c.i
+.PHONY : introspection/introspection_hooks.i
+
+# target to preprocess a source file
+introspection/introspection_hooks.c.i:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f security/CMakeFiles/quantavirt_security.dir/build.make security/CMakeFiles/quantavirt_security.dir/introspection/introspection_hooks.c.i
+.PHONY : introspection/introspection_hooks.c.i
+
+introspection/introspection_hooks.s: introspection/introspection_hooks.c.s
+.PHONY : introspection/introspection_hooks.s
+
+# target to generate assembly for a file
+introspection/introspection_hooks.c.s:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f security/CMakeFiles/quantavirt_security.dir/build.make security/CMakeFiles/quantavirt_security.dir/introspection/introspection_hooks.c.s
+.PHONY : introspection/introspection_hooks.c.s
 
 introspection/memory_monitor.o: introspection/memory_monitor.c.o
 .PHONY : introspection/memory_monitor.o
@@ -634,6 +730,102 @@ secure_boot/signature_verify.c.s:
 	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f security/CMakeFiles/quantavirt_security.dir/build.make security/CMakeFiles/quantavirt_security.dir/secure_boot/signature_verify.c.s
 .PHONY : secure_boot/signature_verify.c.s
 
+side_channel/l1tf.o: side_channel/l1tf.c.o
+.PHONY : side_channel/l1tf.o
+
+# target to build an object file
+side_channel/l1tf.c.o:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f security/CMakeFiles/quantavirt_security.dir/build.make security/CMakeFiles/quantavirt_security.dir/side_channel/l1tf.c.o
+.PHONY : side_channel/l1tf.c.o
+
+side_channel/l1tf.i: side_channel/l1tf.c.i
+.PHONY : side_channel/l1tf.i
+
+# target to preprocess a source file
+side_channel/l1tf.c.i:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f security/CMakeFiles/quantavirt_security.dir/build.make security/CMakeFiles/quantavirt_security.dir/side_channel/l1tf.c.i
+.PHONY : side_channel/l1tf.c.i
+
+side_channel/l1tf.s: side_channel/l1tf.c.s
+.PHONY : side_channel/l1tf.s
+
+# target to generate assembly for a file
+side_channel/l1tf.c.s:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f security/CMakeFiles/quantavirt_security.dir/build.make security/CMakeFiles/quantavirt_security.dir/side_channel/l1tf.c.s
+.PHONY : side_channel/l1tf.c.s
+
+side_channel/mds_taa.o: side_channel/mds_taa.c.o
+.PHONY : side_channel/mds_taa.o
+
+# target to build an object file
+side_channel/mds_taa.c.o:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f security/CMakeFiles/quantavirt_security.dir/build.make security/CMakeFiles/quantavirt_security.dir/side_channel/mds_taa.c.o
+.PHONY : side_channel/mds_taa.c.o
+
+side_channel/mds_taa.i: side_channel/mds_taa.c.i
+.PHONY : side_channel/mds_taa.i
+
+# target to preprocess a source file
+side_channel/mds_taa.c.i:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f security/CMakeFiles/quantavirt_security.dir/build.make security/CMakeFiles/quantavirt_security.dir/side_channel/mds_taa.c.i
+.PHONY : side_channel/mds_taa.c.i
+
+side_channel/mds_taa.s: side_channel/mds_taa.c.s
+.PHONY : side_channel/mds_taa.s
+
+# target to generate assembly for a file
+side_channel/mds_taa.c.s:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f security/CMakeFiles/quantavirt_security.dir/build.make security/CMakeFiles/quantavirt_security.dir/side_channel/mds_taa.c.s
+.PHONY : side_channel/mds_taa.c.s
+
+side_channel/mitigations_init.o: side_channel/mitigations_init.c.o
+.PHONY : side_channel/mitigations_init.o
+
+# target to build an object file
+side_channel/mitigations_init.c.o:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f security/CMakeFiles/quantavirt_security.dir/build.make security/CMakeFiles/quantavirt_security.dir/side_channel/mitigations_init.c.o
+.PHONY : side_channel/mitigations_init.c.o
+
+side_channel/mitigations_init.i: side_channel/mitigations_init.c.i
+.PHONY : side_channel/mitigations_init.i
+
+# target to preprocess a source file
+side_channel/mitigations_init.c.i:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f security/CMakeFiles/quantavirt_security.dir/build.make security/CMakeFiles/quantavirt_security.dir/side_channel/mitigations_init.c.i
+.PHONY : side_channel/mitigations_init.c.i
+
+side_channel/mitigations_init.s: side_channel/mitigations_init.c.s
+.PHONY : side_channel/mitigations_init.s
+
+# target to generate assembly for a file
+side_channel/mitigations_init.c.s:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f security/CMakeFiles/quantavirt_security.dir/build.make security/CMakeFiles/quantavirt_security.dir/side_channel/mitigations_init.c.s
+.PHONY : side_channel/mitigations_init.c.s
+
+side_channel/spectre_v2.o: side_channel/spectre_v2.c.o
+.PHONY : side_channel/spectre_v2.o
+
+# target to build an object file
+side_channel/spectre_v2.c.o:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f security/CMakeFiles/quantavirt_security.dir/build.make security/CMakeFiles/quantavirt_security.dir/side_channel/spectre_v2.c.o
+.PHONY : side_channel/spectre_v2.c.o
+
+side_channel/spectre_v2.i: side_channel/spectre_v2.c.i
+.PHONY : side_channel/spectre_v2.i
+
+# target to preprocess a source file
+side_channel/spectre_v2.c.i:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f security/CMakeFiles/quantavirt_security.dir/build.make security/CMakeFiles/quantavirt_security.dir/side_channel/spectre_v2.c.i
+.PHONY : side_channel/spectre_v2.c.i
+
+side_channel/spectre_v2.s: side_channel/spectre_v2.c.s
+.PHONY : side_channel/spectre_v2.s
+
+# target to generate assembly for a file
+side_channel/spectre_v2.c.s:
+	cd /mnt/h/quantavirt-main/build-kernel && $(MAKE) $(MAKESILENT) -f security/CMakeFiles/quantavirt_security.dir/build.make security/CMakeFiles/quantavirt_security.dir/side_channel/spectre_v2.c.s
+.PHONY : side_channel/spectre_v2.c.s
+
 vm_isolation/cfi.o: vm_isolation/cfi.c.o
 .PHONY : vm_isolation/cfi.o
 
@@ -769,6 +961,9 @@ help:
 	@echo "... confidential_computing/cca.o"
 	@echo "... confidential_computing/cca.i"
 	@echo "... confidential_computing/cca.s"
+	@echo "... confidential_computing/cca_smc.o"
+	@echo "... confidential_computing/cca_smc.i"
+	@echo "... confidential_computing/cca_smc.s"
 	@echo "... confidential_computing/pqc_confidential.o"
 	@echo "... confidential_computing/pqc_confidential.i"
 	@echo "... confidential_computing/pqc_confidential.s"
@@ -778,12 +973,21 @@ help:
 	@echo "... confidential_computing/sev_snp.o"
 	@echo "... confidential_computing/sev_snp.i"
 	@echo "... confidential_computing/sev_snp.s"
+	@echo "... confidential_computing/sev_snp_rmp.o"
+	@echo "... confidential_computing/sev_snp_rmp.i"
+	@echo "... confidential_computing/sev_snp_rmp.s"
 	@echo "... confidential_computing/tdx.o"
 	@echo "... confidential_computing/tdx.i"
 	@echo "... confidential_computing/tdx.s"
+	@echo "... confidential_computing/tdx_seamcall.o"
+	@echo "... confidential_computing/tdx_seamcall.i"
+	@echo "... confidential_computing/tdx_seamcall.s"
 	@echo "... introspection/anomaly_detection.o"
 	@echo "... introspection/anomaly_detection.i"
 	@echo "... introspection/anomaly_detection.s"
+	@echo "... introspection/introspection_hooks.o"
+	@echo "... introspection/introspection_hooks.i"
+	@echo "... introspection/introspection_hooks.s"
 	@echo "... introspection/memory_monitor.o"
 	@echo "... introspection/memory_monitor.i"
 	@echo "... introspection/memory_monitor.s"
@@ -802,6 +1006,18 @@ help:
 	@echo "... secure_boot/signature_verify.o"
 	@echo "... secure_boot/signature_verify.i"
 	@echo "... secure_boot/signature_verify.s"
+	@echo "... side_channel/l1tf.o"
+	@echo "... side_channel/l1tf.i"
+	@echo "... side_channel/l1tf.s"
+	@echo "... side_channel/mds_taa.o"
+	@echo "... side_channel/mds_taa.i"
+	@echo "... side_channel/mds_taa.s"
+	@echo "... side_channel/mitigations_init.o"
+	@echo "... side_channel/mitigations_init.i"
+	@echo "... side_channel/mitigations_init.s"
+	@echo "... side_channel/spectre_v2.o"
+	@echo "... side_channel/spectre_v2.i"
+	@echo "... side_channel/spectre_v2.s"
 	@echo "... vm_isolation/cfi.o"
 	@echo "... vm_isolation/cfi.i"
 	@echo "... vm_isolation/cfi.s"

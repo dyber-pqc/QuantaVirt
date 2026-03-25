@@ -116,6 +116,16 @@ security/CMakeFiles/quantavirt_security.dir/confidential_computing/cca.c.o: /mnt
   /mnt/h/quantavirt-main/hypervisor/include/quantavirt/types.h \
   /mnt/h/quantavirt-main/pqc/include/pqc/crypto.h \
   /mnt/h/quantavirt-main/pqc/include/pqc/sha3.h \
+  /mnt/h/quantavirt-main/security/confidential_computing/cca_smc.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
+
+security/CMakeFiles/quantavirt_security.dir/confidential_computing/cca_smc.c.o: /mnt/h/quantavirt-main/security/confidential_computing/cca_smc.c \
+  /mnt/h/quantavirt-main/hypervisor/include/quantavirt/errno.h \
+  /mnt/h/quantavirt-main/hypervisor/include/quantavirt/log.h \
+  /mnt/h/quantavirt-main/hypervisor/include/quantavirt/types.h \
+  /mnt/h/quantavirt-main/security/confidential_computing/cca_smc.h \
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h \
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h \
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
@@ -156,6 +166,26 @@ security/CMakeFiles/quantavirt_security.dir/confidential_computing/sev_snp.c.o: 
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h \
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
 
+security/CMakeFiles/quantavirt_security.dir/confidential_computing/sev_snp_rmp.c.o: /mnt/h/quantavirt-main/security/confidential_computing/sev_snp_rmp.c \
+  /usr/include/asm-generic/errno-base.h \
+  /usr/include/asm-generic/errno.h \
+  /usr/include/errno.h \
+  /usr/include/features-time64.h \
+  /usr/include/features.h \
+  /usr/include/linux/errno.h \
+  /usr/include/stdc-predef.h \
+  /usr/include/x86_64-linux-gnu/asm/errno.h \
+  /usr/include/x86_64-linux-gnu/bits/errno.h \
+  /usr/include/x86_64-linux-gnu/bits/long-double.h \
+  /usr/include/x86_64-linux-gnu/bits/timesize.h \
+  /usr/include/x86_64-linux-gnu/bits/wordsize.h \
+  /usr/include/x86_64-linux-gnu/gnu/stubs-64.h \
+  /usr/include/x86_64-linux-gnu/gnu/stubs.h \
+  /usr/include/x86_64-linux-gnu/sys/cdefs.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
+
 security/CMakeFiles/quantavirt_security.dir/confidential_computing/tdx.c.o: /mnt/h/quantavirt-main/security/confidential_computing/tdx.c \
   /mnt/h/quantavirt-main/hypervisor/include/quantavirt/errno.h \
   /mnt/h/quantavirt-main/hypervisor/include/quantavirt/log.h \
@@ -163,6 +193,17 @@ security/CMakeFiles/quantavirt_security.dir/confidential_computing/tdx.c.o: /mnt
   /mnt/h/quantavirt-main/hypervisor/include/quantavirt/types.h \
   /mnt/h/quantavirt-main/pqc/include/pqc/crypto.h \
   /mnt/h/quantavirt-main/pqc/include/pqc/sha3.h \
+  /mnt/h/quantavirt-main/security/confidential_computing/tdx_seamcall.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
+
+security/CMakeFiles/quantavirt_security.dir/confidential_computing/tdx_seamcall.c.o: /mnt/h/quantavirt-main/security/confidential_computing/tdx_seamcall.c \
+  /mnt/h/quantavirt-main/hypervisor/include/quantavirt/errno.h \
+  /mnt/h/quantavirt-main/hypervisor/include/quantavirt/log.h \
+  /mnt/h/quantavirt-main/hypervisor/include/quantavirt/mm.h \
+  /mnt/h/quantavirt-main/hypervisor/include/quantavirt/types.h \
+  /mnt/h/quantavirt-main/security/confidential_computing/tdx_seamcall.h \
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h \
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h \
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
@@ -174,6 +215,16 @@ security/CMakeFiles/quantavirt_security.dir/introspection/anomaly_detection.c.o:
   /mnt/h/quantavirt-main/hypervisor/include/quantavirt/types.h \
   /mnt/h/quantavirt-main/pqc/include/pqc/crypto.h \
   /mnt/h/quantavirt-main/pqc/include/pqc/sha3.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
+
+security/CMakeFiles/quantavirt_security.dir/introspection/introspection_hooks.c.o: /mnt/h/quantavirt-main/security/introspection/introspection_hooks.c \
+  /mnt/h/quantavirt-main/hypervisor/include/quantavirt/errno.h \
+  /mnt/h/quantavirt-main/hypervisor/include/quantavirt/log.h \
+  /mnt/h/quantavirt-main/hypervisor/include/quantavirt/mm.h \
+  /mnt/h/quantavirt-main/hypervisor/include/quantavirt/types.h \
+  /mnt/h/quantavirt-main/security/introspection/introspection_hooks.h \
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h \
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h \
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
@@ -247,6 +298,160 @@ security/CMakeFiles/quantavirt_security.dir/secure_boot/signature_verify.c.o: /m
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h \
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
 
+security/CMakeFiles/quantavirt_security.dir/side_channel/l1tf.c.o: /mnt/h/quantavirt-main/security/side_channel/l1tf.c \
+  /mnt/h/quantavirt-main/security/side_channel/side_channel.h \
+  /usr/include/features-time64.h \
+  /usr/include/features.h \
+  /usr/include/stdc-predef.h \
+  /usr/include/stdio.h \
+  /usr/include/x86_64-linux-gnu/bits/floatn-common.h \
+  /usr/include/x86_64-linux-gnu/bits/floatn.h \
+  /usr/include/x86_64-linux-gnu/bits/libc-header-start.h \
+  /usr/include/x86_64-linux-gnu/bits/long-double.h \
+  /usr/include/x86_64-linux-gnu/bits/stdio.h \
+  /usr/include/x86_64-linux-gnu/bits/stdio2-decl.h \
+  /usr/include/x86_64-linux-gnu/bits/stdio2.h \
+  /usr/include/x86_64-linux-gnu/bits/stdio_lim.h \
+  /usr/include/x86_64-linux-gnu/bits/time64.h \
+  /usr/include/x86_64-linux-gnu/bits/timesize.h \
+  /usr/include/x86_64-linux-gnu/bits/types.h \
+  /usr/include/x86_64-linux-gnu/bits/types/FILE.h \
+  /usr/include/x86_64-linux-gnu/bits/types/__FILE.h \
+  /usr/include/x86_64-linux-gnu/bits/types/__fpos64_t.h \
+  /usr/include/x86_64-linux-gnu/bits/types/__fpos_t.h \
+  /usr/include/x86_64-linux-gnu/bits/types/__mbstate_t.h \
+  /usr/include/x86_64-linux-gnu/bits/types/cookie_io_functions_t.h \
+  /usr/include/x86_64-linux-gnu/bits/types/struct_FILE.h \
+  /usr/include/x86_64-linux-gnu/bits/typesizes.h \
+  /usr/include/x86_64-linux-gnu/bits/wordsize.h \
+  /usr/include/x86_64-linux-gnu/gnu/stubs-64.h \
+  /usr/include/x86_64-linux-gnu/gnu/stubs.h \
+  /usr/include/x86_64-linux-gnu/sys/cdefs.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdarg.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
+
+security/CMakeFiles/quantavirt_security.dir/side_channel/mds_taa.c.o: /mnt/h/quantavirt-main/security/side_channel/mds_taa.c \
+  /mnt/h/quantavirt-main/security/side_channel/side_channel.h \
+  /usr/include/features-time64.h \
+  /usr/include/features.h \
+  /usr/include/stdc-predef.h \
+  /usr/include/stdio.h \
+  /usr/include/x86_64-linux-gnu/bits/floatn-common.h \
+  /usr/include/x86_64-linux-gnu/bits/floatn.h \
+  /usr/include/x86_64-linux-gnu/bits/libc-header-start.h \
+  /usr/include/x86_64-linux-gnu/bits/long-double.h \
+  /usr/include/x86_64-linux-gnu/bits/stdio.h \
+  /usr/include/x86_64-linux-gnu/bits/stdio2-decl.h \
+  /usr/include/x86_64-linux-gnu/bits/stdio2.h \
+  /usr/include/x86_64-linux-gnu/bits/stdio_lim.h \
+  /usr/include/x86_64-linux-gnu/bits/time64.h \
+  /usr/include/x86_64-linux-gnu/bits/timesize.h \
+  /usr/include/x86_64-linux-gnu/bits/types.h \
+  /usr/include/x86_64-linux-gnu/bits/types/FILE.h \
+  /usr/include/x86_64-linux-gnu/bits/types/__FILE.h \
+  /usr/include/x86_64-linux-gnu/bits/types/__fpos64_t.h \
+  /usr/include/x86_64-linux-gnu/bits/types/__fpos_t.h \
+  /usr/include/x86_64-linux-gnu/bits/types/__mbstate_t.h \
+  /usr/include/x86_64-linux-gnu/bits/types/cookie_io_functions_t.h \
+  /usr/include/x86_64-linux-gnu/bits/types/struct_FILE.h \
+  /usr/include/x86_64-linux-gnu/bits/typesizes.h \
+  /usr/include/x86_64-linux-gnu/bits/wordsize.h \
+  /usr/include/x86_64-linux-gnu/gnu/stubs-64.h \
+  /usr/include/x86_64-linux-gnu/gnu/stubs.h \
+  /usr/include/x86_64-linux-gnu/sys/cdefs.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdarg.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
+
+security/CMakeFiles/quantavirt_security.dir/side_channel/mitigations_init.c.o: /mnt/h/quantavirt-main/security/side_channel/mitigations_init.c \
+  /mnt/h/quantavirt-main/security/side_channel/side_channel.h \
+  /usr/include/asm-generic/errno-base.h \
+  /usr/include/asm-generic/errno.h \
+  /usr/include/errno.h \
+  /usr/include/features-time64.h \
+  /usr/include/features.h \
+  /usr/include/linux/errno.h \
+  /usr/include/stdc-predef.h \
+  /usr/include/stdio.h \
+  /usr/include/string.h \
+  /usr/include/strings.h \
+  /usr/include/x86_64-linux-gnu/asm/errno.h \
+  /usr/include/x86_64-linux-gnu/bits/errno.h \
+  /usr/include/x86_64-linux-gnu/bits/floatn-common.h \
+  /usr/include/x86_64-linux-gnu/bits/floatn.h \
+  /usr/include/x86_64-linux-gnu/bits/libc-header-start.h \
+  /usr/include/x86_64-linux-gnu/bits/long-double.h \
+  /usr/include/x86_64-linux-gnu/bits/stdio.h \
+  /usr/include/x86_64-linux-gnu/bits/stdio2-decl.h \
+  /usr/include/x86_64-linux-gnu/bits/stdio2.h \
+  /usr/include/x86_64-linux-gnu/bits/stdio_lim.h \
+  /usr/include/x86_64-linux-gnu/bits/string_fortified.h \
+  /usr/include/x86_64-linux-gnu/bits/strings_fortified.h \
+  /usr/include/x86_64-linux-gnu/bits/time64.h \
+  /usr/include/x86_64-linux-gnu/bits/timesize.h \
+  /usr/include/x86_64-linux-gnu/bits/types.h \
+  /usr/include/x86_64-linux-gnu/bits/types/FILE.h \
+  /usr/include/x86_64-linux-gnu/bits/types/__FILE.h \
+  /usr/include/x86_64-linux-gnu/bits/types/__fpos64_t.h \
+  /usr/include/x86_64-linux-gnu/bits/types/__fpos_t.h \
+  /usr/include/x86_64-linux-gnu/bits/types/__locale_t.h \
+  /usr/include/x86_64-linux-gnu/bits/types/__mbstate_t.h \
+  /usr/include/x86_64-linux-gnu/bits/types/cookie_io_functions_t.h \
+  /usr/include/x86_64-linux-gnu/bits/types/locale_t.h \
+  /usr/include/x86_64-linux-gnu/bits/types/struct_FILE.h \
+  /usr/include/x86_64-linux-gnu/bits/typesizes.h \
+  /usr/include/x86_64-linux-gnu/bits/wordsize.h \
+  /usr/include/x86_64-linux-gnu/gnu/stubs-64.h \
+  /usr/include/x86_64-linux-gnu/gnu/stubs.h \
+  /usr/include/x86_64-linux-gnu/sys/cdefs.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdarg.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
+
+security/CMakeFiles/quantavirt_security.dir/side_channel/spectre_v2.c.o: /mnt/h/quantavirt-main/security/side_channel/spectre_v2.c \
+  /mnt/h/quantavirt-main/security/side_channel/side_channel.h \
+  /usr/include/features-time64.h \
+  /usr/include/features.h \
+  /usr/include/stdc-predef.h \
+  /usr/include/stdio.h \
+  /usr/include/string.h \
+  /usr/include/strings.h \
+  /usr/include/x86_64-linux-gnu/bits/floatn-common.h \
+  /usr/include/x86_64-linux-gnu/bits/floatn.h \
+  /usr/include/x86_64-linux-gnu/bits/libc-header-start.h \
+  /usr/include/x86_64-linux-gnu/bits/long-double.h \
+  /usr/include/x86_64-linux-gnu/bits/stdio.h \
+  /usr/include/x86_64-linux-gnu/bits/stdio2-decl.h \
+  /usr/include/x86_64-linux-gnu/bits/stdio2.h \
+  /usr/include/x86_64-linux-gnu/bits/stdio_lim.h \
+  /usr/include/x86_64-linux-gnu/bits/string_fortified.h \
+  /usr/include/x86_64-linux-gnu/bits/strings_fortified.h \
+  /usr/include/x86_64-linux-gnu/bits/time64.h \
+  /usr/include/x86_64-linux-gnu/bits/timesize.h \
+  /usr/include/x86_64-linux-gnu/bits/types.h \
+  /usr/include/x86_64-linux-gnu/bits/types/FILE.h \
+  /usr/include/x86_64-linux-gnu/bits/types/__FILE.h \
+  /usr/include/x86_64-linux-gnu/bits/types/__fpos64_t.h \
+  /usr/include/x86_64-linux-gnu/bits/types/__fpos_t.h \
+  /usr/include/x86_64-linux-gnu/bits/types/__locale_t.h \
+  /usr/include/x86_64-linux-gnu/bits/types/__mbstate_t.h \
+  /usr/include/x86_64-linux-gnu/bits/types/cookie_io_functions_t.h \
+  /usr/include/x86_64-linux-gnu/bits/types/locale_t.h \
+  /usr/include/x86_64-linux-gnu/bits/types/struct_FILE.h \
+  /usr/include/x86_64-linux-gnu/bits/typesizes.h \
+  /usr/include/x86_64-linux-gnu/bits/wordsize.h \
+  /usr/include/x86_64-linux-gnu/gnu/stubs-64.h \
+  /usr/include/x86_64-linux-gnu/gnu/stubs.h \
+  /usr/include/x86_64-linux-gnu/sys/cdefs.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdarg.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h
+
 security/CMakeFiles/quantavirt_security.dir/vm_isolation/cfi.c.o: /mnt/h/quantavirt-main/security/vm_isolation/cfi.c \
   /mnt/h/quantavirt-main/hypervisor/include/quantavirt/errno.h \
   /mnt/h/quantavirt-main/hypervisor/include/quantavirt/log.h \
@@ -298,72 +503,176 @@ security/CMakeFiles/quantavirt_security.dir/vm_isolation/shadow_stack.c.o: /mnt/
 
 /mnt/h/quantavirt-main/security/vm_isolation/memory_encryption.c:
 
+/usr/include/x86_64-linux-gnu/bits/types/locale_t.h:
+
+/usr/include/strings.h:
+
+/mnt/h/quantavirt-main/security/side_channel/mds_taa.c:
+
+/usr/lib/gcc/x86_64-linux-gnu/13/include/stdarg.h:
+
+/usr/include/x86_64-linux-gnu/bits/types/__fpos64_t.h:
+
+/usr/include/x86_64-linux-gnu/bits/types.h:
+
+/usr/include/x86_64-linux-gnu/bits/time64.h:
+
+/usr/include/x86_64-linux-gnu/bits/stdio2.h:
+
+/usr/include/x86_64-linux-gnu/bits/types/FILE.h:
+
+/usr/include/x86_64-linux-gnu/bits/stdio.h:
+
+/usr/include/x86_64-linux-gnu/bits/libc-header-start.h:
+
+/usr/include/x86_64-linux-gnu/bits/floatn-common.h:
+
+/mnt/h/quantavirt-main/hypervisor/include/quantavirt/errno.h:
+
+/usr/include/x86_64-linux-gnu/bits/types/__fpos_t.h:
+
+/mnt/h/quantavirt-main/security/introspection/introspection_hooks.c:
+
+/mnt/h/quantavirt-main/security/confidential_computing/sev_snp_rmp.c:
+
+/mnt/h/quantavirt-main/security/attestation/attestation_core.c:
+
 /mnt/h/quantavirt-main/security/vm_isolation/cfi.c:
 
-/mnt/h/quantavirt-main/security/secure_boot/pqc_secure_boot.c:
+/usr/include/x86_64-linux-gnu/bits/long-double.h:
 
-/mnt/h/quantavirt-main/security/secure_boot/chain_of_trust.c:
+/mnt/h/quantavirt-main/security/confidential_computing/cca_smc.h:
 
-/mnt/h/quantavirt-main/security/introspection/syscall_monitor.c:
+/mnt/h/quantavirt-main/security/confidential_computing/cca.c:
 
-/mnt/h/quantavirt-main/security/secure_boot/measured_boot.c:
+/usr/include/x86_64-linux-gnu/bits/types/struct_FILE.h:
 
-/mnt/h/quantavirt-main/security/access_control/rbac.c:
+/mnt/h/quantavirt-main/pqc/include/pqc/crypto.h:
 
-/mnt/h/quantavirt-main/security/access_control/policy_engine.c:
+/mnt/h/quantavirt-main/security/attestation/remote_attestation.c:
 
-/mnt/h/quantavirt-main/security/access_control/mandatory_access.c:
+/mnt/h/quantavirt-main/pqc/include/pqc/mlkem.h:
 
-/mnt/h/quantavirt-main/hypervisor/include/quantavirt/types.h:
+/usr/include/x86_64-linux-gnu/bits/stdio2-decl.h:
 
-/usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h:
+/mnt/h/quantavirt-main/security/secure_boot/signature_verify.c:
 
-/mnt/h/quantavirt-main/security/attestation/vm_measurement.c:
+/usr/include/x86_64-linux-gnu/gnu/stubs.h:
 
-/mnt/h/quantavirt-main/hypervisor/include/quantavirt/log.h:
+/mnt/h/quantavirt-main/pqc/include/pqc/keystore.h:
 
-/mnt/h/quantavirt-main/security/attestation/pqc_attestation.c:
+/usr/include/x86_64-linux-gnu/bits/timesize.h:
 
-/usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h:
+/usr/include/x86_64-linux-gnu/bits/floatn.h:
+
+/mnt/h/quantavirt-main/security/side_channel/l1tf.c:
+
+/mnt/h/quantavirt-main/security/attestation/quote_generation.c:
+
+/mnt/h/quantavirt-main/pqc/include/pqc/qrng.h:
+
+/usr/include/errno.h:
+
+/usr/include/string.h:
 
 /mnt/h/quantavirt-main/security/access_control/audit.c:
 
 /mnt/h/quantavirt-main/hypervisor/include/quantavirt/mm.h:
 
-/mnt/h/quantavirt-main/pqc/include/pqc/qrng.h:
+/mnt/h/quantavirt-main/security/attestation/pqc_attestation.c:
 
-/mnt/h/quantavirt-main/security/attestation/attestation_core.c:
+/mnt/h/quantavirt-main/security/side_channel/mitigations_init.c:
 
-/usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h:
+/usr/include/x86_64-linux-gnu/bits/types/__mbstate_t.h:
 
-/mnt/h/quantavirt-main/security/attestation/quote_generation.c:
-
-/mnt/h/quantavirt-main/pqc/include/pqc/keystore.h:
-
-/mnt/h/quantavirt-main/pqc/include/pqc/mldsa.h:
-
-/mnt/h/quantavirt-main/security/secure_boot/signature_verify.c:
-
-/mnt/h/quantavirt-main/pqc/include/pqc/mlkem.h:
-
-/mnt/h/quantavirt-main/security/attestation/remote_attestation.c:
-
-/mnt/h/quantavirt-main/pqc/include/pqc/crypto.h:
-
-/mnt/h/quantavirt-main/security/confidential_computing/cca.c:
+/mnt/h/quantavirt-main/hypervisor/include/quantavirt/log.h:
 
 /mnt/h/quantavirt-main/security/confidential_computing/pqc_confidential.c:
 
-/mnt/h/quantavirt-main/security/confidential_computing/sev_es.c:
+/mnt/h/quantavirt-main/security/attestation/vm_measurement.c:
 
-/mnt/h/quantavirt-main/security/introspection/memory_monitor.c:
+/usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h:
 
-/mnt/h/quantavirt-main/hypervisor/include/quantavirt/errno.h:
+/usr/include/linux/errno.h:
+
+/mnt/h/quantavirt-main/hypervisor/include/quantavirt/types.h:
+
+/usr/include/asm-generic/errno.h:
 
 /mnt/h/quantavirt-main/security/confidential_computing/sev_snp.c:
 
-/mnt/h/quantavirt-main/security/confidential_computing/tdx.c:
-
 /mnt/h/quantavirt-main/pqc/include/pqc/sha3.h:
 
+/mnt/h/quantavirt-main/security/confidential_computing/sev_es.c:
+
+/usr/include/features.h:
+
+/usr/include/x86_64-linux-gnu/bits/strings_fortified.h:
+
+/usr/lib/gcc/x86_64-linux-gnu/13/include/stdint-gcc.h:
+
 /mnt/h/quantavirt-main/security/introspection/anomaly_detection.c:
+
+/mnt/h/quantavirt-main/security/access_control/mandatory_access.c:
+
+/usr/include/x86_64-linux-gnu/bits/string_fortified.h:
+
+/usr/include/x86_64-linux-gnu/bits/types/cookie_io_functions_t.h:
+
+/usr/include/x86_64-linux-gnu/bits/errno.h:
+
+/mnt/h/quantavirt-main/security/access_control/policy_engine.c:
+
+/mnt/h/quantavirt-main/security/side_channel/spectre_v2.c:
+
+/usr/include/x86_64-linux-gnu/bits/typesizes.h:
+
+/mnt/h/quantavirt-main/security/access_control/rbac.c:
+
+/usr/include/x86_64-linux-gnu/bits/types/__FILE.h:
+
+/mnt/h/quantavirt-main/security/secure_boot/measured_boot.c:
+
+/mnt/h/quantavirt-main/security/side_channel/side_channel.h:
+
+/usr/include/asm-generic/errno-base.h:
+
+/usr/include/x86_64-linux-gnu/sys/cdefs.h:
+
+/mnt/h/quantavirt-main/security/confidential_computing/tdx.c:
+
+/mnt/h/quantavirt-main/pqc/include/pqc/mldsa.h:
+
+/usr/include/features-time64.h:
+
+/usr/include/stdc-predef.h:
+
+/usr/include/x86_64-linux-gnu/bits/stdio_lim.h:
+
+/usr/include/x86_64-linux-gnu/asm/errno.h:
+
+/usr/include/x86_64-linux-gnu/bits/wordsize.h:
+
+/usr/include/x86_64-linux-gnu/gnu/stubs-64.h:
+
+/mnt/h/quantavirt-main/security/confidential_computing/tdx_seamcall.h:
+
+/mnt/h/quantavirt-main/security/confidential_computing/cca_smc.c:
+
+/usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h:
+
+/mnt/h/quantavirt-main/security/confidential_computing/tdx_seamcall.c:
+
+/mnt/h/quantavirt-main/security/introspection/introspection_hooks.h:
+
+/mnt/h/quantavirt-main/security/introspection/memory_monitor.c:
+
+/mnt/h/quantavirt-main/security/secure_boot/chain_of_trust.c:
+
+/mnt/h/quantavirt-main/security/secure_boot/pqc_secure_boot.c:
+
+/usr/include/x86_64-linux-gnu/bits/types/__locale_t.h:
+
+/mnt/h/quantavirt-main/security/introspection/syscall_monitor.c:
+
+/usr/include/stdio.h:

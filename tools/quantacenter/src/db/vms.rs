@@ -20,6 +20,8 @@ pub struct Vm {
     pub pqc_enabled: bool,
     pub created_at: String,
     pub started_at: Option<String>,
+    pub iso_path: Option<String>,
+    pub disk_size_gb: Option<i64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -30,11 +32,15 @@ pub struct CreateVm {
     #[serde(default)]
     pub pqc_enabled: bool,
     pub host_id: Option<String>,
+    pub iso_path: Option<String>,
+    pub disk_size_gb: Option<i64>,
+    pub boot_order: Option<String>,
 }
 
 fn map_vm(row: &tokio_postgres::Row) -> Vm {
     let vcpus: i32 = row.get(4);
     let memory_mb: i32 = row.get(5);
+    let disk_size_gb: Option<i32> = row.get(10);
     Vm {
         id: row.get(0),
         name: row.get(1),
@@ -45,21 +51,24 @@ fn map_vm(row: &tokio_postgres::Row) -> Vm {
         pqc_enabled: row.get(6),
         created_at: row.get(7),
         started_at: row.get(8),
+        iso_path: row.get(9),
+        disk_size_gb: disk_size_gb.map(|v| v as i64),
     }
 }
 
 const VM_COLS: &str = "id, name, host_id, state, vcpus, memory_mb, \
-    pqc_enabled, created_at, started_at";
+    pqc_enabled, created_at, started_at, iso_path, disk_size_gb";
 
 impl Database {
     pub async fn insert_vm(&self, id: &str, host_id: Option<&str>, req: &CreateVm) -> Result<Vm> {
         let client = self.pool.get().await?;
         let vcpus_i32 = req.vcpus as i32;
         let memory_i32 = req.memory_mb as i32;
+        let disk_size_i32: Option<i32> = req.disk_size_gb.map(|v| v as i32);
         client
             .execute(
-                "INSERT INTO vms (id, name, host_id, vcpus, memory_mb, pqc_enabled) \
-                 VALUES ($1, $2, $3, $4, $5, $6)",
+                "INSERT INTO vms (id, name, host_id, vcpus, memory_mb, pqc_enabled, iso_path, disk_size_gb) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
                 &[
                     &id,
                     &req.name.as_str(),
@@ -67,6 +76,8 @@ impl Database {
                     &vcpus_i32,
                     &memory_i32,
                     &req.pqc_enabled,
+                    &req.iso_path,
+                    &disk_size_i32,
                 ],
             )
             .await?;

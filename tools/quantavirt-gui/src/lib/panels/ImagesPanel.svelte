@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { listImages, getImage, createImage, deleteImage, getRegistrySummary } from '$lib/api/client';
+  import { listImages, getImage, createImage, deleteImage, getRegistrySummary, uploadImage } from '$lib/api/client';
   import type { ImageInfo, RegistrySummary } from '$lib/api/client';
   import { activeTab } from '$lib/stores/navigation';
 
@@ -9,6 +9,46 @@
   let error = '';
   let filterType = '';
   let searchQuery = '';
+
+  // ISO Upload
+  let showIsoUpload = false;
+  let isoFile: File | null = null;
+  let isoName = '';
+  let uploadProgress = 0;
+  let uploading = false;
+
+  let fileInput: HTMLInputElement;
+
+  function handleFileSelect(e: Event) {
+    const target = e.target as HTMLInputElement;
+    if (target.files && target.files.length > 0) {
+      isoFile = target.files[0];
+      if (!isoName) {
+        isoName = isoFile.name.replace(/\.iso$/i, '');
+      }
+    }
+  }
+
+  async function handleIsoUpload() {
+    if (!isoFile) return;
+    uploading = true;
+    uploadProgress = 0;
+    error = '';
+    try {
+      await uploadImage(isoFile, isoName || isoFile.name, (pct) => {
+        uploadProgress = pct;
+      });
+      showIsoUpload = false;
+      isoFile = null;
+      isoName = '';
+      uploadProgress = 0;
+      await load();
+    } catch (e: any) {
+      error = e.message || 'Upload failed';
+    } finally {
+      uploading = false;
+    }
+  }
 
   // Upload form
   let showUpload = false;
@@ -167,12 +207,61 @@
       <option value="backup">Backups</option>
     </select>
     <button
+      class="text-2xs px-3 py-1 rounded bg-blue-700 text-white hover:bg-blue-600"
+      on:click={() => { showIsoUpload = !showIsoUpload; if (showIsoUpload) showUpload = false; }}
+    >
+      {showIsoUpload ? 'Cancel' : 'Upload ISO'}
+    </button>
+    <button
       class="text-2xs px-3 py-1 rounded bg-quantum-700 text-white hover:bg-quantum-600"
-      on:click={() => showUpload = !showUpload}
+      on:click={() => { showUpload = !showUpload; if (showUpload) showIsoUpload = false; }}
     >
       {showUpload ? 'Cancel' : '+ Register Image'}
     </button>
   </div>
+
+  <!-- ISO Upload Form -->
+  {#if showIsoUpload}
+    <div class="bg-pve-bg-card rounded p-4 border border-pve-border mb-4">
+      <h4 class="text-xs font-semibold text-white mb-3">Upload ISO Image</h4>
+      <div class="grid grid-cols-1 gap-3">
+        <div>
+          <label class="block text-2xs text-pve-text-muted mb-1">ISO Name</label>
+          <input bind:value={isoName} class="w-full bg-gray-800 border border-pve-border text-xs text-white rounded px-2 py-1 focus:outline-none focus:ring-1 focus:ring-quantum-500" placeholder="e.g. ubuntu-24.04-server" />
+        </div>
+        <div>
+          <label class="block text-2xs text-pve-text-muted mb-1">ISO File</label>
+          <input
+            bind:this={fileInput}
+            type="file"
+            accept=".iso"
+            on:change={handleFileSelect}
+            class="w-full bg-gray-800 border border-pve-border text-xs text-white rounded px-2 py-1 file:mr-2 file:py-0.5 file:px-2 file:rounded file:border-0 file:text-2xs file:bg-blue-800 file:text-blue-200 hover:file:bg-blue-700"
+          />
+        </div>
+        {#if uploading}
+          <div>
+            <div class="flex items-center justify-between text-2xs text-pve-text-muted mb-1">
+              <span>Uploading...</span>
+              <span>{uploadProgress}%</span>
+            </div>
+            <div class="w-full bg-gray-700 rounded-full h-1.5">
+              <div class="bg-blue-500 h-1.5 rounded-full transition-all" style="width: {uploadProgress}%"></div>
+            </div>
+          </div>
+        {/if}
+        <div class="flex justify-end">
+          <button
+            class="text-xs px-4 py-1 rounded bg-blue-700 text-white hover:bg-blue-600 disabled:opacity-50"
+            disabled={!isoFile || uploading}
+            on:click={handleIsoUpload}
+          >
+            {uploading ? 'Uploading...' : 'Upload'}
+          </button>
+        </div>
+      </div>
+    </div>
+  {/if}
 
   <!-- Upload Form -->
   {#if showUpload}

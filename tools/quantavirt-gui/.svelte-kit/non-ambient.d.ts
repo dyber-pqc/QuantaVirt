@@ -43,6 +43,6 @@ declare module "$app/types" {
 		};
 		Pathname(): "/" | "/hosts" | "/migrations" | "/network" | "/security" | "/settings" | "/storage" | "/vms";
 		ResolvedPathname(): `${"" | `/${string}`}${ReturnType<AppTypes['Pathname']>}`;
-		Asset(): "/favicon.png" | string & {};
+		Asset(): "/favicon.png" | "/novnc/vnc.html" | string & {};
 	}
 }

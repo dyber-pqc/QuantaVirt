@@ -17,6 +17,7 @@ set(CMAKE_DEPENDS_DEPENDENCY_FILES
   "/mnt/h/quantavirt-main/migration/transport/pqc_tunnel.c" "migration/CMakeFiles/quantavirt_migration.dir/transport/pqc_tunnel.c.o" "gcc" "migration/CMakeFiles/quantavirt_migration.dir/transport/pqc_tunnel.c.o.d"
   "/mnt/h/quantavirt-main/migration/transport/rdma.c" "migration/CMakeFiles/quantavirt_migration.dir/transport/rdma.c.o" "gcc" "migration/CMakeFiles/quantavirt_migration.dir/transport/rdma.c.o.d"
   "/mnt/h/quantavirt-main/migration/transport/tcp.c" "migration/CMakeFiles/quantavirt_migration.dir/transport/tcp.c.o" "gcc" "migration/CMakeFiles/quantavirt_migration.dir/transport/tcp.c.o.d"
+  "/mnt/h/quantavirt-main/migration/vm_state_serialize.c" "migration/CMakeFiles/quantavirt_migration.dir/vm_state_serialize.c.o" "gcc" "migration/CMakeFiles/quantavirt_migration.dir/vm_state_serialize.c.o.d"
   )
 
 # Targets to which this target links which contain Fortran sources.

@@ -154,19 +154,20 @@ async fn start_vm(
 
             // Step 1: Register the VM with the agent (so it knows about it)
             let register_url = format!("{}/api/v1/vms", host.address);
+            // Default boot order: cdrom first if ISO attached, else disk first.
+            // boot_order is not persisted on the VM, so infer from iso_path.
+            let boot_order_str = if vm.iso_path.is_some() { "dcn" } else { "cdn" };
             let register_body = serde_json::json!({
                 "id": id,
                 "name": vm.name,
                 "vcpus": vm.vcpus,
                 "memory_mb": vm.memory_mb,
                 "pqc_enabled": vm.pqc_enabled,
+                "cdrom_path": vm.iso_path,
+                "disk_size_gb": vm.disk_size_gb,
+                "boot_order": boot_order_str,
             });
-            match client
-                .post(&register_url)
-                .json(&register_body)
-                .send()
-                .await
-            {
+            match client.post(&register_url).json(&register_body).send().await {
                 Ok(resp) if resp.status().is_success() || resp.status() == 409 => {
                     tracing::info!("VM {} registered with host {}", id, host.name);
                 }
@@ -178,11 +179,7 @@ async fn start_vm(
                     );
                 }
                 Err(e) => {
-                    tracing::warn!(
-                        "Failed to register VM with host {}: {}",
-                        host.name,
-                        e
-                    );
+                    tracing::warn!("Failed to register VM with host {}: {}", host.name, e);
                 }
             }
 

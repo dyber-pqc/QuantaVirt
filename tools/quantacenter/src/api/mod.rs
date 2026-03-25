@@ -43,7 +43,11 @@ pub mod webhooks;
 use crate::config::{AuthConfig, RateLimitConfig};
 use crate::db::Database;
 use crate::services::ServiceRegistry;
-use axum::{middleware, routing::{get, post}, Router};
+use axum::{
+    middleware,
+    routing::{get, post},
+    Router,
+};
 use std::sync::Arc;
 
 /// Shared application state passed to all handlers.

@@ -7,10 +7,10 @@ function __memo(fn) {
 return {
 	appDir: "_app",
 	appPath: "_app",
-	assets: new Set(["favicon.png"]),
-	mimeTypes: {".png":"image/png"},
+	assets: new Set(["favicon.png","novnc/vnc.html"]),
+	mimeTypes: {".png":"image/png",".html":"text/html"},
 	_: {
-		client: {start:"_app/immutable/entry/start.CL8hqDH-.js",app:"_app/immutable/entry/app.BI3GMxSa.js",imports:["_app/immutable/entry/start.CL8hqDH-.js","_app/immutable/chunks/BOCx_4Fi.js","_app/immutable/chunks/CBCgNrSv.js","_app/immutable/chunks/CAiEwH_s.js","_app/immutable/entry/app.BI3GMxSa.js","_app/immutable/chunks/C1FmrZbK.js","_app/immutable/chunks/CBCgNrSv.js","_app/immutable/chunks/ilpWlf4g.js"],stylesheets:[],fonts:[],uses_env_dynamic_public:false},
+		client: {start:"_app/immutable/entry/start.XRvzgxW4.js",app:"_app/immutable/entry/app.BlGCUAXs.js",imports:["_app/immutable/entry/start.XRvzgxW4.js","_app/immutable/chunks/DeWR9hst.js","_app/immutable/chunks/CBCgNrSv.js","_app/immutable/chunks/CAiEwH_s.js","_app/immutable/entry/app.BlGCUAXs.js","_app/immutable/chunks/C1FmrZbK.js","_app/immutable/chunks/CBCgNrSv.js","_app/immutable/chunks/ilpWlf4g.js"],stylesheets:[],fonts:[],uses_env_dynamic_public:false},
 		nodes: [
 			__memo(() => import('./nodes/0.js')),
 			__memo(() => import('./nodes/1.js')),

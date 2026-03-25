@@ -146,16 +146,46 @@ fn load_or_generate_certs(config: &TlsConfig) -> Result<(String, String)> {
 
 /// Generate a self-signed certificate and save to cert_dir.
 fn generate_self_signed(cert_dir: &Path) -> Result<(String, String)> {
-    let mut params =
-        rcgen::CertificateParams::new(vec!["localhost".to_string(), "quantacenter".to_string()])?;
+    let cert_path = cert_dir.join("quantacenter.crt");
+    let key_path = cert_dir.join("quantacenter.key");
+    generate_self_signed_cert("quantacenter", &cert_path, &key_path)
+}
+
+/// Generate a self-signed TLS certificate for the given hostname.
+///
+/// The certificate is created with:
+/// - CN = `hostname`
+/// - SAN = `hostname`, `localhost`, `127.0.0.1`, `::1`
+/// - Validity = 365 days
+/// - Organization = Dyber, Inc.
+///
+/// The PEM-encoded certificate and private key are written to `cert_path`
+/// and `key_path` respectively. Parent directories are created as needed.
+///
+/// Returns `(cert_pem, key_pem)` on success.
+pub fn generate_self_signed_cert(
+    hostname: &str,
+    cert_path: &Path,
+    key_path: &Path,
+) -> Result<(String, String)> {
+    let mut san_names = vec![hostname.to_string()];
+    if hostname != "localhost" {
+        san_names.push("localhost".to_string());
+    }
+
+    let mut params = rcgen::CertificateParams::new(san_names)?;
     params
         .distinguished_name
         .push(rcgen::DnType::OrganizationName, "Dyber, Inc.");
     params
         .distinguished_name
-        .push(rcgen::DnType::CommonName, "QuantaCenter");
+        .push(rcgen::DnType::CommonName, hostname);
 
-    // Add SAN for IP addresses
+    // 365-day validity
+    params.not_before = rcgen::date_time_ymd(2024, 1, 1);
+    params.not_after = rcgen::date_time_ymd(2025, 1, 1);
+
+    // Add SAN for IP addresses (127.0.0.1 and ::1)
     params
         .subject_alt_names
         .push(rcgen::SanType::IpAddress(std::net::IpAddr::V4(
@@ -172,19 +202,22 @@ fn generate_self_signed(cert_dir: &Path) -> Result<(String, String)> {
     let cert = params.self_signed(&key_pair)?;
     let cert_pem = cert.pem();
 
-    // Save to disk if cert_dir is writable
-    if std::fs::create_dir_all(cert_dir).is_ok() {
-        let cert_path = cert_dir.join("quantacenter.crt");
-        let key_path = cert_dir.join("quantacenter.key");
-        if let Err(e) = std::fs::write(&cert_path, &cert_pem) {
-            tracing::warn!("Could not save cert to {:?}: {}", cert_path, e);
-        } else {
-            tracing::info!("Saved self-signed cert to {:?}", cert_path);
-        }
-        if let Err(e) = std::fs::write(&key_path, &key_pem) {
-            tracing::warn!("Could not save key to {:?}: {}", key_path, e);
-        }
+    // Ensure parent directories exist
+    if let Some(parent) = cert_path.parent() {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("Failed to create cert directory {:?}", parent))?;
     }
+    if let Some(parent) = key_path.parent() {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("Failed to create key directory {:?}", parent))?;
+    }
+
+    std::fs::write(cert_path, &cert_pem)
+        .with_context(|| format!("Failed to write certificate to {:?}", cert_path))?;
+    std::fs::write(key_path, &key_pem)
+        .with_context(|| format!("Failed to write private key to {:?}", key_path))?;
+
+    tracing::info!("Saved self-signed cert to {:?}", cert_path);
 
     Ok((cert_pem, key_pem))
 }

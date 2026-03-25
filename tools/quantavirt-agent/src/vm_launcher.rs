@@ -42,6 +42,9 @@ pub struct VmConfig {
     pub pqc_enabled: bool,
     /// Firmware type: "bios" (SeaBIOS default), "uefi" (OVMF), or "dyber" (Dyber BIOS).
     pub firmware: String,
+    /// Disk size in GB for auto-created QCOW2 images.
+    /// If disk_path is None and disk_size_gb > 0, a disk is created at start time.
+    pub disk_size_gb: u32,
 }
 
 impl Default for VmConfig {
@@ -57,6 +60,7 @@ impl Default for VmConfig {
             boot_order: "cdn".to_string(),
             pqc_enabled: false,
             firmware: "bios".to_string(),
+            disk_size_gb: 0,
         }
     }
 }
@@ -269,7 +273,47 @@ impl VmManager {
             }
         }
 
-        // Disk drive
+        // Disk drive — auto-create QCOW2 if no disk_path but disk_size_gb > 0
+        if vm.config.disk_path.is_none() && vm.config.disk_size_gb > 0 {
+            let auto_disk = vm.vm_dir.join("disk0.qcow2");
+            if !auto_disk.exists() {
+                let qemu_img = if cfg!(target_os = "windows") {
+                    "qemu-img.exe"
+                } else {
+                    "qemu-img"
+                };
+                let size_arg = format!("{}G", vm.config.disk_size_gb);
+                let status = Command::new(qemu_img)
+                    .args(["create", "-f", "qcow2"])
+                    .arg(auto_disk.as_os_str())
+                    .arg(&size_arg)
+                    .output();
+                match status {
+                    Ok(output) if output.status.success() => {
+                        tracing::info!(
+                            "Auto-created {}GB QCOW2 disk at {}",
+                            vm.config.disk_size_gb,
+                            auto_disk.display()
+                        );
+                    }
+                    Ok(output) => {
+                        let stderr = String::from_utf8_lossy(&output.stderr);
+                        let msg = format!("qemu-img create failed: {}", stderr.trim());
+                        vm.state = VmProcessState::Error;
+                        vm.error = Some(msg.clone());
+                        return Err(msg);
+                    }
+                    Err(e) => {
+                        let msg = format!("Failed to run qemu-img: {}", e);
+                        vm.state = VmProcessState::Error;
+                        vm.error = Some(msg.clone());
+                        return Err(msg);
+                    }
+                }
+            }
+            vm.config.disk_path = Some(auto_disk.display().to_string());
+        }
+
         if let Some(ref disk) = vm.config.disk_path {
             // Detect format from extension
             let format = if disk.ends_with(".qcow2") {
@@ -312,6 +356,16 @@ impl VmManager {
 
         // Enable virtio-serial for guest agent communication
         cmd.arg("-device").arg("virtio-serial");
+
+        // User-mode networking with SSH port forwarding
+        // SSH port = 2222 + (vnc_port - 5900) to avoid collisions between VMs
+        let ssh_port = 2222 + (vm.config.vnc_port.saturating_sub(5900)) as u32;
+        cmd.arg("-netdev")
+            .arg(format!("user,id=net0,hostfwd=tcp::{}-:22", ssh_port));
+        cmd.arg("-device").arg("virtio-net-pci,netdev=net0");
+
+        // Memory ballooning support
+        cmd.arg("-device").arg("virtio-balloon-pci");
 
         tracing::info!(
             "Starting VM {}: {} -machine {} -smp {} -m {} (VNC :{}, firmware={})",
@@ -513,6 +567,173 @@ impl VmManager {
         5900
     }
 
+    /// Backup a VM — stop if running, copy disk image + metadata, restart if needed.
+    /// Returns the path to the backup metadata JSON file.
+    pub fn backup_vm(&self, id: &str, backup_path: &str) -> Result<String, String> {
+        let was_running;
+
+        // Check current state and stop if running
+        {
+            let vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
+            let vm = vms.get(id).ok_or_else(|| format!("VM {} not found", id))?;
+            was_running = vm.state == VmProcessState::Running;
+        }
+
+        if was_running {
+            tracing::info!("Backup: stopping running VM {} for consistent snapshot", id);
+            self.stop_vm(id)?;
+        }
+
+        // Copy disk image and save metadata
+        let metadata_path = {
+            let vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
+            let vm = vms.get(id).ok_or_else(|| format!("VM {} not found", id))?;
+
+            // Ensure backup parent directory exists
+            let backup = Path::new(backup_path);
+            if let Some(parent) = backup.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| {
+                    format!(
+                        "Failed to create backup directory {}: {}",
+                        parent.display(),
+                        e
+                    )
+                })?;
+            }
+
+            // Copy disk image if present
+            if let Some(ref disk) = vm.config.disk_path {
+                let src = Path::new(disk);
+                if src.exists() {
+                    tracing::info!("Backup: copying disk {} -> {}", disk, backup_path);
+                    std::fs::copy(src, backup).map_err(|e| {
+                        format!("Failed to copy disk image to {}: {}", backup_path, e)
+                    })?;
+                } else {
+                    tracing::warn!("Backup: disk image {} does not exist, skipping copy", disk);
+                }
+            } else {
+                tracing::warn!("Backup: VM {} has no disk image, only saving metadata", id);
+            }
+
+            // Save metadata as JSON alongside the backup disk image
+            let meta_path = format!("{}.meta.json", backup_path);
+            let metadata = serde_json::json!({
+                "id": vm.config.uuid,
+                "name": vm.config.name,
+                "vcpus": vm.config.vcpus,
+                "memory_mb": vm.config.memory_mb,
+                "disk_path": vm.config.disk_path,
+                "cdrom_path": vm.config.cdrom_path,
+                "vnc_port": vm.config.vnc_port,
+                "boot_order": vm.config.boot_order,
+                "pqc_enabled": vm.config.pqc_enabled,
+                "firmware": vm.config.firmware,
+                "backup_timestamp": chrono::Utc::now().to_rfc3339(),
+                "was_running": was_running,
+            });
+
+            std::fs::write(&meta_path, serde_json::to_string_pretty(&metadata).unwrap())
+                .map_err(|e| format!("Failed to write backup metadata to {}: {}", meta_path, e))?;
+
+            tracing::info!("Backup: metadata saved to {}", meta_path);
+            meta_path
+        };
+
+        // Restart if it was running before backup
+        if was_running {
+            tracing::info!("Backup: restarting VM {} after backup", id);
+            if let Err(e) = self.start_vm(id) {
+                tracing::error!(
+                    "Backup: VM {} backed up successfully but failed to restart: {}",
+                    id,
+                    e
+                );
+            }
+        }
+
+        tracing::info!("Backup complete for VM {}: {}", id, backup_path);
+        Ok(metadata_path)
+    }
+
+    /// Restore a VM from a backup — stop if running, copy disk image back,
+    /// load metadata, restart if previously running.
+    pub fn restore_vm(&self, id: &str, backup_path: &str) -> Result<(), String> {
+        let was_running;
+
+        // Check current state and stop if running
+        {
+            let vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
+            let vm = vms.get(id).ok_or_else(|| format!("VM {} not found", id))?;
+            was_running = vm.state == VmProcessState::Running;
+        }
+
+        if was_running {
+            tracing::info!("Restore: stopping running VM {} before restore", id);
+            self.stop_vm(id)?;
+        }
+
+        // Read backup metadata
+        let meta_path = format!("{}.meta.json", backup_path);
+        let meta_contents = std::fs::read_to_string(&meta_path)
+            .map_err(|e| format!("Failed to read backup metadata {}: {}", meta_path, e))?;
+        let metadata: serde_json::Value = serde_json::from_str(&meta_contents)
+            .map_err(|e| format!("Invalid backup metadata JSON: {}", e))?;
+
+        let backup_was_running = metadata
+            .get("was_running")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+
+        // Restore disk image
+        {
+            let vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
+            let vm = vms.get(id).ok_or_else(|| format!("VM {} not found", id))?;
+
+            if let Some(ref disk) = vm.config.disk_path {
+                let backup_file = Path::new(backup_path);
+                if !backup_file.exists() {
+                    return Err(format!("Backup disk image {} not found", backup_path));
+                }
+
+                let dest = Path::new(disk);
+                if let Some(parent) = dest.parent() {
+                    std::fs::create_dir_all(parent).map_err(|e| {
+                        format!(
+                            "Failed to create disk directory {}: {}",
+                            parent.display(),
+                            e
+                        )
+                    })?;
+                }
+
+                tracing::info!("Restore: copying disk {} -> {}", backup_path, disk);
+                std::fs::copy(backup_file, dest).map_err(|e| {
+                    format!(
+                        "Failed to restore disk image from {} to {}: {}",
+                        backup_path, disk, e
+                    )
+                })?;
+            } else {
+                tracing::warn!(
+                    "Restore: VM {} has no disk_path configured, skipping disk copy",
+                    id
+                );
+            }
+        }
+
+        // Restart if the VM was running at backup time
+        if backup_was_running {
+            tracing::info!("Restore: restarting VM {} (was running at backup time)", id);
+            if let Err(e) = self.start_vm(id) {
+                tracing::error!("Restore: VM {} restored but failed to restart: {}", id, e);
+            }
+        }
+
+        tracing::info!("Restore complete for VM {}", id);
+        Ok(())
+    }
+
     // -----------------------------------------------------------------------
     // Internal helpers
     // -----------------------------------------------------------------------
@@ -631,6 +852,374 @@ impl VmManager {
                 }
             }
         }
+    }
+
+    /// Get real CPU and memory usage for a running VM by its PID.
+    /// Returns (cpu_percent, memory_bytes) or None if not running / not found.
+    pub fn get_vm_resource_usage(&self, id: &str) -> Option<(f64, u64)> {
+        let vms = self.vms.lock().ok()?;
+        let vm = vms.get(id)?;
+        let pid = vm.pid?;
+        if vm.state != VmProcessState::Running {
+            return None;
+        }
+        Self::read_process_resources(pid)
+    }
+
+    /// Read CPU and memory usage for a process by PID.
+    /// On Linux: reads /proc/{pid}/stat and /proc/{pid}/status.
+    /// On Windows: uses tasklist to get memory.
+    fn read_process_resources(pid: u32) -> Option<(f64, u64)> {
+        if cfg!(target_os = "linux") {
+            Self::read_process_resources_linux(pid)
+        } else if cfg!(target_os = "windows") {
+            Self::read_process_resources_windows(pid)
+        } else {
+            None
+        }
+    }
+
+    /// Linux: read /proc/{pid}/stat for CPU, /proc/{pid}/status for VmRSS.
+    fn read_process_resources_linux(pid: u32) -> Option<(f64, u64)> {
+        // Read VmRSS from /proc/{pid}/status
+        let status_path = format!("/proc/{}/status", pid);
+        let status_content = std::fs::read_to_string(&status_path).ok()?;
+        let mut rss_kb: u64 = 0;
+        for line in status_content.lines() {
+            if line.starts_with("VmRSS:") {
+                rss_kb = line
+                    .split_whitespace()
+                    .nth(1)
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .unwrap_or(0);
+                break;
+            }
+        }
+        let memory_bytes = rss_kb * 1024;
+
+        // Read CPU time from /proc/{pid}/stat
+        // Fields: pid (comm) state ... utime(13) stime(14) ...
+        let stat_path = format!("/proc/{}/stat", pid);
+        let stat_content = std::fs::read_to_string(&stat_path).ok()?;
+        // Find the closing paren of (comm) to avoid spaces in process names
+        let after_comm = stat_content.rfind(')')? + 2;
+        let fields: Vec<&str> = stat_content[after_comm..].split_whitespace().collect();
+        // utime is field index 11 (0-based after comm), stime is 12
+        let utime: f64 = fields.get(11)?.parse().ok()?;
+        let stime: f64 = fields.get(12)?.parse().ok()?;
+
+        // Read system uptime
+        let uptime_content = std::fs::read_to_string("/proc/uptime").ok()?;
+        let uptime_secs: f64 = uptime_content.split_whitespace().next()?.parse().ok()?;
+
+        // Read process start time (field 19 after comm, in clock ticks)
+        let starttime: f64 = fields.get(19)?.parse().ok()?;
+
+        // Clock ticks per second (usually 100)
+        let ticks_per_sec: f64 = 100.0; // sysconf(_SC_CLK_TCK) default
+
+        let total_time = utime + stime;
+        let process_uptime = uptime_secs - (starttime / ticks_per_sec);
+        let cpu_percent = if process_uptime > 0.0 {
+            (total_time / ticks_per_sec / process_uptime) * 100.0
+        } else {
+            0.0
+        };
+
+        Some((cpu_percent, memory_bytes))
+    }
+
+    /// Windows: use tasklist to get memory usage. CPU percentage is not
+    /// easily available without WMI, so we return 0.0 as a placeholder.
+    fn read_process_resources_windows(pid: u32) -> Option<(f64, u64)> {
+        let output = Command::new("tasklist")
+            .args(["/FI", &format!("PID eq {}", pid), "/FO", "CSV", "/NH"])
+            .output()
+            .ok()?;
+
+        if !output.status.success() {
+            return None;
+        }
+
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let line = stdout.lines().next()?;
+        // CSV format: "Image Name","PID","Session Name","Session#","Mem Usage"
+        let fields: Vec<&str> = line.split(',').collect();
+        if fields.len() < 5 {
+            return None;
+        }
+        // Memory field looks like "\"123,456 K\"" — strip quotes, commas, and " K"
+        let mem_str = fields[4]
+            .trim_matches('"')
+            .trim()
+            .replace(" K", "")
+            .replace(',', "");
+        let mem_kb: u64 = mem_str.trim().parse().ok()?;
+        let memory_bytes = mem_kb * 1024;
+
+        // CPU percentage is not available from tasklist; return 0.0
+        Some((0.0, memory_bytes))
+    }
+
+    // -----------------------------------------------------------------------
+    // QMP command helpers (Snapshots + Migration)
+    // -----------------------------------------------------------------------
+
+    /// Send a QMP command to a running VM and return the parsed response.
+    ///
+    /// Connects to the VM's QMP monitor socket (Unix domain socket on Linux,
+    /// TCP on Windows), performs the QMP handshake (`qmp_capabilities`), then
+    /// sends the provided command JSON object.
+    fn qmp_command(&self, id: &str, cmd: &serde_json::Value) -> Result<serde_json::Value, String> {
+        let vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
+        let vm = vms.get(id).ok_or_else(|| format!("VM {} not found", id))?;
+
+        if vm.state != VmProcessState::Running {
+            return Err(format!("VM {} is not running", id));
+        }
+
+        let socket_path = vm.monitor_socket.clone();
+        drop(vms); // release lock before I/O
+
+        Self::qmp_send(&socket_path, cmd)
+    }
+
+    /// Low-level QMP send: connect, handshake, send command, return response.
+    #[cfg(unix)]
+    fn qmp_send(socket_path: &Path, cmd: &serde_json::Value) -> Result<serde_json::Value, String> {
+        use std::io::{BufRead, BufReader, Write};
+        use std::os::unix::net::UnixStream;
+
+        let stream = UnixStream::connect(socket_path)
+            .map_err(|e| format!("QMP connect to {:?} failed: {}", socket_path, e))?;
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .map_err(|e| format!("QMP set timeout: {}", e))?;
+
+        let mut reader = BufReader::new(
+            stream
+                .try_clone()
+                .map_err(|e| format!("QMP clone stream: {}", e))?,
+        );
+        let mut writer = stream;
+
+        // Read QMP greeting
+        let mut greeting = String::new();
+        reader
+            .read_line(&mut greeting)
+            .map_err(|e| format!("QMP read greeting: {}", e))?;
+
+        // Send qmp_capabilities to enter command mode
+        writer
+            .write_all(b"{\"execute\":\"qmp_capabilities\"}\n")
+            .map_err(|e| format!("QMP write capabilities: {}", e))?;
+
+        let mut cap_resp = String::new();
+        reader
+            .read_line(&mut cap_resp)
+            .map_err(|e| format!("QMP read capabilities response: {}", e))?;
+
+        // Send the actual command
+        let cmd_str =
+            serde_json::to_string(cmd).map_err(|e| format!("QMP serialize command: {}", e))?;
+        writer
+            .write_all(cmd_str.as_bytes())
+            .map_err(|e| format!("QMP write command: {}", e))?;
+        writer
+            .write_all(b"\n")
+            .map_err(|e| format!("QMP write newline: {}", e))?;
+
+        // Read command response (may include async events before the return)
+        loop {
+            let mut line = String::new();
+            reader
+                .read_line(&mut line)
+                .map_err(|e| format!("QMP read response: {}", e))?;
+            let parsed: serde_json::Value = serde_json::from_str(line.trim())
+                .map_err(|e| format!("QMP parse response: {} (line: {})", e, line.trim()))?;
+
+            // Skip asynchronous event messages
+            if parsed.get("event").is_some() {
+                continue;
+            }
+            return Ok(parsed);
+        }
+    }
+
+    /// On Windows, QMP uses TCP sockets instead of Unix domain sockets.
+    /// The QEMU command line should use `-qmp tcp:127.0.0.1:PORT,server,nowait`.
+    /// We parse the monitor_socket path to extract the TCP address.
+    #[cfg(not(unix))]
+    fn qmp_send(socket_path: &Path, cmd: &serde_json::Value) -> Result<serde_json::Value, String> {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpStream;
+
+        // On Windows the "socket_path" encodes the TCP address, e.g. "tcp:127.0.0.1:4444"
+        // or we fall back to a default QMP TCP port.
+        let addr = {
+            let path_str = socket_path.display().to_string();
+            if path_str.starts_with("tcp:") {
+                path_str.trim_start_matches("tcp:").to_string()
+            } else {
+                "127.0.0.1:4444".to_string()
+            }
+        };
+
+        let stream = TcpStream::connect(&addr)
+            .map_err(|e| format!("QMP TCP connect to {} failed: {}", addr, e))?;
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .map_err(|e| format!("QMP set timeout: {}", e))?;
+
+        let mut reader = BufReader::new(
+            stream
+                .try_clone()
+                .map_err(|e| format!("QMP clone stream: {}", e))?,
+        );
+        let mut writer = stream;
+
+        // Read QMP greeting
+        let mut greeting = String::new();
+        reader
+            .read_line(&mut greeting)
+            .map_err(|e| format!("QMP read greeting: {}", e))?;
+
+        // Send qmp_capabilities to enter command mode
+        writer
+            .write_all(b"{\"execute\":\"qmp_capabilities\"}\n")
+            .map_err(|e| format!("QMP write capabilities: {}", e))?;
+
+        let mut cap_resp = String::new();
+        reader
+            .read_line(&mut cap_resp)
+            .map_err(|e| format!("QMP read capabilities response: {}", e))?;
+
+        // Send the actual command
+        let cmd_str =
+            serde_json::to_string(cmd).map_err(|e| format!("QMP serialize command: {}", e))?;
+        writer
+            .write_all(cmd_str.as_bytes())
+            .map_err(|e| format!("QMP write command: {}", e))?;
+        writer
+            .write_all(b"\n")
+            .map_err(|e| format!("QMP write newline: {}", e))?;
+
+        // Read command response (may include async events before the return)
+        loop {
+            let mut line = String::new();
+            reader
+                .read_line(&mut line)
+                .map_err(|e| format!("QMP read response: {}", e))?;
+            let parsed: serde_json::Value = serde_json::from_str(line.trim())
+                .map_err(|e| format!("QMP parse response: {} (line: {})", e, line.trim()))?;
+
+            if parsed.get("event").is_some() {
+                continue;
+            }
+            return Ok(parsed);
+        }
+    }
+
+    /// Check a QMP response for errors.
+    fn check_qmp_response(resp: &serde_json::Value) -> Result<(), String> {
+        if let Some(err) = resp.get("error") {
+            let class = err
+                .get("class")
+                .and_then(|c| c.as_str())
+                .unwrap_or("unknown");
+            let desc = err
+                .get("desc")
+                .and_then(|d| d.as_str())
+                .unwrap_or("unknown error");
+            return Err(format!("QMP error ({}): {}", class, desc));
+        }
+        Ok(())
+    }
+
+    // -----------------------------------------------------------------------
+    // Snapshot management via QMP
+    // -----------------------------------------------------------------------
+
+    /// Create a VM snapshot (savevm) via the QMP monitor.
+    pub fn snapshot_vm(&self, id: &str, name: &str) -> Result<(), String> {
+        tracing::info!("Creating snapshot '{}' for VM {}", name, id);
+        let cmd = serde_json::json!({
+            "execute": "savevm",
+            "arguments": { "name": name }
+        });
+        let resp = self.qmp_command(id, &cmd)?;
+        Self::check_qmp_response(&resp)?;
+        tracing::info!("Snapshot '{}' created for VM {}", name, id);
+        Ok(())
+    }
+
+    /// Restore a VM snapshot (loadvm) via the QMP monitor.
+    pub fn restore_snapshot(&self, id: &str, name: &str) -> Result<(), String> {
+        tracing::info!("Restoring snapshot '{}' for VM {}", name, id);
+        let cmd = serde_json::json!({
+            "execute": "loadvm",
+            "arguments": { "name": name }
+        });
+        let resp = self.qmp_command(id, &cmd)?;
+        Self::check_qmp_response(&resp)?;
+        tracing::info!("Snapshot '{}' restored for VM {}", name, id);
+        Ok(())
+    }
+
+    /// Delete a VM snapshot (delvm) via the QMP monitor.
+    pub fn delete_snapshot(&self, id: &str, name: &str) -> Result<(), String> {
+        tracing::info!("Deleting snapshot '{}' for VM {}", name, id);
+        let cmd = serde_json::json!({
+            "execute": "delvm",
+            "arguments": { "name": name }
+        });
+        let resp = self.qmp_command(id, &cmd)?;
+        Self::check_qmp_response(&resp)?;
+        tracing::info!("Snapshot '{}' deleted for VM {}", name, id);
+        Ok(())
+    }
+
+    // -----------------------------------------------------------------------
+    // Live migration via QMP
+    // -----------------------------------------------------------------------
+
+    /// Start live migration of a VM to a destination host.
+    ///
+    /// The `dest_uri` should be of the form `tcp:HOST:PORT`, where the
+    /// destination QEMU is listening with `-incoming tcp:0:PORT`.
+    pub fn migrate_vm(&self, id: &str, dest_uri: &str) -> Result<(), String> {
+        tracing::info!("Starting migration of VM {} to {}", id, dest_uri);
+        let cmd = serde_json::json!({
+            "execute": "migrate",
+            "arguments": { "uri": dest_uri }
+        });
+        let resp = self.qmp_command(id, &cmd)?;
+        Self::check_qmp_response(&resp)?;
+        tracing::info!("Migration initiated for VM {} to {}", id, dest_uri);
+        Ok(())
+    }
+
+    /// Query the migration status of a VM.
+    ///
+    /// Returns the status string: "active", "completed", "failed", "setup",
+    /// "cancelling", "cancelled", or "none" if no migration is in progress.
+    pub fn migrate_status(&self, id: &str) -> Result<String, String> {
+        let cmd = serde_json::json!({
+            "execute": "query-migrate"
+        });
+        let resp = self.qmp_command(id, &cmd)?;
+        Self::check_qmp_response(&resp)?;
+
+        // The response is {"return": {"status": "active", ...}}
+        let status = resp
+            .get("return")
+            .and_then(|r| r.get("status"))
+            .and_then(|s| s.as_str())
+            .unwrap_or("none")
+            .to_string();
+
+        tracing::info!("Migration status for VM {}: {}", id, status);
+        Ok(status)
     }
 
     /// Convert internal VmProcess to the public VmStatus struct.
