@@ -339,6 +339,13 @@ mod tests {
             disk_size_gb: None,
             firmware: "bios".to_string(),
             boot_order: "cdn".to_string(),
+            gpu_passthrough: None,
+            cloud_init_hostname: None,
+            cloud_init_ssh_keys: None,
+            storage_backend: None,
+            ceph_pool: None,
+            ceph_monitors: None,
+            port_forwards: None,
         })
         .unwrap();
         let info = collect_system_info_with_vms(&config, &ctrl);
