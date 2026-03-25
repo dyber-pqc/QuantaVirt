@@ -82,9 +82,11 @@
       </button>
     {:else if info}
       <div class="space-y-4">
-        <!-- Direct VNC connection -->
+        <!-- PQC-Secured VNC Connection (QuantaVNC) -->
         <div class="bg-gray-900 rounded-lg p-4">
-          <div class="text-xs text-gray-500 uppercase tracking-wider mb-2">VNC Connection</div>
+          <div class="text-xs text-gray-500 uppercase tracking-wider mb-2">
+            <span class="text-green-400">&#x1f512;</span> PQC-Secured VNC (QuantaVNC)
+          </div>
           <div class="flex items-center gap-2">
             <code class="text-green-400 text-sm font-mono flex-1">{info.host}:{info.vnc_port}</code>
             <button
@@ -96,11 +98,16 @@
             </button>
           </div>
           <p class="text-xs text-gray-500 mt-2">
-            Connect with any VNC client (TigerVNC, RealVNC, etc.)
+            Connect with <a href="https://github.com/dyber-pqc/QuantaVNC/releases" target="_blank" rel="noopener noreferrer" class="text-quantum-400 hover:text-quantum-300 underline">QuantaVNC</a>
+            for ML-KEM-768 encrypted sessions. Also compatible with TigerVNC and RealVNC (without PQC).
           </p>
+          <div class="mt-2 flex items-center gap-1">
+            <span class="inline-block w-2 h-2 rounded-full bg-green-500"></span>
+            <span class="text-xs text-green-400">ML-KEM-768 + X25519 Hybrid Key Exchange</span>
+          </div>
         </div>
 
-        <!-- WebSocket proxy -->
+        <!-- Browser Console (WebSocket proxy) -->
         <div class="bg-gray-900 rounded-lg p-4">
           <div class="text-xs text-gray-500 uppercase tracking-wider mb-2">Browser Console</div>
           <button
@@ -113,8 +120,7 @@
             Open noVNC in Browser
           </button>
           <p class="text-xs text-gray-500 mt-2">
-            Opens a browser-based VNC viewer via the WebSocket proxy.
-            Requires noVNC to be deployed at <code class="text-gray-400">/novnc/</code>.
+            WebSocket proxy through QuantaCenter (PQC-TLS protected).
           </p>
         </div>
 

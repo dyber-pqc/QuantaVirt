@@ -1,0 +1,4 @@
+# QuantaVirt Agent Configuration (dev mode)
+[center]
+url = "http://localhost:8443"
+heartbeat_interval = 30

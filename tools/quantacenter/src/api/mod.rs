@@ -43,7 +43,7 @@ pub mod webhooks;
 use crate::config::{AuthConfig, RateLimitConfig};
 use crate::db::Database;
 use crate::services::ServiceRegistry;
-use axum::{middleware, routing::get, Router};
+use axum::{middleware, routing::{get, post}, Router};
 use std::sync::Arc;
 
 /// Shared application state passed to all handlers.
@@ -84,7 +84,9 @@ fn api_routes(state: Arc<AppState>) -> Router<Arc<AppState>> {
     let public = Router::new()
         .nest("/auth", auth::public_routes())
         // Phase 7B: OIDC SSO public endpoints (no auth required)
-        .nest("/auth/oidc", oidc::public_routes());
+        .nest("/auth/oidc", oidc::public_routes())
+        // Host agent heartbeat — no auth (machine-to-machine)
+        .route("/hosts/heartbeat", post(hosts::receive_heartbeat_public));
 
     // -----------------------------------------------------------------------
     // RBAC Group 1: Per-handler checks (users already enforce admin/self)

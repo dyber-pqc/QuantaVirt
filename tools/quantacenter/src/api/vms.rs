@@ -118,18 +118,79 @@ async fn start_vm(
         ));
     }
 
-    // Proxy start command to host agent REST API
-    if let Some(ref host_id) = vm.host_id {
+    // Auto-assign to a host if unassigned
+    let effective_host_id = if vm.host_id.is_some() {
+        vm.host_id.clone()
+    } else {
+        // Pick the first online host
+        if let Ok(hosts_page) = state
+            .db
+            .list_hosts_paged(&crate::db::pagination::PaginationParams::default())
+            .await
+        {
+            let online = hosts_page
+                .data
+                .iter()
+                .find(|h| h.state == "online")
+                .map(|h| h.id.clone());
+            if let Some(ref hid) = online {
+                let _ = state.db.update_vm_host(&id, hid).await;
+                tracing::info!("Auto-assigned VM {} to host {}", id, hid);
+            }
+            online
+        } else {
+            None
+        }
+    };
+
+    // Register VM with host agent, then start it
+    if let Some(ref host_id) = effective_host_id {
         if let Ok(host) = state.db.get_host(host_id).await {
             let client = reqwest::Client::builder()
                 .danger_accept_invalid_certs(true)
                 .timeout(std::time::Duration::from_secs(30))
                 .build()
                 .unwrap_or_default();
-            let url = format!("{}/api/v1/vms/{}/start", host.address, id);
-            match client.post(&url).send().await {
+
+            // Step 1: Register the VM with the agent (so it knows about it)
+            let register_url = format!("{}/api/v1/vms", host.address);
+            let register_body = serde_json::json!({
+                "id": id,
+                "name": vm.name,
+                "vcpus": vm.vcpus,
+                "memory_mb": vm.memory_mb,
+                "pqc_enabled": vm.pqc_enabled,
+            });
+            match client
+                .post(&register_url)
+                .json(&register_body)
+                .send()
+                .await
+            {
+                Ok(resp) if resp.status().is_success() || resp.status() == 409 => {
+                    tracing::info!("VM {} registered with host {}", id, host.name);
+                }
+                Ok(resp) => {
+                    tracing::warn!(
+                        "Host {} returned {} for VM register",
+                        host.name,
+                        resp.status()
+                    );
+                }
+                Err(e) => {
+                    tracing::warn!(
+                        "Failed to register VM with host {}: {}",
+                        host.name,
+                        e
+                    );
+                }
+            }
+
+            // Step 2: Start the VM on the agent
+            let start_url = format!("{}/api/v1/vms/{}/start", host.address, id);
+            match client.post(&start_url).send().await {
                 Ok(resp) if resp.status().is_success() => {
-                    tracing::info!("VM {} start proxied to host {}", id, host.name);
+                    tracing::info!("VM {} started on host {}", id, host.name);
                 }
                 Ok(resp) => {
                     tracing::warn!(

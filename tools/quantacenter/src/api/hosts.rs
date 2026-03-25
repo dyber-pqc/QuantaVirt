@@ -20,7 +20,6 @@ use std::sync::Arc;
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/", post(register_host).get(list_hosts))
-        .route("/heartbeat", post(receive_heartbeat))
         .route("/:id", get(get_host).delete(deregister_host))
         .route("/:id/maintenance", put(toggle_maintenance))
 }
@@ -143,6 +142,14 @@ pub struct HeartbeatRequest {
 pub struct HeartbeatResponse {
     pub status: String,
     pub host_id: String,
+}
+
+/// Public heartbeat endpoint (no auth required — machine-to-machine).
+pub async fn receive_heartbeat_public(
+    state: State<Arc<AppState>>,
+    body: Json<HeartbeatRequest>,
+) -> Result<Json<HeartbeatResponse>, (StatusCode, Json<ErrorResponse>)> {
+    receive_heartbeat(state, body).await
 }
 
 async fn receive_heartbeat(

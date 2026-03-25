@@ -21,7 +21,7 @@ QuantaVirt works as a **standalone PQC hypervisor** using software implementatio
 ```
 +--------------------------------------------------------------+
 |                    QuantaCenter Management                    |
-|         GUI (Svelte/Tauri) / REST API / CLI / Metrics         |
+|    GUI (Svelte/Tauri) / REST API / CLI / QuantaVNC / Metrics   |
 +--------------------------------------------------------------+
 |                                                               |
 |  +---------------------+  +--------------------------------+  |
@@ -79,6 +79,7 @@ QuantaVirt works as a **standalone PQC hypervisor** using software implementatio
 ### PQC-Secured Everything
 - **Secure Boot**: ML-DSA-65 signature verification of kernel at every boot
 - **Encrypted Migration**: ML-KEM-768 key exchange + AES-256-GCM for live migration
+- **VNC Console**: [QuantaVNC](https://github.com/dyber-pqc/QuantaVNC) — PQC-secured remote desktop (ML-KEM + ML-DSA hybrid)
 - **Attestation**: ML-DSA-65 signed attestation reports with PCR measurements
 - **PQC Tunnels**: ML-KEM-1024 encrypted overlay networking
 - **FIPS 140-3**: KATs for all PQC algorithms, integrity checks, secure zeroization
@@ -87,6 +88,7 @@ QuantaVirt works as a **standalone PQC hypervisor** using software implementatio
 - **REST API**: Full VM lifecycle over HTTPS (JWT auth, RBAC, audit logging)
 - **Web GUI**: Svelte/Tauri desktop app with VM/host/storage management
 - **CLI**: Complete `quantavirt` command-line tool for all operations
+- **QuantaVNC**: PQC-secured remote console (ML-KEM-768 + ML-DSA hybrid VNC)
 - **Prometheus Metrics**: 20+ gauges/counters for cluster monitoring
 - **Grafana Dashboard**: Pre-built 17-panel dashboard
 - **Multi-tenancy**: Projects, quotas, RBAC with admin/operator/viewer roles
@@ -192,6 +194,18 @@ curl -X POST https://localhost:8443/api/v1/vms \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"name":"myvm","vcpus":4,"memory_mb":8192,"pqc_enabled":true}'
+```
+
+### Connect with QuantaVNC
+
+```bash
+# Build QuantaVNC (PQC-secured VNC client)
+cd tools/quantavnc
+cmake -B build -DENABLE_PQC=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+
+# Connect to a VM console (ML-KEM-768 encrypted)
+./build/vncviewer localhost:5900
 ```
 
 ### Boot the Hypervisor in QEMU

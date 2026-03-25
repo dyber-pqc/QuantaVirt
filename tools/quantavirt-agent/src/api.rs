@@ -111,6 +111,7 @@ pub fn router(state: Arc<AgentState>) -> Router {
         .route("/", get(list_vms).post(register_vm))
         .route("/summary", get(vm_summary))
         .route("/:id", get(get_vm).delete(unregister_vm))
+        .route("/:id/status", get(get_vm))
         .route("/:id/start", post(start_vm))
         .route("/:id/stop", post(stop_vm));
 

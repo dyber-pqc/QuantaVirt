@@ -1,0 +1,3 @@
+[submodule "tools/quantavnc"]
+	path = tools/quantavnc
+	url = https://github.com/dyber-pqc/QuantaVNC.git
