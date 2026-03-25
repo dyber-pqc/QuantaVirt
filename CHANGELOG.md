@@ -5,6 +5,63 @@ All notable changes to QuantaVirt will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.1] - 2026-03-25
+
+### Added — Production-Ready Virtualization Platform
+
+#### VM Management (End-to-End Working)
+- Create VMs via GUI with ISO image, disk size, and boot order
+- Agent auto-creates QCOW2 disk images via `qemu-img`
+- QEMU launches with user-mode NAT networking + SSH port forwarding
+- VNC console discovery with QuantaVNC (PQC ML-KEM-768) and noVNC browser viewer
+- VM auto-assignment to online hosts when starting
+- VM backup/restore with disk image + metadata sidecar files
+
+#### QuantaVNC Integration
+- PQC-secured VNC client (fork of TigerVNC) with ML-KEM-768 + ML-DSA
+- Git submodule at `tools/quantavnc`
+- noVNC browser console at `/novnc/vnc.html` with QuantaVirt dark theme
+
+#### Enterprise Features
+- HA failover: auto-restart VMs on offline hosts (90s detection)
+- QMP snapshots: savevm/loadvm/delvm via QEMU monitor
+- Live migration via QMP migrate command
+- ISO library: upload ISOs via multipart, browse in GUI
+- Real CPU/memory metrics from QEMU processes
+- HTTPS auto-cert generation (self-signed on first run)
+- RBAC effective permissions endpoint
+
+#### Networking & Storage
+- VXLAN overlay tunnels (RFC 7348, UDP port 4789)
+- Geneve tunnels (RFC 8926) with PQC TLV options
+- iSCSI target (RFC 7143, 256 LUNs)
+- NVMe-oF/TCP target (128 namespaces)
+- UEFI/OVMF firmware loader with pflash emulation
+- vTPM 2.0 with CRB interface and 24 SHA-256 PCR banks
+
+#### Security & Compliance
+- liboqs adapter for NIST reference PQC implementations
+- PQC-hybrid TLS (X25519+ML-KEM-768) via aws-lc-rs
+- FIPS 140-3 module with KATs, integrity check, secure zeroization
+- AMD SEV-SNP PSP mailbox, Intel TDX SEAMCALL, ARM CCA SMC interfaces
+
+#### Packaging & Deployment
+- Windows MSI installer build script (WiX v3/v4)
+- Linux universal installer (Debian/RHEL/SUSE)
+- systemd service units for quantacenterd + quantavirt-agent
+- USB boot image and live ISO build scripts
+
+### Fixed
+- Dashboard "undefined" values for host counts
+- DRS engine panic (i32/i64 deserialization)
+- Events table BIGSERIAL column read as i64
+- QEMU `-daemonize` removed on Windows
+- `qemu-img` path resolution from QEMU install directory
+- Heartbeat endpoint moved to public routes (no JWT needed)
+- VM auto-registration with host agent before QEMU launch
+
+---
+
 ## [1.0.1.0] - 2026-03-06
 
 ### Added — SVM Linux Boot, VirtIO-blk, VirtIO-net, Multi-vCPU

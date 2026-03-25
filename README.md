@@ -6,7 +6,7 @@
 [![Tests](https://github.com/dyber-pqc/quantavirt/actions/workflows/test.yml/badge.svg)](https://github.com/dyber-pqc/quantavirt/actions/workflows/test.yml)
 [![Lint](https://github.com/dyber-pqc/quantavirt/actions/workflows/lint.yml/badge.svg)](https://github.com/dyber-pqc/quantavirt/actions/workflows/lint.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0%20OR%20GPL--2.0-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.2.0-orange.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.3.1-orange.svg)](CHANGELOG.md)
 
 > **Dyber, Inc.** | [dyber.org](https://dyber.org) | [github.com/dyber-pqc/quantavirt](https://github.com/dyber-pqc/quantavirt)
 
@@ -385,7 +385,8 @@ QuantaVirt includes an OQS adapter (`pqc/oqs/`) that uses [liboqs](https://githu
 | v1.0.2.0 | Complete | QuantaCenter: auth, RBAC, pagination, Prometheus, Grafana |
 | v1.0.2.3 | Complete | Dyber BIOS, IDE ATAPI, QuantaCenter host integration |
 | v1.1.0 | Complete | liboqs integration, PQC-hybrid TLS, GUI polish |
-| **v1.2.0** | **Current** | **UEFI/OVMF, vTPM, VXLAN/Geneve, iSCSI/NVMe-oF, FIPS 140-3, packaging** |
+| v1.2.0 | Complete | UEFI/OVMF, vTPM, VXLAN/Geneve, iSCSI/NVMe-oF, FIPS 140-3, packaging |
+| **v1.3.1** | **Current** | **ISO boot, VM networking, QuantaVNC, noVNC, snapshots, HA failover, backup** |
 | v2.0.0 | Planned | Production bare-metal deployment, QUAC100 silicon support |
 
 ---

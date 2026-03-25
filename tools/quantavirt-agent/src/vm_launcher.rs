@@ -181,7 +181,22 @@ impl VmManager {
             }
         }
 
-        // Fallback — assume it is in PATH
+        // Fallback — check common install locations
+        #[cfg(windows)]
+        {
+            let common_paths = [
+                r"C:\Program Files\qemu\qemu-system-x86_64.exe",
+                r"C:\Program Files (x86)\qemu\qemu-system-x86_64.exe",
+                r"C:\msys64\mingw64\bin\qemu-system-x86_64.exe",
+            ];
+            for path in &common_paths {
+                if std::path::Path::new(path).exists() {
+                    return path.to_string();
+                }
+            }
+        }
+
+        // Last resort — assume it is in PATH
         "qemu-system-x86_64".to_string()
     }
 
@@ -277,10 +292,25 @@ impl VmManager {
         if vm.config.disk_path.is_none() && vm.config.disk_size_gb > 0 {
             let auto_disk = vm.vm_dir.join("disk0.qcow2");
             if !auto_disk.exists() {
-                let qemu_img = if cfg!(target_os = "windows") {
-                    "qemu-img.exe"
-                } else {
-                    "qemu-img"
+                // Derive qemu-img path from the QEMU binary path
+                let qemu_img = {
+                    let qemu_dir = std::path::Path::new(&self.qemu_binary)
+                        .parent()
+                        .map(|p| p.to_path_buf());
+                    if let Some(dir) = qemu_dir {
+                        let img_path = dir.join(if cfg!(target_os = "windows") {
+                            "qemu-img.exe"
+                        } else {
+                            "qemu-img"
+                        });
+                        if img_path.exists() {
+                            img_path.display().to_string()
+                        } else {
+                            "qemu-img".to_string()
+                        }
+                    } else {
+                        "qemu-img".to_string()
+                    }
                 };
                 let size_arg = format!("{}G", vm.config.disk_size_gb);
                 let status = Command::new(qemu_img)
@@ -339,16 +369,26 @@ impl VmManager {
         let vnc_display = vm.config.vnc_port.saturating_sub(5900);
         cmd.arg("-vnc").arg(format!(":{}", vnc_display));
 
-        // QMP monitor socket for management commands (shutdown, etc.)
-        let sock_path = vm.monitor_socket.display().to_string();
-        cmd.arg("-qmp")
-            .arg(format!("unix:{},server,nowait", sock_path));
+        // QMP monitor — TCP on Windows, Unix socket on Linux
+        let qmp_port = 4444 + vnc_display;
+        #[cfg(windows)]
+        {
+            cmd.arg("-qmp")
+                .arg(format!("tcp:127.0.0.1:{},server,nowait", qmp_port));
+        }
+        #[cfg(not(windows))]
+        {
+            let sock_path = vm.monitor_socket.display().to_string();
+            cmd.arg("-qmp")
+                .arg(format!("unix:{},server,nowait", sock_path));
+        }
 
         // PID file
         let pid_path = vm.pid_file.display().to_string();
         cmd.arg("-pidfile").arg(&pid_path);
 
-        // Daemonize — QEMU forks into background
+        // Daemonize on Linux only — Windows doesn't support it
+        #[cfg(not(windows))]
         cmd.arg("-daemonize");
 
         // Disable default display
@@ -385,33 +425,52 @@ impl VmManager {
         // Spawn QEMU
         match cmd.spawn() {
             Ok(mut child) => {
-                // With -daemonize, QEMU forks. The initial process exits quickly.
-                // Wait for it to complete the fork.
-                let exit_status = child
-                    .wait()
-                    .map_err(|e| format!("Failed to wait for QEMU daemonize fork: {}", e))?;
+                #[cfg(not(windows))]
+                {
+                    // With -daemonize on Linux, QEMU forks. The initial process exits quickly.
+                    let exit_status = child
+                        .wait()
+                        .map_err(|e| format!("Failed to wait for QEMU daemonize fork: {}", e))?;
 
-                if !exit_status.success() {
-                    let msg = format!("QEMU exited with status {} during daemonize", exit_status);
-                    vm.state = VmProcessState::Error;
-                    vm.error = Some(msg.clone());
-                    return Err(msg);
+                    if !exit_status.success() {
+                        let msg =
+                            format!("QEMU exited with status {} during daemonize", exit_status);
+                        vm.state = VmProcessState::Error;
+                        vm.error = Some(msg.clone());
+                        return Err(msg);
+                    }
                 }
 
-                // Read PID from pidfile (QEMU writes it after daemonizing)
-                let pid = Self::read_pid_file(&vm.pid_file);
+                // On Windows, QEMU runs as a child process (no daemonize).
+                // Store the child PID directly.
+                #[cfg(windows)]
+                {
+                    vm.pid = Some(child.id());
+                }
 
-                vm.pid = pid;
+                // Read PID from pidfile (Linux after daemonizing)
+                #[cfg(not(windows))]
+                let pid = Self::read_pid_file(&vm.pid_file);
+                #[cfg(not(windows))]
+                {
+                    vm.pid = pid;
+                }
                 vm.state = VmProcessState::Running;
                 vm.started_at = Some(chrono::Utc::now().to_rfc3339());
                 vm.error = None;
 
+                let monitor_addr = {
+                    #[cfg(windows)]
+                    { format!("tcp:127.0.0.1:{}", qmp_port) }
+                    #[cfg(not(windows))]
+                    { vm.monitor_socket.display().to_string() }
+                };
                 tracing::info!(
                     "VM {} started successfully (PID: {:?}, VNC :{}, monitor: {})",
                     id,
                     vm.pid,
                     vnc_display,
-                    sock_path,
+                    monitor_addr,
                 );
 
                 Ok(())

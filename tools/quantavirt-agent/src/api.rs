@@ -74,7 +74,10 @@ async fn start_vm(
 ) -> Result<Json<VmRecord>, (StatusCode, Json<ErrorResponse>)> {
     match state.vm_controller.start_vm(&id).await {
         Ok(vm) => Ok(Json(vm)),
-        Err(e) => Err((StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e }))),
+        Err(e) => {
+            tracing::error!("Failed to start VM {}: {}", id, e);
+            Err((StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: e })))
+        }
     }
 }
 

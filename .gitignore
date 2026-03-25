@@ -1,14 +1,58 @@
-﻿build/
+# Build artifacts
+build/
+build-kernel/
 *.o
 *.a
 *.so
-node_modules/
+*.iso
+*.bin
+*.elf
+
+# Rust
 target/
+
+# Node.js / GUI
+node_modules/
+.svelte-kit/
+dist/
+
+# Databases
+*.db
+*.db-shm
+*.db-wal
+
+# Security — NEVER commit these
+*.key
+*.pem
+*.p12
+*.pfx
+certs/
+keys/boot_sk.bin
+*.secret
+
+# Disk images
+*.qcow2
+*.raw
+*.vmdk
+*.vdi
+*.vhd
+
+# IDE
 .idea/
 .vscode/
 *.swp
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Claude
 .claude/
-release-v1.0.0.9.md
-keys/boot_sk.bin
+
+# Misc
 *.log
 *.deb
+*.rpm
+*.msi
+release-v*.md

@@ -3611,7 +3611,7 @@ dependencies = [
 
 [[package]]
 name = "quantacenter"
-version = "0.1.0"
+version = "1.3.1"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -3648,7 +3648,7 @@ dependencies = [
 
 [[package]]
 name = "quantavirt-agent"
-version = "0.1.0"
+version = "1.3.1"
 dependencies = [
  "anyhow",
  "aws-lc-rs",
@@ -3676,7 +3676,7 @@ dependencies = [
 
 [[package]]
 name = "quantavirt-cli"
-version = "0.1.0"
+version = "1.3.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -3709,7 +3709,7 @@ dependencies = [
 
 [[package]]
 name = "quantavirt-gui"
-version = "0.1.0"
+version = "1.3.1"
 dependencies = [
  "anyhow",
  "reqwest 0.11.27",
@@ -3725,7 +3725,7 @@ dependencies = [
 
 [[package]]
 name = "quantavirt-img"
-version = "0.1.0"
+version = "1.3.1"
 dependencies = [
  "anyhow",
  "byteorder",
@@ -3734,7 +3734,7 @@ dependencies = [
 
 [[package]]
 name = "quantavirt-keytool"
-version = "0.1.0"
+version = "1.3.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3751,7 +3751,7 @@ dependencies = [
 
 [[package]]
 name = "quantavirt-pqc"
-version = "0.1.0"
+version = "1.3.1"
 dependencies = [
  "bindgen",
  "cc",
