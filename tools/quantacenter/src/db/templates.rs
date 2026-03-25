@@ -351,6 +351,10 @@ impl Database {
                     iso_path: source.iso_path.clone(),
                     disk_size_gb: source.disk_size_gb,
                     boot_order: None,
+                    gpu_device: None,
+                    cloud_init_hostname: None,
+                    cloud_init_ssh_keys: None,
+                    port_forwards: None,
                 },
             )
             .await?;
@@ -474,6 +478,10 @@ impl Database {
                     iso_path: None,
                     disk_size_gb: None,
                     boot_order: None,
+                    gpu_device: None,
+                    cloud_init_hostname: None,
+                    cloud_init_ssh_keys: None,
+                    port_forwards: None,
                 },
             )
             .await?;
@@ -582,6 +590,13 @@ mod tests {
                 memory_mb: 8192,
                 pqc_enabled: true,
                 host_id: None,
+                iso_path: None,
+                disk_size_gb: None,
+                boot_order: None,
+                gpu_device: None,
+                cloud_init_hostname: None,
+                cloud_init_ssh_keys: None,
+                port_forwards: None,
             },
         )
         .await

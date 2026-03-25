@@ -18,12 +18,96 @@ use axum::{
 use serde::Deserialize;
 use std::sync::Arc;
 
+/// A storage pool available for VM disk provisioning.
+#[derive(Debug, serde::Serialize)]
+pub struct StoragePool {
+    pub id: String,
+    pub name: String,
+    /// Pool type: "local", "ceph", or "nfs".
+    #[serde(rename = "type")]
+    pub pool_type: String,
+    pub total_bytes: u64,
+    pub free_bytes: u64,
+    /// Filesystem path (for local/NFS) or Ceph pool name.
+    pub path_or_pool: String,
+}
+
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/", post(create_disk).get(list_disks))
+        .route("/pools", get(list_storage_pools))
         .route("/:id", get(get_disk).delete(delete_disk))
         .route("/:id/attach", post(attach_disk))
         .route("/:id/detach", post(detach_disk))
+}
+
+/// `GET /api/v1/storage/pools`
+///
+/// Returns available storage pools. Currently returns a hardcoded local pool
+/// plus any Ceph pools that are discoverable via `ceph osd pool ls`.
+async fn list_storage_pools() -> Json<Vec<StoragePool>> {
+    let mut pools = vec![];
+
+    // Always include the default local storage pool
+    let (total, free) = local_disk_capacity();
+    pools.push(StoragePool {
+        id: "local-default".to_string(),
+        name: "Local Storage".to_string(),
+        pool_type: "local".to_string(),
+        total_bytes: total,
+        free_bytes: free,
+        path_or_pool: "/var/lib/quantavirt/disks".to_string(),
+    });
+
+    // Discover Ceph pools if the `ceph` CLI is available
+    if let Ok(output) = std::process::Command::new("ceph")
+        .args(["osd", "pool", "ls"])
+        .output()
+    {
+        if output.status.success() {
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            for pool_name in stdout.lines().filter(|l| !l.is_empty()) {
+                pools.push(StoragePool {
+                    id: format!("ceph-{}", pool_name),
+                    name: format!("Ceph: {}", pool_name),
+                    pool_type: "ceph".to_string(),
+                    total_bytes: 0,
+                    free_bytes: 0,
+                    path_or_pool: pool_name.to_string(),
+                });
+            }
+        }
+    }
+
+    Json(pools)
+}
+
+/// Query local filesystem capacity via `df`. Returns (total, free) in bytes.
+fn local_disk_capacity() -> (u64, u64) {
+    // Use `df --output=size,avail --block-size=1` to get bytes directly
+    if let Ok(output) = std::process::Command::new("df")
+        .args([
+            "--output=size,avail",
+            "--block-size=1",
+            "/var/lib/quantavirt",
+        ])
+        .output()
+    {
+        if output.status.success() {
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            // Skip header line, parse second line
+            if let Some(line) = stdout.lines().nth(1) {
+                let parts: Vec<&str> = line.split_whitespace().collect();
+                if parts.len() >= 2 {
+                    let total = parts[0].parse::<u64>().unwrap_or(0);
+                    let free = parts[1].parse::<u64>().unwrap_or(0);
+                    return (total, free);
+                }
+            }
+        }
+    }
+    // Fallback: unknown capacity
+    (0, 0)
 }
 
 async fn create_disk(

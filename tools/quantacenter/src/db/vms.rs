@@ -22,6 +22,12 @@ pub struct Vm {
     pub started_at: Option<String>,
     pub iso_path: Option<String>,
     pub disk_size_gb: Option<i64>,
+    /// PCI address for GPU passthrough via VFIO.
+    pub gpu_device: Option<String>,
+    /// Cloud-init hostname for automatic guest provisioning.
+    pub cloud_init_hostname: Option<String>,
+    /// Cloud-init SSH public keys (JSON-encoded array stored in DB).
+    pub cloud_init_ssh_keys: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -35,12 +41,34 @@ pub struct CreateVm {
     pub iso_path: Option<String>,
     pub disk_size_gb: Option<i64>,
     pub boot_order: Option<String>,
+    /// PCI address for GPU passthrough via VFIO (e.g., "0000:01:00.0").
+    pub gpu_device: Option<String>,
+    /// Cloud-init hostname for automatic guest provisioning.
+    pub cloud_init_hostname: Option<String>,
+    /// Cloud-init SSH public keys to inject.
+    pub cloud_init_ssh_keys: Option<Vec<String>>,
+    /// Port forwarding rules for user-mode networking.
+    #[serde(default)]
+    pub port_forwards: Option<Vec<PortForwardRequest>>,
+}
+
+/// A port forwarding request from the API.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct PortForwardRequest {
+    pub protocol: String,
+    pub host_port: u16,
+    pub guest_port: u16,
 }
 
 fn map_vm(row: &tokio_postgres::Row) -> Vm {
     let vcpus: i32 = row.get(4);
     let memory_mb: i32 = row.get(5);
     let disk_size_gb: Option<i32> = row.get(10);
+    let gpu_device: Option<String> = row.get(11);
+    let cloud_init_hostname: Option<String> = row.get(12);
+    let cloud_init_ssh_keys_json: Option<String> = row.get(13);
+    let cloud_init_ssh_keys: Option<Vec<String>> =
+        cloud_init_ssh_keys_json.and_then(|s| serde_json::from_str(&s).ok());
     Vm {
         id: row.get(0),
         name: row.get(1),
@@ -53,11 +81,15 @@ fn map_vm(row: &tokio_postgres::Row) -> Vm {
         started_at: row.get(8),
         iso_path: row.get(9),
         disk_size_gb: disk_size_gb.map(|v| v as i64),
+        gpu_device,
+        cloud_init_hostname,
+        cloud_init_ssh_keys,
     }
 }
 
 const VM_COLS: &str = "id, name, host_id, state, vcpus, memory_mb, \
-    pqc_enabled, created_at, started_at, iso_path, disk_size_gb";
+    pqc_enabled, created_at, started_at, iso_path, disk_size_gb, \
+    gpu_device, cloud_init_hostname, cloud_init_ssh_keys";
 
 impl Database {
     pub async fn insert_vm(&self, id: &str, host_id: Option<&str>, req: &CreateVm) -> Result<Vm> {
@@ -65,10 +97,15 @@ impl Database {
         let vcpus_i32 = req.vcpus as i32;
         let memory_i32 = req.memory_mb as i32;
         let disk_size_i32: Option<i32> = req.disk_size_gb.map(|v| v as i32);
+        let ssh_keys_json: Option<String> = req
+            .cloud_init_ssh_keys
+            .as_ref()
+            .map(|keys| serde_json::to_string(keys).unwrap_or_default());
         client
             .execute(
-                "INSERT INTO vms (id, name, host_id, vcpus, memory_mb, pqc_enabled, iso_path, disk_size_gb) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+                "INSERT INTO vms (id, name, host_id, vcpus, memory_mb, pqc_enabled, iso_path, \
+                 disk_size_gb, gpu_device, cloud_init_hostname, cloud_init_ssh_keys) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
                 &[
                     &id,
                     &req.name.as_str(),
@@ -78,6 +115,9 @@ impl Database {
                     &req.pqc_enabled,
                     &req.iso_path,
                     &disk_size_i32,
+                    &req.gpu_device,
+                    &req.cloud_init_hostname,
+                    &ssh_keys_json,
                 ],
             )
             .await?;

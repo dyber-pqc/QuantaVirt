@@ -184,13 +184,18 @@
     // ---------------------------------------------------------------
     function buildWsUrl() {
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      // Use the current page's host:port by default so the Vite dev proxy
+      // (or production reverse proxy) handles the WebSocket upgrade correctly.
       let url = `${protocol}//${wsHost}`;
       if (wsPort) url += `:${wsPort}`;
       if (wsPath) url += `/${wsPath.replace(/^\//, '')}`;
-      if (token) {
+      // Only append token if it was provided as a separate query param AND
+      // is not already embedded in the path.
+      if (token && !url.includes('token=')) {
         const sep = url.includes('?') ? '&' : '?';
         url += `${sep}token=${encodeURIComponent(token)}`;
       }
+      console.log('[QuantaVirt VNC] WebSocket URL:', url);
       return url;
     }
 

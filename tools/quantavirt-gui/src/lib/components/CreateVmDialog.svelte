@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { createVm, listHosts } from '$lib/api/client';
-  import type { HostInfo } from '$lib/api/client';
+  import { createVm, listHosts, listStoragePools } from '$lib/api/client';
+  import type { HostInfo, StoragePoolInfo, PortForwardRequest } from '$lib/api/client';
   import { onMount, createEventDispatcher } from 'svelte';
 
   const dispatch = createEventDispatcher();
@@ -8,6 +8,7 @@
   export let visible = false;
 
   let hosts: HostInfo[] = [];
+  let storagePools: StoragePoolInfo[] = [];
   let name = '';
   let vcpus = 2;
   let memoryMb = 2048;
@@ -15,11 +16,27 @@
   let isoPath = '';
   let diskSizeGb = 20;
   let bootOrder = 'cdrom';
+  let gpuDevice = '';
+  let cloudInitHostname = '';
+  let cloudInitSshKey = '';
+  let selectedPool = 'local-default';
+  let portForwards: PortForwardRequest[] = [{ protocol: 'tcp', host_port: 2222, guest_port: 22 }];
   let error = '';
+
+  function addPortForward() {
+    portForwards = [...portForwards, { protocol: 'tcp', host_port: 0, guest_port: 0 }];
+  }
+
+  function removePortForward(index: number) {
+    portForwards = portForwards.filter((_, i) => i !== index);
+  }
 
   onMount(async () => {
     try {
       hosts = await listHosts();
+    } catch {}
+    try {
+      storagePools = await listStoragePools();
     } catch {}
   });
 
@@ -30,7 +47,9 @@
       return;
     }
     try {
-      await createVm(name.trim(), vcpus, memoryMb, pqcEnabled, undefined, isoPath.trim() || undefined, diskSizeGb, bootOrder);
+      const sshKeys = cloudInitSshKey.trim() ? cloudInitSshKey.trim().split('\n').filter(k => k.trim()) : undefined;
+      const validPorts = portForwards.filter(pf => pf.host_port > 0 && pf.guest_port > 0);
+      await createVm(name.trim(), vcpus, memoryMb, pqcEnabled, undefined, isoPath.trim() || undefined, diskSizeGb, bootOrder, gpuDevice.trim() || undefined, cloudInitHostname.trim() || undefined, sshKeys, validPorts.length > 0 ? validPorts : undefined);
       name = '';
       vcpus = 2;
       memoryMb = 2048;
@@ -38,6 +57,11 @@
       isoPath = '';
       diskSizeGb = 20;
       bootOrder = 'cdrom';
+      gpuDevice = '';
+      cloudInitHostname = '';
+      cloudInitSshKey = '';
+      selectedPool = 'local-default';
+      portForwards = [{ protocol: 'tcp', host_port: 2222, guest_port: 22 }];
       visible = false;
       dispatch('created');
     } catch (e: any) {
@@ -100,6 +124,67 @@
             <option value="hdd">HDD first</option>
           </select>
         </div>
+      </div>
+
+      <div>
+        <label class="block text-2xs text-pve-text-muted mb-0.5">Storage Pool</label>
+        <select bind:value={selectedPool} class="bg-gray-800 border border-pve-border text-pve-text-primary rounded px-2 py-1.5 text-xs w-full focus:outline-none focus:ring-1 focus:ring-quantum-500">
+          {#each storagePools as pool}
+            <option value={pool.id}>{pool.name} ({pool.type})</option>
+          {/each}
+          {#if storagePools.length === 0}
+            <option value="local-default">Local Storage</option>
+          {/if}
+        </select>
+      </div>
+
+      <div>
+        <label class="block text-2xs text-pve-text-muted mb-0.5">GPU Device (PCI)</label>
+        <input bind:value={gpuDevice} placeholder="0000:01:00.0" class="bg-gray-800 border border-pve-border text-pve-text-primary rounded px-2 py-1.5 text-xs w-full focus:outline-none focus:ring-1 focus:ring-quantum-500" />
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-2xs text-pve-text-muted mb-0.5">Hostname</label>
+          <input bind:value={cloudInitHostname} placeholder="my-vm" class="bg-gray-800 border border-pve-border text-pve-text-primary rounded px-2 py-1.5 text-xs w-full focus:outline-none focus:ring-1 focus:ring-quantum-500" />
+        </div>
+        <div>&nbsp;</div>
+      </div>
+
+      <div>
+        <label class="block text-2xs text-pve-text-muted mb-0.5">SSH Public Key</label>
+        <textarea bind:value={cloudInitSshKey} placeholder="ssh-ed25519 AAAA..." rows="2" class="bg-gray-800 border border-pve-border text-pve-text-primary rounded px-2 py-1.5 text-xs w-full focus:outline-none focus:ring-1 focus:ring-quantum-500 resize-y"></textarea>
+      </div>
+
+      <!-- Port Forwards -->
+      <div>
+        <div class="flex items-center justify-between mb-1">
+          <label class="text-2xs text-pve-text-muted">Port Forwards</label>
+          <button
+            type="button"
+            class="text-2xs px-1.5 py-0.5 rounded bg-quantum-800 text-quantum-300 hover:bg-quantum-700"
+            on:click={addPortForward}
+          >+ Add Rule</button>
+        </div>
+        {#each portForwards as pf, i}
+          <div class="flex items-center gap-2 mb-1">
+            <select bind:value={pf.protocol} class="bg-gray-800 border border-pve-border text-pve-text-primary rounded px-1.5 py-1 text-2xs w-16 focus:outline-none focus:ring-1 focus:ring-quantum-500">
+              <option value="tcp">TCP</option>
+              <option value="udp">UDP</option>
+            </select>
+            <input bind:value={pf.host_port} type="number" min="1" max="65535" placeholder="Host" class="bg-gray-800 border border-pve-border text-pve-text-primary rounded px-1.5 py-1 text-2xs w-20 focus:outline-none focus:ring-1 focus:ring-quantum-500" />
+            <span class="text-pve-text-muted text-2xs">-&gt;</span>
+            <input bind:value={pf.guest_port} type="number" min="1" max="65535" placeholder="Guest" class="bg-gray-800 border border-pve-border text-pve-text-primary rounded px-1.5 py-1 text-2xs w-20 focus:outline-none focus:ring-1 focus:ring-quantum-500" />
+            <button
+              type="button"
+              class="text-red-400 hover:text-red-300 text-xs leading-none"
+              on:click={() => removePortForward(i)}
+            >&times;</button>
+          </div>
+        {/each}
+        {#if portForwards.length === 0}
+          <p class="text-2xs text-pve-text-muted">No port forwards (default: SSH 2222-&gt;22)</p>
+        {/if}
       </div>
 
       <label class="flex items-center gap-2 text-xs text-pve-text-secondary cursor-pointer">

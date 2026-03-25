@@ -19,6 +19,44 @@ use std::process::{Child, Command};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+/// Storage backend for a VM's primary disk.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum StorageBackend {
+    /// Local QCOW2 disk (default behavior).
+    #[default]
+    Local,
+    /// Ceph RBD storage.
+    Ceph {
+        /// Ceph pool name (e.g., "rbd", "vms").
+        pool: String,
+        /// Ceph monitor addresses (e.g., ["10.0.0.1:6789", "10.0.0.2:6789"]).
+        monitors: Vec<String>,
+    },
+}
+
+/// Cloud-init configuration for automatic guest provisioning.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CloudInitConfig {
+    /// Hostname to assign to the guest.
+    pub hostname: String,
+    /// SSH public keys to inject into the default user's authorized_keys.
+    pub ssh_authorized_keys: Vec<String>,
+    /// Optional raw user-data (cloud-config YAML) to append.
+    pub user_data: Option<String>,
+}
+
+/// A port forwarding rule for user-mode networking.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PortForward {
+    /// Protocol: "tcp" or "udp".
+    pub protocol: String,
+    /// Port on the host side.
+    pub host_port: u16,
+    /// Port inside the guest VM.
+    pub guest_port: u16,
+}
+
 /// VM configuration describing how to launch a QEMU instance.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VmConfig {
@@ -45,6 +83,17 @@ pub struct VmConfig {
     /// Disk size in GB for auto-created QCOW2 images.
     /// If disk_path is None and disk_size_gb > 0, a disk is created at start time.
     pub disk_size_gb: u32,
+    /// PCI address for GPU passthrough via VFIO (e.g., "0000:01:00.0").
+    /// Linux-only; ignored on Windows.
+    pub gpu_passthrough: Option<String>,
+    /// Cloud-init configuration for automatic guest provisioning.
+    pub cloud_init: Option<CloudInitConfig>,
+    /// Storage backend: Local (QCOW2) or Ceph (RBD).
+    #[serde(default)]
+    pub storage_backend: StorageBackend,
+    /// Port forwarding rules for user-mode networking.
+    #[serde(default)]
+    pub port_forwards: Vec<PortForward>,
 }
 
 impl Default for VmConfig {
@@ -61,8 +110,62 @@ impl Default for VmConfig {
             pqc_enabled: false,
             firmware: "bios".to_string(),
             disk_size_gb: 0,
+            gpu_passthrough: None,
+            cloud_init: None,
+            storage_backend: StorageBackend::default(),
+            port_forwards: Vec::new(),
         }
     }
+}
+
+/// Prepare a PCI device for VFIO passthrough by unbinding its current driver
+/// and binding it to the vfio-pci driver. Linux-only.
+pub fn prepare_vfio_device(pci_addr: &str) -> Result<(), String> {
+    if cfg!(target_os = "windows") {
+        return Err("VFIO GPU passthrough is not supported on Windows".to_string());
+    }
+
+    // Unbind from current driver
+    let unbind_path = format!("/sys/bus/pci/devices/{}/driver/unbind", pci_addr);
+    std::fs::write(&unbind_path, pci_addr).map_err(|e| {
+        format!(
+            "Failed to unbind PCI device {} ({}): {}",
+            pci_addr, unbind_path, e
+        )
+    })?;
+    tracing::info!("Unbound PCI device {} from current driver", pci_addr);
+
+    // Read vendor and device IDs
+    let vendor_path = format!("/sys/bus/pci/devices/{}/vendor", pci_addr);
+    let device_path = format!("/sys/bus/pci/devices/{}/device", pci_addr);
+    let vendor = std::fs::read_to_string(&vendor_path)
+        .map_err(|e| format!("Failed to read vendor ID for {}: {}", pci_addr, e))?
+        .trim()
+        .trim_start_matches("0x")
+        .to_string();
+    let device = std::fs::read_to_string(&device_path)
+        .map_err(|e| format!("Failed to read device ID for {}: {}", pci_addr, e))?
+        .trim()
+        .trim_start_matches("0x")
+        .to_string();
+
+    // Bind to vfio-pci driver
+    let new_id_path = "/sys/bus/pci/drivers/vfio-pci/new_id";
+    let id_string = format!("{} {}", vendor, device);
+    std::fs::write(new_id_path, &id_string).map_err(|e| {
+        format!(
+            "Failed to bind {} to vfio-pci ({}): {}",
+            pci_addr, id_string, e
+        )
+    })?;
+    tracing::info!(
+        "Bound PCI device {} to vfio-pci (vendor={}, device={})",
+        pci_addr,
+        vendor,
+        device
+    );
+
+    Ok(())
 }
 
 /// Status of a running (or recently stopped) VM process.
@@ -288,71 +391,115 @@ impl VmManager {
             }
         }
 
-        // Disk drive — auto-create QCOW2 if no disk_path but disk_size_gb > 0
-        if vm.config.disk_path.is_none() && vm.config.disk_size_gb > 0 {
-            let auto_disk = vm.vm_dir.join("disk0.qcow2");
-            if !auto_disk.exists() {
-                // Derive qemu-img path from the QEMU binary path
-                let qemu_img = {
-                    let qemu_dir = std::path::Path::new(&self.qemu_binary)
-                        .parent()
-                        .map(|p| p.to_path_buf());
-                    if let Some(dir) = qemu_dir {
-                        let img_path = dir.join(if cfg!(target_os = "windows") {
-                            "qemu-img.exe"
-                        } else {
-                            "qemu-img"
-                        });
-                        if img_path.exists() {
-                            img_path.display().to_string()
-                        } else {
-                            "qemu-img".to_string()
+        // Disk drive — Ceph RBD or local QCOW2
+        match &vm.config.storage_backend {
+            StorageBackend::Ceph { pool, monitors } => {
+                // Create RBD image if disk_size_gb > 0
+                let rbd_image = format!("{}/{}-disk0", pool, vm.config.uuid);
+                if vm.config.disk_size_gb > 0 {
+                    let size_arg = format!("{}G", vm.config.disk_size_gb);
+                    let status = Command::new("rbd")
+                        .args(["create", &rbd_image, "--size", &size_arg])
+                        .output();
+                    match status {
+                        Ok(output) if output.status.success() => {
+                            tracing::info!(
+                                "Created {}GB RBD image {}",
+                                vm.config.disk_size_gb,
+                                rbd_image,
+                            );
                         }
-                    } else {
-                        "qemu-img".to_string()
-                    }
-                };
-                let size_arg = format!("{}G", vm.config.disk_size_gb);
-                let status = Command::new(qemu_img)
-                    .args(["create", "-f", "qcow2"])
-                    .arg(auto_disk.as_os_str())
-                    .arg(&size_arg)
-                    .output();
-                match status {
-                    Ok(output) if output.status.success() => {
-                        tracing::info!(
-                            "Auto-created {}GB QCOW2 disk at {}",
-                            vm.config.disk_size_gb,
-                            auto_disk.display()
-                        );
-                    }
-                    Ok(output) => {
-                        let stderr = String::from_utf8_lossy(&output.stderr);
-                        let msg = format!("qemu-img create failed: {}", stderr.trim());
-                        vm.state = VmProcessState::Error;
-                        vm.error = Some(msg.clone());
-                        return Err(msg);
-                    }
-                    Err(e) => {
-                        let msg = format!("Failed to run qemu-img: {}", e);
-                        vm.state = VmProcessState::Error;
-                        vm.error = Some(msg.clone());
-                        return Err(msg);
+                        Ok(output) => {
+                            let stderr = String::from_utf8_lossy(&output.stderr);
+                            // Ignore "already exists" — the image was created previously
+                            if !stderr.contains("already exists") {
+                                let msg = format!("rbd create failed: {}", stderr.trim());
+                                vm.state = VmProcessState::Error;
+                                vm.error = Some(msg.clone());
+                                return Err(msg);
+                            }
+                        }
+                        Err(e) => {
+                            let msg = format!("Failed to run rbd: {}", e);
+                            vm.state = VmProcessState::Error;
+                            vm.error = Some(msg.clone());
+                            return Err(msg);
+                        }
                     }
                 }
+                let mon_host = monitors.join(";");
+                cmd.arg("-drive").arg(format!(
+                    "file=rbd:{rbd_image}:mon_host={mon_host},format=raw,if=virtio"
+                ));
             }
-            vm.config.disk_path = Some(auto_disk.display().to_string());
-        }
+            StorageBackend::Local => {
+                // Auto-create QCOW2 if no disk_path but disk_size_gb > 0
+                if vm.config.disk_path.is_none() && vm.config.disk_size_gb > 0 {
+                    let auto_disk = vm.vm_dir.join("disk0.qcow2");
+                    if !auto_disk.exists() {
+                        // Derive qemu-img path from the QEMU binary path
+                        let qemu_img = {
+                            let qemu_dir = std::path::Path::new(&self.qemu_binary)
+                                .parent()
+                                .map(|p| p.to_path_buf());
+                            if let Some(dir) = qemu_dir {
+                                let img_path = dir.join(if cfg!(target_os = "windows") {
+                                    "qemu-img.exe"
+                                } else {
+                                    "qemu-img"
+                                });
+                                if img_path.exists() {
+                                    img_path.display().to_string()
+                                } else {
+                                    "qemu-img".to_string()
+                                }
+                            } else {
+                                "qemu-img".to_string()
+                            }
+                        };
+                        let size_arg = format!("{}G", vm.config.disk_size_gb);
+                        let status = Command::new(qemu_img)
+                            .args(["create", "-f", "qcow2"])
+                            .arg(auto_disk.as_os_str())
+                            .arg(&size_arg)
+                            .output();
+                        match status {
+                            Ok(output) if output.status.success() => {
+                                tracing::info!(
+                                    "Auto-created {}GB QCOW2 disk at {}",
+                                    vm.config.disk_size_gb,
+                                    auto_disk.display()
+                                );
+                            }
+                            Ok(output) => {
+                                let stderr = String::from_utf8_lossy(&output.stderr);
+                                let msg = format!("qemu-img create failed: {}", stderr.trim());
+                                vm.state = VmProcessState::Error;
+                                vm.error = Some(msg.clone());
+                                return Err(msg);
+                            }
+                            Err(e) => {
+                                let msg = format!("Failed to run qemu-img: {}", e);
+                                vm.state = VmProcessState::Error;
+                                vm.error = Some(msg.clone());
+                                return Err(msg);
+                            }
+                        }
+                    }
+                    vm.config.disk_path = Some(auto_disk.display().to_string());
+                }
 
-        if let Some(ref disk) = vm.config.disk_path {
-            // Detect format from extension
-            let format = if disk.ends_with(".qcow2") {
-                "qcow2"
-            } else {
-                "raw"
-            };
-            cmd.arg("-drive")
-                .arg(format!("file={},format={},if=virtio", disk, format));
+                if let Some(ref disk) = vm.config.disk_path {
+                    // Detect format from extension
+                    let format = if disk.ends_with(".qcow2") {
+                        "qcow2"
+                    } else {
+                        "raw"
+                    };
+                    cmd.arg("-drive")
+                        .arg(format!("file={},format={},if=virtio", disk, format));
+                }
+            }
         }
 
         // CD-ROM
@@ -398,15 +545,141 @@ impl VmManager {
         // Enable virtio-serial for guest agent communication
         cmd.arg("-device").arg("virtio-serial");
 
-        // User-mode networking with SSH port forwarding
-        // SSH port = 2222 + (vnc_port - 5900) to avoid collisions between VMs
-        let ssh_port = 2222 + (vm.config.vnc_port.saturating_sub(5900)) as u32;
-        cmd.arg("-netdev")
-            .arg(format!("user,id=net0,hostfwd=tcp::{}-:22", ssh_port));
+        // User-mode networking with port forwarding
+        // Default: SSH port = 2222 + (vnc_port - 5900) to avoid collisions between VMs
+        let mut netdev_arg = String::from("user,id=net0");
+        if vm.config.port_forwards.is_empty() {
+            // Legacy default: forward SSH only
+            let ssh_port = 2222 + (vm.config.vnc_port.saturating_sub(5900)) as u32;
+            netdev_arg.push_str(&format!(",hostfwd=tcp::{}-:22", ssh_port));
+        } else {
+            for pf in &vm.config.port_forwards {
+                netdev_arg.push_str(&format!(
+                    ",hostfwd={}::{}-:{}",
+                    pf.protocol, pf.host_port, pf.guest_port
+                ));
+            }
+        }
+        cmd.arg("-netdev").arg(&netdev_arg);
         cmd.arg("-device").arg("virtio-net-pci,netdev=net0");
 
         // Memory ballooning support
         cmd.arg("-device").arg("virtio-balloon-pci");
+
+        // GPU passthrough via VFIO (Linux-only)
+        if let Some(ref pci_addr) = vm.config.gpu_passthrough {
+            if cfg!(target_os = "windows") {
+                tracing::warn!("GPU passthrough (VFIO) is not supported on Windows — ignoring");
+            } else {
+                // Attempt to prepare the VFIO device (non-fatal if already bound)
+                if let Err(e) = prepare_vfio_device(pci_addr) {
+                    tracing::warn!(
+                        "VFIO prepare for {} failed (may already be bound): {}",
+                        pci_addr,
+                        e
+                    );
+                }
+                cmd.arg("-device")
+                    .arg(format!("vfio-pci,host={},multifunction=on", pci_addr));
+                tracing::info!("GPU passthrough enabled: VFIO device {}", pci_addr);
+            }
+        }
+
+        // Cloud-init ISO generation and attachment
+        if let Some(ref ci) = vm.config.cloud_init {
+            let ci_dir = vm.vm_dir.join("cloud-init");
+            std::fs::create_dir_all(&ci_dir).map_err(|e| {
+                format!(
+                    "Failed to create cloud-init dir {}: {}",
+                    ci_dir.display(),
+                    e
+                )
+            })?;
+
+            // Write meta-data
+            let meta_data = format!(
+                "instance-id: {}\nlocal-hostname: {}\n",
+                vm.config.uuid, ci.hostname
+            );
+            std::fs::write(ci_dir.join("meta-data"), &meta_data)
+                .map_err(|e| format!("Failed to write cloud-init meta-data: {}", e))?;
+
+            // Write user-data
+            let mut user_data = String::from("#cloud-config\n");
+            if !ci.ssh_authorized_keys.is_empty() {
+                user_data.push_str("ssh_authorized_keys:\n");
+                for key in &ci.ssh_authorized_keys {
+                    user_data.push_str(&format!("  - {}\n", key));
+                }
+            }
+            if let Some(ref extra) = ci.user_data {
+                // Append user-provided cloud-config (strip leading #cloud-config if present)
+                let extra_trimmed = extra
+                    .trim_start_matches("#cloud-config")
+                    .trim_start_matches('\n');
+                user_data.push_str(extra_trimmed);
+                if !user_data.ends_with('\n') {
+                    user_data.push('\n');
+                }
+            }
+            std::fs::write(ci_dir.join("user-data"), &user_data)
+                .map_err(|e| format!("Failed to write cloud-init user-data: {}", e))?;
+
+            tracing::info!("Cloud-init files written to {}", ci_dir.display());
+
+            // Create ISO from cloud-init files (platform-specific)
+            let ci_iso = vm.vm_dir.join("cloud-init.iso");
+            if cfg!(target_os = "windows") {
+                // On Windows, skip ISO creation — user can manually attach
+                tracing::warn!(
+                    "Cloud-init ISO creation skipped on Windows. Files at: {}",
+                    ci_dir.display()
+                );
+            } else {
+                // Try genisoimage first, then mkisofs as fallback
+                let iso_result = Command::new("genisoimage")
+                    .args(["-output"])
+                    .arg(ci_iso.as_os_str())
+                    .args(["-V", "cidata", "-r", "-J"])
+                    .arg(ci_dir.join("meta-data").as_os_str())
+                    .arg(ci_dir.join("user-data").as_os_str())
+                    .output();
+
+                let success = match iso_result {
+                    Ok(output) if output.status.success() => true,
+                    _ => {
+                        // Fallback to mkisofs
+                        matches!(
+                            Command::new("mkisofs")
+                                .args(["-output"])
+                                .arg(ci_iso.as_os_str())
+                                .args(["-V", "cidata", "-r", "-J"])
+                                .arg(ci_dir.join("meta-data").as_os_str())
+                                .arg(ci_dir.join("user-data").as_os_str())
+                                .output(),
+                            Ok(output) if output.status.success()
+                        )
+                    }
+                };
+
+                if success {
+                    tracing::info!("Cloud-init ISO created: {}", ci_iso.display());
+                } else {
+                    tracing::warn!(
+                        "Cloud-init ISO creation failed (genisoimage/mkisofs not found). Files at: {}",
+                        ci_dir.display()
+                    );
+                }
+            }
+
+            // Attach cloud-init ISO as second CD-ROM if it exists
+            if ci_iso.exists() {
+                cmd.arg("-drive").arg(format!(
+                    "file={},if=ide,media=cdrom,index=1",
+                    ci_iso.display()
+                ));
+            }
+        }
 
         tracing::info!(
             "Starting VM {}: {} -machine {} -smp {} -m {} (VNC :{}, firmware={})",

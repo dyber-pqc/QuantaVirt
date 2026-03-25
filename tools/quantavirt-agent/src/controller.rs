@@ -13,7 +13,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use crate::vm_launcher::{VmConfig, VmManager, VmProcessState};
+use crate::vm_launcher::{
+    CloudInitConfig, PortForward, StorageBackend, VmConfig, VmManager, VmProcessState,
+};
 
 /// VM state as tracked by the agent.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -109,6 +111,35 @@ pub struct RegisterVmRequest {
     /// Boot order string (e.g., "cdn").
     #[serde(default = "default_boot_order")]
     pub boot_order: String,
+    /// PCI address for GPU passthrough via VFIO (e.g., "0000:01:00.0").
+    #[serde(default)]
+    pub gpu_passthrough: Option<String>,
+    /// Cloud-init hostname for automatic guest provisioning.
+    #[serde(default)]
+    pub cloud_init_hostname: Option<String>,
+    /// Cloud-init SSH public keys to inject.
+    #[serde(default)]
+    pub cloud_init_ssh_keys: Option<Vec<String>>,
+    /// Storage backend type: "local" (default) or "ceph".
+    #[serde(default)]
+    pub storage_backend: Option<String>,
+    /// Ceph pool name (required when storage_backend is "ceph").
+    #[serde(default)]
+    pub ceph_pool: Option<String>,
+    /// Ceph monitor addresses, semicolon-separated (required when storage_backend is "ceph").
+    #[serde(default)]
+    pub ceph_monitors: Option<String>,
+    /// Port forwarding rules for user-mode networking.
+    #[serde(default)]
+    pub port_forwards: Option<Vec<PortForwardRequest>>,
+}
+
+/// A port forwarding request from the management API.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct PortForwardRequest {
+    pub protocol: String,
+    pub host_port: u16,
+    pub guest_port: u16,
 }
 
 fn default_vcpus() -> i64 {
@@ -147,6 +178,36 @@ impl VmController {
     /// Creates the VM in VmManager and tracks it in the local inventory.
     pub fn register_vm(&self, req: &RegisterVmRequest) -> Result<VmRecord, String> {
         // Build VmConfig for the launcher
+        // Build cloud-init config if hostname is provided
+        let cloud_init = req
+            .cloud_init_hostname
+            .as_ref()
+            .map(|hostname| CloudInitConfig {
+                hostname: hostname.clone(),
+                ssh_authorized_keys: req.cloud_init_ssh_keys.clone().unwrap_or_default(),
+                user_data: None,
+            });
+
+        // Parse storage backend from request fields
+        let storage_backend = match req.storage_backend.as_deref() {
+            Some("ceph") => {
+                let pool = req.ceph_pool.clone().unwrap_or_else(|| "rbd".to_string());
+                let monitors: Vec<String> = req
+                    .ceph_monitors
+                    .as_deref()
+                    .unwrap_or("")
+                    .split(';')
+                    .filter(|s| !s.is_empty())
+                    .map(|s| s.trim().to_string())
+                    .collect();
+                if monitors.is_empty() {
+                    return Err("Ceph storage requires at least one monitor address".to_string());
+                }
+                StorageBackend::Ceph { pool, monitors }
+            }
+            _ => StorageBackend::Local,
+        };
+
         let config = VmConfig {
             name: req.name.clone(),
             uuid: req.id.clone(),
@@ -159,6 +220,22 @@ impl VmController {
             pqc_enabled: req.pqc_enabled,
             firmware: req.firmware.clone(),
             disk_size_gb: req.disk_size_gb.unwrap_or(0).max(0) as u32,
+            gpu_passthrough: req.gpu_passthrough.clone(),
+            cloud_init,
+            storage_backend,
+            port_forwards: req
+                .port_forwards
+                .as_ref()
+                .map(|pfs| {
+                    pfs.iter()
+                        .map(|pf| PortForward {
+                            protocol: pf.protocol.clone(),
+                            host_port: pf.host_port,
+                            guest_port: pf.guest_port,
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
         };
 
         // Create in VmManager (allocates VNC port, creates runtime dir)
@@ -546,6 +623,13 @@ mod tests {
             disk_size_gb: None,
             firmware: "bios".to_string(),
             boot_order: "cdn".to_string(),
+            gpu_passthrough: None,
+            cloud_init_hostname: None,
+            cloud_init_ssh_keys: None,
+            storage_backend: None,
+            ceph_pool: None,
+            ceph_monitors: None,
+            port_forwards: None,
         }
     }
 

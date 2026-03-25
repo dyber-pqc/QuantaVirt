@@ -1,14 +1,17 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { listImages, getImage, createImage, deleteImage, getRegistrySummary, uploadImage } from '$lib/api/client';
-  import type { ImageInfo, RegistrySummary } from '$lib/api/client';
+  import { listImages, getImage, createImage, deleteImage, getRegistrySummary, uploadImage, listTemplates, deployTemplate } from '$lib/api/client';
+  import type { ImageInfo, RegistrySummary, TemplateInfo } from '$lib/api/client';
   import { activeTab } from '$lib/stores/navigation';
 
   let images: ImageInfo[] = [];
+  let templates: TemplateInfo[] = [];
   let summary: RegistrySummary | null = null;
   let error = '';
   let filterType = '';
   let searchQuery = '';
+  let deployName = '';
+  let deployingId = '';
 
   // ISO Upload
   let showIsoUpload = false;
@@ -60,12 +63,36 @@
   let newDescription = '';
   let newTags = '';
 
+  async function loadTemplates() {
+    try {
+      templates = await listTemplates();
+    } catch {
+      templates = [];
+    }
+  }
+
+  async function handleDeploy(templateId: string) {
+    if (!deployName.trim()) {
+      error = 'VM name is required for deploy';
+      return;
+    }
+    try {
+      await deployTemplate(templateId, deployName.trim());
+      deployName = '';
+      deployingId = '';
+      await load();
+    } catch (e: any) {
+      error = e.message || 'Deploy failed';
+    }
+  }
+
   async function load() {
     try {
       [images, summary] = await Promise.all([
         listImages(filterType || undefined),
         getRegistrySummary(),
       ]);
+      await loadTemplates();
       error = '';
     } catch (e: any) {
       error = e.message || 'Failed to load images';
@@ -141,6 +168,7 @@
   const tabs = [
     { id: 'summary', label: 'Gallery' },
     { id: 'list', label: 'Table View' },
+    { id: 'templates', label: 'Templates' },
   ];
 </script>
 
@@ -401,6 +429,70 @@
           {/each}
         </tbody>
       </table>
+    </div>
+
+  {:else if tab === 'templates'}
+    <!-- Templates View -->
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+      {#each templates as tpl}
+        <div class="bg-pve-bg-card rounded border border-pve-border p-3 hover:border-quantum-700 transition-colors">
+          <div class="flex items-start justify-between mb-2">
+            <div>
+              <h4 class="text-xs font-semibold text-white">{tpl.name}</h4>
+              <span class="text-2xs text-pve-text-muted">Source: {tpl.source_vm_id.slice(0, 8)}</span>
+            </div>
+            <span class="px-1.5 py-0.5 rounded text-2xs bg-quantum-900 text-quantum-300">template</span>
+          </div>
+          {#if tpl.description}
+            <p class="text-2xs text-pve-text-muted mb-2 line-clamp-2">{tpl.description}</p>
+          {/if}
+          <div class="flex items-center gap-3 text-2xs text-pve-text-muted mb-2">
+            <span>{tpl.vcpus} vCPUs</span>
+            <span>{tpl.memory_mb} MB</span>
+            {#if tpl.disk_size_gb}
+              <span>{tpl.disk_size_gb} GB disk</span>
+            {/if}
+            {#if tpl.pqc_enabled}
+              <span class="text-green-400">PQC</span>
+            {/if}
+          </div>
+          <div class="text-2xs text-pve-text-muted mb-2">{formatTime(tpl.created_at)}</div>
+          {#if deployingId === tpl.id}
+            <div class="flex items-center gap-2">
+              <input
+                bind:value={deployName}
+                placeholder="New VM name"
+                class="flex-1 bg-gray-800 border border-pve-border text-xs text-white rounded px-2 py-1 focus:outline-none focus:ring-1 focus:ring-quantum-500"
+              />
+              <button
+                class="text-2xs px-2 py-1 rounded bg-green-700 text-white hover:bg-green-600"
+                on:click={() => handleDeploy(tpl.id)}
+              >
+                Create
+              </button>
+              <button
+                class="text-2xs px-2 py-1 rounded bg-gray-700 text-gray-300 hover:bg-gray-600"
+                on:click={() => { deployingId = ''; deployName = ''; }}
+              >
+                Cancel
+              </button>
+            </div>
+          {:else}
+            <div class="flex justify-end">
+              <button
+                class="text-2xs px-3 py-1 rounded bg-quantum-700 text-white hover:bg-quantum-600"
+                on:click={() => { deployingId = tpl.id; deployName = tpl.name + '-vm'; }}
+              >
+                Deploy
+              </button>
+            </div>
+          {/if}
+        </div>
+      {:else}
+        <div class="col-span-3 text-center py-8">
+          <p class="text-pve-text-muted text-xs">No templates found. Save a stopped VM as a template from the VMs page.</p>
+        </div>
+      {/each}
     </div>
   {/if}
 </div>

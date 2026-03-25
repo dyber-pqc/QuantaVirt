@@ -12,6 +12,7 @@ export default defineConfig({
         target: process.env.QUANTACENTER_URL || 'http://localhost:8443',
         changeOrigin: true,
         secure: false,  // accept QuantaCenter's self-signed cert
+        ws: true,       // proxy WebSocket connections (needed for VNC console)
       },
     },
   },

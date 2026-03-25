@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
-  import { listVms, createVm, startVm, stopVm, deleteVm, listHosts } from '$lib/api/client';
+  import { listVms, createVm, startVm, stopVm, deleteVm, listHosts, cloneVm, createTemplate } from '$lib/api/client';
   import type { VmInfo, HostInfo } from '$lib/api/client';
   import StatusBadge from '$lib/components/StatusBadge.svelte';
   import VncConsole from '$lib/components/VncConsole.svelte';
@@ -74,6 +74,16 @@
   async function handleDelete(id: string) {
     if (!confirm('Destroy this VM? This action cannot be undone.')) return;
     try { await deleteVm(id); await load(); } catch (e: any) { error = e.message; }
+  }
+
+  async function handleClone(vm: VmInfo) {
+    const cloneName = vm.name + '-clone';
+    try { await cloneVm(vm.id, cloneName); await load(); } catch (e: any) { error = e.message; }
+  }
+
+  async function handleSaveTemplate(vm: VmInfo) {
+    const tplName = vm.name + '-template';
+    try { await createTemplate(vm.id, tplName, `Template from ${vm.name}`); await load(); } catch (e: any) { error = e.message; }
   }
 </script>
 
@@ -163,6 +173,10 @@
                   {#if vm.state === 'running'}
                     <a href="/migrations?vm={vm.id}" class="text-xs px-2 py-1 rounded bg-blue-900/70 text-blue-300 hover:bg-blue-800 transition-colors">Migrate</a>
                     <button on:click={() => (consoleVm = vm)} class="text-xs px-2 py-1 rounded bg-purple-900/70 text-purple-300 hover:bg-purple-800 transition-colors">Console</button>
+                  {/if}
+                  <button on:click={() => handleClone(vm)} class="text-xs px-2 py-1 rounded bg-cyan-900/70 text-cyan-300 hover:bg-cyan-800 transition-colors">Clone</button>
+                  {#if vm.state === 'stopped' || vm.state === 'created'}
+                    <button on:click={() => handleSaveTemplate(vm)} class="text-xs px-2 py-1 rounded bg-indigo-900/70 text-indigo-300 hover:bg-indigo-800 transition-colors">Template</button>
                   {/if}
                   <button on:click={() => handleDelete(vm.id)} class="text-xs px-2 py-1 rounded bg-red-900/70 text-red-300 hover:bg-red-800 transition-colors">Delete</button>
                 </div>

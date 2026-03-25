@@ -141,6 +141,10 @@ pub async fn apply_stack(db: &Database, def: &StackDefinition) -> Result<ApplyRe
                     iso_path: None,
                     disk_size_gb: None,
                     boot_order: None,
+                    gpu_device: None,
+                    cloud_init_hostname: None,
+                    cloud_init_ssh_keys: None,
+                    port_forwards: None,
                 };
 
                 match db

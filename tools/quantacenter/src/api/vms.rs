@@ -166,6 +166,9 @@ async fn start_vm(
                 "cdrom_path": vm.iso_path,
                 "disk_size_gb": vm.disk_size_gb,
                 "boot_order": boot_order_str,
+                "gpu_passthrough": vm.gpu_device,
+                "cloud_init_hostname": vm.cloud_init_hostname,
+                "cloud_init_ssh_keys": vm.cloud_init_ssh_keys,
             });
             match client.post(&register_url).json(&register_body).send().await {
                 Ok(resp) if resp.status().is_success() || resp.status() == 409 => {

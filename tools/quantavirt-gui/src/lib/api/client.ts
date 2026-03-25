@@ -277,13 +277,44 @@ export const setHostMaintenance = (id: string, enable: boolean): Promise<HostInf
 
 export const listVms = (): Promise<VmInfo[]> => apiGet<any>('/api/v1/vms').then(r => r.data || r);
 export const getVm = (id: string): Promise<VmInfo> => apiGet(`/api/v1/vms/${id}`);
-export const createVm = (name: string, vcpus: number, memoryMb: number, pqcEnabled = false, hostId?: string, isoPath?: string, diskSizeGb?: number, bootOrder?: string): Promise<VmInfo> =>
-  apiPost('/api/v1/vms', { name, vcpus, memory_mb: memoryMb, pqc_enabled: pqcEnabled, host_id: hostId || null, iso_path: isoPath || null, disk_size_gb: diskSizeGb ?? null, boot_order: bootOrder || null });
+export const createVm = (name: string, vcpus: number, memoryMb: number, pqcEnabled = false, hostId?: string, isoPath?: string, diskSizeGb?: number, bootOrder?: string, gpuDevice?: string, cloudInitHostname?: string, cloudInitSshKeys?: string[], portForwards?: PortForwardRequest[]): Promise<VmInfo> =>
+  apiPost('/api/v1/vms', { name, vcpus, memory_mb: memoryMb, pqc_enabled: pqcEnabled, host_id: hostId || null, iso_path: isoPath || null, disk_size_gb: diskSizeGb ?? null, boot_order: bootOrder || null, gpu_device: gpuDevice || null, cloud_init_hostname: cloudInitHostname || null, cloud_init_ssh_keys: cloudInitSshKeys?.length ? cloudInitSshKeys : null, port_forwards: portForwards?.length ? portForwards : null });
 export const startVm = (id: string): Promise<VmInfo> => apiPost(`/api/v1/vms/${id}/start`);
 export const stopVm = (id: string): Promise<VmInfo> => apiPost(`/api/v1/vms/${id}/stop`);
 export const deleteVm = (id: string): Promise<void> => apiDel(`/api/v1/vms/${id}`);
 
+// --- VM Cloning & Templates ---
+
+export interface TemplateInfo {
+  id: string;
+  name: string;
+  description: string;
+  source_vm_id: string;
+  vcpus: number;
+  memory_mb: number;
+  disk_size_gb: number | null;
+  pqc_enabled: boolean;
+  created_at: string;
+}
+
+export const cloneVm = (vmId: string, newName: string): Promise<VmInfo> =>
+  apiPost(`/api/v1/vms/${vmId}/clone`, { name: newName });
+export const createTemplate = (vmId: string, name: string, description: string): Promise<TemplateInfo> =>
+  apiPost('/api/v1/templates', { vm_id: vmId, name, description });
+export const listTemplates = (): Promise<TemplateInfo[]> =>
+  apiGet<any>('/api/v1/templates').then(r => r.data || r);
+export const deployTemplate = (templateId: string, vmName: string): Promise<VmInfo> =>
+  apiPost(`/api/v1/templates/${templateId}/deploy`, { name: vmName });
+
 // --- VM Console ---
+
+// --- Port Forward Types ---
+
+export interface PortForwardRequest {
+  protocol: string;
+  host_port: number;
+  guest_port: number;
+}
 
 export interface VmConsoleInfo {
   vm_id: string;
@@ -298,6 +329,16 @@ export const getVmConsoleInfo = (id: string): Promise<VmConsoleInfo> =>
 
 // --- Storage ---
 
+export interface StoragePoolInfo {
+  id: string;
+  name: string;
+  type: 'local' | 'ceph' | 'nfs';
+  total_bytes: number;
+  free_bytes: number;
+  path_or_pool: string;
+}
+
+export const listStoragePools = (): Promise<StoragePoolInfo[]> => apiGet('/api/v1/storage/pools');
 export const listDisks = (): Promise<DiskInfo[]> => apiGet<any>('/api/v1/storage').then(r => r.data || r);
 export const getDisk = (id: string): Promise<DiskInfo> => apiGet(`/api/v1/storage/${id}`);
 export const createDisk = (name: string, sizeBytes: number, format = 'qcow2', hostId?: string): Promise<DiskInfo> =>

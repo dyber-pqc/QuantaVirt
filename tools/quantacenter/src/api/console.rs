@@ -70,6 +70,8 @@ pub async fn vm_console(
     Path(id): Path<String>,
     ws: Option<WebSocketUpgrade>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<ErrorResponse>)> {
+    tracing::debug!("Console request for VM {}: ws_upgrade={}", id, ws.is_some());
+
     // 1. Fetch the VM record.
     let vm = state.db.get_vm(&id).await.map_err(|_| {
         (
@@ -109,7 +111,18 @@ pub async fn vm_console(
     })?;
 
     // 3. Query the agent for VNC port.
+    tracing::debug!(
+        "Querying VNC port from agent at {} for VM {}",
+        host.address,
+        id
+    );
     let vnc_port = query_vnc_port(&host.address, &id).await.map_err(|e| {
+        tracing::warn!(
+            "Failed to query VNC port for VM {} from {}: {}",
+            id,
+            host.address,
+            e
+        );
         (
             StatusCode::BAD_GATEWAY,
             Json(ErrorResponse {
@@ -120,6 +133,13 @@ pub async fn vm_console(
 
     // Extract host IP/hostname from the agent address (strip scheme + port).
     let host_ip = extract_host(&host.address);
+
+    tracing::debug!(
+        "VM {} VNC port resolved: {} on host {}",
+        id,
+        vnc_port,
+        host_ip
+    );
 
     // ----- plain HTTP: return connection info -----
     if ws.is_none() {
@@ -135,7 +155,9 @@ pub async fn vm_console(
 
     // ----- WebSocket upgrade: proxy to VNC -----
     let target = format!("{}:{}", host_ip, vnc_port);
+    tracing::info!("VNC proxy: connecting TCP to {} for VM {}", target, id);
     let tcp = TcpStream::connect(&target).await.map_err(|e| {
+        tracing::error!("VNC proxy: TCP connect to {} failed: {}", target, e);
         (
             StatusCode::BAD_GATEWAY,
             Json(ErrorResponse {
