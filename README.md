@@ -6,7 +6,7 @@
 [![Tests](https://github.com/dyber-pqc/quantavirt/actions/workflows/test.yml/badge.svg)](https://github.com/dyber-pqc/quantavirt/actions/workflows/test.yml)
 [![Lint](https://github.com/dyber-pqc/quantavirt/actions/workflows/lint.yml/badge.svg)](https://github.com/dyber-pqc/quantavirt/actions/workflows/lint.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0%20OR%20GPL--2.0-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.3.1-orange.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.4.0-orange.svg)](CHANGELOG.md)
 
 > **Dyber, Inc.** | [dyber.org](https://dyber.org) | [github.com/dyber-pqc/quantavirt](https://github.com/dyber-pqc/quantavirt)
 
@@ -386,7 +386,8 @@ QuantaVirt includes an OQS adapter (`pqc/oqs/`) that uses [liboqs](https://githu
 | v1.0.2.3 | Complete | Dyber BIOS, IDE ATAPI, QuantaCenter host integration |
 | v1.1.0 | Complete | liboqs integration, PQC-hybrid TLS, GUI polish |
 | v1.2.0 | Complete | UEFI/OVMF, vTPM, VXLAN/Geneve, iSCSI/NVMe-oF, FIPS 140-3, packaging |
-| **v1.3.1** | **Current** | **ISO boot, VM networking, QuantaVNC, noVNC, snapshots, HA failover, backup** |
+| v1.3.1 | Complete | ISO boot, VM networking, QuantaVNC, noVNC, snapshots, HA failover, backup |
+| **v1.4.0** | **Current** | **GPU passthrough, cloud-init, templates, firewall, Ceph, WebSocket VNC** |
 | v2.0.0 | Planned | Production bare-metal deployment, QUAC100 silicon support |
 
 ---
@@ -402,6 +403,31 @@ QuantaVirt includes an OQS adapter (`pqc/oqs/`) that uses [liboqs](https://githu
 | **Lint** | cargo fmt, cargo clippy, clang-format, shellcheck |
 | **QuantaCenter CI** | FortressQL integration, quantacenter lint + build |
 | **Release** | Tarball + .deb package on tag push |
+
+---
+
+## Known Limitations
+
+QuantaVirt is feature-rich, but a few capabilities are intentionally limited or not
+yet complete. We list them here so expectations are clear:
+
+- **Nested virtualization (nested VMX) is not implemented.** The VMX instruction
+  intercepts (`VMXON`/`VMLAUNCH`/`VMREAD`/…) are present as a scaffold but disabled by
+  default; running a hypervisor *inside* a QuantaVirt guest is not yet supported.
+- **SLH-DSA is not wired through the keystore.** ML-KEM-768/1024 (FIPS 203) and
+  ML-DSA-65/87 (FIPS 204) are fully integrated for KEM and signatures. The keystore's
+  SLH-DSA (FIPS 205) sign/verify paths are not yet connected and **fail closed** rather
+  than returning unverified results; use ML-DSA for signing in the meantime.
+- **The QUAC100 accelerator is optional.** Without the QUAC100 PCIe card, all
+  post-quantum crypto, AEAD, and random-number generation run in software and are fully
+  functional (the RNG falls back to RDRAND/RDSEED/CSPRNG). Hardware acceleration is
+  engaged only when the device is present.
+- **x86_64 is the primary target.** AMD SVM and Intel VMX are the most thoroughly
+  tested paths; ARM64 (aarch64) support exists but is less extensively exercised.
+- **Confidential-computing backends are interface-level.** SEV-SNP, TDX, and ARM CCA
+  integration points exist but have not been validated end-to-end on production silicon.
+
+See [ROADMAP.md](ROADMAP.md) for where these are headed.
 
 ---
 

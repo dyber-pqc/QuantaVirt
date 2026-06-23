@@ -17,6 +17,7 @@
  */
 
 #include "backends/backend.h"
+#include <migration/dirty_tracking.h>
 #include <quantavirt/debug.h>
 #include <quantavirt/errno.h>
 #include <quantavirt/mm.h>
@@ -234,6 +235,9 @@ typedef struct virtio_blk_state {
     uint64_t write_ops;
     uint64_t flush_ops;
 
+    /* Changed Block Tracking for backup */
+    block_cbt_ctx_t *cbt_ctx;
+
 } virtio_blk_state_t;
 
 /* ===========================================================================
@@ -366,6 +370,7 @@ static void virtio_blk_process_request(virtio_blk_state_t *s,
     case VIRTIO_BLK_T_OUT: {
         /* Write request */
         uint64_t offset = hdr.sector * VIRTIO_BLK_SECTOR_SIZE;
+        uint64_t write_start = offset;
 
         while (cur_desc.flags & VIRTQ_DESC_F_NEXT) {
             if (!(cur_desc.flags & VIRTQ_DESC_F_WRITE)) {
@@ -379,6 +384,11 @@ static void virtio_blk_process_request(virtio_blk_state_t *s,
                     status = VIRTIO_BLK_S_IOERR;
                     kfree(buf);
                     break;
+                }
+
+                /* CBT: mark written blocks as dirty for backup tracking */
+                if (s->cbt_ctx) {
+                    block_cbt_mark_block(s->cbt_ctx, offset, cur_desc.len);
                 }
 
                 offset += cur_desc.len;
@@ -461,6 +471,8 @@ static void virtio_blk_process_request(virtio_blk_state_t *s,
             int ret = blk_write_zeroes(s->backend, offset, len, unmap);
             if (ret < 0) {
                 status = VIRTIO_BLK_S_IOERR;
+            } else if (s->cbt_ctx) {
+                block_cbt_mark_block(s->cbt_ctx, offset, len);
             }
         } else {
             status = VIRTIO_BLK_S_UNSUPP;
@@ -719,4 +731,49 @@ int virtio_blk_get_stats(virtio_blk_state_t *s, uint64_t *reads,
         *flushes = s->flush_ops;
 
     return 0;
+}
+
+/* ===========================================================================
+ * Changed Block Tracking (CBT) for Backup
+ * ===========================================================================
+ */
+
+int virtio_blk_cbt_enable(virtio_blk_state_t *s) {
+    if (!s || !s->backend)
+        return -EINVAL;
+
+    if (s->cbt_ctx)
+        return 0;
+
+    uint64_t disk_size = blk_get_size(s->backend);
+    s->cbt_ctx = block_cbt_init(disk_size, BLOCK_CBT_DEFAULT_BLOCK_SIZE);
+    if (!s->cbt_ctx)
+        return -ENOMEM;
+
+    int ret = block_cbt_enable(s->cbt_ctx);
+    if (ret < 0) {
+        block_cbt_cleanup(s->cbt_ctx);
+        s->cbt_ctx = NULL;
+        return ret;
+    }
+
+    pr_info("virtio_blk: CBT enabled (disk=%lu bytes, block=%u)\n",
+            disk_size, BLOCK_CBT_DEFAULT_BLOCK_SIZE);
+    return 0;
+}
+
+int virtio_blk_cbt_disable(virtio_blk_state_t *s) {
+    if (!s)
+        return -EINVAL;
+
+    if (s->cbt_ctx) {
+        block_cbt_cleanup(s->cbt_ctx);
+        s->cbt_ctx = NULL;
+        pr_info("virtio_blk: CBT disabled\n");
+    }
+    return 0;
+}
+
+block_cbt_ctx_t *virtio_blk_get_cbt(virtio_blk_state_t *s) {
+    return s ? s->cbt_ctx : NULL;
 }

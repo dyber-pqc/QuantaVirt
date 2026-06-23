@@ -4,6 +4,7 @@
 //! and communicates with the QuantaVirt management API. When the API is unreachable,
 //! commands fall back to displaying demo data with a warning.
 
+pub mod backup;
 pub mod cluster;
 pub mod crypto;
 pub mod dr;
@@ -18,6 +19,7 @@ pub mod vm;
 // Phase 3C: Platform Services
 pub mod guest;
 pub mod net;
+pub mod protect;
 pub mod san;
 
 use crate::OutputFormat;

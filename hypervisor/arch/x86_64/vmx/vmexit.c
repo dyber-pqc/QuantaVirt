@@ -88,6 +88,20 @@ extern int handle_exception(struct vcpu *vcpu);
 extern int handle_external_interrupt(struct vcpu *vcpu);
 extern int handle_interrupt_window(struct vcpu *vcpu);
 
+/* Nested VMX instruction handlers (nested.c). Each emulates the instruction
+ * and advances RIP itself, so the dispatcher must not skip again. */
+extern int handle_vmxon(struct vcpu *vcpu);
+extern int handle_vmxoff(struct vcpu *vcpu);
+extern int handle_vmlaunch(struct vcpu *vcpu);
+extern int handle_vmresume(struct vcpu *vcpu);
+extern int handle_vmread(struct vcpu *vcpu);
+extern int handle_vmwrite(struct vcpu *vcpu);
+extern int handle_vmclear(struct vcpu *vcpu);
+extern int handle_vmptrld(struct vcpu *vcpu);
+extern int handle_vmptrst(struct vcpu *vcpu);
+extern int handle_invept(struct vcpu *vcpu);
+extern int handle_invvpid(struct vcpu *vcpu);
+
 /* Exit reason names for debugging */
 static const char *exit_reason_names[] = {
     [EXIT_REASON_EXCEPTION_NMI] = "EXCEPTION_NMI",
@@ -254,7 +268,43 @@ int vmx_handle_exit(struct vcpu *vcpu)
         pr_debug("VMCALL from guest\n");
         skip_emulated_instruction(vcpu);
         break;
-        
+
+    /* Nested VMX: the handlers emulate the instruction and advance RIP
+     * themselves (success or VMfail), so we do not skip again here. */
+    case EXIT_REASON_VMXON:
+        ret = handle_vmxon(vcpu);
+        break;
+    case EXIT_REASON_VMXOFF:
+        ret = handle_vmxoff(vcpu);
+        break;
+    case EXIT_REASON_VMLAUNCH:
+        ret = handle_vmlaunch(vcpu);
+        break;
+    case EXIT_REASON_VMRESUME:
+        ret = handle_vmresume(vcpu);
+        break;
+    case EXIT_REASON_VMREAD:
+        ret = handle_vmread(vcpu);
+        break;
+    case EXIT_REASON_VMWRITE:
+        ret = handle_vmwrite(vcpu);
+        break;
+    case EXIT_REASON_VMCLEAR:
+        ret = handle_vmclear(vcpu);
+        break;
+    case EXIT_REASON_VMPTRLD:
+        ret = handle_vmptrld(vcpu);
+        break;
+    case EXIT_REASON_VMPTRST:
+        ret = handle_vmptrst(vcpu);
+        break;
+    case EXIT_REASON_INVEPT:
+        ret = handle_invept(vcpu);
+        break;
+    case EXIT_REASON_INVVPID:
+        ret = handle_invvpid(vcpu);
+        break;
+
     default:
         pr_warn("Unhandled exit reason %u (%s)\n",
                 vcpu->exit.reason, get_exit_reason_name(vcpu->exit.reason));

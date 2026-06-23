@@ -129,4 +129,76 @@ int dirty_tracking_get_stats(dirty_tracking_ctx_t *ctx,
 bool dirty_tracking_is_enabled(dirty_tracking_ctx_t *ctx);
 uint64_t dirty_tracking_total_pages(dirty_tracking_ctx_t *ctx);
 
+/* ===========================================================================
+ * Block-Level Changed Block Tracking (CBT) for Backup
+ * ===========================================================================
+ * Tracks disk block writes at configurable granularity (default 64KB,
+ * matching QCOW2 cluster size). Used by the backup subsystem to identify
+ * changed blocks for incremental backups.
+ *
+ * Each generation represents one collect cycle. Backup tools enable CBT,
+ * take a baseline, then on subsequent backups collect the dirty bitmap
+ * to determine which blocks changed since the last collection.
+ * ===========================================================================
+ */
+
+#define BLOCK_CBT_DEFAULT_BLOCK_SIZE    65536   /* 64KB, matches QCOW2 cluster */
+#define BLOCK_CBT_MIN_BLOCK_SIZE        4096
+#define BLOCK_CBT_MAX_BLOCK_SIZE        (4 * 1024 * 1024)  /* 4MB */
+#define BLOCK_CBT_MAX_DISKS             64
+
+/**
+ * Block dirty bitmap for disk-level CBT
+ */
+typedef struct {
+    uint64_t    *bits;
+    uint64_t    num_blocks;
+    uint64_t    num_words;
+    uint64_t    dirty_count;
+    uint32_t    block_size;
+    uint64_t    generation;
+} block_dirty_bitmap_t;
+
+/**
+ * Block CBT statistics
+ */
+typedef struct {
+    uint64_t    total_writes;
+    uint64_t    total_blocks_dirtied;
+    uint64_t    total_collections;
+    uint64_t    total_bytes_written;
+} block_cbt_stats_t;
+
+/**
+ * Block CBT context — one per virtual disk
+ */
+typedef struct {
+    block_dirty_bitmap_t    bitmap;
+    uint64_t                disk_size;
+    uint64_t                generation;
+    bool                    tracking_enabled;
+    bool                    initialized;
+    block_cbt_stats_t       stats;
+} block_cbt_ctx_t;
+
+/* Block CBT lifecycle */
+block_cbt_ctx_t *block_cbt_init(uint64_t disk_size, uint32_t block_size);
+void block_cbt_cleanup(block_cbt_ctx_t *ctx);
+
+/* Enable/disable tracking */
+int block_cbt_enable(block_cbt_ctx_t *ctx);
+int block_cbt_disable(block_cbt_ctx_t *ctx);
+
+/* Mark blocks dirty (called from VirtIO-blk write path) */
+int block_cbt_mark_block(block_cbt_ctx_t *ctx, uint64_t offset, uint64_t length);
+
+/* Collect dirty bitmap — atomic collect-and-clear, increments generation */
+int64_t block_cbt_get_bitmap(block_cbt_ctx_t *ctx, block_dirty_bitmap_t *output);
+
+/* Query */
+uint64_t block_cbt_get_generation(block_cbt_ctx_t *ctx);
+int64_t block_cbt_get_dirty_count(block_cbt_ctx_t *ctx);
+int block_cbt_get_stats(block_cbt_ctx_t *ctx, block_cbt_stats_t *stats);
+bool block_cbt_is_enabled(block_cbt_ctx_t *ctx);
+
 #endif /* QUANTAVIRT_MIGRATION_DIRTY_TRACKING_H */

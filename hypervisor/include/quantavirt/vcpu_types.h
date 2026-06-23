@@ -43,6 +43,7 @@ typedef struct vcpu_vmx_state {
     bool nmi_pending;               /* NMI waiting for delivery */
     bool nested_enabled;            /* Nested VMX enabled */
     bool nested_l2_active;          /* L2 guest is currently active */
+    void *nested;                   /* struct nested_vmx * (nested VMX context) */
 } vcpu_vmx_state_t;
 
 /**

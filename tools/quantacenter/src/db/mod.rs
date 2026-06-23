@@ -40,6 +40,8 @@ pub mod secrets;
 pub mod policies;
 // Phase 9: Production Hardening
 pub mod pagination;
+// Backup & Protection
+pub mod backups;
 
 use crate::config::DatabaseConfig;
 use anyhow::{Context, Result};
@@ -307,6 +309,18 @@ impl Database {
             .batch_execute(sql_017)
             .await
             .context("Failed to run migration 017_vm_iso_disk")?;
+        // v1.4.0: GPU passthrough / cloud-init columns
+        let sql_018 = include_str!("../../migrations/018_vm_gpu_cloudinit.sql");
+        client
+            .batch_execute(sql_018)
+            .await
+            .context("Failed to run migration 018_vm_gpu_cloudinit")?;
+        // Backup & data protection system (targets, policies, backups, CBT state)
+        let sql_019 = include_str!("../../migrations/019_backup_system.sql");
+        client
+            .batch_execute(sql_019)
+            .await
+            .context("Failed to run migration 019_backup_system")?;
         Ok(())
     }
 

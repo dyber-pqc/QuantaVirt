@@ -79,6 +79,9 @@ static uint64_t get_current_time(void);
 static size_t get_algorithm_public_key_size(key_algorithm_t alg);
 static size_t get_algorithm_private_key_size(key_algorithm_t alg);
 static uint32_t get_algorithm_security_level(key_algorithm_t alg);
+static int keystore_mlkem_variant(key_algorithm_t alg, mlkem_variant_t *variant);
+static int keystore_mldsa_variant(key_algorithm_t alg, mldsa_variant_t *variant);
+static int keystore_aead_cipher(key_algorithm_t alg, int *cipher);
 
 /*============================================================================
  * Error Strings
@@ -168,16 +171,24 @@ keystore_ctx_t *keystore_init(const keystore_config_t *config)
     
     /* Derive storage key from master key */
     if (ctx->config.master_key_len > 0) {
-        /* Use HKDF to derive storage encryption key */
-        /* For now, just copy (should use proper KDF) */
-        size_t copy_len = ctx->config.master_key_len;
-        if (copy_len > sizeof(ctx->storage_key))
-            copy_len = sizeof(ctx->storage_key);
-        memcpy(ctx->storage_key, ctx->config.master_key, copy_len);
+        /* Derive a 256-bit storage key from the master key via HKDF-SHA3. */
+        static const uint8_t storage_info[] = "quantavirt-keystore-storage-key";
+        if (crypto_hkdf(NULL, 0,
+                        ctx->config.master_key, ctx->config.master_key_len,
+                        storage_info, sizeof(storage_info) - 1,
+                        ctx->storage_key, sizeof(ctx->storage_key)) != 0) {
+            /* Fallback to a truncated copy only if HKDF is unavailable. */
+            size_t copy_len = ctx->config.master_key_len;
+            if (copy_len > sizeof(ctx->storage_key))
+                copy_len = sizeof(ctx->storage_key);
+            memcpy(ctx->storage_key, ctx->config.master_key, copy_len);
+        }
     } else {
-        /* Generate random storage key (should use QRNG in production) */
-        for (size_t i = 0; i < sizeof(ctx->storage_key); i++) {
-            ctx->storage_key[i] = (uint8_t)(rand() & 0xFF);
+        /* No master key: generate a random storage key from the secure RNG. */
+        if (crypto_random_bytes(ctx->storage_key, sizeof(ctx->storage_key)) != 0) {
+            /* Fallback to non-crypto RNG only if the secure RNG fails. */
+            for (size_t i = 0; i < sizeof(ctx->storage_key); i++)
+                ctx->storage_key[i] = (uint8_t)(rand() & 0xFF);
         }
     }
     
@@ -745,40 +756,22 @@ int keystore_kem_encapsulate(
     if (entry->metadata.expires_at && get_current_time() > entry->metadata.expires_at)
         return KEYSTORE_ERR_EXPIRED;
     
-    /* TODO: Call actual ML-KEM encapsulation */
-    printf("[KEYSTORE] KEM encapsulate with key %s\n", entry->metadata.id);
-    
-    /* Placeholder output */
-    size_t ct_size, ss_size;
-    switch (entry->metadata.algorithm) {
-    case KEY_ALG_MLKEM_512:
-        ct_size = 768;   /* ML-KEM-512 ciphertext */
-        ss_size = 32;
-        break;
-    case KEY_ALG_MLKEM_768:
-        ct_size = 1088;  /* ML-KEM-768 ciphertext */
-        ss_size = 32;
-        break;
-    case KEY_ALG_MLKEM_1024:
-        ct_size = 1568;  /* ML-KEM-1024 ciphertext */
-        ss_size = 32;
-        break;
-    default:
+    mlkem_variant_t variant;
+    if (keystore_mlkem_variant(entry->metadata.algorithm, &variant) != 0)
         return KEYSTORE_ERR_INVAL;
-    }
-    
-    if (*ct_len < ct_size || *ss_len < ss_size)
+
+    size_t ct_size = mlkem_ct_bytes(variant);
+    if (*ct_len < ct_size || *ss_len < MLKEM_SSBYTES)
         return KEYSTORE_ERR_INVAL;
-    
-    /* Placeholder: fill with random data */
-    for (size_t i = 0; i < ct_size; i++)
-        ciphertext[i] = (uint8_t)(rand() & 0xFF);
-    for (size_t i = 0; i < ss_size; i++)
-        shared_secret[i] = (uint8_t)(rand() & 0xFF);
-    
+
+    /* Encapsulation requires only the public key material. */
+    if (mlkem_encapsulate(variant, ciphertext, shared_secret,
+                          entry->public_key) != 0)
+        return KEYSTORE_ERR_CRYPTO;
+
     *ct_len = ct_size;
-    *ss_len = ss_size;
-    
+    *ss_len = MLKEM_SSBYTES;
+
     entry->metadata.last_used_at = get_current_time();
     entry->use_count++;
     ctx->stats.kem_operations++;
@@ -816,19 +809,29 @@ int keystore_kem_decapsulate(
     if (entry->metadata.expires_at && get_current_time() > entry->metadata.expires_at)
         return KEYSTORE_ERR_EXPIRED;
     
-    printf("[KEYSTORE] KEM decapsulate with key %s\n", entry->metadata.id);
-    
-    /* TODO: Decrypt private key and call ML-KEM decapsulation */
-    
-    if (*ss_len < 32)
+    mlkem_variant_t variant;
+    if (keystore_mlkem_variant(entry->metadata.algorithm, &variant) != 0)
         return KEYSTORE_ERR_INVAL;
-    
-    /* Placeholder */
-    for (size_t i = 0; i < 32; i++)
-        shared_secret[i] = (uint8_t)(rand() & 0xFF);
-    
-    *ss_len = 32;
-    
+
+    if (*ss_len < MLKEM_SSBYTES)
+        return KEYSTORE_ERR_INVAL;
+    if (ct_len != mlkem_ct_bytes(variant))
+        return KEYSTORE_ERR_INVAL;
+
+    /* Recover the secret key from encrypted-at-rest storage. */
+    uint8_t sk[MLKEM_MAX_SECRETKEYBYTES];
+    size_t sk_len = sizeof(sk);
+    int drc = decrypt_private_key(ctx, entry, sk, &sk_len);
+    if (drc != KEYSTORE_SUCCESS)
+        return drc;
+
+    int crc = mlkem_decapsulate(variant, shared_secret, ciphertext, sk);
+    crypto_secure_zero(sk, sizeof(sk));
+    if (crc != 0)
+        return KEYSTORE_ERR_CRYPTO;
+
+    *ss_len = MLKEM_SSBYTES;
+
     entry->metadata.last_used_at = get_current_time();
     entry->use_count++;
     ctx->stats.kem_operations++;
@@ -871,53 +874,34 @@ int keystore_sign(
     if (entry->metadata.expires_at && get_current_time() > entry->metadata.expires_at)
         return KEYSTORE_ERR_EXPIRED;
     
-    printf("[KEYSTORE] Sign with key %s (msg_len=%zu)\n", entry->metadata.id, msg_len);
-    
-    /* TODO: Decrypt private key and call signing function */
-    
-    /* Placeholder signature sizes */
-    size_t required_len;
-    switch (entry->metadata.algorithm) {
-    case KEY_ALG_MLDSA_44:
-        required_len = 2420;
-        break;
-    case KEY_ALG_MLDSA_65:
-        required_len = 3293;
-        break;
-    case KEY_ALG_MLDSA_87:
-        required_len = 4595;
-        break;
-    case KEY_ALG_SLHDSA_128F:
-        required_len = 17088;
-        break;
-    case KEY_ALG_SLHDSA_128S:
-        required_len = 7856;
-        break;
-    case KEY_ALG_SLHDSA_192F:
-        required_len = 35664;
-        break;
-    case KEY_ALG_SLHDSA_192S:
-        required_len = 16224;
-        break;
-    case KEY_ALG_SLHDSA_256F:
-        required_len = 49856;
-        break;
-    case KEY_ALG_SLHDSA_256S:
-        required_len = 29792;
-        break;
-    default:
-        return KEYSTORE_ERR_INVAL;
+    if (is_slhdsa) {
+        /* SLH-DSA signing is not yet wired into the keystore backend.
+         * Fail closed rather than emitting an unverifiable signature. */
+        return KEYSTORE_ERR_CRYPTO;
     }
-    
-    if (*sig_len < required_len)
+
+    mldsa_variant_t variant;
+    if (keystore_mldsa_variant(entry->metadata.algorithm, &variant) != 0)
         return KEYSTORE_ERR_INVAL;
-    
-    /* Placeholder */
-    for (size_t i = 0; i < required_len; i++)
-        signature[i] = (uint8_t)(rand() & 0xFF);
-    
-    *sig_len = required_len;
-    
+
+    if (*sig_len < mldsa_sig_bytes(variant))
+        return KEYSTORE_ERR_INVAL;
+
+    /* Recover the secret key from encrypted-at-rest storage. */
+    uint8_t sk[MLDSA_MAX_SECRETKEYBYTES];
+    size_t sk_len = sizeof(sk);
+    int drc = decrypt_private_key(ctx, entry, sk, &sk_len);
+    if (drc != KEYSTORE_SUCCESS)
+        return drc;
+
+    size_t out_len = *sig_len;
+    int crc = mldsa_sign(variant, signature, &out_len, message, msg_len, sk);
+    crypto_secure_zero(sk, sizeof(sk));
+    if (crc != 0)
+        return KEYSTORE_ERR_CRYPTO;
+
+    *sig_len = out_len;
+
     entry->metadata.last_used_at = get_current_time();
     entry->use_count++;
     ctx->stats.sign_operations++;
@@ -959,14 +943,26 @@ int keystore_verify(
     printf("[KEYSTORE] Verify with key %s (msg_len=%zu, sig_len=%zu)\n",
            entry->metadata.id, msg_len, sig_len);
     
-    /* TODO: Call actual verification function */
-    
+    int vrc;
+    if (is_slhdsa) {
+        /* SLH-DSA verification is not yet wired into the keystore backend.
+         * Fail closed: never report an unverified signature as valid. */
+        return KEYSTORE_ERR_CRYPTO;
+    } else {
+        mldsa_variant_t variant;
+        if (keystore_mldsa_variant(entry->metadata.algorithm, &variant) != 0)
+            return KEYSTORE_ERR_INVAL;
+        /* Verification needs only the public key. */
+        vrc = mldsa_verify(variant, message, msg_len, signature, sig_len,
+                           entry->public_key);
+    }
+
     entry->metadata.last_used_at = get_current_time();
     entry->use_count++;
     ctx->stats.verify_operations++;
-    
-    /* Placeholder: always succeed */
-    return KEYSTORE_SUCCESS;
+
+    /* mldsa_verify returns 0 for a valid signature, negative otherwise. */
+    return (vrc == 0) ? KEYSTORE_SUCCESS : KEYSTORE_ERR_AUTH;
 }
 
 int keystore_encrypt(
@@ -1007,23 +1003,33 @@ int keystore_encrypt(
     if (*ct_len < required)
         return KEYSTORE_ERR_INVAL;
     
-    printf("[KEYSTORE] Encrypt with key %s (pt_len=%zu)\n", entry->metadata.id, pt_len);
-    
-    /* TODO: Decrypt key and call AES-GCM or ChaCha20-Poly1305 */
-    
-    /* Placeholder */
-    memcpy(ciphertext, plaintext, pt_len);
-    memset(ciphertext + pt_len, 0xAA, 16);  /* Fake auth tag */
+    int cipher;
+    if (keystore_aead_cipher(entry->metadata.algorithm, &cipher) != 0)
+        return KEYSTORE_ERR_INVAL;
+
+    /* Recover the symmetric key from encrypted-at-rest storage. */
+    uint8_t key[32];
+    size_t key_len = sizeof(key);
+    int drc = decrypt_private_key(ctx, entry, key, &key_len);
+    if (drc != KEYSTORE_SUCCESS)
+        return drc;
+
+    /* Output layout: [ciphertext (pt_len)][tag (16)]. */
+    int crc = crypto_aead_encrypt(cipher, key, nonce, aad, aad_len,
+                                  plaintext, pt_len,
+                                  ciphertext, ciphertext + pt_len);
+    crypto_secure_zero(key, sizeof(key));
+    if (crc != 0)
+        return KEYSTORE_ERR_CRYPTO;
+
     *ct_len = required;
-    
+
     entry->metadata.last_used_at = get_current_time();
     entry->use_count++;
     ctx->stats.encrypt_operations++;
-    
-    (void)aad;
-    (void)aad_len;
+
     (void)nonce_len;
-    
+
     return KEYSTORE_SUCCESS;
 }
 
@@ -1066,22 +1072,33 @@ int keystore_decrypt(
     if (*pt_len < required)
         return KEYSTORE_ERR_INVAL;
     
-    printf("[KEYSTORE] Decrypt with key %s (ct_len=%zu)\n", entry->metadata.id, ct_len);
-    
-    /* TODO: Decrypt key and call AES-GCM or ChaCha20-Poly1305 */
-    
-    /* Placeholder */
-    memcpy(plaintext, ciphertext, required);
+    int cipher;
+    if (keystore_aead_cipher(entry->metadata.algorithm, &cipher) != 0)
+        return KEYSTORE_ERR_INVAL;
+
+    /* Recover the symmetric key from encrypted-at-rest storage. */
+    uint8_t key[32];
+    size_t key_len = sizeof(key);
+    int drc = decrypt_private_key(ctx, entry, key, &key_len);
+    if (drc != KEYSTORE_SUCCESS)
+        return drc;
+
+    /* Input layout: [ciphertext (required)][tag (16)]. */
+    int crc = crypto_aead_decrypt(cipher, key, nonce, aad, aad_len,
+                                  ciphertext, required,
+                                  ciphertext + required, plaintext);
+    crypto_secure_zero(key, sizeof(key));
+    if (crc != 0)
+        return KEYSTORE_ERR_AUTH;   /* Authentication failed or corrupt data. */
+
     *pt_len = required;
-    
+
     entry->metadata.last_used_at = get_current_time();
     entry->use_count++;
     ctx->stats.decrypt_operations++;
-    
-    (void)aad;
-    (void)aad_len;
+
     (void)nonce_len;
-    
+
     return KEYSTORE_SUCCESS;
 }
 
@@ -1395,15 +1412,42 @@ static void free_entry(key_entry_t *entry)
     free(entry);
 }
 
+/*
+ * Encrypt a key entry's private key in place with AES-256-GCM under the
+ * keystore storage key. The private_key buffer is allocated with 32 bytes of
+ * headroom past private_key_len; we use it to store the 12-byte nonce followed
+ * by the 16-byte authentication tag:
+ *
+ *   [ ciphertext (private_key_len) ][ nonce (12) ][ tag (16) ]
+ */
 static int encrypt_private_key(keystore_ctx_t *ctx, key_entry_t *entry)
 {
-    /* TODO: Implement proper encryption with AES-GCM using storage_key */
-    /* For now, just XOR with storage key as placeholder */
-    
-    for (size_t i = 0; i < entry->private_key_len; i++) {
-        entry->private_key[i] ^= ctx->storage_key[i % sizeof(ctx->storage_key)];
+    if (!entry->private_key || entry->private_key_len == 0)
+        return KEYSTORE_SUCCESS;
+
+    size_t len = entry->private_key_len;
+    uint8_t *nonce = entry->private_key + len;        /* 12 bytes of headroom */
+    uint8_t *tag   = entry->private_key + len + 12;   /* 16 bytes of headroom */
+
+    uint8_t *ct = malloc(len);
+    if (!ct)
+        return KEYSTORE_ERR_NOMEM;
+
+    if (crypto_random_bytes(nonce, 12) != 0) {
+        free(ct);
+        return KEYSTORE_ERR_CRYPTO;
     }
-    
+
+    if (crypto_aead_encrypt(CIPHER_AES_256_GCM, ctx->storage_key, nonce,
+                            NULL, 0, entry->private_key, len, ct, tag) != 0) {
+        crypto_secure_zero(ct, len);
+        free(ct);
+        return KEYSTORE_ERR_CRYPTO;
+    }
+
+    memcpy(entry->private_key, ct, len);
+    crypto_secure_zero(ct, len);
+    free(ct);
     return KEYSTORE_SUCCESS;
 }
 
@@ -1412,13 +1456,18 @@ static int decrypt_private_key(keystore_ctx_t *ctx, key_entry_t *entry,
 {
     if (*len < entry->private_key_len)
         return KEYSTORE_ERR_INVAL;
-    
-    /* XOR to decrypt (placeholder) */
-    for (size_t i = 0; i < entry->private_key_len; i++) {
-        plaintext[i] = entry->private_key[i] ^ ctx->storage_key[i % sizeof(ctx->storage_key)];
-    }
-    
-    *len = entry->private_key_len;
+
+    size_t klen = entry->private_key_len;
+    const uint8_t *nonce = entry->private_key + klen;
+    const uint8_t *tag   = entry->private_key + klen + 12;
+
+    /* Authenticated decryption: fails if the stored key was tampered with. */
+    if (crypto_aead_decrypt(CIPHER_AES_256_GCM, ctx->storage_key, nonce,
+                            NULL, 0, entry->private_key, klen, tag,
+                            plaintext) != 0)
+        return KEYSTORE_ERR_AUTH;
+
+    *len = klen;
     return KEYSTORE_SUCCESS;
 }
 
@@ -1432,6 +1481,39 @@ static uint64_t get_current_time(void)
 {
     /* In production, use actual time source */
     return (uint64_t)time(NULL);
+}
+
+/* Map a keystore algorithm id to an ML-KEM variant. Returns 0 on success. */
+static int keystore_mlkem_variant(key_algorithm_t alg, mlkem_variant_t *variant)
+{
+    switch (alg) {
+    case KEY_ALG_MLKEM_512:  *variant = MLKEM_VARIANT_512;  return 0;
+    case KEY_ALG_MLKEM_768:  *variant = MLKEM_VARIANT_768;  return 0;
+    case KEY_ALG_MLKEM_1024: *variant = MLKEM_VARIANT_1024; return 0;
+    default: return -1;
+    }
+}
+
+/* Map a keystore algorithm id to an ML-DSA variant. Returns 0 on success. */
+static int keystore_mldsa_variant(key_algorithm_t alg, mldsa_variant_t *variant)
+{
+    switch (alg) {
+    case KEY_ALG_MLDSA_44: *variant = MLDSA_VARIANT_44; return 0;
+    case KEY_ALG_MLDSA_65: *variant = MLDSA_VARIANT_65; return 0;
+    case KEY_ALG_MLDSA_87: *variant = MLDSA_VARIANT_87; return 0;
+    default: return -1;
+    }
+}
+
+/* Map a keystore symmetric algorithm id to an AEAD cipher id. Returns 0 on
+ * success. AES-128 is intentionally unsupported: the AEAD backend is 256-bit. */
+static int keystore_aead_cipher(key_algorithm_t alg, int *cipher)
+{
+    switch (alg) {
+    case KEY_ALG_AES_256:  *cipher = CIPHER_AES_256_GCM;   return 0;
+    case KEY_ALG_CHACHA20: *cipher = CIPHER_CHACHA20_POLY; return 0;
+    default: return -1;
+    }
 }
 
 static size_t get_algorithm_public_key_size(key_algorithm_t alg)

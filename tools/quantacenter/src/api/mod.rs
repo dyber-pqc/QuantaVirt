@@ -8,6 +8,7 @@
 pub mod audit;
 pub mod auth;
 pub mod auth_providers;
+pub mod backup;
 pub mod console;
 pub mod crypto;
 pub mod dr_api;
@@ -25,6 +26,7 @@ pub mod oidc;
 pub mod openapi;
 pub mod policies;
 pub mod projects;
+pub mod protect;
 pub mod prometheus;
 pub mod rate_limit;
 pub mod rbac;
@@ -142,6 +144,10 @@ fn api_routes(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .nest("/webhooks", webhooks::routes())
         // Phase 7C: Secrets vault
         .nest("/secrets", vault::routes())
+        // Track A: VADP-compatible backup integration API (CBT, snapshots, disk reads)
+        .nest("/backup", backup::routes())
+        // Track B: QuantaProtect native backup (targets, policies, jobs, restore)
+        .nest("/protect", protect::routes())
         .layer(middleware::from_fn(rbac::operator_write_viewer_read));
 
     // -----------------------------------------------------------------------

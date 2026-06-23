@@ -195,6 +195,12 @@ struct blk_backend_ops {
     /* Backing file */
     int (*set_backing)(blk_backend_t *backend, blk_backend_t *backing);
     blk_backend_t *(*get_backing)(blk_backend_t *backend);
+
+    /* Changed Block Tracking (CBT) for backup integration */
+    int (*cbt_enable)(blk_backend_t *backend);
+    int (*cbt_disable)(blk_backend_t *backend);
+    int (*cbt_get_bitmap)(blk_backend_t *backend, void *bitmap_out, size_t size);
+    uint64_t (*cbt_get_generation)(blk_backend_t *backend);
 };
 
 /* Backend configuration */

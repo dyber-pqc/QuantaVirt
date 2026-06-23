@@ -5,7 +5,59 @@ All notable changes to QuantaVirt will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.3.1] - 2026-03-25
+## [1.4.0] - 2026-03-25
+
+### Added — GPU Passthrough, Cloud-Init, Templates, Firewall, Ceph, WebSocket VNC
+
+#### GPU Passthrough (VFIO)
+- PCI device passthrough via VFIO-PCI for NVIDIA/AMD GPUs
+- IOMMU group management and device unbind/rebind
+- GPU ROM BAR passthrough for UEFI guests
+- Multi-GPU support with per-VM device assignment
+
+#### Cloud-Init Integration
+- Cloud-init NoCloud data source for automated VM provisioning
+- User-data, meta-data, and network-config generation
+- SSH key injection and initial user setup
+- Custom script execution on first boot
+
+#### VM Templates
+- Create reusable VM templates from existing VMs
+- Template library with versioning and metadata
+- Rapid VM deployment from templates (copy-on-write)
+- Import/export templates across clusters
+
+#### Firewall & Security Groups
+- Per-VM firewall rules with iptables/nftables backend
+- Security groups with ingress/egress rule sets
+- Default-deny policy with explicit allow rules
+- Anti-spoofing filters for VM network interfaces
+
+#### Ceph Storage Backend
+- RBD (RADOS Block Device) integration for VM disks
+- Ceph cluster health monitoring and pool management
+- Snapshot support via RBD snapshots
+- Live storage migration between Ceph pools
+
+#### WebSocket VNC
+- WebSocket transport for VNC console (wss://)
+- Browser-native VNC via noVNC over WebSocket
+- PQC-secured WebSocket tunnel (ML-KEM-768)
+- Multi-session support with token-based authentication
+
+#### Release Infrastructure
+- GitHub Actions release workflow: Linux AMD64, Linux ARM64, Windows, Docker builds
+- Full release notes generation with SHA-256 checksums
+- Cross-compilation support for ARM64
+
+### Fixed
+- ARM64 release build: create .cargo directory before writing config
+- CI test isolation: use temp dirs for VmManager in tests, avoid permission errors
+- Missing fields in RegisterVmRequest for metrics tests
+
+---
+
+## [1.3.1] - 2026-03-20
 
 ### Added — Production-Ready Virtualization Platform
 
@@ -31,26 +83,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - HTTPS auto-cert generation (self-signed on first run)
 - RBAC effective permissions endpoint
 
-#### Networking & Storage
-- VXLAN overlay tunnels (RFC 7348, UDP port 4789)
-- Geneve tunnels (RFC 8926) with PQC TLV options
-- iSCSI target (RFC 7143, 256 LUNs)
-- NVMe-oF/TCP target (128 namespaces)
-- UEFI/OVMF firmware loader with pflash emulation
-- vTPM 2.0 with CRB interface and 24 SHA-256 PCR banks
-
-#### Security & Compliance
-- liboqs adapter for NIST reference PQC implementations
-- PQC-hybrid TLS (X25519+ML-KEM-768) via aws-lc-rs
-- FIPS 140-3 module with KATs, integrity check, secure zeroization
-- AMD SEV-SNP PSP mailbox, Intel TDX SEAMCALL, ARM CCA SMC interfaces
-
-#### Packaging & Deployment
-- Windows MSI installer build script (WiX v3/v4)
-- Linux universal installer (Debian/RHEL/SUSE)
-- systemd service units for quantacenterd + quantavirt-agent
-- USB boot image and live ISO build scripts
-
 ### Fixed
 - Dashboard "undefined" values for host counts
 - DRS engine panic (i32/i64 deserialization)
@@ -59,6 +91,136 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `qemu-img` path resolution from QEMU install directory
 - Heartbeat endpoint moved to public routes (no JWT needed)
 - VM auto-registration with host agent before QEMU launch
+
+---
+
+## [1.3.0] - 2026-03-18
+
+### Added — VM Launcher, VNC Console, USB Boot
+
+#### VM Launcher
+- End-to-end VM creation, launch, and management via QuantaCenter
+- QEMU process management with automatic PID tracking
+- Disk image creation and attachment during VM provisioning
+
+#### VNC Console
+- QuantaVNC PQC-secured VNC client integration
+- noVNC browser-based console with dark theme
+- VNC port auto-discovery from QEMU process
+
+#### USB Boot Scripts
+- USB boot image creation for bare-metal deployment
+- Live ISO build scripts for installer media
+
+---
+
+## [1.2.0] - 2026-03-15
+
+### Added — UEFI/OVMF, vTPM, Enterprise Networking, Storage, FIPS, Packaging
+
+#### UEFI/OVMF Firmware
+- OVMF firmware loader for modern guest OS support
+- CFI pflash emulation (Intel 28F008) for UEFI variable store
+- Windows 11 guest support via UEFI Secure Boot
+
+#### vTPM 2.0
+- Software vTPM with CRB (Command Response Buffer) interface
+- 24 SHA-256 PCR banks for measured boot
+- GetRandom backed by QRNG when QUAC100 is present
+
+#### Networking — VXLAN & Geneve
+- VXLAN overlay tunnels (RFC 7348, UDP port 4789)
+- Geneve tunnels (RFC 8926) with PQC TLV options
+- SDN flow rules and security groups
+
+#### Storage — iSCSI & NVMe-oF
+- iSCSI target (RFC 7143) with up to 256 LUNs per target
+- NVMe-oF/TCP target with 128 namespaces
+- Target discovery and authentication
+
+#### Security & Compliance
+- FIPS 140-3 cryptographic module with power-on KATs
+- HMAC-SHA3-256 module integrity verification
+- Secure zeroization with volatile writes and read-back verification
+- AMD SEV-SNP PSP mailbox interface
+- Intel TDX SEAMCALL interface
+- ARM CCA SMC interface
+
+#### Packaging & Deployment
+- Windows MSI installer build script (WiX v3/v4)
+- Linux universal installer (Debian/RHEL/SUSE)
+- systemd service units for quantacenterd + quantavirt-agent
+- RPM spec for Fedora/RHEL packaging
+
+---
+
+## [1.1.0] - 2026-03-12
+
+### Added — liboqs Integration, PQC-Hybrid TLS, GUI Polish
+
+#### liboqs Adapter
+- OQS adapter (`pqc/oqs/`) wrapping liboqs reference implementations
+- Fallback to built-in PQC when liboqs is not installed
+- ML-KEM and ML-DSA via liboqs NIST reference code
+
+#### PQC-Hybrid TLS
+- X25519+ML-KEM-768 hybrid key exchange via aws-lc-rs
+- PQC-TLS for QuantaCenter API and agent communication
+- Auto-generated self-signed certificates with PQC support
+
+#### GUI Polish
+- Svelte/Tauri desktop application refinements
+- Host and VM management dashboard improvements
+- Storage and network management views
+
+---
+
+## [1.0.2.3] - 2026-03-10
+
+### Added — Dyber BIOS, IDE ATAPI, QuantaCenter Host Integration
+
+#### Dyber BIOS
+- Custom 256KB BIOS ROM with Dyber branding (8 ASM modules, ~6,500 lines)
+- POST routine, IVT/BDA setup, PIC/PIT init, A20 gate
+- INT 0x10 VGA text mode, INT 0x13 IDE PIO + ATAPI CD-ROM
+- INT 0x15 E820 memory map, INT 0x16 PS/2 keyboard
+- INT 0x1A PCI BIOS bus enumeration, INT 0x19 boot device detection
+- El Torito CD-ROM boot support
+
+#### IDE ATAPI Controller
+- IDE PIO with ATAPI CD-ROM reads for ISO booting
+- Proper 1545-line IDE/ATA controller emulation
+
+#### QuantaCenter Host Integration
+- Host registration and heartbeat from agent to center
+- Host metrics collection and status tracking
+
+---
+
+## [1.0.2.0] - 2026-03-08
+
+### Added — QuantaCenter Management Platform
+
+#### Authentication & Authorization
+- JWT-based authentication with configurable token lifetime
+- Argon2id password hashing
+- Role-based access control (RBAC) with admin/operator/viewer roles
+- OIDC SSO integration support
+
+#### REST API
+- Full VM lifecycle API (create, start, stop, destroy, list, info)
+- Host management and registration endpoints
+- Storage and network management APIs
+- Paginated list endpoints with filtering
+
+#### Monitoring
+- Prometheus metrics exporter (20+ gauges/counters)
+- Pre-built Grafana dashboard (17 panels)
+- Health check endpoints for cluster monitoring
+
+#### Multi-Tenancy
+- Project isolation with per-project quotas
+- Resource accounting (vCPUs, memory, storage)
 
 ---
 
@@ -98,7 +260,7 @@ with cooperative scheduling.
 
 #### Multi-vCPU Guest (`boot/common/guest_smp.c`)
 - Cooperative multi-vCPU scheduling: BSP runs until HLT, then runnable APs get CPU time
-- AP state machine: DISABLED → WAIT_INIT → WAIT_SIPI → RUNNING → HALTED
+- AP state machine: DISABLED -> WAIT_INIT -> WAIT_SIPI -> RUNNING -> HALTED
 - LAPIC ICR interception: INIT IPI transitions AP to WAIT_SIPI, SIPI provides startup vector
 - `svm_vcpu_create_ap()` creates AP vCPUs sharing BSP's nested page tables
 - ACPI MADT reports 2 processors for guest SMP discovery
@@ -130,6 +292,36 @@ with cooperative scheduling.
 
 ---
 
+## [1.0.0.9] - 2026-03-05
+
+### Added — PQC Secure Boot (ML-DSA-65)
+
+#### PQC Kernel Signature Verification
+- ML-DSA-65 signature verification at boot before any memory initialization
+- Keygen tool generates ML-DSA-65 keypair, sign tool creates detached kernel signatures
+- Signature loaded as GRUB2 module2 with QVSH header + 3293-byte ML-DSA-65 signature
+- Two-segment SHA3-512 hash: seg0 (.multiboot+.text+.trampoline), seg1 (.rodata) — skips inter-segment gap and .data
+- Boot stack increased to 128KB (ML-DSA-65 verify needs ~65KB for polynomial arrays)
+- PQC verify runs BEFORE `init_memory` (heap at 0x100000 would overwrite kernel)
+- Public key embedded in `keys/boot_pk_embed.h`, generated by pqc-keygen
+
+### Fixed
+- Corrupted NTT zetas table (entries 121-255 in mldsa.c)
+- Wrong hint computation in sign.c (w -> w0-cs2+ct0)
+- Signing now uses PT_LOAD segment sizes from ELF (dynamic), not hardcoded
+
+### New Files
+- `boot/common/pqc_boot_verify.c` — ML-DSA-65 boot signature verification
+- `tools/pqc-sign/keygen.c` — PQC keypair generation tool
+- `tools/pqc-sign/sign_kernel.c` — Kernel signing tool
+- `tools/pqc-sign/host_stubs.c` — Host-side libc stubs for PQC tools
+- `scripts/testing/sign_and_boot.sh` — Build, sign, create ISO, and boot
+
+### Test Results
+- **SVM: PQC VERIFIED + 8/9 tests PASSED** with signature present
+
+---
+
 ## [1.0.0.8] - 2026-03-05
 
 ### Added — Linux Guest Boot (VMX)
@@ -153,7 +345,7 @@ calibrates timers, mounts initramfs, runs `/init`, and prints
 #### CR Access Handling
 - Full CR0/CR3/CR4 read/write emulation with GPR decode from exit qualification
 - Long mode activation: set EFER.LMA when guest writes CR0 with PG=1 while EFER.LME=1
-- Supports guest transition from protected mode → long mode
+- Supports guest transition from protected mode to long mode
 
 #### MSR Emulation Expansion
 - IA32_APIC_BASE (0x1B), IA32_MISC_ENABLE (0x1A0), PAT (0x277), MTRR_DEF_TYPE (0x2FF)
@@ -197,12 +389,12 @@ calibrates timers, mounts initramfs, runs `/init`, and prints
 - 24 redirection table entries (read/write)
 
 #### Guest ACPI Tables (`boot/common/guest_acpi.c`)
-- Builds RSDP → RSDT → MADT in guest memory at 0xE0000
+- Builds RSDP -> RSDT -> MADT in guest memory at 0xE0000
 - MADT: LAPIC at 0xFEE00000 (APIC ID 0), I/O APIC at 0xFEC00000
 - Proper ACPI checksums for all tables
 
 #### Guest Virtual Address Translation
-- Walk guest page tables (PML4 → PDPT → PD → PT) for instruction decode
+- Walk guest page tables (PML4 -> PDPT -> PD -> PT) for instruction decode
 - Required for MMIO emulation when guest runs in long mode with paging enabled
 
 #### CPUID Masking
@@ -252,7 +444,7 @@ calibrates timers, mounts initramfs, runs `/init`, and prints
 
 ## [1.0.0.6] - 2026-03-04
 
-### Added — Virtual Device Emulation (Phases 1–5)
+### Added — Virtual Device Emulation (Phases 1-5)
 
 #### Phase 1: PIO Dispatch Integration
 - Routed guest IN/OUT instructions through existing PIO dispatch framework (`devices/common/pio.c`)
@@ -283,16 +475,16 @@ calibrates timers, mounts initramfs, runs `/init`, and prints
 - SVM injection via `vmcb->control.event_inj` with `SVM_EVTINJ_INTERRUPT()` macro
 - VMX injection via `VMCS_ENTRY_INTR_INFO` (0x4016) with `VMX_INTR_INFO_INTERRUPT()` macro
 - IRQ test guest: sets up IVT[0x30], STI, requests injection, ISR outputs 'I' via debug port
-- VirtIO init test guest: performs full status dance (Reset → ACKNOWLEDGE → DRIVER → FEATURES_OK → DRIVER_OK)
+- VirtIO init test guest: performs full status dance (Reset -> ACKNOWLEDGE -> DRIVER -> FEATURES_OK -> DRIVER_OK)
 
 ### Test Results
 - **VMX (Intel Core Ultra 9 285 via KVM): 9/9 PASSED**
-  - Tests 1–6: Core virtualization
+  - Tests 1-6: Core virtualization
   - Test 7: MMIO decode via EPT violations
   - Test 8: Interrupt injection (vector 0x30)
   - Test 9: VirtIO initialization status dance
 - **SVM (QEMU emulated): 8/9 PASSED, 1 SKIPPED**
-  - Tests 1–6: Core virtualization
+  - Tests 1-6: Core virtualization
   - Test 7: MMIO decode — SKIPPED (NPT not available)
   - Test 8: Interrupt injection
   - Test 9: VirtIO initialization
@@ -305,8 +497,8 @@ calibrates timers, mounts initramfs, runs `/init`, and prints
 
 ### Modified Files
 - `boot/common/vmexit.c` — PIO dispatch, MMIO via NPT, pending IRQ injection, HLT handler
-- `boot/common/vmx_guest_test.c` — PIO dispatch, EPT violation MMIO, segment limits, tests 6–9
-- `boot/common/guest_test.c` — Segment limits for MMIO, SVM tests 6–9
+- `boot/common/vmx_guest_test.c` — PIO dispatch, EPT violation MMIO, segment limits, tests 6-9
+- `boot/common/guest_test.c` — Segment limits for MMIO, SVM tests 6-9
 - `boot/common/kernel_main.c` — Added `device_init()` call after SMP init
 
 ---
@@ -318,9 +510,9 @@ calibrates timers, mounts initramfs, runs `/init`, and prints
 - TSS/GDT setup for long mode with proper 64-bit descriptors
 - IDT with 256 entries, exception handlers, debug port 0xE9 ISR dispatching
 - PIT timer at 100Hz with IRQ0 tick counting
-- ACPI table parsing (RSDP → RSDT → MADT) for APIC enumeration
+- ACPI table parsing (RSDP -> RSDT -> MADT) for APIC enumeration
 - Local APIC initialization with timer calibration
-- SMP boot via AP trampoline (real→protected→long mode), tested up to 4 CPUs
+- SMP boot via AP trampoline (real -> protected -> long mode), tested up to 4 CPUs
 - AMD SVM: VMCB setup, VMRUN/VMEXIT loop, nested page tables, 5 guest tests
 - Intel VMX: VMCS setup, VMLAUNCH/VMRESUME, EPT with identity mapping, 5 guest tests
 - Guest tests: debug I/O, port echo, CPUID interception, HLT, MSR read
@@ -350,81 +542,30 @@ calibrates timers, mounts initramfs, runs `/init`, and prints
 - 3 fuzz harnesses: API, devices, VM exit handlers
 
 ### Fixed
-- Eliminated all 1,522 compiler warnings (1,522 → 0) across 200+ files
-- Fixed 669 printf format specifier warnings (`%llu`/`%llx` → `%lu`/`%lx` for `uint64_t` on x86_64 Linux where `uint64_t` is `unsigned long`)
-- Fixed 151 implicit function declaration warnings (added missing `#include` directives for stdio.h, stdlib.h, string.h, alloca.h across 30+ files)
-- Fixed 128 `__always_inline` macro redefinition warnings (added `#ifndef` guard in compiler.h)
+- Eliminated all 1,522 compiler warnings (1,522 -> 0) across 200+ files
+- Fixed 669 printf format specifier warnings (`%llu`/`%llx` -> `%lu`/`%lx` for `uint64_t`)
+- Fixed 151 implicit function declaration warnings (added missing `#include` directives)
+- Fixed 128 `__always_inline` macro redefinition warnings (added `#ifndef` guard)
 - Fixed 300+ macro redefinition warnings across dual header hierarchies (boot/ vs hypervisor/)
-  - Wrapped 150+ SVM macros in vmcb.h with `#ifndef` guards (VMCB layout, intercepts, exit codes, TLB, event injection, clean bits, I/O)
-  - Wrapped EFER macros in vmcs_fields.h with `#ifndef` guards
-  - Wrapped 22 MSR/VMX macros in boot/vmx.h with `#ifndef` guards
-  - Wrapped `barrier()` macro in 5 hypervisor core files
-  - Wrapped TUN/IPPROTO macros in network backend files
-  - Wrapped PCI_BAR_TYPE_MASK in QUAC100 driver
-- Fixed 82 int-conversion warnings (unified `page_free`/`page_free_contiguous` API from `uint64_t` to `void *`, fixed IOMMU pointer casts)
-- Fixed 25 sign-compare warnings (changed loop variables from `int` to matching unsigned types)
-- Fixed 17 unused-but-set-variable warnings (added `(void)var` suppressions)
-- Fixed 13 format-truncation warnings (increased buffer sizes for snprintf calls)
-- Fixed 8 shift-count-overflow warnings (added ULL suffixes to 64-bit address constants in FDT)
-- Fixed 7 type-limits warnings (removed impossible bounds checks on uint8_t values)
-- Fixed 6 overflow warnings (widened `double_fault_table` from `uint8_t[32]` to `uint16_t[32]`)
-- Fixed 4 stringop-truncation warnings (replaced strncpy with snprintf for null-termination safety)
-- Fixed 4 incompatible-pointer-types warnings in IOMMU and device code
-- Fixed 4 discarded-qualifiers warnings
+- Fixed 82 int-conversion warnings (unified page_free API)
+- Fixed 25 sign-compare, 17 unused-but-set, 13 format-truncation, 8 shift-count-overflow warnings
+
+---
 
 ## [1.0.0.1] - 2026-03-03
 
-### Build
-- Clean compilation with GCC 13.3 on Linux/WSL2 (0 errors)
-- 7 static libraries: boot, hypervisor, devices, pqc, security, migration, management
-- 309 object files compiled from 332 C source files
-- CMake build system verified on Ubuntu 24.04 / WSL2
-
-### Test Results
-- **24/24 test suites passing** (100% pass rate)
-- 8 unit test suites: SVM, VMX, vCPU, MM, PQC, ML-DSA, ML-KEM, devices
-- 5 integration tests: VM lifecycle, crypto flow, migration, networking, storage
-- 4 compliance tests: FIPS validation, ML-DSA KAT, ML-KEM KAT, SLH-DSA KAT
-- 4 benchmark suites: crypto, I/O, memory, VM entry/exit
-- 3 fuzz harnesses: API, devices, VM exit handlers
-
-### Fixed
-- Resolved 1000+ compilation errors across 47+ files for clean build
-- Fixed MSR read/write/xsetbv redefinition conflicts between cpu.h and msr.h
-- Fixed storage backend headers missing ssize_t (added sys/types.h)
-- Fixed missing POSIX includes (errno.h, unistd.h, string.h, sys/uio.h) across storage and network backends
-- Fixed O_DIRECT undeclared in raw.c (added _GNU_SOURCE)
-- Rewrote corrupted IDE/ATA controller emulation (ide.c) as proper 1545-line implementation
-- Fixed QCOW2 backend zlib dependency with conditional compilation guards
-- Fixed SVM VMCB type conflicts between boot/svm.h and hypervisor vmcb.h headers
-- Fixed VMX vmx_caps_t member name mismatches across vmcs.c and vmx_init.c
-- Fixed SVM GPR access patterns (vcpu->gprs.rbx to vcpu->rbx) across svm_ops.c, vmcb.c, vmexit_svm.c
-- Fixed SVM inline assembly impossible register constraints (changed "r" to "m" for 15 operands)
-- Fixed IOMMU ops struct definitions in amd_iommu.c and intel_vtd.c
-- Fixed IRQ core spinlock_t and irq_chip_t type redefinitions
-- Fixed hypervisor.c static/non-static function declaration conflicts
-- Fixed scheduler policy files missing sched_vcpu_t type (added scheduler.h includes)
-- Fixed page allocator forward declaration for alloc_pages_node
-- Fixed vm_get_state return type mismatch between vm.h and vm.c
-- Fixed SLH-DSA KAT sign/verify consistency (pk_size modulus alignment)
-- Added missing errno codes (EBADF, EMFILE, EINTR, EHOSTUNREACH, EOPNOTSUPP, ENXIO)
-
-### Added
+### Added — Initial Release
 
 #### Boot & Firmware
 - UEFI bootloader with secure boot and PQC signature verification
 - BIOS boot support via Multiboot2 protocol
 - Measured boot chain with TPM 2.0 PCR extensions
-- Secure firmware loader with quantum-resistant verification
-- Early kernel initialization (CPU, memory, IDT, TSS)
 
 #### Hypervisor Core
 - AMD SVM virtualization with VMCB management and nested page tables
 - Intel VMX support with VMCS configuration
 - Credit-based, real-time, and NUMA-aware CPU scheduling
 - Physical memory management with page allocation and SLAB allocator
-- x86_64 paging with PAE, MTRR, and PAT support
-- TLB management and invalidation
 - IOMMU support (Intel VT-d and AMD-Vi) with DMA and interrupt remapping
 - Interrupt handling (IOAPIC, PIC, NMI, IRQ routing)
 - Timekeeping (HPET, PIT, TSC, RTC, virtual timers)
@@ -432,84 +573,40 @@ calibrates timers, mounts initramfs, runs `/init`, and prints
 
 #### Device Emulation
 - PCI/PCIe bus with configuration space, BAR management, and MSI/MSI-X
-- PCIe device passthrough with IOMMU isolation
-- USB host controller (xHCI) with device enumeration
-- NVMe storage controller emulation
-- AHCI (SATA) controller emulation
-- VirtIO block and network device paravirtualization
-- E1000 and i82540EM network interface emulation
-- Bochs VBE graphics adapter with framebuffer
-- UART 16550 serial port emulation
-- ACPI table builder (DSDT, SSDT, MADT, FADT, MCFG)
-- SMBIOS table generation
-- Device tree (FDT) support for ARM64
-- PIT, RTC, and HPET timer device emulation
+- USB host controller (xHCI), NVMe, AHCI (SATA), VirtIO block/net
+- E1000/i82540EM network, Bochs VBE graphics, UART 16550
+- ACPI, SMBIOS, and FDT table builders
 
 #### Post-Quantum Cryptography
-- ML-KEM key encapsulation (NIST FIPS 203) with 512, 768, 1024 parameter sets
-- ML-DSA digital signatures (NIST FIPS 204) at levels 44, 65, 87
+- ML-KEM (FIPS 203) with 512, 768, 1024 parameter sets
+- ML-DSA (FIPS 204) at levels 44, 65, 87
 - SLH-DSA stateless hash-based signatures
-- Hybrid classical + PQC key exchange schemes
 - QUAC100 PCIe accelerator driver (DMA, IRQ, MMIO, firmware control)
-- Hardware-accelerated ML-KEM and ML-DSA via QUAC100
-- Quantum random number generation (QRNG)
-- Secure key storage with key wrapping and lifecycle management
-- SHA-3, BLAKE2, and SHAKE hash functions
-- Secure memory allocation with guard pages and zeroing
-- VM cryptographic context management
-- VM attestation with PQC signatures
-- Rust FFI bindings for PQC algorithms
+- QRNG, secure key storage, SHA-3/BLAKE2/SHAKE
+- VM cryptographic context management and attestation
 
 #### Security
-- AMD SEV-SNP confidential VM support
-- AMD SEV-ES encrypted state handling
-- Intel TDX trust domain management
-- ARM CCA realm management
+- AMD SEV-SNP, Intel TDX, ARM CCA confidential computing
 - Remote attestation with PQC-signed quotes
-- VM measurement chain and quote generation
-- Role-based access control (RBAC)
-- Mandatory access control (MAC)
-- Security audit logging
-- Secure boot chain verification
-- VM memory isolation enforcement
+- RBAC, MAC, security audit logging, VM memory isolation
 - Side-channel mitigation framework
-- VM introspection and anomaly detection
 
 #### Live Migration
-- Pre-copy iterative migration with convergence detection
-- Post-copy migration with demand paging
-- Dirty page tracking via EPT/NPT dirty bits
-- LZ4/ZSTD memory page compression
-- PQC key exchange (ML-KEM) for migration tunnel establishment
-- TCP transport with connection management
-- RDMA transport for high-bandwidth migration
-- PQC-encrypted tunnel transport layer
-- Migration state machine (init, setup, transfer, complete, abort)
+- Pre-copy/post-copy with dirty page tracking
+- LZ4/ZSTD compression, PQC-encrypted tunnel transport
+- TCP and RDMA transports
 
 #### Management
-- REST API server with JSON request/response handling
-- gRPC management interface
-- Unix domain socket API for local CLI communication
-- VM lifecycle API (create, start, stop, destroy, list, info)
-- Cryptographic operations API (keygen, sign, verify, QUAC100 status)
-- Network and storage management APIs
-- JSON/TOML configuration parser with validation
-- Structured logging framework (console, file, syslog backends)
-- Prometheus metrics exporter
-- Health check endpoints
-- Alert rules and notification dispatch
+- REST API, gRPC, Unix domain socket interfaces
+- CLI (`quantavirt`) and GUI (Tauri + Svelte)
+- Prometheus metrics, structured logging, health checks
 
-#### Tools
-- `quantavirt` CLI with VM, crypto, storage, network, and system commands
-- Desktop GUI application (Tauri + Svelte) with VM dashboard
-- Disk image management tool
-- Key management tool
+### Build
+- Clean compilation with GCC 13.3 (0 errors)
+- 24/24 test suites passing (unit, integration, compliance, benchmark, fuzz)
+- 332 C source files, 7 static libraries
 
-#### Infrastructure
-- CMake build system with architecture detection (x86_64, ARM64)
-- Rust workspace for CLI, GUI, and PQC bindings
-- GitHub Actions CI/CD (build, test, lint, release)
-- Multi-platform packaging (Debian, RPM, Arch, Docker)
-- Unit, integration, compliance, performance, and fuzzing test suites
-- NIST test vectors for ML-KEM, ML-DSA, SLH-DSA
-- Comprehensive documentation (architecture, developer, admin, user guides)
+### Fixed
+- Resolved 1000+ compilation errors across 47+ files
+- Rewrote corrupted IDE/ATA controller emulation as proper 1545-line implementation
+- Fixed SVM/VMX type conflicts between boot/ and hypervisor/ headers

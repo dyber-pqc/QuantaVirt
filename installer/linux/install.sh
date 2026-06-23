@@ -10,7 +10,7 @@
 
 set -euo pipefail
 
-QUANTAVIRT_VERSION="${QUANTAVIRT_VERSION:-1.2.0}"
+QUANTAVIRT_VERSION="${QUANTAVIRT_VERSION:-1.4.0}"
 GITHUB_REPO="dyber-pqc/quantavirt"
 INSTALL_DIR="/usr/local/bin"
 CONFIG_DIR="/etc/quantavirt"
@@ -371,13 +371,24 @@ print_summary() {
 }
 
 # ---------------------------------------------------------------------------
+# Splash banner (Dyber Shield Duck)
+# ---------------------------------------------------------------------------
+banner() {
+    echo ""
+    echo -e "${CYAN}  =====================================================${NC}"
+    echo -e "        ${YELLOW}__${NC}"
+    echo -e "      ${YELLOW}<(o )___${NC}     ${GREEN}QuantaVirt${NC}  Post-Quantum Hypervisor"
+    echo -e "      ${YELLOW} ( ._> /${NC}     Dyber, Inc.   dyber.org"
+    echo -e "        ${YELLOW}~~~~${NC}       Installer  v${QUANTAVIRT_VERSION}"
+    echo -e "${CYAN}  =====================================================${NC}"
+    echo ""
+}
+
+# ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
 main() {
-    echo ""
-    echo "  QuantaVirt Installer v${QUANTAVIRT_VERSION}"
-    echo "  Copyright (c) 2024 Dyber, Inc."
-    echo ""
+    banner
 
     detect_distro
     install_deps

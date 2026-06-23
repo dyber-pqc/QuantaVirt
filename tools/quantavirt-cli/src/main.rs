@@ -118,6 +118,16 @@ enum Commands {
         #[command(subcommand)]
         action: commands::guest::GuestCommands,
     },
+    /// Backup integration (CBT, snapshots) — Track A
+    Backup {
+        #[command(subcommand)]
+        action: commands::backup::BackupCommands,
+    },
+    /// QuantaProtect native backup management — Track B
+    Protect {
+        #[command(subcommand)]
+        action: commands::protect::ProtectCommands,
+    },
 }
 
 #[tokio::main]
@@ -155,5 +165,7 @@ async fn main() -> Result<()> {
         Commands::San { action } => commands::san::handle(action, &ctx).await,
         Commands::Net { action } => commands::net::handle(action, &ctx).await,
         Commands::Guest { action } => commands::guest::handle(action, &ctx).await,
+        Commands::Backup { action } => commands::backup::handle(action, &ctx).await,
+        Commands::Protect { action } => commands::protect::handle(action, &ctx).await,
     }
 }
