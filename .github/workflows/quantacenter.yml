@@ -36,7 +36,7 @@ jobs:
     steps:
       - name: Cache FortressQL binaries
         id: cache-fortressql
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: /usr/local/fortressql
           key: fortressql-${{ env.FORTRESSQL_VERSION }}-ubuntu2404-v2
@@ -52,7 +52,9 @@ jobs:
       - name: Build liboqs (PQC library)
         if: steps.cache-fortressql.outputs.cache-hit != 'true'
         run: |
-          git clone --depth 1 https://github.com/open-quantum-safe/liboqs.git /tmp/liboqs
+          git clone https://github.com/open-quantum-safe/liboqs.git /tmp/liboqs
+          # SECURITY: pin to a specific commit (was tracking mutable main).
+          git -C /tmp/liboqs checkout 1904ace162621cc2cc554ee6372f7d250330ec40
           cd /tmp/liboqs
           mkdir build && cd build
           cmake -DCMAKE_INSTALL_PREFIX=/usr/local \
@@ -65,7 +67,9 @@ jobs:
       - name: Build FortressQL
         if: steps.cache-fortressql.outputs.cache-hit != 'true'
         run: |
-          git clone --depth 1 https://github.com/dyber-pqc/fortressQL.git /tmp/fortressql
+          git clone https://github.com/dyber-pqc/fortressQL.git /tmp/fortressql
+          # SECURITY: pin to a specific commit (was tracking mutable main).
+          git -C /tmp/fortressql checkout 474609628f61767e766865ee6621b297a72928af
           cd /tmp/fortressql
           meson setup build \
             -Dpqc=enabled \
@@ -75,7 +79,7 @@ jobs:
           sudo ninja -C build install
 
       - name: Upload FortressQL binaries
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
         with:
           name: fortressql-binaries
           path: /usr/local/fortressql
@@ -90,13 +94,13 @@ jobs:
     needs: build-fortressql
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
 
       - name: Cache cargo
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/.cargo/registry
@@ -105,7 +109,7 @@ jobs:
           key: ${{ runner.os }}-cargo-qc-${{ hashFiles('**/Cargo.lock') }}
 
       - name: Restore FortressQL binaries
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: /usr/local/fortressql
           key: fortressql-${{ env.FORTRESSQL_VERSION }}-ubuntu2404-v2
@@ -198,15 +202,15 @@ jobs:
     name: QuantaCenter Lint
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
         with:
           components: clippy, rustfmt
 
       - name: Cache cargo
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/.cargo/registry
@@ -227,13 +231,13 @@ jobs:
     name: QuantaCenter Build Check
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
 
       - name: Cache cargo
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/.cargo/registry
@@ -248,7 +252,7 @@ jobs:
         run: cargo build -p quantacenter --release --locked
 
       - name: Upload binary
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
         with:
           name: quantacenterd
           path: target/release/quantacenterd
