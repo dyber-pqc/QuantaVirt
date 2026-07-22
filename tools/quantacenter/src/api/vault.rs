@@ -225,7 +225,7 @@ async fn create_secret(
         .map_err(|e| {
             err(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                &format!("Failed to create secret: {}", e),
+                { tracing::warn!("vault create error: {e}"); "failed to create secret" },
             )
         })?;
 
@@ -282,7 +282,7 @@ async fn get_secret(
         .map_err(|e| {
             err(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                &format!("DB error: {}", e),
+                { tracing::warn!("vault db error: {e}"); "database error" },
             )
         })?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "No version data found"))?;
@@ -342,7 +342,7 @@ async fn update_secret(
     let secret = state.db.update_secret(&id, &req).await.map_err(|e| {
         err(
             StatusCode::INTERNAL_SERVER_ERROR,
-            &format!("Failed to update secret: {}", e),
+            { tracing::warn!("vault update error: {e}"); "failed to update secret" },
         )
     })?;
 
@@ -372,7 +372,7 @@ async fn delete_secret(
     let deleted = state.db.delete_secret(&id).await.map_err(|e| {
         err(
             StatusCode::INTERNAL_SERVER_ERROR,
-            &format!("DB error: {}", e),
+            { tracing::warn!("vault db error: {e}"); "database error" },
         )
     })?;
 
@@ -415,7 +415,7 @@ async fn list_versions(
     let versions = state.db.list_secret_versions(&id).await.map_err(|e| {
         err(
             StatusCode::INTERNAL_SERVER_ERROR,
-            &format!("DB error: {}", e),
+            { tracing::warn!("vault db error: {e}"); "database error" },
         )
     })?;
 
@@ -459,7 +459,7 @@ async fn get_version(
         .map_err(|e| {
             err(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                &format!("DB error: {}", e),
+                { tracing::warn!("vault db error: {e}"); "database error" },
             )
         })?
         .ok_or_else(|| {
@@ -544,14 +544,14 @@ async fn rotate_secret(
         .map_err(|e| {
             err(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                &format!("Failed to rotate secret: {}", e),
+                { tracing::warn!("vault rotate error: {e}"); "failed to rotate secret" },
             )
         })?;
 
     let updated = state.db.get_secret(&id).await.map_err(|e| {
         err(
             StatusCode::INTERNAL_SERVER_ERROR,
-            &format!("DB error: {}", e),
+            { tracing::warn!("vault db error: {e}"); "database error" },
         )
     })?;
 

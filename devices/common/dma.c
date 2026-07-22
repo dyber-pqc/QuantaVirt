@@ -399,14 +399,18 @@ static void dma_ctrl_write(dma_controller_t *dma, int ctrl, uint16_t port, uint8
 static uint8_t dma_page_read(dma_controller_t *dma, uint16_t port)
 {
     int idx = port - 0x80;
-    
-    if (idx >= 0 && idx < 16) {
+    int n = (int)(sizeof(page_reg_to_channel) / sizeof(page_reg_to_channel[0]));
+    int nch = (int)(sizeof(dma->channels) / sizeof(dma->channels[0]));
+
+    /* SECURITY: bound the port index to the table and the resolved channel to
+     * the channel array (the table has fewer than 16 entries). */
+    if (idx >= 0 && idx < n) {
         int ch = page_reg_to_channel[idx];
-        if (ch > 0 || idx == 7) {
+        if ((ch > 0 || idx == 7) && ch >= 0 && ch < nch) {
             return dma->channels[ch].page;
         }
     }
-    
+
     return 0xFF;
 }
 
@@ -416,10 +420,13 @@ static uint8_t dma_page_read(dma_controller_t *dma, uint16_t port)
 static void dma_page_write(dma_controller_t *dma, uint16_t port, uint8_t val)
 {
     int idx = port - 0x80;
-    
-    if (idx >= 0 && idx < 16) {
+    int n = (int)(sizeof(page_reg_to_channel) / sizeof(page_reg_to_channel[0]));
+    int nch = (int)(sizeof(dma->channels) / sizeof(dma->channels[0]));
+
+    /* SECURITY: bound the port index to the table and the resolved channel. */
+    if (idx >= 0 && idx < n) {
         int ch = page_reg_to_channel[idx];
-        if (ch > 0 || idx == 7) {
+        if ((ch > 0 || idx == 7) && ch >= 0 && ch < nch) {
             dma->channels[ch].page = val;
         }
     }
