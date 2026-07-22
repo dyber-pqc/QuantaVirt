@@ -472,9 +472,15 @@ static void virtio_net_transmit(virtio_net_state_t *s, int queue_idx) {
         size_t total_len = 0;
         size_t buf_offset = 0;
         int cur_desc = desc_idx;
+        uint32_t hops = 0;
 
         /* Gather packet from descriptor chain */
         while (1) {
+            /* SECURITY: bound each index to the queue and cap the chain length
+             * — a cyclic or over-long chain would otherwise loop forever (DoS)
+             * or read past the descriptor table. */
+            if (cur_desc < 0 || (uint32_t)cur_desc >= vq->num || hops++ >= vq->num)
+                break;
             s->mem_read(s->mem_opaque, vq->desc_addr + cur_desc * sizeof(desc),
                         &desc, sizeof(desc));
 
@@ -649,6 +655,13 @@ static void virtio_net_control(virtio_net_state_t *s) {
         uint8_t status = VIRTIO_NET_ERR;
         uint64_t status_addr = 0;
         int cur_desc = desc_idx;
+        uint32_t hops = 0;
+
+        /* SECURITY: bound the head index to the queue. */
+        if (cur_desc < 0 || (uint32_t)cur_desc >= vq->num) {
+            vq_push_used(s, vq, desc_idx, 0);
+            continue;
+        }
 
         /* Read command header */
         s->mem_read(s->mem_opaque, vq->desc_addr + cur_desc * sizeof(desc),
@@ -659,8 +672,8 @@ static void virtio_net_control(virtio_net_state_t *s) {
             s->mem_read(s->mem_opaque, desc.addr + 1, &ctrl_cmd, 1);
         }
 
-        /* Read data descriptors */
-        if (desc.flags & VIRTQ_DESC_F_NEXT) {
+        /* Read data descriptors (bound the next index to the queue) */
+        if ((desc.flags & VIRTQ_DESC_F_NEXT) && desc.next < vq->num) {
             cur_desc = desc.next;
             s->mem_read(s->mem_opaque, vq->desc_addr + cur_desc * sizeof(desc),
                         &desc, sizeof(desc));
@@ -671,8 +684,11 @@ static void virtio_net_control(virtio_net_state_t *s) {
             }
         }
 
-        /* Find status descriptor */
-        while (desc.flags & VIRTQ_DESC_F_NEXT) {
+        /* Find status descriptor.
+         * SECURITY: bound the index and cap the chain to the queue size — a
+         * cyclic chain would otherwise loop forever (guest-driven DoS). */
+        while ((desc.flags & VIRTQ_DESC_F_NEXT) && desc.next < vq->num
+               && hops++ < vq->num) {
             cur_desc = desc.next;
             s->mem_read(s->mem_opaque, vq->desc_addr + cur_desc * sizeof(desc),
                         &desc, sizeof(desc));
