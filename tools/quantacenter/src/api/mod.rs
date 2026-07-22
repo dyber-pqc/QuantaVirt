@@ -62,7 +62,7 @@ pub struct AppState {
     pub rate_limiter: rate_limit::RateLimiter,
     /// AES-256-GCM master key for the secrets vault.
     /// None = vault is sealed (no encrypt/decrypt).
-    pub vault_key: Option<[u8; 32]>,
+    pub vault_key: Option<zeroize::Zeroizing<[u8; 32]>>,
     /// Whether TLS is enabled (reported in health check).
     pub tls_enabled: bool,
     /// Whether PQC-hybrid key exchange (X25519MLKEM768) is available.

@@ -163,7 +163,7 @@ async fn main() -> Result<()> {
     }
 
     // Derive vault master key (Phase 7C: Secrets Vault)
-    let vault_key: Option<[u8; 32]> = {
+    let vault_key: Option<zeroize::Zeroizing<[u8; 32]>> = {
         let passphrase = cfg
             .vault
             .master_passphrase
@@ -179,10 +179,11 @@ async fn main() -> Result<()> {
                          passphrase — the KDF salt is a fixed domain string."
                     );
                 }
-                // Derive a 256-bit key using Argon2id.
+                // Derive a 256-bit key using Argon2id, held in a Zeroizing
+                // buffer so it is scrubbed from memory on drop.
                 let salt = b"QuantaCenter-Vault-v1";
-                let mut key = [0u8; 32];
-                match argon2::Argon2::default().hash_password_into(pass.as_bytes(), salt, &mut key)
+                let mut key = zeroize::Zeroizing::new([0u8; 32]);
+                match argon2::Argon2::default().hash_password_into(pass.as_bytes(), salt, &mut *key)
                 {
                     Ok(()) => {
                         tracing::info!("Vault unsealed — master key derived from passphrase");
