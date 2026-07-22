@@ -28,6 +28,7 @@
 #include <boot/device_init.h>
 #include <boot/linux_boot.h>
 #include <boot/vmexit.h>
+#include <boot/guest_mem_window.h>
 #include <boot/guest_virtio_blk.h>
 #include <boot/guest_virtio_net.h>
 #include <boot/guest_virtio_balloon.h>
@@ -1621,6 +1622,11 @@ void kernel_main(uint32_t magic, void *mbi)
                     if (vcpu->npt && vcpu->use_npt) {
                         /* NPT available: guest memory managed by NPT */
                         guest_mem = (uint8_t *)(uintptr_t)vcpu->npt->guest_memory_base;
+                        /* SECURITY: publish the guest-RAM window so the VirtIO
+                         * backends reject any descriptor address that would
+                         * escape guest RAM before touching host memory. */
+                        guest_mem_window_set(vcpu->npt->guest_memory_base,
+                                             guest_mem_bytes);
                         kprintf("[LINUX] Using NPT (guest base=0x%llx)\n",
                                 (unsigned long long)vcpu->npt->guest_memory_base);
                     } else {

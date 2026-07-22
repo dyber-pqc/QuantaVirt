@@ -10,6 +10,7 @@
  */
 
 #include <boot/device_init.h>
+#include <boot/guest_mem_window.h>
 #include <boot/print.h>
 #include <boot/types.h>
 #include <boot/memory.h>
@@ -564,6 +565,11 @@ static void virtio_bar3_write(void *opaque, uint16_t offset, uint32_t val, int s
 static int guest_mem_read(void *opaque, uint64_t addr, void *buf, size_t len)
 {
     (void)opaque;
+    /* SECURITY: never read outside guest RAM (chokepoint). */
+    if (!guest_mem_window_valid(addr, len)) {
+        memset(buf, 0, len);
+        return -1;
+    }
     memcpy(buf, (void *)(uintptr_t)addr, len);
     return 0;
 }
@@ -571,6 +577,9 @@ static int guest_mem_read(void *opaque, uint64_t addr, void *buf, size_t len)
 static int guest_mem_write(void *opaque, uint64_t addr, const void *buf, size_t len)
 {
     (void)opaque;
+    /* SECURITY: never write outside guest RAM (chokepoint). */
+    if (!guest_mem_window_valid(addr, len))
+        return -1;
     memcpy((void *)(uintptr_t)addr, buf, len);
     return 0;
 }

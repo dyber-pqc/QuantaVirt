@@ -17,6 +17,7 @@
  */
 
 #include <boot/guest_virtio_balloon.h>
+#include <boot/guest_mem_window.h>
 #include <boot/types.h>
 #include <boot/print.h>
 #include <boot/memory.h>
@@ -136,11 +137,19 @@ static guest_vbal_t g_vbal;
 
 static void vbal_mem_read(uint64_t gpa, void *buf, size_t len)
 {
+    /* SECURITY: never read outside guest RAM (chokepoint). */
+    if (!guest_mem_window_valid(gpa, len)) {
+        memset(buf, 0, len);
+        return;
+    }
     memcpy(buf, (void *)(uintptr_t)gpa, len);
 }
 
 static void vbal_mem_write(uint64_t gpa, const void *buf, size_t len)
 {
+    /* SECURITY: never write outside guest RAM (chokepoint). */
+    if (!guest_mem_window_valid(gpa, len))
+        return;
     memcpy((void *)(uintptr_t)gpa, buf, len);
 }
 
@@ -464,6 +473,10 @@ static void vbal_bar3_write(void *opaque, uint16_t offset, uint32_t val, int siz
 static int vbal_guest_mem_read(void *opaque, uint64_t addr, void *buf, size_t len)
 {
     (void)opaque;
+    if (!guest_mem_window_valid(addr, len)) {
+        memset(buf, 0, len);
+        return -1;
+    }
     memcpy(buf, (void *)(uintptr_t)addr, len);
     return 0;
 }
@@ -471,6 +484,8 @@ static int vbal_guest_mem_read(void *opaque, uint64_t addr, void *buf, size_t le
 static int vbal_guest_mem_write(void *opaque, uint64_t addr, const void *buf, size_t len)
 {
     (void)opaque;
+    if (!guest_mem_window_valid(addr, len))
+        return -1;
     memcpy((void *)(uintptr_t)addr, buf, len);
     return 0;
 }
