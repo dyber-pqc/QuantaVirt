@@ -19,6 +19,7 @@ target_include_directories(quantavirt_devices PUBLIC
 )
 
 target_include_directories(quantavirt_devices PRIVATE
+    ${CMAKE_SOURCE_DIR}
     ${CMAKE_SOURCE_DIR}/hypervisor/include
     ${CMAKE_SOURCE_DIR}/boot/include
     ${CMAKE_SOURCE_DIR}/pqc/include

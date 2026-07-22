@@ -495,10 +495,15 @@ static int nvme_dma_read(nvme_state_t *s, uint64_t prp1, uint64_t prp2,
     } else {
         /* PRP list */
         uint64_t *prp_list = kmalloc(s->page_size, GFP_KERNEL);
+        if (!prp_list)
+            return -ENOMEM;
         s->mem_read(s->mem_opaque, prp2, prp_list, s->page_size);
 
+        /* SECURITY: the PRP list holds at most page_size/8 entries; never
+         * index past the host allocation regardless of the guest length. */
+        const int max_prp = (int)(s->page_size / sizeof(uint64_t));
         int prp_idx = 0;
-        while (done < len) {
+        while (done < len && prp_idx < max_prp) {
             chunk = len - done;
             if (chunk > s->page_size)
                 chunk = s->page_size;
@@ -536,10 +541,15 @@ static int nvme_dma_write(nvme_state_t *s, uint64_t prp1, uint64_t prp2,
         s->mem_write(s->mem_opaque, prp2, p, len - done);
     } else {
         uint64_t *prp_list = kmalloc(s->page_size, GFP_KERNEL);
+        if (!prp_list)
+            return -ENOMEM;
         s->mem_read(s->mem_opaque, prp2, prp_list, s->page_size);
 
+        /* SECURITY: the PRP list holds at most page_size/8 entries; never
+         * index past the host allocation regardless of the guest length. */
+        const int max_prp = (int)(s->page_size / sizeof(uint64_t));
         int prp_idx = 0;
-        while (done < len) {
+        while (done < len && prp_idx < max_prp) {
             chunk = len - done;
             if (chunk > s->page_size)
                 chunk = s->page_size;
@@ -751,7 +761,9 @@ static void nvme_io_read(nvme_state_t *s, nvme_queue_t *sq, nvme_sqe_t *sqe) {
 
     nvme_namespace_t *ns = &s->namespaces[nsid - 1];
 
-    if (slba + nlb > ns->size) {
+    /* SECURITY: overflow-safe LBA range check. slba is a full 64-bit guest
+     * value, so `slba + nlb` can wrap and bypass a naive comparison. */
+    if (slba >= ns->size || nlb > ns->size - slba) {
         nvme_complete_cmd(s, sq, sqe->cid,
                           (NVME_SCT_GENERIC << 8) | NVME_SC_LBA_OUT_OF_RANGE,
                           0);
@@ -783,7 +795,9 @@ static void nvme_io_write(nvme_state_t *s, nvme_queue_t *sq, nvme_sqe_t *sqe) {
 
     nvme_namespace_t *ns = &s->namespaces[nsid - 1];
 
-    if (slba + nlb > ns->size) {
+    /* SECURITY: overflow-safe LBA range check. slba is a full 64-bit guest
+     * value, so `slba + nlb` can wrap and bypass a naive comparison. */
+    if (slba >= ns->size || nlb > ns->size - slba) {
         nvme_complete_cmd(s, sq, sqe->cid,
                           (NVME_SCT_GENERIC << 8) | NVME_SC_LBA_OUT_OF_RANGE,
                           0);
@@ -956,6 +970,11 @@ void nvme_mmio_write(void *opaque, uint64_t addr, uint64_t val, int size) {
         if (addr >= 0x1000) {
             int qid = (addr - 0x1000) / 8;
             bool is_cq = (addr - 0x1000) % 8 == 4;
+
+            /* SECURITY: a guest doorbell write at a large MMIO offset must not
+             * index the fixed sq[]/cq[] arrays out of bounds. */
+            if (qid < 0 || qid >= NVME_MAX_QUEUES)
+                break;
 
             if (is_cq) {
                 /* CQ Head Doorbell */

@@ -312,6 +312,17 @@ static void vq_notify(virtio_blk_state_t *s, virtio_blk_vq_t *vq) {
  * ===========================================================================
  */
 
+/*
+ * SECURITY: overflow-safe check that a guest-requested [offset, offset+len)
+ * lies within the backing device. A naive `offset + len > disk_bytes` is
+ * bypassable: a guest sets `sector` so `offset = sector * 512` is near 2^64 and
+ * the addition wraps to a small value. This form never wraps.
+ */
+static inline bool virtio_blk_range_ok(uint64_t offset, uint64_t len,
+                                       uint64_t disk_bytes) {
+    return len <= disk_bytes && offset <= disk_bytes - len;
+}
+
 static void virtio_blk_process_request(virtio_blk_state_t *s,
                                        virtio_blk_vq_t *vq, uint16_t head,
                                        virtq_desc_t *desc) {
@@ -320,6 +331,7 @@ static void virtio_blk_process_request(virtio_blk_state_t *s,
     uint16_t desc_idx = head;
     virtq_desc_t cur_desc = *desc;
     uint32_t total_len = 1; /* Status byte */
+    uint64_t disk_bytes = s->config.capacity * VIRTIO_BLK_SECTOR_SIZE;
 
     /* Read request header */
     s->mem_read(s->mem_opaque, cur_desc.addr, &hdr, sizeof(hdr));
@@ -330,6 +342,11 @@ static void virtio_blk_process_request(virtio_blk_state_t *s,
         goto complete;
     }
     desc_idx = cur_desc.next;
+    /* SECURITY: bound the guest-controlled next index to the descriptor table. */
+    if (desc_idx >= vq->num) {
+        status = VIRTIO_BLK_S_IOERR;
+        goto complete;
+    }
     s->mem_read(s->mem_opaque, vq->desc_addr + desc_idx * sizeof(virtq_desc_t),
                 &cur_desc, sizeof(cur_desc));
 
@@ -340,6 +357,11 @@ static void virtio_blk_process_request(virtio_blk_state_t *s,
 
         while (cur_desc.flags & VIRTQ_DESC_F_NEXT) {
             if (cur_desc.flags & VIRTQ_DESC_F_WRITE) {
+                /* SECURITY: reject reads that fall outside the device. */
+                if (!virtio_blk_range_ok(offset, cur_desc.len, disk_bytes)) {
+                    status = VIRTIO_BLK_S_IOERR;
+                    break;
+                }
                 /* Data buffer */
                 uint8_t *buf = kmalloc(cur_desc.len, GFP_KERNEL);
 
@@ -358,6 +380,10 @@ static void virtio_blk_process_request(virtio_blk_state_t *s,
             }
 
             desc_idx = cur_desc.next;
+            /* SECURITY: a guest-controlled next index must stay within the
+             * descriptor table, or desc_addr + idx*16 reads host memory. */
+            if (desc_idx >= vq->num)
+                break;
             s->mem_read(s->mem_opaque,
                         vq->desc_addr + desc_idx * sizeof(virtq_desc_t),
                         &cur_desc, sizeof(cur_desc));
@@ -374,6 +400,11 @@ static void virtio_blk_process_request(virtio_blk_state_t *s,
 
         while (cur_desc.flags & VIRTQ_DESC_F_NEXT) {
             if (!(cur_desc.flags & VIRTQ_DESC_F_WRITE)) {
+                /* SECURITY: reject writes that fall outside the device. */
+                if (!virtio_blk_range_ok(offset, cur_desc.len, disk_bytes)) {
+                    status = VIRTIO_BLK_S_IOERR;
+                    break;
+                }
                 /* Data buffer */
                 uint8_t *buf = kmalloc(cur_desc.len, GFP_KERNEL);
 
@@ -396,6 +427,10 @@ static void virtio_blk_process_request(virtio_blk_state_t *s,
             }
 
             desc_idx = cur_desc.next;
+            /* SECURITY: a guest-controlled next index must stay within the
+             * descriptor table, or desc_addr + idx*16 reads host memory. */
+            if (desc_idx >= vq->num)
+                break;
             s->mem_read(s->mem_opaque,
                         vq->desc_addr + desc_idx * sizeof(virtq_desc_t),
                         &cur_desc, sizeof(cur_desc));
@@ -427,6 +462,10 @@ static void virtio_blk_process_request(virtio_blk_state_t *s,
         /* Skip to status descriptor */
         while (cur_desc.flags & VIRTQ_DESC_F_NEXT) {
             desc_idx = cur_desc.next;
+            /* SECURITY: a guest-controlled next index must stay within the
+             * descriptor table, or desc_addr + idx*16 reads host memory. */
+            if (desc_idx >= vq->num)
+                break;
             s->mem_read(s->mem_opaque,
                         vq->desc_addr + desc_idx * sizeof(virtq_desc_t),
                         &cur_desc, sizeof(cur_desc));
@@ -442,9 +481,13 @@ static void virtio_blk_process_request(virtio_blk_state_t *s,
             uint64_t offset = seg.sector * VIRTIO_BLK_SECTOR_SIZE;
             uint64_t len = (uint64_t)seg.num_sectors * VIRTIO_BLK_SECTOR_SIZE;
 
-            int ret = blk_discard(s->backend, offset, len);
-            if (ret < 0 && ret != -ENOTSUP) {
+            if (!virtio_blk_range_ok(offset, len, disk_bytes)) {
                 status = VIRTIO_BLK_S_IOERR;
+            } else {
+                int ret = blk_discard(s->backend, offset, len);
+                if (ret < 0 && ret != -ENOTSUP) {
+                    status = VIRTIO_BLK_S_IOERR;
+                }
             }
         } else {
             status = VIRTIO_BLK_S_UNSUPP;
@@ -453,6 +496,10 @@ static void virtio_blk_process_request(virtio_blk_state_t *s,
         /* Skip to status */
         while (cur_desc.flags & VIRTQ_DESC_F_NEXT) {
             desc_idx = cur_desc.next;
+            /* SECURITY: a guest-controlled next index must stay within the
+             * descriptor table, or desc_addr + idx*16 reads host memory. */
+            if (desc_idx >= vq->num)
+                break;
             s->mem_read(s->mem_opaque,
                         vq->desc_addr + desc_idx * sizeof(virtq_desc_t),
                         &cur_desc, sizeof(cur_desc));
@@ -468,11 +515,15 @@ static void virtio_blk_process_request(virtio_blk_state_t *s,
             uint64_t len = (uint64_t)seg.num_sectors * VIRTIO_BLK_SECTOR_SIZE;
             bool unmap = seg.flags & 1;
 
-            int ret = blk_write_zeroes(s->backend, offset, len, unmap);
-            if (ret < 0) {
+            if (!virtio_blk_range_ok(offset, len, disk_bytes)) {
                 status = VIRTIO_BLK_S_IOERR;
-            } else if (s->cbt_ctx) {
-                block_cbt_mark_block(s->cbt_ctx, offset, len);
+            } else {
+                int ret = blk_write_zeroes(s->backend, offset, len, unmap);
+                if (ret < 0) {
+                    status = VIRTIO_BLK_S_IOERR;
+                } else if (s->cbt_ctx) {
+                    block_cbt_mark_block(s->cbt_ctx, offset, len);
+                }
             }
         } else {
             status = VIRTIO_BLK_S_UNSUPP;
@@ -481,6 +532,10 @@ static void virtio_blk_process_request(virtio_blk_state_t *s,
         /* Skip to status */
         while (cur_desc.flags & VIRTQ_DESC_F_NEXT) {
             desc_idx = cur_desc.next;
+            /* SECURITY: a guest-controlled next index must stay within the
+             * descriptor table, or desc_addr + idx*16 reads host memory. */
+            if (desc_idx >= vq->num)
+                break;
             s->mem_read(s->mem_opaque,
                         vq->desc_addr + desc_idx * sizeof(virtq_desc_t),
                         &cur_desc, sizeof(cur_desc));
@@ -494,6 +549,10 @@ static void virtio_blk_process_request(virtio_blk_state_t *s,
         /* Skip to status */
         while (cur_desc.flags & VIRTQ_DESC_F_NEXT) {
             desc_idx = cur_desc.next;
+            /* SECURITY: a guest-controlled next index must stay within the
+             * descriptor table, or desc_addr + idx*16 reads host memory. */
+            if (desc_idx >= vq->num)
+                break;
             s->mem_read(s->mem_opaque,
                         vq->desc_addr + desc_idx * sizeof(virtq_desc_t),
                         &cur_desc, sizeof(cur_desc));

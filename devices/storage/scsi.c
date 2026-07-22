@@ -608,7 +608,9 @@ static void scsi_cmd_read(scsi_device_t *dev, scsi_request_t *req,
         return;
     }
 
-    if (lba + count > dev->num_blocks) {
+    /* SECURITY: overflow-safe range check. lba is a full 64-bit value from the
+     * 16-byte CDB, so `lba + count` can wrap and bypass a naive comparison. */
+    if (lba >= dev->num_blocks || count > dev->num_blocks - lba) {
         scsi_set_sense(dev, SCSI_SENSE_ILLEGAL_REQUEST, 0x21, 0x00);
         req->status = SCSI_STATUS_CHECK_CONDITION;
         return;
@@ -669,7 +671,9 @@ static void scsi_cmd_write(scsi_device_t *dev, scsi_request_t *req,
         return;
     }
 
-    if (lba + count > dev->num_blocks) {
+    /* SECURITY: overflow-safe range check. lba is a full 64-bit value from the
+     * 16-byte CDB, so `lba + count` can wrap and bypass a naive comparison. */
+    if (lba >= dev->num_blocks || count > dev->num_blocks - lba) {
         scsi_set_sense(dev, SCSI_SENSE_ILLEGAL_REQUEST, 0x21, 0x00);
         req->status = SCSI_STATUS_CHECK_CONDITION;
         return;

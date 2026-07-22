@@ -411,6 +411,14 @@ static int virtio_net_receive(virtio_net_state_t *s, const uint8_t *buf,
     s->mem_read(s->mem_opaque, vq->desc_addr + desc_idx * sizeof(desc), &desc,
                 sizeof(desc));
 
+    /* SECURITY: the guest RX descriptor must hold at least the virtio-net
+     * header. Otherwise `desc.len - s->hdr_len` below underflows (size_t) into
+     * a near-SIZE_MAX copy length — a large host OOB read into the guest. */
+    if (desc.len < s->hdr_len) {
+        vq_push_used(s, vq, desc_idx, 0);
+        return -1;
+    }
+
     /* Build header */
     memset(&hdr, 0, sizeof(hdr));
     hdr.num_buffers = 1;
