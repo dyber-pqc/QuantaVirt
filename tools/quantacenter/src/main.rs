@@ -171,15 +171,31 @@ async fn main() -> Result<()> {
             .or_else(|| std::env::var("QUANTACENTER_VAULT_KEY").ok());
         match passphrase {
             Some(ref pass) if !pass.is_empty() => {
-                // Derive 256-bit key using Argon2id with a fixed domain-separation salt.
-                // The salt is not secret — the passphrase provides all the entropy.
+                // The salt is a fixed domain string (not secret), so all the
+                // strength comes from the passphrase — warn if it is weak.
+                if pass.len() < 12 {
+                    tracing::warn!(
+                        "Vault passphrase is short (<12 chars). Use a high-entropy \
+                         passphrase — the KDF salt is a fixed domain string."
+                    );
+                }
+                // Derive a 256-bit key using Argon2id.
                 let salt = b"QuantaCenter-Vault-v1";
                 let mut key = [0u8; 32];
-                argon2::Argon2::default()
-                    .hash_password_into(pass.as_bytes(), salt, &mut key)
-                    .expect("Argon2 vault key derivation failed");
-                tracing::info!("Vault unsealed — master key derived from passphrase");
-                Some(key)
+                match argon2::Argon2::default().hash_password_into(pass.as_bytes(), salt, &mut key)
+                {
+                    Ok(()) => {
+                        tracing::info!("Vault unsealed — master key derived from passphrase");
+                        Some(key)
+                    }
+                    Err(e) => {
+                        // Fail closed (seal) instead of panicking the daemon.
+                        tracing::error!(
+                            "Vault key derivation failed ({e}); vault remains SEALED"
+                        );
+                        None
+                    }
+                }
             }
             _ => {
                 tracing::warn!(

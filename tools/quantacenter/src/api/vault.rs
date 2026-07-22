@@ -142,18 +142,25 @@ async fn vault_status(State(state): State<Arc<AppState>>) -> Json<serde_json::Va
 
 async fn list_secrets(
     State(state): State<Arc<AppState>>,
+    Extension(claims): Extension<Claims>,
     Query(page): Query<PaginationParams>,
 ) -> Result<Json<crate::db::pagination::PaginatedResponse<crate::db::secrets::Secret>>, ApiError> {
-    let result = state
+    let mut result = state
         .db
         .list_secrets_paged(None, &page)
         .await
-        .map_err(|e| {
-            err(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                &format!("DB error: {}", e),
-            )
-        })?;
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?;
+
+    // SECURITY: a non-admin may only see secrets in projects they belong to
+    // (plus legacy/unscoped secrets). Previously every project's secret
+    // inventory was returned to any viewer.
+    if claims.role != "admin" {
+        let allowed = crate::api::authz::caller_project_ids(&state.db, &claims).await;
+        result
+            .data
+            .retain(|s| s.project_id.as_ref().map_or(true, |pid| allowed.contains(pid)));
+        result.total = result.data.len() as i64;
+    }
     Ok(Json(result))
 }
 
@@ -288,8 +295,10 @@ async fn get_secret(
         )
     })?;
 
-    // Audit: secret read events are always logged
-    let _ = state
+    // SECURITY: a secret read MUST be recorded before the value is returned;
+    // fail closed if the audit write fails (access logging is a control, not
+    // best-effort telemetry).
+    state
         .db
         .insert_event(
             "secret",
@@ -297,7 +306,13 @@ async fn get_secret(
             "read",
             Some(&format!("name={}, by={}", secret.name, claims.username)),
         )
-        .await;
+        .await
+        .map_err(|_| {
+            err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "audit logging failed; secret read denied",
+            )
+        })?;
 
     Ok(Json(SecretResponse { secret, value }))
 }
@@ -462,8 +477,8 @@ async fn get_version(
         )
     })?;
 
-    // Audit
-    let _ = state
+    // SECURITY: record the version read before returning; fail closed.
+    state
         .db
         .insert_event(
             "secret",
@@ -474,7 +489,13 @@ async fn get_version(
                 secret.name, version, claims.username
             )),
         )
-        .await;
+        .await
+        .map_err(|_| {
+            err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "audit logging failed; secret read denied",
+            )
+        })?;
 
     Ok(Json(serde_json::json!({
         "secret_id": id,

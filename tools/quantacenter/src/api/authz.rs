@@ -15,8 +15,18 @@ use crate::api::auth::Claims;
 use crate::db::Database;
 use axum::http::StatusCode;
 use axum::Json;
+use std::collections::HashSet;
 
 pub(crate) type AuthzError = (StatusCode, Json<serde_json::Value>);
+
+/// The set of project ids the caller is a member of. Used to scope list
+/// endpoints for non-admins (admins see everything, handled by the caller).
+pub(crate) async fn caller_project_ids(db: &Database, claims: &Claims) -> HashSet<String> {
+    db.list_projects_for_user(&claims.sub)
+        .await
+        .map(|ps| ps.into_iter().map(|p| p.id).collect())
+        .unwrap_or_default()
+}
 
 fn forbidden(msg: &str) -> AuthzError {
     (StatusCode::FORBIDDEN, Json(serde_json::json!({ "error": msg })))
