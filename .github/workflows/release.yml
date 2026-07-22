@@ -233,6 +233,7 @@ jobs:
     # Only this job may write to the repo (publish the release).
     permissions:
       contents: write
+      id-token: write # keyless (Sigstore) signing of the checksums
     steps:
       - uses: actions/checkout@v4
 
@@ -243,6 +244,26 @@ jobs:
 
       - name: List artifacts
         run: find artifacts/ -type f | sort
+
+      - name: Stage release files and generate checksums
+        run: |
+          mkdir -p release
+          find artifacts/ -type f \( -name '*.tar.gz' -o -name '*.deb' -o -name '*.zip' \) \
+            -exec cp {} release/ \;
+          cd release
+          sha256sum * > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3
+
+      - name: Sign checksums (keyless / Sigstore)
+        run: |
+          cd release
+          cosign sign-blob --yes \
+            --output-signature SHA256SUMS.sig \
+            --output-certificate SHA256SUMS.pem \
+            SHA256SUMS
 
       - name: Create release
         uses: softprops/action-gh-release@v2
@@ -278,6 +299,4 @@ jobs:
 
             See [CHANGELOG.md](https://github.com/dyber-pqc/quantavirt/blob/main/CHANGELOG.md) for details.
           files: |
-            artifacts/**/*.tar.gz
-            artifacts/**/*.deb
-            artifacts/**/*.zip
+            release/*

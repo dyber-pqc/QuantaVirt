@@ -119,7 +119,7 @@ download_release() {
         *)       fatal "Unsupported architecture: ${arch}" ;;
     esac
 
-    local tarball="quantavirt-${QUANTAVIRT_VERSION}-linux-${arch}.tar.gz"
+    local tarball="quantavirt-${QUANTAVIRT_VERSION}-${arch}-linux.tar.gz"
     local url="https://github.com/${GITHUB_REPO}/releases/download/v${QUANTAVIRT_VERSION}/${tarball}"
 
     info "Downloading QuantaVirt v${QUANTAVIRT_VERSION} for ${arch}..."
@@ -130,6 +130,30 @@ download_release() {
     curl -fSL --progress-bar -o "${tmpdir}/${tarball}" "${url}" \
         || fatal "Download failed. Check version and network connectivity."
     ok "Downloaded ${tarball}"
+
+    # --- Integrity + signature verification (fail closed) -------------------
+    local base="https://github.com/${GITHUB_REPO}/releases/download/v${QUANTAVIRT_VERSION}"
+    curl -fSL -o "${tmpdir}/SHA256SUMS" "${base}/SHA256SUMS" \
+        || fatal "Could not download SHA256SUMS (required for verification)."
+    ( cd "${tmpdir}" && grep " ${tarball}\$" SHA256SUMS | sha256sum -c - ) \
+        || fatal "Checksum verification FAILED for ${tarball} — refusing to install."
+    ok "Checksum verified."
+
+    if command -v cosign >/dev/null 2>&1; then
+        curl -fSL -o "${tmpdir}/SHA256SUMS.sig" "${base}/SHA256SUMS.sig" \
+            && curl -fSL -o "${tmpdir}/SHA256SUMS.pem" "${base}/SHA256SUMS.pem" \
+            && cosign verify-blob \
+                --certificate "${tmpdir}/SHA256SUMS.pem" \
+                --signature "${tmpdir}/SHA256SUMS.sig" \
+                --certificate-identity-regexp '^https://github.com/dyber-pqc/[^/]+/\.github/workflows/release\.yml@' \
+                --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
+                "${tmpdir}/SHA256SUMS" \
+            && ok "Signature verified (Sigstore keyless)." \
+            || fatal "Signature verification FAILED — refusing to install."
+    else
+        warn "cosign not installed — verified checksum only. Install cosign for full"
+        warn "supply-chain signature verification: https://docs.sigstore.dev/cosign/"
+    fi
 
     info "Extracting..."
     tar -xzf "${tmpdir}/${tarball}" -C "${tmpdir}"
