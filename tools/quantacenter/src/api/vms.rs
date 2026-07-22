@@ -6,7 +6,19 @@
 // ===========================================================================
 
 use super::AppState;
+use crate::api::auth::Claims;
 use crate::api::hosts::ErrorResponse;
+use axum::Extension;
+
+/// Authorization-failure response preserving the status code (403/500).
+fn vm_forbidden(status: StatusCode) -> (StatusCode, Json<ErrorResponse>) {
+    (
+        status,
+        Json(ErrorResponse {
+            error: "not authorized for this VM".to_string(),
+        }),
+    )
+}
 use crate::db::pagination::PaginationParams;
 use crate::db::vms::CreateVm;
 use crate::scheduler;
@@ -83,8 +95,15 @@ async fn list_vms(
 
 async fn get_vm(
     State(state): State<Arc<AppState>>,
+    Extension(claims): Extension<Claims>,
     Path(id): Path<String>,
 ) -> Result<Json<crate::db::vms::Vm>, (StatusCode, Json<ErrorResponse>)> {
+    // SECURITY: the caller must be a member (viewer+) of the VM's project.
+    if let Err((sc, _)) =
+        crate::api::authz::require_vm_role(&state.db, &claims, &id, "viewer").await
+    {
+        return Err(vm_forbidden(sc));
+    }
     match state.db.get_vm(&id).await {
         Ok(vm) => Ok(Json(vm)),
         Err(_) => Err((
@@ -98,8 +117,15 @@ async fn get_vm(
 
 async fn start_vm(
     State(state): State<Arc<AppState>>,
+    Extension(claims): Extension<Claims>,
     Path(id): Path<String>,
 ) -> Result<Json<crate::db::vms::Vm>, (StatusCode, Json<ErrorResponse>)> {
+    // SECURITY: only an operator in the VM's project may change its lifecycle.
+    if let Err((sc, _)) =
+        crate::api::authz::require_vm_role(&state.db, &claims, &id, "operator").await
+    {
+        return Err(vm_forbidden(sc));
+    }
     let vm = state.db.get_vm(&id).await.map_err(|_| {
         (
             StatusCode::NOT_FOUND,
@@ -226,8 +252,15 @@ async fn start_vm(
 
 async fn stop_vm(
     State(state): State<Arc<AppState>>,
+    Extension(claims): Extension<Claims>,
     Path(id): Path<String>,
 ) -> Result<Json<crate::db::vms::Vm>, (StatusCode, Json<ErrorResponse>)> {
+    // SECURITY: only an operator in the VM's project may change its lifecycle.
+    if let Err((sc, _)) =
+        crate::api::authz::require_vm_role(&state.db, &claims, &id, "operator").await
+    {
+        return Err(vm_forbidden(sc));
+    }
     let vm = state.db.get_vm(&id).await.map_err(|_| {
         (
             StatusCode::NOT_FOUND,
@@ -293,8 +326,15 @@ async fn stop_vm(
 
 async fn destroy_vm(
     State(state): State<Arc<AppState>>,
+    Extension(claims): Extension<Claims>,
     Path(id): Path<String>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
+    // SECURITY: only an operator in the VM's project may destroy it.
+    if let Err((sc, _)) =
+        crate::api::authz::require_vm_role(&state.db, &claims, &id, "operator").await
+    {
+        return Err(vm_forbidden(sc));
+    }
     match state.db.delete_vm(&id).await {
         Ok(true) => {
             let _ = state.db.insert_event("vm", &id, "destroyed", None).await;

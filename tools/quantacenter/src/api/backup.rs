@@ -19,12 +19,26 @@ use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
     routing::{delete, get, post},
-    Json, Router,
+    Extension, Json, Router,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 use super::AppState;
+use crate::api::auth::Claims;
+
+/// Build a typed error response from an authorization failure, preserving the
+/// status code (403/500) chosen by the authz layer.
+fn forbidden<T: Serialize>(status: StatusCode) -> (StatusCode, Json<ApiResponse<T>>) {
+    (
+        status,
+        Json(ApiResponse {
+            success: false,
+            data: None,
+            error: Some("not authorized for this VM".to_string()),
+        }),
+    )
+}
 
 // ---------------------------------------------------------------------------
 // Types
@@ -128,8 +142,18 @@ pub fn routes() -> Router<Arc<AppState>> {
 
 async fn cbt_enable(
     State(state): State<Arc<AppState>>,
+    Extension(claims): Extension<Claims>,
     Path(vm_id): Path<String>,
 ) -> Result<Json<ApiResponse<CbtStatus>>, (StatusCode, Json<ApiResponse<CbtStatus>>)> {
+    // SECURITY: raw disk/CBT/snapshot access is highly sensitive — require the
+    // caller to be an operator in the VM's project (closes cross-tenant access
+    // and the "GET == viewer" gap).
+    if let Err((sc, _)) =
+        crate::api::authz::require_vm_role(&state.db, &claims, &vm_id, "operator").await
+    {
+        return Err(forbidden(sc));
+    }
+
     let agent_url = match resolve_vm_agent(&state, &vm_id).await {
         Some(url) => url,
         None => return Err(err_response("VM not found or host agent unavailable")),
@@ -157,8 +181,18 @@ async fn cbt_enable(
 
 async fn cbt_disable(
     State(state): State<Arc<AppState>>,
+    Extension(claims): Extension<Claims>,
     Path(vm_id): Path<String>,
 ) -> Result<Json<ApiResponse<CbtStatus>>, (StatusCode, Json<ApiResponse<CbtStatus>>)> {
+    // SECURITY: raw disk/CBT/snapshot access is highly sensitive — require the
+    // caller to be an operator in the VM's project (closes cross-tenant access
+    // and the "GET == viewer" gap).
+    if let Err((sc, _)) =
+        crate::api::authz::require_vm_role(&state.db, &claims, &vm_id, "operator").await
+    {
+        return Err(forbidden(sc));
+    }
+
     let agent_url = match resolve_vm_agent(&state, &vm_id).await {
         Some(url) => url,
         None => return Err(err_response("VM not found or host agent unavailable")),
@@ -186,8 +220,18 @@ async fn cbt_disable(
 
 async fn cbt_status(
     State(state): State<Arc<AppState>>,
+    Extension(claims): Extension<Claims>,
     Path(vm_id): Path<String>,
 ) -> Result<Json<ApiResponse<CbtStatus>>, (StatusCode, Json<ApiResponse<CbtStatus>>)> {
+    // SECURITY: raw disk/CBT/snapshot access is highly sensitive — require the
+    // caller to be an operator in the VM's project (closes cross-tenant access
+    // and the "GET == viewer" gap).
+    if let Err((sc, _)) =
+        crate::api::authz::require_vm_role(&state.db, &claims, &vm_id, "operator").await
+    {
+        return Err(forbidden(sc));
+    }
+
     let agent_url = match resolve_vm_agent(&state, &vm_id).await {
         Some(url) => url,
         None => return Err(err_response("VM not found or host agent unavailable")),
@@ -214,9 +258,19 @@ async fn cbt_status(
 
 async fn cbt_bitmap(
     State(state): State<Arc<AppState>>,
+    Extension(claims): Extension<Claims>,
     Path(vm_id): Path<String>,
 ) -> Result<Json<ApiResponse<CbtBitmapResponse>>, (StatusCode, Json<ApiResponse<CbtBitmapResponse>>)>
 {
+    // SECURITY: raw disk/CBT/snapshot access is highly sensitive — require the
+    // caller to be an operator in the VM's project (closes cross-tenant access
+    // and the "GET == viewer" gap).
+    if let Err((sc, _)) =
+        crate::api::authz::require_vm_role(&state.db, &claims, &vm_id, "operator").await
+    {
+        return Err(forbidden(sc));
+    }
+
     let agent_url = match resolve_vm_agent(&state, &vm_id).await {
         Some(url) => url,
         None => return Err(err_response("VM not found or host agent unavailable")),
@@ -247,11 +301,21 @@ async fn cbt_bitmap(
 
 async fn create_backup_snapshot(
     State(state): State<Arc<AppState>>,
+    Extension(claims): Extension<Claims>,
     Path(vm_id): Path<String>,
 ) -> Result<
     Json<ApiResponse<BackupSnapshotResponse>>,
     (StatusCode, Json<ApiResponse<BackupSnapshotResponse>>),
 > {
+    // SECURITY: raw disk/CBT/snapshot access is highly sensitive — require the
+    // caller to be an operator in the VM's project (closes cross-tenant access
+    // and the "GET == viewer" gap).
+    if let Err((sc, _)) =
+        crate::api::authz::require_vm_role(&state.db, &claims, &vm_id, "operator").await
+    {
+        return Err(forbidden(sc));
+    }
+
     let agent_url = match resolve_vm_agent(&state, &vm_id).await {
         Some(url) => url,
         None => return Err(err_response("VM not found or host agent unavailable")),
@@ -281,8 +345,18 @@ async fn create_backup_snapshot(
 
 async fn delete_backup_snapshot(
     State(state): State<Arc<AppState>>,
+    Extension(claims): Extension<Claims>,
     Path((vm_id, snap_id)): Path<(String, String)>,
 ) -> Result<StatusCode, (StatusCode, Json<ApiResponse<()>>)> {
+    // SECURITY: raw disk/CBT/snapshot access is highly sensitive — require the
+    // caller to be an operator in the VM's project (closes cross-tenant access
+    // and the "GET == viewer" gap).
+    if let Err((sc, _)) =
+        crate::api::authz::require_vm_role(&state.db, &claims, &vm_id, "operator").await
+    {
+        return Err(forbidden(sc));
+    }
+
     let agent_url = match resolve_vm_agent(&state, &vm_id).await {
         Some(url) => url,
         None => return Err(err_response("VM not found or host agent unavailable")),
@@ -310,9 +384,19 @@ async fn delete_backup_snapshot(
 
 async fn disk_read(
     State(state): State<Arc<AppState>>,
+    Extension(claims): Extension<Claims>,
     Path((vm_id, disk_id)): Path<(String, String)>,
     Query(query): Query<DiskReadQuery>,
 ) -> Result<Vec<u8>, (StatusCode, Json<ApiResponse<()>>)> {
+    // SECURITY: raw disk/CBT/snapshot access is highly sensitive — require the
+    // caller to be an operator in the VM's project (closes cross-tenant access
+    // and the "GET == viewer" gap).
+    if let Err((sc, _)) =
+        crate::api::authz::require_vm_role(&state.db, &claims, &vm_id, "operator").await
+    {
+        return Err(forbidden(sc));
+    }
+
     let agent_url = match resolve_vm_agent(&state, &vm_id).await {
         Some(url) => url,
         None => return Err(err_response("VM not found or host agent unavailable")),
@@ -347,8 +431,18 @@ async fn disk_read(
 
 async fn disk_metadata(
     State(state): State<Arc<AppState>>,
+    Extension(claims): Extension<Claims>,
     Path((vm_id, disk_id)): Path<(String, String)>,
 ) -> Result<Json<ApiResponse<DiskMetadata>>, (StatusCode, Json<ApiResponse<DiskMetadata>>)> {
+    // SECURITY: raw disk/CBT/snapshot access is highly sensitive — require the
+    // caller to be an operator in the VM's project (closes cross-tenant access
+    // and the "GET == viewer" gap).
+    if let Err((sc, _)) =
+        crate::api::authz::require_vm_role(&state.db, &claims, &vm_id, "operator").await
+    {
+        return Err(forbidden(sc));
+    }
+
     let agent_url = match resolve_vm_agent(&state, &vm_id).await {
         Some(url) => url,
         None => return Err(err_response("VM not found or host agent unavailable")),

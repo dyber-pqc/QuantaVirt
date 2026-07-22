@@ -97,6 +97,9 @@ async fn create_snapshot(
     Extension(claims): Extension<Claims>,
     Json(req): Json<CreateSnapshot>,
 ) -> Result<(StatusCode, Json<crate::db::snapshots::Snapshot>), ApiError> {
+    // SECURITY: only an operator in the VM's project may snapshot it.
+    crate::api::authz::require_vm_role(&state.db, &claims, &vm_id, "operator").await?;
+
     // Validate name
     if req.name.is_empty() || req.name.len() > 128 {
         return Err(err(
@@ -254,6 +257,8 @@ async fn revert_snapshot(
     Path(id): Path<String>,
     Extension(claims): Extension<Claims>,
 ) -> Result<Json<crate::db::snapshots::Snapshot>, ApiError> {
+    // SECURITY: only an operator in the snapshot's VM project may revert it.
+    crate::api::authz::require_snapshot_role(&state.db, &claims, &id, "operator").await?;
     let snapshot = state.db.get_snapshot(&id).await.map_err(|_| {
         err(
             StatusCode::NOT_FOUND,
@@ -344,6 +349,8 @@ async fn delete_snapshot(
     Path(id): Path<String>,
     Extension(claims): Extension<Claims>,
 ) -> Result<StatusCode, ApiError> {
+    // SECURITY: only an operator in the snapshot's VM project may delete it.
+    crate::api::authz::require_snapshot_role(&state.db, &claims, &id, "operator").await?;
     let snapshot = state.db.get_snapshot(&id).await.map_err(|_| {
         err(
             StatusCode::NOT_FOUND,

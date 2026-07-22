@@ -183,6 +183,11 @@ async fn create_secret(
         return Err(err(StatusCode::BAD_REQUEST, "Secret value cannot be empty"));
     }
 
+    // SECURITY: only create a secret in a project the caller belongs to.
+    if let Some(pid) = req.project_id.as_deref() {
+        crate::api::authz::require_project_role(&state.db, &claims, pid, "operator").await?;
+    }
+
     // Check for duplicate name in same project scope
     if let Ok(Some(_)) = state
         .db
@@ -257,6 +262,12 @@ async fn get_secret(
         .await
         .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Secret '{}' not found", id)))?;
 
+    // SECURITY: enforce tenant isolation — the caller must belong to the
+    // secret's project (a global admin bypasses).
+    if let Some(pid) = secret.project_id.as_deref() {
+        crate::api::authz::require_project_role(&state.db, &claims, pid, "operator").await?;
+    }
+
     let encrypted = state
         .db
         .get_current_version_encrypted(&id)
@@ -303,12 +314,15 @@ async fn update_secret(
 ) -> Result<Json<crate::db::secrets::Secret>, ApiError> {
     require_role(&claims, "operator").map_err(|e| (e.0, e.1))?;
 
-    // Verify exists
-    state
+    // Verify exists + enforce tenant isolation.
+    let existing = state
         .db
         .get_secret(&id)
         .await
         .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Secret '{}' not found", id)))?;
+    if let Some(pid) = existing.project_id.as_deref() {
+        crate::api::authz::require_project_role(&state.db, &claims, pid, "operator").await?;
+    }
 
     let secret = state.db.update_secret(&id, &req).await.map_err(|e| {
         err(
@@ -418,6 +432,11 @@ async fn get_version(
         .await
         .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Secret '{}' not found", id)))?;
 
+    // SECURITY: enforce tenant isolation before decrypting a version value.
+    if let Some(pid) = secret.project_id.as_deref() {
+        crate::api::authz::require_project_role(&state.db, &claims, pid, "operator").await?;
+    }
+
     let encrypted = state
         .db
         .get_secret_version_encrypted(&id, version)
@@ -484,6 +503,11 @@ async fn rotate_secret(
         .get_secret(&id)
         .await
         .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Secret '{}' not found", id)))?;
+
+    // SECURITY: enforce tenant isolation before rotating (writing) the value.
+    if let Some(pid) = secret.project_id.as_deref() {
+        crate::api::authz::require_project_role(&state.db, &claims, pid, "operator").await?;
+    }
 
     if req.value.is_empty() {
         return Err(err(StatusCode::BAD_REQUEST, "Secret value cannot be empty"));

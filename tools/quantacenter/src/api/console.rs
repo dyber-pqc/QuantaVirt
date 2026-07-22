@@ -21,12 +21,13 @@
 // operator routes group in mod.rs.
 
 use super::AppState;
+use crate::api::auth::Claims;
 use crate::api::hosts::ErrorResponse;
 use axum::{
     extract::{ws, Path, State, WebSocketUpgrade},
     http::StatusCode,
     response::IntoResponse,
-    Json,
+    Extension, Json,
 };
 use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -67,10 +68,25 @@ pub struct ConsoleInfo {
 /// connection details or construct a noVNC URL.
 pub async fn vm_console(
     State(state): State<Arc<AppState>>,
+    Extension(claims): Extension<Claims>,
     Path(id): Path<String>,
     ws: Option<WebSocketUpgrade>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<ErrorResponse>)> {
     tracing::debug!("Console request for VM {}: ws_upgrade={}", id, ws.is_some());
+
+    // SECURITY: an interactive console is full control of the VM. Require the
+    // caller to be an operator in the VM's project (closes the "GET == viewer"
+    // gap and cross-tenant console access).
+    if let Err((sc, _)) =
+        crate::api::authz::require_vm_role(&state.db, &claims, &id, "operator").await
+    {
+        return Err((
+            sc,
+            Json(ErrorResponse {
+                error: "not authorized for this VM".to_string(),
+            }),
+        ));
+    }
 
     // 1. Fetch the VM record.
     let vm = state.db.get_vm(&id).await.map_err(|_| {

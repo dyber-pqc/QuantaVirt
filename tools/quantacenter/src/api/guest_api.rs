@@ -6,7 +6,9 @@
 // ===========================================================================
 
 use super::AppState;
+use crate::api::auth::Claims;
 use crate::api::hosts::ErrorResponse;
+use axum::Extension;
 use axum::{
     extract::{Path, State},
     http::StatusCode,
@@ -129,8 +131,21 @@ async fn get_guest_info(
 
 async fn guest_shutdown(
     State(state): State<Arc<AppState>>,
+    Extension(claims): Extension<Claims>,
     Path(vm_id): Path<String>,
 ) -> Result<Json<ShutdownResponse>, (StatusCode, Json<ErrorResponse>)> {
+    // SECURITY: guest shutdown is a cross-tenant DoS vector — require operator
+    // in the VM's project.
+    if let Err((sc, _)) =
+        crate::api::authz::require_vm_role(&state.db, &claims, &vm_id, "operator").await
+    {
+        return Err((
+            sc,
+            Json(ErrorResponse {
+                error: "not authorized for this VM".to_string(),
+            }),
+        ));
+    }
     // Verify guest agent is connected
     match state.db.get_guest_agent(&vm_id).await {
         Ok(Some(info)) if info.state == "connected" => {
@@ -183,9 +198,22 @@ async fn guest_shutdown(
 
 async fn guest_exec(
     State(state): State<Arc<AppState>>,
+    Extension(claims): Extension<Claims>,
     Path(vm_id): Path<String>,
     Json(req): Json<ExecRequest>,
 ) -> Result<Json<ExecResponse>, (StatusCode, Json<ErrorResponse>)> {
+    // SECURITY: in-guest exec is the most dangerous guest op — require operator
+    // in the VM's project.
+    if let Err((sc, _)) =
+        crate::api::authz::require_vm_role(&state.db, &claims, &vm_id, "operator").await
+    {
+        return Err((
+            sc,
+            Json(ErrorResponse {
+                error: "not authorized for this VM".to_string(),
+            }),
+        ));
+    }
     // Verify guest agent is connected
     match state.db.get_guest_agent(&vm_id).await {
         Ok(Some(info)) if info.state == "connected" => {

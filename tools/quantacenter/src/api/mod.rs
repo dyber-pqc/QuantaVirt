@@ -8,6 +8,7 @@
 pub mod audit;
 pub mod auth;
 pub mod auth_providers;
+pub mod authz;
 pub mod backup;
 pub mod console;
 pub mod crypto;
