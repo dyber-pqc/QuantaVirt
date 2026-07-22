@@ -87,8 +87,20 @@ async fn list_guest_agents(
 
 async fn get_guest_agent(
     State(state): State<Arc<AppState>>,
+    Extension(claims): Extension<Claims>,
     Path(vm_id): Path<String>,
 ) -> Result<Json<crate::db::guest::GuestAgentInfo>, (StatusCode, Json<ErrorResponse>)> {
+    // SECURITY: the caller must be a member (viewer+) of the VM's project.
+    if let Err((sc, _)) =
+        crate::api::authz::require_vm_role(&state.db, &claims, &vm_id, "viewer").await
+    {
+        return Err((
+            sc,
+            Json(ErrorResponse {
+                error: "not authorized for this VM".to_string(),
+            }),
+        ));
+    }
     match state.db.get_guest_agent(&vm_id).await {
         Ok(Some(info)) => Ok(Json(info)),
         Ok(None) => Err((
@@ -108,8 +120,20 @@ async fn get_guest_agent(
 
 async fn get_guest_info(
     State(state): State<Arc<AppState>>,
+    Extension(claims): Extension<Claims>,
     Path(vm_id): Path<String>,
 ) -> Result<Json<crate::db::guest::GuestAgentInfo>, (StatusCode, Json<ErrorResponse>)> {
+    // SECURITY: the caller must be a member (viewer+) of the VM's project.
+    if let Err((sc, _)) =
+        crate::api::authz::require_vm_role(&state.db, &claims, &vm_id, "viewer").await
+    {
+        return Err((
+            sc,
+            Json(ErrorResponse {
+                error: "not authorized for this VM".to_string(),
+            }),
+        ));
+    }
     // In production, this would proxy to the host agent.
     // For now, return cached guest info from the database.
     match state.db.get_guest_agent(&vm_id).await {
@@ -257,8 +281,21 @@ async fn guest_exec(
 
 async fn guest_freeze(
     State(state): State<Arc<AppState>>,
+    Extension(claims): Extension<Claims>,
     Path(vm_id): Path<String>,
 ) -> Result<Json<FsActionResponse>, (StatusCode, Json<ErrorResponse>)> {
+    // SECURITY: filesystem freeze is a cross-tenant DoS vector — require
+    // operator in the VM's project.
+    if let Err((sc, _)) =
+        crate::api::authz::require_vm_role(&state.db, &claims, &vm_id, "operator").await
+    {
+        return Err((
+            sc,
+            Json(ErrorResponse {
+                error: "not authorized for this VM".to_string(),
+            }),
+        ));
+    }
     match state.db.get_guest_agent(&vm_id).await {
         Ok(Some(info)) if info.state == "connected" => {
             let _ = state
@@ -300,8 +337,20 @@ async fn guest_freeze(
 
 async fn guest_thaw(
     State(state): State<Arc<AppState>>,
+    Extension(claims): Extension<Claims>,
     Path(vm_id): Path<String>,
 ) -> Result<Json<FsActionResponse>, (StatusCode, Json<ErrorResponse>)> {
+    // SECURITY: require operator in the VM's project.
+    if let Err((sc, _)) =
+        crate::api::authz::require_vm_role(&state.db, &claims, &vm_id, "operator").await
+    {
+        return Err((
+            sc,
+            Json(ErrorResponse {
+                error: "not authorized for this VM".to_string(),
+            }),
+        ));
+    }
     match state.db.get_guest_agent(&vm_id).await {
         Ok(Some(info)) if info.state == "connected" => {
             let _ = state
