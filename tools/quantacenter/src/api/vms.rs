@@ -81,10 +81,22 @@ async fn create_vm(
 
 async fn list_vms(
     State(state): State<Arc<AppState>>,
+    Extension(claims): Extension<Claims>,
     Query(page): Query<PaginationParams>,
 ) -> Json<crate::db::pagination::PaginatedResponse<crate::db::vms::Vm>> {
     match state.db.list_vms_paged(&page).await {
-        Ok(result) => Json(result),
+        Ok(mut result) => {
+            // SECURITY: a non-admin only sees VMs in projects they belong to
+            // (plus legacy/unscoped VMs), not every VM cluster-wide.
+            if claims.role != "admin" {
+                let allowed = crate::api::authz::caller_project_ids(&state.db, &claims).await;
+                result
+                    .data
+                    .retain(|v| v.project_id.as_ref().map_or(true, |pid| allowed.contains(pid)));
+                result.total = result.data.len() as i64;
+            }
+            Json(result)
+        }
         Err(_) => Json(crate::db::pagination::PaginatedResponse::new(
             vec![],
             0,

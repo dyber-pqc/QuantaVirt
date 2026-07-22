@@ -28,6 +28,8 @@ pub struct Vm {
     pub cloud_init_hostname: Option<String>,
     /// Cloud-init SSH public keys (JSON-encoded array stored in DB).
     pub cloud_init_ssh_keys: Option<Vec<String>>,
+    /// Project (tenant) that owns this VM — used for authorization scoping.
+    pub project_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -84,12 +86,13 @@ fn map_vm(row: &tokio_postgres::Row) -> Vm {
         gpu_device,
         cloud_init_hostname,
         cloud_init_ssh_keys,
+        project_id: row.get(14),
     }
 }
 
 const VM_COLS: &str = "id, name, host_id, state, vcpus, memory_mb, \
     pqc_enabled, created_at, started_at, iso_path, disk_size_gb, \
-    gpu_device, cloud_init_hostname, cloud_init_ssh_keys";
+    gpu_device, cloud_init_hostname, cloud_init_ssh_keys, project_id";
 
 impl Database {
     pub async fn insert_vm(&self, id: &str, host_id: Option<&str>, req: &CreateVm) -> Result<Vm> {

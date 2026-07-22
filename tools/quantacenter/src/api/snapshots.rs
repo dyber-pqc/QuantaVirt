@@ -53,8 +53,12 @@ fn err(status: StatusCode, msg: &str) -> ApiError {
 
 async fn list_snapshots(
     State(state): State<Arc<AppState>>,
+    Extension(claims): Extension<Claims>,
     Path(vm_id): Path<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
+    // SECURITY: the caller must be a member (viewer+) of the VM's project.
+    crate::api::authz::require_vm_role(&state.db, &claims, &vm_id, "viewer").await?;
+
     // Verify VM exists
     state
         .db
@@ -237,8 +241,11 @@ async fn create_snapshot(
 
 async fn get_snapshot(
     State(state): State<Arc<AppState>>,
+    Extension(claims): Extension<Claims>,
     Path(id): Path<String>,
 ) -> Result<Json<crate::db::snapshots::Snapshot>, ApiError> {
+    // SECURITY: the caller must be a member (viewer+) of the snapshot's VM project.
+    crate::api::authz::require_snapshot_role(&state.db, &claims, &id, "viewer").await?;
     let snapshot = state.db.get_snapshot(&id).await.map_err(|_| {
         err(
             StatusCode::NOT_FOUND,
