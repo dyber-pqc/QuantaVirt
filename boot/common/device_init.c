@@ -558,7 +558,7 @@ static void virtio_bar3_write(void *opaque, uint16_t offset, uint32_t val, int s
 }
 
 /* ===========================================================================
- * Guest Memory Callbacks (identity-mapped: GPA == HPA)
+ * Guest Memory Callbacks (GPA -> host via the guest-RAM window, bounds-checked)
  * ===========================================================================
  */
 
@@ -570,7 +570,7 @@ static int guest_mem_read(void *opaque, uint64_t addr, void *buf, size_t len)
         memset(buf, 0, len);
         return -1;
     }
-    memcpy(buf, (void *)(uintptr_t)addr, len);
+    memcpy(buf, guest_mem_window_host(addr), len);
     return 0;
 }
 
@@ -580,7 +580,7 @@ static int guest_mem_write(void *opaque, uint64_t addr, const void *buf, size_t 
     /* SECURITY: never write outside guest RAM (chokepoint). */
     if (!guest_mem_window_valid(addr, len))
         return -1;
-    memcpy((void *)(uintptr_t)addr, buf, len);
+    memcpy(guest_mem_window_host(addr), buf, len);
     return 0;
 }
 

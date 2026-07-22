@@ -5,12 +5,14 @@
  * SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
  * ===========================================================================
  *
- * The emulated device backends translate a guest-supplied physical address to
- * a host pointer under an identity map (host address == GPA). This module holds
- * the host-address extent of the current guest's RAM so those backends can
- * reject any descriptor address that would escape guest RAM before they touch
- * host memory — the single chokepoint that neutralizes arbitrary-host-pointer
- * bugs across every VirtIO backend.
+ * The emulated device backends receive guest *physical* addresses (GPAs, from
+ * virtqueue descriptors) that are relative to the guest's own address space
+ * (GPA 0 .. size). NPT maps GPA 0 to a host base (guest_memory_base), so the
+ * host pointer for a GPA is `guest_memory_base + gpa` — the same translation
+ * the software page-table walker in vmexit.c performs. This module is the
+ * single validated translation point so a backend can (a) reject any GPA that
+ * escapes guest RAM and (b) convert a valid GPA to the correct host pointer,
+ * instead of dereferencing the raw GPA as a host address.
  */
 #ifndef QUANTAVIRT_BOOT_GUEST_MEM_WINDOW_H
 #define QUANTAVIRT_BOOT_GUEST_MEM_WINDOW_H
@@ -19,14 +21,18 @@
 #include <stdbool.h>
 
 /* Configure the guest RAM window. @host_base is the host address at which the
- * guest's physical address 0 lives; @size is the guest RAM size in bytes.
- * Passing size 0 clears the window (validation then fails open). */
+ * guest's physical address 0 lives (NPT/EPT base); @size is the guest RAM size
+ * in bytes. Passing size 0 clears the window (validation then fails open and
+ * translation is the identity, preserving any base-0 path wired before the
+ * window is set). */
 void guest_mem_window_set(uint64_t host_base, uint64_t size);
 
-/* Return true if [gpa, gpa+len) lies entirely within the configured guest RAM
- * window. Overflow-safe. Fails OPEN (returns true) only when no window has been
- * configured (size 0) — a misconfiguration, not an attacker-reachable state —
- * so a backend that is wired before the window is set keeps working. */
+/* Return true if the guest-relative range [gpa, gpa+len) fits within guest RAM
+ * ([0, size)). Overflow-safe. Fails OPEN (true) only when unconfigured. */
 bool guest_mem_window_valid(uint64_t gpa, uint64_t len);
+
+/* Translate a guest physical address to a host pointer (guest_memory_base+gpa).
+ * Callers must have validated the GPA with guest_mem_window_valid() first. */
+void *guest_mem_window_host(uint64_t gpa);
 
 #endif /* QUANTAVIRT_BOOT_GUEST_MEM_WINDOW_H */
