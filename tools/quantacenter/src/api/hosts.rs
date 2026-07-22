@@ -10,7 +10,7 @@ use crate::db::hosts::CreateHost;
 use crate::db::pagination::PaginationParams;
 use axum::{
     extract::{Path, Query, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     routing::{get, post, put},
     Json, Router,
 };
@@ -147,8 +147,45 @@ pub struct HeartbeatResponse {
 /// Public heartbeat endpoint (no auth required — machine-to-machine).
 pub async fn receive_heartbeat_public(
     state: State<Arc<AppState>>,
+    headers: HeaderMap,
     body: Json<HeartbeatRequest>,
 ) -> Result<Json<HeartbeatResponse>, (StatusCode, Json<ErrorResponse>)> {
+    // SECURITY: authenticate the agent with the shared token before accepting a
+    // heartbeat. Heartbeats can auto-register a host and change its stored
+    // address, so an unauthenticated one is an SSRF / host-hijack vector.
+    let expected = match &state.agent_token {
+        Some(t) => t.as_bytes(),
+        None => {
+            tracing::error!("agent token not configured; rejecting heartbeat");
+            return Err((
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ErrorResponse {
+                    error: "server not configured for agent authentication".to_string(),
+                }),
+            ));
+        }
+    };
+    let provided = headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.strip_prefix("Bearer "))
+        .map(|s| s.as_bytes())
+        .unwrap_or(&[]);
+    // Constant-time comparison.
+    let authed = provided.len() == expected.len()
+        && provided
+            .iter()
+            .zip(expected.iter())
+            .fold(0u8, |acc, (a, b)| acc | (a ^ b))
+            == 0;
+    if !authed {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            Json(ErrorResponse {
+                error: "unauthorized".to_string(),
+            }),
+        ));
+    }
     receive_heartbeat(state, body).await
 }
 

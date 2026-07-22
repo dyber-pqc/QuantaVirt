@@ -175,11 +175,7 @@ async fn create_snapshot(
     let mut proxied = false;
     if let Some(ref host_id) = vm.host_id {
         if let Ok(host) = state.db.get_host(host_id).await {
-            let client = reqwest::Client::builder()
-                .danger_accept_invalid_certs(true)
-                .timeout(std::time::Duration::from_secs(120))
-                .build()
-                .unwrap_or_default();
+            let client = &state.agent_http;
             let url = format!("{}/api/v1/vms/{}/snapshots", host.address, vm_id);
             let body = serde_json::json!({
                 "snapshot_id": id,
@@ -297,11 +293,7 @@ async fn revert_snapshot(
     // Proxy revert to host agent
     if let Some(ref host_id) = vm.host_id {
         if let Ok(host) = state.db.get_host(host_id).await {
-            let client = reqwest::Client::builder()
-                .danger_accept_invalid_certs(true)
-                .timeout(std::time::Duration::from_secs(120))
-                .build()
-                .unwrap_or_default();
+            let client = &state.agent_http;
             let url = format!("{}/api/v1/snapshots/{}/revert", host.address, id);
             match client.post(&url).send().await {
                 Ok(resp) if resp.status().is_success() => {
@@ -375,11 +367,7 @@ async fn delete_snapshot(
     if let Some(ref vm) = vm {
         if let Some(ref host_id) = vm.host_id {
             if let Ok(host) = state.db.get_host(host_id).await {
-                let client = reqwest::Client::builder()
-                    .danger_accept_invalid_certs(true)
-                    .timeout(std::time::Duration::from_secs(60))
-                    .build()
-                    .unwrap_or_default();
+                let client = &state.agent_http;
                 let url = format!("{}/api/v1/snapshots/{}", host.address, id);
                 match client.delete(&url).send().await {
                     Ok(resp) if resp.status().is_success() => {

@@ -21,11 +21,47 @@ pub struct Config {
     #[serde(default = "default_poller")]
     pub poller: PollerConfig,
     #[serde(default)]
+    pub agent: AgentConfig,
+    #[serde(default)]
     pub logging: LoggingConfig,
     #[serde(default)]
     pub rate_limit: RateLimitConfig,
     #[serde(default)]
     pub vault: VaultConfig,
+}
+
+/// How QuantaCenter authenticates to and verifies host agents.
+#[derive(Debug, Deserialize, Clone)]
+pub struct AgentConfig {
+    /// Shared bearer token presented to host agents. Falls back to the
+    /// QUANTAVIRT_AGENT_TOKEN environment variable. Must match the agents'
+    /// configured token, or agent calls are rejected with 401.
+    #[serde(default)]
+    pub token: Option<String>,
+    /// PEM CA/certificate file used to verify host-agent TLS certificates.
+    #[serde(default)]
+    pub ca_cert: Option<std::path::PathBuf>,
+    /// Skip agent TLS verification. INSECURE — bootstrap/dev only; logged loudly.
+    #[serde(default)]
+    pub insecure_skip_verify: bool,
+    /// Timeout (seconds) for requests to host agents.
+    #[serde(default = "default_agent_timeout")]
+    pub timeout_secs: u64,
+}
+
+impl Default for AgentConfig {
+    fn default() -> Self {
+        Self {
+            token: None,
+            ca_cert: None,
+            insecure_skip_verify: false,
+            timeout_secs: default_agent_timeout(),
+        }
+    }
+}
+
+fn default_agent_timeout() -> u64 {
+    30
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -251,6 +287,7 @@ impl Config {
             database: default_database(),
             auth: AuthConfig::default(),
             poller: default_poller(),
+            agent: AgentConfig::default(),
             logging: LoggingConfig::default(),
             rate_limit: RateLimitConfig::default(),
             vault: VaultConfig::default(),

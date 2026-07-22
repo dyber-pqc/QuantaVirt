@@ -125,11 +125,7 @@ async fn create_disk(
             // Proxy disk creation to host agent
             if let Some(ref host_id) = disk.host_id {
                 if let Ok(host) = state.db.get_host(host_id).await {
-                    let client = reqwest::Client::builder()
-                        .danger_accept_invalid_certs(true)
-                        .timeout(std::time::Duration::from_secs(60))
-                        .build()
-                        .unwrap_or_default();
+                    let client = &state.agent_http;
                     let url = format!("{}/api/v1/storage", host.address);
                     let body = serde_json::json!({
                         "id": disk.id,
@@ -205,11 +201,7 @@ async fn delete_disk(
             if let Some(disk) = disk {
                 if let Some(ref host_id) = disk.host_id {
                     if let Ok(host) = state.db.get_host(host_id).await {
-                        let client = reqwest::Client::builder()
-                            .danger_accept_invalid_certs(true)
-                            .timeout(std::time::Duration::from_secs(30))
-                            .build()
-                            .unwrap_or_default();
+                        let client = &state.agent_http;
                         let url = format!("{}/api/v1/storage/{}", host.address, id);
                         match client.delete(&url).send().await {
                             Ok(resp) if resp.status().is_success() => {
@@ -286,11 +278,7 @@ async fn attach_disk(
     // Proxy hot-attach to host agent
     if let Some(ref host_id) = disk.host_id {
         if let Ok(host) = state.db.get_host(host_id).await {
-            let client = reqwest::Client::builder()
-                .danger_accept_invalid_certs(true)
-                .timeout(std::time::Duration::from_secs(30))
-                .build()
-                .unwrap_or_default();
+            let client = &state.agent_http;
             let url = format!("{}/api/v1/storage/{}/attach", host.address, id);
             let body = serde_json::json!({ "vm_id": req.vm_id });
             match client.post(&url).json(&body).send().await {
@@ -347,11 +335,7 @@ async fn detach_disk(
     // Proxy hot-detach to host agent
     if let Some(ref host_id) = disk.host_id {
         if let Ok(host) = state.db.get_host(host_id).await {
-            let client = reqwest::Client::builder()
-                .danger_accept_invalid_certs(true)
-                .timeout(std::time::Duration::from_secs(30))
-                .build()
-                .unwrap_or_default();
+            let client = &state.agent_http;
             let url = format!("{}/api/v1/storage/{}/detach", host.address, id);
             match client.post(&url).send().await {
                 Ok(resp) if resp.status().is_success() => {

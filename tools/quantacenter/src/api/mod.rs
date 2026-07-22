@@ -70,6 +70,11 @@ pub struct AppState {
     pub tls_kex_algorithm: String,
     /// Background service health tracker.
     pub service_registry: Arc<ServiceRegistry>,
+    /// Shared, authenticated HTTP client for calling host agents.
+    pub agent_http: crate::agent::client::AgentHttp,
+    /// Shared token that host agents must present on heartbeats (which can
+    /// register a host and set its address). `None` = fail closed.
+    pub agent_token: Option<String>,
 }
 
 /// Build the full API router.

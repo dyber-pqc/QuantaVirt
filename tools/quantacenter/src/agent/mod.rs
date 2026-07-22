@@ -7,16 +7,19 @@
 //
 // Background poller that checks host health and updates inventory.
 
+pub mod client;
 pub mod poller;
 
 use crate::config::PollerConfig;
 use crate::db::Database;
+use client::AgentHttp;
 use tokio::sync::watch;
 
 /// Start the background host polling task.
 pub fn start_poller(
     db: Database,
     config: PollerConfig,
+    agent: AgentHttp,
     mut shutdown: watch::Receiver<bool>,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
@@ -26,7 +29,7 @@ pub fn start_poller(
         loop {
             tokio::select! {
                 _ = ticker.tick() => {
-                    poller::poll_all_hosts(&db, &config).await;
+                    poller::poll_all_hosts(&db, &config, &agent).await;
                 }
                 _ = shutdown.changed() => {
                     tracing::info!("Host poller shutting down");

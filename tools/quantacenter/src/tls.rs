@@ -181,9 +181,18 @@ pub fn generate_self_signed_cert(
         .distinguished_name
         .push(rcgen::DnType::CommonName, hostname);
 
-    // 365-day validity
-    params.not_before = rcgen::date_time_ymd(2024, 1, 1);
-    params.not_after = rcgen::date_time_ymd(2025, 1, 1);
+    // Validity window: valid from today for ~5 years. This MUST be relative to
+    // "now" — a fixed past window would make every generated cert expired on
+    // creation. Replace with a CA-issued certificate in production.
+    {
+        use chrono::{Datelike, Duration, Utc};
+        let start = Utc::now();
+        let end = start + Duration::days(365 * 5);
+        params.not_before =
+            rcgen::date_time_ymd(start.year(), start.month() as u8, start.day() as u8);
+        params.not_after =
+            rcgen::date_time_ymd(end.year(), end.month() as u8, end.day() as u8);
+    }
 
     // Add SAN for IP addresses (127.0.0.1 and ::1)
     params

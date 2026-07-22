@@ -27,12 +27,23 @@ pub struct AgentState {
     pub vm_controller: VmController,
     /// Guest agent bridge (manages per-VM guest agent connections).
     pub guest_bridge: Arc<GuestBridge>,
+    /// Shared bearer token that QuantaCenter must present to call the API.
+    /// `None` means unconfigured — the API then fails closed.
+    pub token: Option<String>,
 }
 
 impl AgentState {
     pub fn new(config: Config, node_name: String, self_address: String) -> Self {
         // Local hypervisor URL — None for now, will be configurable
         let hypervisor_url = None;
+        // Resolve the API auth token from config, falling back to the
+        // environment. Empty strings are treated as "unset".
+        let token = config
+            .auth
+            .token
+            .clone()
+            .or_else(|| std::env::var("QUANTAVIRT_AGENT_TOKEN").ok())
+            .filter(|t| !t.is_empty());
         Self {
             config,
             node_name,
@@ -41,6 +52,7 @@ impl AgentState {
             started_at: Instant::now(),
             vm_controller: VmController::new(hypervisor_url),
             guest_bridge: Arc::new(GuestBridge::new()),
+            token,
         }
     }
 }

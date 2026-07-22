@@ -89,19 +89,20 @@ pub async fn auth_middleware(
     mut request: Request,
     next: Next,
 ) -> Result<Response, (StatusCode, Json<serde_json::Value>)> {
-    // If no jwt_secret is configured, allow all requests (dev mode)
+    // SECURITY: fail closed if no signing secret is configured. A missing (or
+    // empty) jwt_secret must NEVER be treated as "allow all" — that is a full
+    // authentication bypass. The normal startup path (main.rs) always generates
+    // a secret, so this branch indicates a misconfiguration and we refuse the
+    // request rather than granting access.
     let jwt_secret = match &state.auth_config.jwt_secret {
-        Some(secret) => secret.clone(),
-        None => {
-            // Dev mode — inject a default admin claim so handlers can read it
-            request.extensions_mut().insert(Claims {
-                sub: "dev-user".to_string(),
-                username: "dev".to_string(),
-                role: "admin".to_string(),
-                exp: usize::MAX,
-                iat: 0,
-            });
-            return Ok(next.run(request).await);
+        Some(secret) if !secret.is_empty() => secret.clone(),
+        _ => {
+            return Err((
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({
+                    "error": "server authentication is not configured"
+                })),
+            ));
         }
     };
 
@@ -251,11 +252,17 @@ async fn login(
     State(state): State<Arc<AppState>>,
     Json(req): Json<LoginRequest>,
 ) -> Result<Json<LoginResponse>, (StatusCode, Json<serde_json::Value>)> {
-    let jwt_secret = state
-        .auth_config
-        .jwt_secret
-        .as_deref()
-        .unwrap_or("dev-secret");
+    // SECURITY: fail closed — never sign/verify tokens with a hardcoded
+    // fallback secret. The normal startup path always configures a secret.
+    let jwt_secret = match state.auth_config.jwt_secret.as_deref() {
+        Some(s) if !s.is_empty() => s,
+        _ => {
+            return Err((
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({"error": "server authentication is not configured"})),
+            ))
+        }
+    };
     let expiry_hours = state.auth_config.token_expiry_hours;
 
     // Phase 7A: Provider chain — try providers in priority order
@@ -428,11 +435,17 @@ async fn refresh_token(
     State(state): State<Arc<AppState>>,
     Json(req): Json<RefreshRequest>,
 ) -> Result<Json<LoginResponse>, (StatusCode, Json<serde_json::Value>)> {
-    let jwt_secret = state
-        .auth_config
-        .jwt_secret
-        .as_deref()
-        .unwrap_or("dev-secret");
+    // SECURITY: fail closed — never sign/verify tokens with a hardcoded
+    // fallback secret. The normal startup path always configures a secret.
+    let jwt_secret = match state.auth_config.jwt_secret.as_deref() {
+        Some(s) if !s.is_empty() => s,
+        _ => {
+            return Err((
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({"error": "server authentication is not configured"})),
+            ))
+        }
+    };
     let expiry_hours = state.auth_config.token_expiry_hours;
 
     // Validate the old token (allow slightly expired for refresh window)

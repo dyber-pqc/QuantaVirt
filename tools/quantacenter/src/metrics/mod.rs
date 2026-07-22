@@ -41,20 +41,26 @@ pub struct HostMetrics {
 pub fn start_metrics_collector(
     db: Database,
     interval_secs: u64,
+    agent: crate::agent::client::AgentHttp,
     shutdown: watch::Receiver<bool>,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
-        metrics_loop(db, interval_secs, shutdown).await;
+        metrics_loop(db, interval_secs, agent, shutdown).await;
     })
 }
 
-async fn metrics_loop(db: Database, interval_secs: u64, mut shutdown: watch::Receiver<bool>) {
+async fn metrics_loop(
+    db: Database,
+    interval_secs: u64,
+    agent: crate::agent::client::AgentHttp,
+    mut shutdown: watch::Receiver<bool>,
+) {
     let interval = std::time::Duration::from_secs(interval_secs);
 
     loop {
         tokio::select! {
             _ = tokio::time::sleep(interval) => {
-                if let Err(e) = collect_all_metrics(&db).await {
+                if let Err(e) = collect_all_metrics(&db, &agent).await {
                     tracing::error!("Metrics collection failed: {}", e);
                 }
                 if let Err(e) = evaluate_alerts(&db).await {
@@ -73,14 +79,13 @@ async fn metrics_loop(db: Database, interval_secs: u64, mut shutdown: watch::Rec
 }
 
 /// Collect metrics from all online hosts.
-async fn collect_all_metrics(db: &Database) -> anyhow::Result<()> {
+async fn collect_all_metrics(
+    db: &Database,
+    agent: &crate::agent::client::AgentHttp,
+) -> anyhow::Result<()> {
     let hosts = db.list_hosts().await?;
 
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(5))
-        .danger_accept_invalid_certs(true)
-        .build()
-        .unwrap_or_default();
+    let client = agent;
 
     for host in &hosts {
         if host.state != "online" {

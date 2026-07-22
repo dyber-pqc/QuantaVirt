@@ -83,7 +83,11 @@ async fn send_heartbeat(state: &AgentState, client: &reqwest::Client) {
 
     let url = format!("{}/api/v1/hosts/heartbeat", state.config.center.url);
 
-    match client.post(&url).json(&payload).send().await {
+    let mut request = client.post(&url).json(&payload);
+    if let Some(token) = &state.token {
+        request = request.bearer_auth(token);
+    }
+    match request.send().await {
         Ok(resp) if resp.status().is_success() => {
             tracing::debug!("Heartbeat sent to QuantaCenter ({})", resp.status());
         }

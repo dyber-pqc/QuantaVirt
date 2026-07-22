@@ -116,7 +116,7 @@ pub async fn vm_console(
         host.address,
         id
     );
-    let vnc_port = query_vnc_port(&host.address, &id).await.map_err(|e| {
+    let vnc_port = query_vnc_port(&host.address, &id, &state.agent_http).await.map_err(|e| {
         tracing::warn!(
             "Failed to query VNC port for VM {} from {}: {}",
             id,
@@ -253,12 +253,12 @@ async fn proxy_loop(mut socket: ws::WebSocket, tcp: TcpStream, vm_id: String) {
 // -----------------------------------------------------------------------
 
 /// Query the host agent for VNC port information.
-async fn query_vnc_port(host_address: &str, vm_id: &str) -> Result<u16, String> {
-    let client = reqwest::Client::builder()
-        .danger_accept_invalid_certs(true)
-        .timeout(std::time::Duration::from_secs(10))
-        .build()
-        .map_err(|e| e.to_string())?;
+async fn query_vnc_port(
+    host_address: &str,
+    vm_id: &str,
+    agent: &crate::agent::client::AgentHttp,
+) -> Result<u16, String> {
+    let client = agent;
 
     let url = format!("{}/api/v1/vms/{}/status", host_address, vm_id);
     let resp = client

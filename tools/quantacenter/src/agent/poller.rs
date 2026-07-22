@@ -25,7 +25,11 @@ struct HostHealthResponse {
 }
 
 /// Poll all registered hosts for health status.
-pub async fn poll_all_hosts(db: &Database, config: &PollerConfig) {
+pub async fn poll_all_hosts(
+    db: &Database,
+    _config: &PollerConfig,
+    agent: &super::client::AgentHttp,
+) {
     let hosts = match db.list_hosts().await {
         Ok(h) => h,
         Err(e) => {
@@ -34,19 +38,13 @@ pub async fn poll_all_hosts(db: &Database, config: &PollerConfig) {
         }
     };
 
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(config.timeout_secs))
-        .danger_accept_invalid_certs(true) // Accept self-signed certs from hosts
-        .build()
-        .unwrap_or_default();
-
     for host in &hosts {
         if host.state == "maintenance" {
             continue; // Don't poll hosts in maintenance
         }
 
         let url = format!("{}/api/v1/system/health", host.address);
-        match client.get(&url).send().await {
+        match agent.get(&url).send().await {
             Ok(resp) if resp.status().is_success() => {
                 if let Ok(health) = resp.json::<HostHealthResponse>().await {
                     let _ = db

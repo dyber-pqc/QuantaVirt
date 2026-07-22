@@ -146,11 +146,7 @@ async fn start_vm(
     // Register VM with host agent, then start it
     if let Some(ref host_id) = effective_host_id {
         if let Ok(host) = state.db.get_host(host_id).await {
-            let client = reqwest::Client::builder()
-                .danger_accept_invalid_certs(true)
-                .timeout(std::time::Duration::from_secs(30))
-                .build()
-                .unwrap_or_default();
+            let client = &state.agent_http;
 
             // Step 1: Register the VM with the agent (so it knows about it)
             let register_url = format!("{}/api/v1/vms", host.address);
@@ -253,11 +249,7 @@ async fn stop_vm(
     // Proxy stop command to host agent REST API
     if let Some(ref host_id) = vm.host_id {
         if let Ok(host) = state.db.get_host(host_id).await {
-            let client = reqwest::Client::builder()
-                .danger_accept_invalid_certs(true)
-                .timeout(std::time::Duration::from_secs(30))
-                .build()
-                .unwrap_or_default();
+            let client = &state.agent_http;
             let url = format!("{}/api/v1/vms/{}/stop", host.address, id);
             match client.post(&url).send().await {
                 Ok(resp) if resp.status().is_success() => {

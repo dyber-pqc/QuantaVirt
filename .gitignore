@@ -61,6 +61,9 @@ Thumbs.db
 .claude/
 CLAUDE.md
 
+# Private security material — audit findings & remediation records (never publish)
+docs/security/
+
 # Logs
 *.log
 
@@ -69,3 +72,6 @@ CLAUDE.md
 *.rpm
 *.msi
 release-v*.md
+
+# Security scratch build dir
+build-sec/

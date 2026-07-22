@@ -12,10 +12,10 @@ use tauri::command;
 static BASE_URL: &str = "http://localhost:8443";
 
 fn client() -> reqwest::Client {
-    reqwest::Client::builder()
-        .danger_accept_invalid_certs(true) // Self-signed PQC-TLS certs
-        .build()
-        .unwrap_or_default()
+    // TLS verification stays enabled. To reach a QuantaCenter that uses a
+    // self-signed certificate over HTTPS, configure the GUI to trust that
+    // certificate's CA rather than disabling verification.
+    reqwest::Client::builder().build().unwrap_or_default()
 }
 
 #[command]

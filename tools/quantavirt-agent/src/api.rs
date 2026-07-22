@@ -12,14 +12,15 @@
 //   GET /api/v1/metrics            — detailed metrics snapshot (for 3B.4 observability)
 
 use axum::{
-    extract::{Path, State},
-    http::StatusCode,
+    extract::{Path, Request, State},
+    http::{header, StatusCode},
+    middleware::{self, Next},
+    response::Response,
     routing::{delete, get, post},
     Json, Router,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
-use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
 
 use crate::controller::{RegisterVmRequest, ResourceSummary, VmRecord};
@@ -255,6 +256,43 @@ async fn vm_summary(State(state): State<Arc<AgentState>>) -> Json<ResourceSummar
     Json(state.vm_controller.resource_summary())
 }
 
+/// Constant-time byte comparison, to avoid leaking the token via timing.
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+/// Require a valid `Authorization: Bearer <token>` on every `/api/v1` request.
+/// Fails closed (500) if no token is configured, and rejects (401) otherwise.
+async fn require_agent_auth(
+    State(state): State<Arc<AgentState>>,
+    request: Request,
+    next: Next,
+) -> Result<Response, StatusCode> {
+    let Some(expected) = state.token.as_deref() else {
+        tracing::error!(
+            "agent API auth token not configured (set [auth].token or \
+             QUANTAVIRT_AGENT_TOKEN); refusing request"
+        );
+        return Err(StatusCode::INTERNAL_SERVER_ERROR);
+    };
+    let provided = request
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.strip_prefix("Bearer "));
+    match provided {
+        Some(tok) if ct_eq(tok.as_bytes(), expected.as_bytes()) => Ok(next.run(request).await),
+        _ => Err(StatusCode::UNAUTHORIZED),
+    }
+}
+
 /// Build the complete axum router.
 pub fn router(state: Arc<AgentState>) -> Router {
     let vm_routes = Router::new()
@@ -279,13 +317,20 @@ pub fn router(state: Arc<AgentState>) -> Router {
         .route("/system/health", get(health::system_health))
         .route("/metrics", get(metrics_endpoint))
         .nest("/vms", vm_routes)
-        .nest("/guest", guest_routes);
+        .nest("/guest", guest_routes)
+        // SECURITY: every /api/v1 route (VM control, guest exec, metrics) now
+        // requires the shared agent token. The bare /health liveness probe
+        // below stays public. Permissive CORS is intentionally NOT applied —
+        // this is a machine-to-machine API, not a browser origin.
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            require_agent_auth,
+        ));
 
     Router::new()
         .route("/health", get(health::health_check))
         .nest("/api/v1", api)
         .layer(TraceLayer::new_for_http())
-        .layer(CorsLayer::permissive())
         .with_state(state)
 }
 

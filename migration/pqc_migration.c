@@ -155,6 +155,13 @@ typedef struct {
     uint32_t            peer_mlkem_pk_size;
     uint8_t             peer_mldsa_pk[MLDSA_MAX_PUBLIC_KEY_SIZE];
     uint32_t            peer_mldsa_pk_size;
+    /*
+     * True once the peer's ML-DSA key has been provisioned out-of-band as a
+     * trust anchor (see pqc_migration_set_peer_pubkey). The source refuses to
+     * complete a handshake unless this is set, so the peer's signature is never
+     * verified against an unauthenticated (attacker-supplied) key.
+     */
+    bool                peer_key_pinned;
 
     /* Shared secret from ML-KEM */
     uint8_t             shared_secret[MLKEM_SHARED_SECRET_SIZE];
@@ -179,6 +186,39 @@ int pqc_migration_rekey(pqc_mig_ctx_t *ctx);
  * Internal Helpers
  * ===========================================================================
  */
+
+/*
+ * Build the signed handshake transcript that binds the ML-KEM ciphertext to
+ * both handshake nonces:
+ *
+ *     transcript = ciphertext || source_nonce || response_nonce
+ *
+ * Signing/verifying this transcript (instead of the bare ciphertext) makes the
+ * ML-DSA signature cover the full session context, defeating replay and
+ * ciphertext-substitution attacks. Returns the transcript length, or -EINVAL
+ * if it would not fit @out_cap.
+ */
+static int pqc_mig_build_transcript(uint8_t *out, size_t out_cap,
+                                    const uint8_t *ct, uint32_t ct_size,
+                                    const uint8_t *src_nonce,
+                                    const uint8_t *resp_nonce,
+                                    uint32_t nonce_len)
+{
+    size_t n = 0;
+    size_t total = (size_t)ct_size + (size_t)nonce_len * 2;
+
+    if (!out || !ct || !src_nonce || !resp_nonce || total > out_cap)
+        return -EINVAL;
+
+    for (uint32_t i = 0; i < ct_size; i++)
+        out[n++] = ct[i];
+    for (uint32_t i = 0; i < nonce_len; i++)
+        out[n++] = src_nonce[i];
+    for (uint32_t i = 0; i < nonce_len; i++)
+        out[n++] = resp_nonce[i];
+
+    return (int)total;
+}
 
 /**
  * Derive session keys from ML-KEM shared secret using HKDF
@@ -356,6 +396,42 @@ void pqc_migration_cleanup(pqc_mig_ctx_t *ctx)
 }
 
 /**
+ * Provision the peer's ML-DSA public key as an out-of-band trust anchor.
+ *
+ * This MUST be called before pqc_migration_handshake() on the source side so
+ * the peer's handshake signature is verified against a known-good key rather
+ * than an unauthenticated one supplied on the wire (which would allow a MITM
+ * to forge the handshake). On the target side it is optional: if set, the
+ * source key presented on the wire must match this anchor exactly.
+ *
+ * @param ctx           PQC migration context
+ * @param mldsa_pk      Peer's ML-DSA public key (obtained out-of-band)
+ * @param mldsa_pk_size Length of @mldsa_pk in bytes
+ * @return              0 on success, negative errno on failure
+ */
+int pqc_migration_set_peer_pubkey(pqc_mig_ctx_t *ctx,
+                                  const uint8_t *mldsa_pk,
+                                  uint32_t mldsa_pk_size)
+{
+    if (!ctx || !mldsa_pk)
+        return -EINVAL;
+
+    if (mldsa_pk_size == 0 ||
+        mldsa_pk_size > sizeof(ctx->peer_mldsa_pk) ||
+        mldsa_pk_size != mldsa_public_key_size(ctx->mldsa_variant))
+        return -EINVAL;
+
+    for (uint32_t i = 0; i < mldsa_pk_size; i++)
+        ctx->peer_mldsa_pk[i] = mldsa_pk[i];
+    ctx->peer_mldsa_pk_size = mldsa_pk_size;
+    ctx->peer_key_pinned = true;
+
+    pr_info("pqc_migration: peer ML-DSA trust anchor provisioned (%u bytes)\n",
+            mldsa_pk_size);
+    return 0;
+}
+
+/**
  * Perform ML-KEM key encapsulation handshake
  *
  * Source side:
@@ -429,13 +505,59 @@ int pqc_migration_handshake(pqc_mig_ctx_t *ctx,
             return ret;
         }
 
-        /* Verify signature on response (ciphertext signed by target) */
-        ret = mldsa_verify(ctx->mldsa_variant,
-                           hs_resp.mlkem_ciphertext,
-                           hs_resp.ct_size,
-                           hs_resp.signature,
-                           hs_resp.sig_size,
-                           ctx->peer_mldsa_pk);
+        /*
+         * SECURITY: bound the attacker-controlled response sizes before they
+         * are used as read lengths into the fixed ciphertext/signature buffers.
+         */
+        if (hs_resp.ct_size == 0 ||
+            hs_resp.ct_size > sizeof(hs_resp.mlkem_ciphertext) ||
+            hs_resp.sig_size == 0 ||
+            hs_resp.sig_size > sizeof(hs_resp.signature)) {
+            pr_err("pqc_migration: rejecting handshake response with "
+                   "invalid sizes\n");
+            ctx->stats.errors++;
+            return -EINVAL;
+        }
+
+        /*
+         * SECURITY (C8): refuse to authenticate the peer unless its ML-DSA
+         * public key was provisioned out-of-band as a trust anchor. Without a
+         * pinned key the verification below would run against an all-zero key
+         * (ctx is zero-initialized), so any MITM could forge the handshake.
+         * Fail closed rather than trust an unauthenticated key.
+         */
+        if (!ctx->peer_key_pinned ||
+            ctx->peer_mldsa_pk_size !=
+                mldsa_public_key_size(ctx->mldsa_variant)) {
+            pr_err("pqc_migration: peer ML-DSA key not provisioned — "
+                   "refusing unauthenticated handshake (MITM risk)\n");
+            ctx->stats.errors++;
+            return -EACCES;
+        }
+
+        /*
+         * Verify the peer's signature over the full transcript
+         * (ciphertext || our_nonce || peer_nonce) rather than the bare
+         * ciphertext, binding the signature to this specific session and to
+         * both nonces.
+         */
+        {
+            uint8_t transcript[MLKEM_MAX_CIPHERTEXT_SIZE + 64];
+            int tlen = pqc_mig_build_transcript(
+                transcript, sizeof(transcript),
+                hs_resp.mlkem_ciphertext, hs_resp.ct_size,
+                hs_msg.nonce, hs_resp.nonce,
+                (uint32_t)sizeof(hs_msg.nonce));
+            if (tlen < 0) {
+                ctx->stats.errors++;
+                return tlen;
+            }
+            ret = mldsa_verify(ctx->mldsa_variant,
+                               transcript, (size_t)tlen,
+                               hs_resp.signature,
+                               hs_resp.sig_size,
+                               ctx->peer_mldsa_pk);
+        }
         if (ret < 0) {
             pr_err("pqc_migration: handshake signature "
                    "verification failed\n");
@@ -467,6 +589,46 @@ int pqc_migration_handshake(pqc_mig_ctx_t *ctx,
             return ret;
         }
 
+        /*
+         * SECURITY: bound every attacker-controlled size/variant from the wire
+         * before it is used as a copy length or buffer selector. Without this,
+         * a malicious peer sending an oversized pk_size overflows the fixed
+         * peer-key buffers (remote memory corruption).
+         */
+        if (hs_msg.mlkem_variant > (uint32_t)MLKEM_VARIANT_1024 ||
+            hs_msg.mldsa_variant > (uint32_t)MLDSA_VARIANT_87 ||
+            hs_msg.pk_size == 0 ||
+            hs_msg.pk_size > sizeof(ctx->peer_mlkem_pk) ||
+            hs_msg.pk_size !=
+                mlkem_public_key_size((mlkem_variant_t)hs_msg.mlkem_variant) ||
+            hs_msg.mldsa_pk_size == 0 ||
+            hs_msg.mldsa_pk_size > sizeof(ctx->peer_mldsa_pk) ||
+            hs_msg.mldsa_pk_size !=
+                mldsa_public_key_size((mldsa_variant_t)hs_msg.mldsa_variant)) {
+            pr_err("pqc_migration: rejecting handshake with invalid "
+                   "variant/key sizes\n");
+            ctx->stats.errors++;
+            return -EINVAL;
+        }
+
+        /*
+         * SECURITY (C8): if a trust anchor was pinned out-of-band, the peer's
+         * presented ML-DSA key MUST match it exactly. Otherwise accept it
+         * (trust-on-first-use) but leave the channel unauthenticated.
+         */
+        if (ctx->peer_key_pinned) {
+            bool match = (hs_msg.mldsa_pk_size == ctx->peer_mldsa_pk_size);
+            for (uint32_t i = 0; match && i < hs_msg.mldsa_pk_size; i++)
+                if (hs_msg.mldsa_public_key[i] != ctx->peer_mldsa_pk[i])
+                    match = false;
+            if (!match) {
+                pr_err("pqc_migration: presented peer key does not match "
+                       "pinned trust anchor — rejecting\n");
+                ctx->stats.errors++;
+                return -EACCES;
+            }
+        }
+
         /* Store peer's public keys */
         for (uint32_t i = 0; i < hs_msg.pk_size; i++)
             ctx->peer_mlkem_pk[i] = hs_msg.mlkem_public_key[i];
@@ -491,12 +653,33 @@ int pqc_migration_handshake(pqc_mig_ctx_t *ctx,
         }
         hs_resp.ct_size = ct_size;
 
-        /* Sign the ciphertext with our ML-DSA key */
+        /* Generate the response nonce BEFORE signing so it can be bound in. */
+        ret = crypto_random_bytes(hs_resp.nonce, sizeof(hs_resp.nonce));
+        if (ret < 0)
+            return ret;
+
+        /*
+         * Sign the full transcript (ciphertext || source_nonce || resp_nonce)
+         * rather than the bare ciphertext, so the signature binds this session
+         * and both nonces (replay / substitution resistance).
+         */
         size_t sig_len = 0;
-        ret = mldsa_sign(ctx->mldsa_variant,
-                         hs_resp.signature, &sig_len,
-                         hs_resp.mlkem_ciphertext, ct_size,
-                         ctx->mldsa_sk);
+        {
+            uint8_t transcript[MLKEM_MAX_CIPHERTEXT_SIZE + 64];
+            int tlen = pqc_mig_build_transcript(
+                transcript, sizeof(transcript),
+                hs_resp.mlkem_ciphertext, ct_size,
+                hs_msg.nonce, hs_resp.nonce,
+                (uint32_t)sizeof(hs_msg.nonce));
+            if (tlen < 0) {
+                ctx->stats.errors++;
+                return tlen;
+            }
+            ret = mldsa_sign(ctx->mldsa_variant,
+                             hs_resp.signature, &sig_len,
+                             transcript, (size_t)tlen,
+                             ctx->mldsa_sk);
+        }
         if (ret < 0) {
             pr_err("pqc_migration: ML-DSA signing failed: %d\n", ret);
             ctx->stats.errors++;
@@ -504,11 +687,6 @@ int pqc_migration_handshake(pqc_mig_ctx_t *ctx,
         }
         hs_resp.sig_size = (uint32_t)sig_len;
         ctx->stats.signatures_generated++;
-
-        /* Generate response nonce */
-        ret = crypto_random_bytes(hs_resp.nonce, sizeof(hs_resp.nonce));
-        if (ret < 0)
-            return ret;
 
         /* Send response */
         ret = send_fn(io_ctx, &hs_resp, sizeof(hs_resp));

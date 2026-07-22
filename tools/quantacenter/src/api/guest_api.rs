@@ -138,11 +138,7 @@ async fn guest_shutdown(
             if let Ok(vm) = state.db.get_vm(&vm_id).await {
                 if let Some(ref host_id) = vm.host_id {
                     if let Ok(host) = state.db.get_host(host_id).await {
-                        let client = reqwest::Client::builder()
-                            .danger_accept_invalid_certs(true)
-                            .timeout(std::time::Duration::from_secs(30))
-                            .build()
-                            .unwrap_or_default();
+                        let client = &state.agent_http;
                         let url = format!("{}/api/v1/guest/vms/{}/shutdown", host.address, vm_id);
                         let _ = client.post(&url).send().await;
                     }

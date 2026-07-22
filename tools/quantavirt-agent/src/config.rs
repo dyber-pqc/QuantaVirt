@@ -17,6 +17,8 @@ pub struct Config {
     #[serde(default = "default_center")]
     pub center: CenterConfig,
     #[serde(default)]
+    pub auth: AuthConfig,
+    #[serde(default)]
     pub system: SystemConfig,
     #[serde(default)]
     pub logging: LoggingConfig,
@@ -68,6 +70,16 @@ pub struct CenterConfig {
     #[serde(default = "default_heartbeat_interval")]
     pub heartbeat_interval_secs: u64,
     pub node_name: Option<String>,
+}
+
+/// Authentication for the agent's own HTTP API. The token is a shared secret
+/// that QuantaCenter must present as `Authorization: Bearer <token>` on every
+/// request. If unset here, the agent reads QUANTAVIRT_AGENT_TOKEN from the
+/// environment. If neither is set, the API fails closed (refuses all requests).
+#[derive(Debug, Deserialize, Clone, Default)]
+pub struct AuthConfig {
+    #[serde(default)]
+    pub token: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Clone, Default)]
@@ -153,6 +165,7 @@ impl Config {
             server: default_server(),
             tls: default_tls(),
             center: default_center(),
+            auth: AuthConfig::default(),
             system: SystemConfig::default(),
             logging: LoggingConfig::default(),
         }

@@ -144,11 +144,7 @@ async fn create_network(
     // Proxy network creation to host agent
     if let Some(ref host_id) = req.host_id {
         if let Ok(host) = state.db.get_host(host_id).await {
-            let client = reqwest::Client::builder()
-                .danger_accept_invalid_certs(true)
-                .timeout(std::time::Duration::from_secs(30))
-                .build()
-                .unwrap_or_default();
+            let client = &state.agent_http;
             let url = format!("{}/api/v1/networks", host.address);
             let body = serde_json::json!({
                 "id": network.id,
@@ -215,11 +211,7 @@ async fn delete_network(
     // Proxy deletion to all online hosts (network may span multiple hosts)
     if network.is_some() {
         let hosts = state.db.list_hosts().await.unwrap_or_default();
-        let client = reqwest::Client::builder()
-            .danger_accept_invalid_certs(true)
-            .timeout(std::time::Duration::from_secs(30))
-            .build()
-            .unwrap_or_default();
+        let client = &state.agent_http;
         for host in hosts.iter().filter(|h| h.state == "online") {
             let url = format!("{}/api/v1/networks/{}", host.address, id);
             match client.delete(&url).send().await {
@@ -261,11 +253,7 @@ async fn attach_network(
 
     // Proxy attach to host agent
     if let Ok(host) = state.db.get_host(&req.host_id).await {
-        let client = reqwest::Client::builder()
-            .danger_accept_invalid_certs(true)
-            .timeout(std::time::Duration::from_secs(30))
-            .build()
-            .unwrap_or_default();
+        let client = &state.agent_http;
         let url = format!("{}/api/v1/networks/{}/attach", host.address, id);
         let body = serde_json::json!({ "vm_id": req.vm_id });
         match client.post(&url).json(&body).send().await {
@@ -325,11 +313,7 @@ async fn detach_network(
 
     // Proxy detach to host agent
     if let Ok(host) = state.db.get_host(&req.host_id).await {
-        let client = reqwest::Client::builder()
-            .danger_accept_invalid_certs(true)
-            .timeout(std::time::Duration::from_secs(30))
-            .build()
-            .unwrap_or_default();
+        let client = &state.agent_http;
         let url = format!("{}/api/v1/networks/{}/detach", host.address, id);
         let body = serde_json::json!({ "vm_id": req.vm_id });
         match client.post(&url).json(&body).send().await {

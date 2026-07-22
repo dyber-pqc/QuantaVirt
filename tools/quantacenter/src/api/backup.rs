@@ -135,7 +135,7 @@ async fn cbt_enable(
         None => return Err(err_response("VM not found or host agent unavailable")),
     };
 
-    let client = reqwest::Client::new();
+    let client = &state.agent_http;
     let resp = client
         .post(format!("{}/api/v1/vms/{}/cbt/enable", agent_url, vm_id))
         .send()
@@ -164,7 +164,7 @@ async fn cbt_disable(
         None => return Err(err_response("VM not found or host agent unavailable")),
     };
 
-    let client = reqwest::Client::new();
+    let client = &state.agent_http;
     let resp = client
         .delete(format!("{}/api/v1/vms/{}/cbt/disable", agent_url, vm_id))
         .send()
@@ -193,7 +193,7 @@ async fn cbt_status(
         None => return Err(err_response("VM not found or host agent unavailable")),
     };
 
-    let client = reqwest::Client::new();
+    let client = &state.agent_http;
     let resp = client
         .get(format!("{}/api/v1/vms/{}/cbt/status", agent_url, vm_id))
         .send()
@@ -222,7 +222,7 @@ async fn cbt_bitmap(
         None => return Err(err_response("VM not found or host agent unavailable")),
     };
 
-    let client = reqwest::Client::new();
+    let client = &state.agent_http;
     let resp = client
         .get(format!("{}/api/v1/vms/{}/cbt/bitmap", agent_url, vm_id))
         .send()
@@ -257,7 +257,7 @@ async fn create_backup_snapshot(
         None => return Err(err_response("VM not found or host agent unavailable")),
     };
 
-    let client = reqwest::Client::new();
+    let client = &state.agent_http;
     let resp = client
         .post(format!(
             "{}/api/v1/vms/{}/backup-snapshot",
@@ -288,7 +288,7 @@ async fn delete_backup_snapshot(
         None => return Err(err_response("VM not found or host agent unavailable")),
     };
 
-    let client = reqwest::Client::new();
+    let client = &state.agent_http;
     let resp = client
         .delete(format!(
             "{}/api/v1/vms/{}/backup-snapshot/{}",
@@ -333,7 +333,7 @@ async fn disk_read(
         url = format!("{}?{}", url, params.join("&"));
     }
 
-    let client = reqwest::Client::new();
+    let client = &state.agent_http;
     let resp = client.get(&url).send().await;
 
     match resp {
@@ -354,7 +354,7 @@ async fn disk_metadata(
         None => return Err(err_response("VM not found or host agent unavailable")),
     };
 
-    let client = reqwest::Client::new();
+    let client = &state.agent_http;
     let resp = client
         .get(format!(
             "{}/api/v1/vms/{}/disks/{}/metadata",
@@ -384,7 +384,7 @@ async fn resolve_vm_agent(state: &AppState, vm_id: &str) -> Option<String> {
     if let Ok(vm) = state.db.get_vm(vm_id).await {
         let host_id = vm.host_id.as_deref()?;
         if let Ok(host) = state.db.get_host(host_id).await {
-            return Some(format!("http://{}:8400", host.address));
+            return Some(format!("https://{}:8400", host.address));
         }
     }
     None

@@ -115,11 +115,7 @@ async fn trigger_migration(
 
     // Proxy migration to source host agent
     if let Ok(host) = state.db.get_host(&src_host).await {
-        let client = reqwest::Client::builder()
-            .danger_accept_invalid_certs(true)
-            .timeout(std::time::Duration::from_secs(300))
-            .build()
-            .unwrap_or_default();
+        let client = &state.agent_http;
         let url = format!("{}/api/v1/vms/{}/migrate", host.address, req.vm_id);
         let body = serde_json::json!({
             "dst_host_id": req.dst_host_id,

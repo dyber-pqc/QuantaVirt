@@ -197,6 +197,14 @@ async fn main() -> Result<()> {
     // Build app state
     let rate_limiter = api::rate_limit::RateLimiter::new(cfg.rate_limit.clone());
     let service_registry = Arc::new(services::ServiceRegistry::new());
+    // Shared authenticated client for all QuantaCenter -> host-agent calls.
+    let agent_http = agent::client::AgentHttp::new(&cfg.agent);
+    let agent_token = cfg
+        .agent
+        .token
+        .clone()
+        .or_else(|| std::env::var("QUANTAVIRT_AGENT_TOKEN").ok())
+        .filter(|t| !t.is_empty());
     let state = Arc::new(api::AppState {
         db: database.clone(),
         auth_config: cfg.auth.clone(),
@@ -207,6 +215,8 @@ async fn main() -> Result<()> {
         pqc_tls_available: pqc_info.pqc_available,
         tls_kex_algorithm: pqc_info.kex_algorithm.clone(),
         service_registry: service_registry.clone(),
+        agent_http: agent_http.clone(),
+        agent_token,
     });
 
     // Build router with request tracing and unique request IDs
@@ -234,7 +244,12 @@ async fn main() -> Result<()> {
 
     service_registry.register(
         "host_poller",
-        agent::start_poller(database.clone(), cfg.poller.clone(), shutdown_rx.clone()),
+        agent::start_poller(
+            database.clone(),
+            cfg.poller.clone(),
+            agent_http.clone(),
+            shutdown_rx.clone(),
+        ),
     );
     service_registry.register(
         "ha_monitor",
@@ -245,6 +260,7 @@ async fn main() -> Result<()> {
         metrics::start_metrics_collector(
             database.clone(),
             cfg.poller.interval_secs,
+            agent_http.clone(),
             shutdown_rx.clone(),
         ),
     );
