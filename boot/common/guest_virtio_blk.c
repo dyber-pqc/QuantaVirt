@@ -156,6 +156,12 @@ static void vblk_process_request(guest_vblk_t *vblk,
      *   [1] data buffer - device-readable (write) or device-writable (read)
      *   [2] status byte - device-writable */
 
+    /* SECURITY: bound the head index (from the avail ring) to the descriptor
+     * table before using it to offset into guest memory. Every desc.next hop
+     * below is likewise bounded against the queue size. */
+    if (desc_idx >= g_vblk_queue_size)
+        return;
+
     vring_desc_t desc;
     vblk_mem_read(desc_addr + desc_idx * sizeof(vring_desc_t),
                   &desc, sizeof(desc));
@@ -165,6 +171,9 @@ static void vblk_process_request(guest_vblk_t *vblk,
     vblk_mem_read(desc.addr, &req, sizeof(req));
 
     uint8_t status = VIRTIO_BLK_S_OK;
+    /* Zero-init: the write_status path is reachable via goto before this is
+     * filled, so it must never read an uninitialized descriptor. */
+    vring_desc_t data_desc = {0};
 
     /* Follow chain to data descriptor */
     if (!(desc.flags & VIRTQ_DESC_F_NEXT)) {
@@ -173,7 +182,10 @@ static void vblk_process_request(guest_vblk_t *vblk,
     }
 
     uint16_t data_idx = desc.next;
-    vring_desc_t data_desc;
+    if (data_idx >= g_vblk_queue_size) {
+        status = VIRTIO_BLK_S_IOERR;
+        goto write_status;
+    }
     vblk_mem_read(desc_addr + data_idx * sizeof(vring_desc_t),
                   &data_desc, sizeof(data_desc));
 
@@ -181,7 +193,8 @@ static void vblk_process_request(guest_vblk_t *vblk,
 
     switch (req.type) {
     case VIRTIO_BLK_T_IN:  /* Read */
-        if (offset + data_desc.len > vblk->disk_size) {
+        if (data_desc.len > vblk->disk_size ||
+            offset > vblk->disk_size - data_desc.len) {
             status = VIRTIO_BLK_S_IOERR;
             vblk->errors++;
         } else {
@@ -192,7 +205,8 @@ static void vblk_process_request(guest_vblk_t *vblk,
         break;
 
     case VIRTIO_BLK_T_OUT:  /* Write */
-        if (offset + data_desc.len > vblk->disk_size) {
+        if (data_desc.len > vblk->disk_size ||
+            offset > vblk->disk_size - data_desc.len) {
             status = VIRTIO_BLK_S_IOERR;
             vblk->errors++;
         } else {
@@ -223,6 +237,9 @@ write_status:
     /* Follow chain to status descriptor */
     if (data_desc.flags & VIRTQ_DESC_F_NEXT) {
         uint16_t status_idx = data_desc.next;
+        /* SECURITY: bound the guest-controlled status index. */
+        if (status_idx >= g_vblk_queue_size)
+            return;
         vring_desc_t status_desc;
         vblk_mem_read(desc_addr + status_idx * sizeof(vring_desc_t),
                       &status_desc, sizeof(status_desc));

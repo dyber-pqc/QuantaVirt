@@ -177,16 +177,25 @@ static void vnet_queue_notify(void *opaque, uint16_t queue_idx)
         uint32_t total_len = 0;
         uint16_t cur_idx = desc_idx;
         for (int i = 0; i < 16; i++) {  /* Safety limit */
+            /* SECURITY: bound the guest-controlled descriptor index. */
+            if (cur_idx >= queue_size)
+                break;
             vnet_vring_desc_t desc;
             vnet_mem_read(desc_addr + cur_idx * sizeof(desc), &desc, sizeof(desc));
 
+            /* Clamp the copy to the space left in pkt_buf. total_len is always
+             * <= sizeof(pkt_buf) (see below), so this never underflows. */
             uint32_t copy_len = desc.len;
-            if (total_len + copy_len > sizeof(pkt_buf))
+            if (copy_len > sizeof(pkt_buf) - total_len)
                 copy_len = sizeof(pkt_buf) - total_len;
             if (copy_len > 0)
                 vnet_mem_read(desc.addr, pkt_buf + total_len, copy_len);
 
-            total_len += desc.len;
+            /* SECURITY: advance by the CLAMPED length, not the raw guest
+             * desc.len. Advancing by desc.len let total_len exceed pkt_buf, so
+             * the next `sizeof(pkt_buf) - total_len` underflowed into a ~4 GB
+             * copy — a host stack overflow. */
+            total_len += copy_len;
             if (!(desc.flags & VIRTQ_DESC_F_NEXT))
                 break;
             cur_idx = desc.next;

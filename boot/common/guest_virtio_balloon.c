@@ -218,11 +218,19 @@ static void vbal_queue_notify(void *opaque, uint16_t queue_idx)
         uint32_t total_len = 0;
         uint16_t cur_idx = desc_idx;
         for (int i = 0; i < 16; i++) {  /* Safety limit */
+            /* SECURITY: bound the guest-controlled descriptor index. */
+            if (cur_idx >= queue_size)
+                break;
             vbal_vring_desc_t desc;
             vbal_mem_read(desc_addr + cur_idx * sizeof(desc), &desc, sizeof(desc));
 
-            /* Each descriptor contains an array of uint32_t PFNs */
+            /* Each descriptor contains an array of uint32_t PFNs.
+             * SECURITY: cap the count (guest desc.len can be up to 4 GB) so we
+             * neither loop ~1 billion times (DoS) nor walk desc.addr off the
+             * end of guest memory. No more than BALLOON_MAX_PAGES are tracked. */
             uint32_t num_pfns = desc.len / sizeof(uint32_t);
+            if (num_pfns > BALLOON_MAX_PAGES)
+                num_pfns = BALLOON_MAX_PAGES;
             for (uint32_t p = 0; p < num_pfns; p++) {
                 uint32_t pfn;
                 vbal_mem_read(desc.addr + p * sizeof(uint32_t), &pfn, sizeof(pfn));

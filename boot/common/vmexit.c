@@ -302,6 +302,17 @@ static void lapic_mmio_write(svm_vcpu_t *vcpu, uint64_t offset, uint64_t val)
  *
  * Returns 0 on success, -1 on translation failure.
  */
+/*
+ * SECURITY: a guest page-table entry (and CR3) supplies the physical address of
+ * the next-level table. Before dereferencing guest_base + off, ensure the whole
+ * 4 KB table page lies within guest RAM — otherwise a crafted page table makes
+ * the walker read arbitrary host memory.
+ */
+static inline bool svm_pt_off_ok(uint64_t off, uint64_t guest_size)
+{
+    return guest_size >= 4096 && off <= guest_size - 4096;
+}
+
 static int svm_translate_gva(svm_vcpu_t *vcpu, uint64_t gva, uint64_t *gpa_out)
 {
     if (!vcpu->npt || !vcpu->use_npt) {
@@ -312,6 +323,7 @@ static int svm_translate_gva(svm_vcpu_t *vcpu, uint64_t gva, uint64_t *gpa_out)
 
     uint64_t cr3 = vcpu->vmcb->state.cr3;
     uint64_t guest_base = vcpu->npt->guest_memory_base;
+    uint64_t guest_size = vcpu->npt->guest_memory_size;
 
     /* 4-level page table indices */
     uint64_t pml4_idx = (gva >> 39) & 0x1FF;
@@ -320,13 +332,17 @@ static int svm_translate_gva(svm_vcpu_t *vcpu, uint64_t gva, uint64_t *gpa_out)
     uint64_t pt_idx   = (gva >> 12) & 0x1FF;
     uint64_t page_off = gva & 0xFFF;
 
-    /* Read PML4 entry */
-    uint64_t *pml4 = (uint64_t *)(guest_base + (cr3 & 0x000FFFFFFFFFF000ULL));
+    /* Read PML4 entry (each table address is guest-controlled — bound it). */
+    uint64_t pml4_off = cr3 & 0x000FFFFFFFFFF000ULL;
+    if (!svm_pt_off_ok(pml4_off, guest_size)) return -1;
+    uint64_t *pml4 = (uint64_t *)(guest_base + pml4_off);
     uint64_t pml4e = pml4[pml4_idx];
     if (!(pml4e & 1)) return -1;  /* Not present */
 
     /* Read PDPT entry */
-    uint64_t *pdpt = (uint64_t *)(guest_base + (pml4e & 0x000FFFFFFFFFF000ULL));
+    uint64_t pdpt_off = pml4e & 0x000FFFFFFFFFF000ULL;
+    if (!svm_pt_off_ok(pdpt_off, guest_size)) return -1;
+    uint64_t *pdpt = (uint64_t *)(guest_base + pdpt_off);
     uint64_t pdpte = pdpt[pdpt_idx];
     if (!(pdpte & 1)) return -1;
 
@@ -337,7 +353,9 @@ static int svm_translate_gva(svm_vcpu_t *vcpu, uint64_t gva, uint64_t *gpa_out)
     }
 
     /* Read PD entry */
-    uint64_t *pd = (uint64_t *)(guest_base + (pdpte & 0x000FFFFFFFFFF000ULL));
+    uint64_t pd_off = pdpte & 0x000FFFFFFFFFF000ULL;
+    if (!svm_pt_off_ok(pd_off, guest_size)) return -1;
+    uint64_t *pd = (uint64_t *)(guest_base + pd_off);
     uint64_t pde = pd[pd_idx];
     if (!(pde & 1)) return -1;
 
@@ -348,7 +366,9 @@ static int svm_translate_gva(svm_vcpu_t *vcpu, uint64_t gva, uint64_t *gpa_out)
     }
 
     /* Read PT entry */
-    uint64_t *pt = (uint64_t *)(guest_base + (pde & 0x000FFFFFFFFFF000ULL));
+    uint64_t pt_off = pde & 0x000FFFFFFFFFF000ULL;
+    if (!svm_pt_off_ok(pt_off, guest_size)) return -1;
+    uint64_t *pt = (uint64_t *)(guest_base + pt_off);
     uint64_t pte = pt[pt_idx];
     if (!(pte & 1)) return -1;
 
@@ -976,6 +996,12 @@ static vmexit_result_t handle_npf_mmio(svm_vcpu_t *vcpu, uint64_t gpa)
 
     const uint8_t *insn;
     if (vcpu->npt && vcpu->use_npt) {
+        /* SECURITY: bound the guest-controlled RIP GPA before reading up to
+         * 15 instruction bytes from guest_base + rip_gpa. */
+        if (vcpu->npt->guest_memory_size < 15 ||
+            rip_gpa > vcpu->npt->guest_memory_size - 15) {
+            return VMEXIT_ERROR;
+        }
         insn = (const uint8_t *)(vcpu->npt->guest_memory_base + rip_gpa);
     } else {
         insn = (const uint8_t *)(uintptr_t)rip_gpa;
@@ -1068,6 +1094,12 @@ static vmexit_result_t handle_npf_lapic(svm_vcpu_t *vcpu, uint64_t gpa)
         }
     }
 
+    /* SECURITY: bound the guest-controlled RIP GPA before reading instruction
+     * bytes from guest_base + rip_gpa. */
+    if (vcpu->npt->guest_memory_size < 15 ||
+        rip_gpa > vcpu->npt->guest_memory_size - 15) {
+        return VMEXIT_ERROR;
+    }
     uint8_t *insn = (uint8_t *)(vcpu->npt->guest_memory_base + rip_gpa);
 
     /* Determine CPU mode */
