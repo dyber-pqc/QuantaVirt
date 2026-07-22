@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [main]
 
+# Least privilege: CI jobs only read the repo.
+permissions:
+  contents: read
+
 jobs:
   build-c:
     name: C Build (${{ matrix.compiler }}, ${{ matrix.build_type }})
@@ -70,7 +74,7 @@ jobs:
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
 
       - name: Build workspace
-        run: cargo build --workspace --release --exclude quantacenter --exclude quantavirt-gui
+        run: cargo build --workspace --release --locked --exclude quantacenter --exclude quantavirt-gui
 
       - name: Upload CLI binary
         uses: actions/upload-artifact@v4

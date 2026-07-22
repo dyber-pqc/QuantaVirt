@@ -11,7 +11,7 @@ RUN apt-get update && apt-get install -y \
 
 WORKDIR /quantavirt
 COPY . .
-RUN mkdir build && cd build && cmake .. && make -j\12
+RUN mkdir build && cd build && cmake .. && make -j"$(nproc)"
 
 # Runtime Container
 FROM ubuntu:24.04

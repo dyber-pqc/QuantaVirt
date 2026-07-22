@@ -5,9 +5,10 @@ on:
     tags:
       - 'v*'
 
+# Least privilege by default: build jobs only need to read the repo. Only the
+# release-publishing job is granted write, scoped at the job level below.
 permissions:
-  contents: write
-  packages: write
+  contents: read
 
 jobs:
   build-linux-x86:
@@ -33,12 +34,12 @@ jobs:
           cmake --build build --parallel
 
       - name: Build Rust components
-        run: cargo build --workspace --release --exclude quantavirt-gui
+        run: cargo build --workspace --release --locked --exclude quantavirt-gui
 
       - name: Run tests
         run: |
           cd build && ctest --output-on-failure --timeout 120 || true
-          cd .. && cargo test --workspace --exclude quantacenter --exclude quantavirt-gui
+          cd .. && cargo test --workspace --locked --exclude quantacenter --exclude quantavirt-gui
 
       - name: Build Dyber BIOS
         run: |
@@ -108,7 +109,7 @@ jobs:
         run: |
           mkdir -p .cargo
           printf '[target.aarch64-unknown-linux-gnu]\nlinker = "aarch64-linux-gnu-gcc"\n' > .cargo/config.toml
-          cargo build --workspace --release --exclude quantacenter --exclude quantavirt-gui \
+          cargo build --workspace --release --locked --exclude quantacenter --exclude quantavirt-gui \
             --target aarch64-unknown-linux-gnu || true
 
       - name: Create tarball
@@ -134,6 +135,10 @@ jobs:
   build-windows:
     name: Build Windows x86_64
     runs-on: windows-latest
+    # Pass the tag through the environment; never interpolate ${{ github.ref_name }}
+    # directly into a script body (script-injection safe).
+    env:
+      REF_NAME: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v4
 
@@ -141,13 +146,13 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Build Rust components
-        run: cargo build --workspace --release --exclude quantavirt-gui
+        run: cargo build --workspace --release --locked --exclude quantavirt-gui
         continue-on-error: true
 
       - name: Create release package
         shell: pwsh
         run: |
-          $version = "${{ github.ref_name }}".TrimStart("v")
+          $version = "$env:REF_NAME".TrimStart("v")
           New-Item -ItemType Directory -Force -Path "dist\quantavirt-${version}"
           # Copy binaries
           $bins = @("quantavirt.exe", "quantacenterd.exe", "quantavirt-agent.exe",
@@ -183,7 +188,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Build QuantaCenter binary
-        run: cargo build -p quantacenter --release || true
+        run: cargo build -p quantacenter --release --locked || true
 
       - name: Create Dockerfile
         run: |
@@ -225,6 +230,9 @@ jobs:
     needs: [build-linux-x86, build-linux-arm64, build-windows, build-docker]
     if: always()
     runs-on: ubuntu-latest
+    # Only this job may write to the repo (publish the release).
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 

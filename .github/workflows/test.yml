@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [main]
 
+# Least privilege: CI jobs only read the repo.
+permissions:
+  contents: read
+
 jobs:
   unit-tests:
     name: Unit Tests
@@ -89,7 +93,7 @@ jobs:
           key: ${{ runner.os }}-cargo-test-${{ hashFiles('**/Cargo.lock') }}
 
       - name: Run tests
-        run: cargo test --workspace --exclude quantacenter --exclude quantavirt-gui
+        run: cargo test --workspace --locked --exclude quantacenter --exclude quantavirt-gui
 
   performance:
     name: Performance Benchmarks

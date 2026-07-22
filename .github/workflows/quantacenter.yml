@@ -19,6 +19,10 @@ env:
   FORTRESSQL_PREFIX: /usr/local/fortressql
   CARGO_TERM_COLOR: always
 
+# Least privilege: CI jobs only read the repo.
+permissions:
+  contents: read
+
 jobs:
   # ---------------------------------------------------------------------------
   # Job 1: Build FortressQL from source (cached)
@@ -156,7 +160,7 @@ jobs:
           psql -h localhost -d quantacenter -c "SHOW ssl;" || true
 
       - name: Build QuantaCenter
-        run: cargo build -p quantacenter
+        run: cargo build -p quantacenter --locked
         env:
           RUSTFLAGS: "-D warnings"
 
@@ -238,10 +242,10 @@ jobs:
           key: ${{ runner.os }}-cargo-qc-build-${{ hashFiles('**/Cargo.lock') }}
 
       - name: Build (debug)
-        run: cargo build -p quantacenter
+        run: cargo build -p quantacenter --locked
 
       - name: Build (release)
-        run: cargo build -p quantacenter --release
+        run: cargo build -p quantacenter --release --locked
 
       - name: Upload binary
         uses: actions/upload-artifact@v4
