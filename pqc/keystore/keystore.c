@@ -184,11 +184,14 @@ keystore_ctx_t *keystore_init(const keystore_config_t *config)
             memcpy(ctx->storage_key, ctx->config.master_key, copy_len);
         }
     } else {
-        /* No master key: generate a random storage key from the secure RNG. */
+        /* No master key: generate a random storage key from the secure RNG.
+         * Fail closed if the secure RNG is unavailable — never protect stored
+         * key material with a key from a non-crypto PRNG. */
         if (crypto_random_bytes(ctx->storage_key, sizeof(ctx->storage_key)) != 0) {
-            /* Fallback to non-crypto RNG only if the secure RNG fails. */
-            for (size_t i = 0; i < sizeof(ctx->storage_key); i++)
-                ctx->storage_key[i] = (uint8_t)(rand() & 0xFF);
+            printf("[KEYSTORE] ERROR: secure RNG unavailable; refusing to "
+                   "initialize with a weak storage key\n");
+            free(ctx);
+            return NULL;
         }
     }
     
@@ -457,9 +460,16 @@ int keystore_generate_symmetric(
     entry->public_key = NULL;
     entry->public_key_len = 0;
     
-    /* Generate random key (should use QRNG) */
-    for (size_t i = 0; i < key_size; i++) {
-        entry->private_key[i] = (uint8_t)(rand() & 0xFF);
+    /*
+     * Generate the private key from the cryptographically secure RNG. Fail
+     * closed if it is unavailable — never derive key material from a
+     * non-crypto PRNG (rand() is predictable and often unseeded).
+     */
+    if (crypto_random_bytes(entry->private_key, key_size) != 0) {
+        printf("[KEYSTORE] ERROR: secure RNG unavailable; refusing to "
+               "generate private key\n");
+        ret = KEYSTORE_ERR_CRYPTO;
+        goto error;
     }
     
     entry->metadata.private_key_size = key_size;

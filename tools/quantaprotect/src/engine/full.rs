@@ -84,9 +84,12 @@ impl FullBackupEngine {
 
         if let Some(ref enc) = enc_stream {
             manifest.encryption = Some(crate::manifest::EncryptionInfo {
-                algorithm: "AES-256-GCM".into(),
-                encapsulated_key: hex::encode(enc.dek()),
-                key_id: String::new(),
+                algorithm: "AES-256-GCM/KEK-wrap".into(),
+                // Store the DEK wrapped under the configured backup KEK, never
+                // in plaintext. Fails closed if no backup key is configured.
+                encapsulated_key: crate::crypto::wrap_dek(enc.dek())
+                    .context("wrap backup data key")?,
+                key_id: crate::crypto::BACKUP_KEY_ENV.into(),
             });
         }
 

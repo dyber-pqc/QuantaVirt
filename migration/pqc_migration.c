@@ -50,6 +50,15 @@
 #define PQC_MIG_LABEL_ENCRYPT   "quantavirt-migration-encrypt-v1"
 #define PQC_MIG_LABEL_AUTH      "quantavirt-migration-auth-v1"
 #define PQC_MIG_LABEL_REKEY     "quantavirt-migration-rekey-v1"
+/*
+ * Direction-separated encryption-key labels. The two peers derive DIFFERENT
+ * keys for each direction from the same shared secret, so the source's send
+ * key equals the target's receive key and vice versa. This prevents AES-GCM
+ * (key, nonce) reuse across directions (both sides start the nonce counter at
+ * 0), which would otherwise be catastrophic.
+ */
+#define PQC_MIG_LABEL_ENC_S2T   "quantavirt-migration-encrypt-s2t-v1"
+#define PQC_MIG_LABEL_ENC_T2S   "quantavirt-migration-encrypt-t2s-v1"
 
 /* ===========================================================================
  * Data Structures
@@ -84,7 +93,8 @@ typedef struct {
  * Session key material derived from ML-KEM shared secret
  */
 typedef struct {
-    uint8_t     encrypt_key[PQC_MIG_SESSION_KEY_SIZE];
+    uint8_t     encrypt_key[PQC_MIG_SESSION_KEY_SIZE];  /* our send direction */
+    uint8_t     decrypt_key[PQC_MIG_SESSION_KEY_SIZE];  /* our recv direction */
     uint8_t     auth_key[PQC_MIG_SESSION_KEY_SIZE];
     uint64_t    nonce_counter;
     uint64_t    bytes_encrypted;
@@ -230,15 +240,45 @@ static int pqc_mig_derive_keys(pqc_mig_ctx_t *ctx)
     if (!ctx || !ctx->secret_established)
         return -EINVAL;
 
-    /* Derive encryption key */
+    /*
+     * Derive direction-separated send/receive keys. The source sends on the
+     * s2t key and receives on the t2s key; the target is the mirror image, so
+     * each side's send key equals the other's receive key. This guarantees the
+     * two directions never share an AES-GCM key, eliminating (key, nonce)
+     * reuse even though both peers start their nonce counter at 0.
+     */
+    const char *send_label = ctx->is_source
+        ? PQC_MIG_LABEL_ENC_S2T : PQC_MIG_LABEL_ENC_T2S;
+    const char *recv_label = ctx->is_source
+        ? PQC_MIG_LABEL_ENC_T2S : PQC_MIG_LABEL_ENC_S2T;
+
+    /* Both direction labels are the same length (compile-time checked). */
+    const size_t label_len = sizeof(PQC_MIG_LABEL_ENC_S2T) - 1;
+    _Static_assert(sizeof(PQC_MIG_LABEL_ENC_S2T) == sizeof(PQC_MIG_LABEL_ENC_T2S),
+                   "directional key labels must be equal length");
+
+    /* Derive our send (encryption) key */
     ret = crypto_hkdf(NULL, 0,
                       ctx->shared_secret, MLKEM_SHARED_SECRET_SIZE,
-                      (const uint8_t *)PQC_MIG_LABEL_ENCRYPT,
-                      sizeof(PQC_MIG_LABEL_ENCRYPT) - 1,
+                      (const uint8_t *)send_label,
+                      label_len,
                       ctx->session.encrypt_key,
                       PQC_MIG_SESSION_KEY_SIZE);
     if (ret < 0) {
         pr_err("pqc_migration: failed to derive encryption key: %d\n",
+               ret);
+        return ret;
+    }
+
+    /* Derive our receive (decryption) key */
+    ret = crypto_hkdf(NULL, 0,
+                      ctx->shared_secret, MLKEM_SHARED_SECRET_SIZE,
+                      (const uint8_t *)recv_label,
+                      label_len,
+                      ctx->session.decrypt_key,
+                      PQC_MIG_SESSION_KEY_SIZE);
+    if (ret < 0) {
+        pr_err("pqc_migration: failed to derive decryption key: %d\n",
                ret);
         return ret;
     }
@@ -386,6 +426,8 @@ void pqc_migration_cleanup(pqc_mig_ctx_t *ctx)
     crypto_secure_zero(ctx->shared_secret, sizeof(ctx->shared_secret));
     crypto_secure_zero(ctx->session.encrypt_key,
                        sizeof(ctx->session.encrypt_key));
+    crypto_secure_zero(ctx->session.decrypt_key,
+                       sizeof(ctx->session.decrypt_key));
     crypto_secure_zero(ctx->session.auth_key,
                        sizeof(ctx->session.auth_key));
 
@@ -827,9 +869,9 @@ int pqc_migration_decrypt(pqc_mig_ctx_t *ctx,
     if (input_len < sizeof(pqc_mig_frame_hdr_t) + hdr->ciphertext_len)
         return -EINVAL;
 
-    /* Decrypt with AES-256-GCM */
+    /* Decrypt with AES-256-GCM using our receive-direction key. */
     ret = crypto_aead_decrypt(CIPHER_AES_256_GCM,
-                              ctx->session.encrypt_key,
+                              ctx->session.decrypt_key,
                               hdr->iv,
                               (const uint8_t *)hdr,
                               sizeof(uint32_t),     /* AAD: key_generation */
@@ -991,20 +1033,54 @@ int pqc_migration_rekey(pqc_mig_ctx_t *ctx)
         return ret;
     }
 
+    /* Rotate the receive-direction key from the current one, keeping the two
+     * directions separated across rekeys (symmetric to the peer, whose send
+     * key equals our receive key). */
+    uint8_t rekey_input_rx[PQC_MIG_SESSION_KEY_SIZE + 4];
+    for (uint32_t i = 0; i < PQC_MIG_SESSION_KEY_SIZE; i++)
+        rekey_input_rx[i] = ctx->session.decrypt_key[i];
+    rekey_input_rx[PQC_MIG_SESSION_KEY_SIZE + 0] =
+        (uint8_t)(ctx->session.key_generation >> 24);
+    rekey_input_rx[PQC_MIG_SESSION_KEY_SIZE + 1] =
+        (uint8_t)(ctx->session.key_generation >> 16);
+    rekey_input_rx[PQC_MIG_SESSION_KEY_SIZE + 2] =
+        (uint8_t)(ctx->session.key_generation >> 8);
+    rekey_input_rx[PQC_MIG_SESSION_KEY_SIZE + 3] =
+        (uint8_t)(ctx->session.key_generation);
+
+    uint8_t new_decrypt_key[PQC_MIG_SESSION_KEY_SIZE];
+    ret = crypto_hkdf(NULL, 0,
+                      rekey_input_rx, sizeof(rekey_input_rx),
+                      (const uint8_t *)PQC_MIG_LABEL_REKEY,
+                      sizeof(PQC_MIG_LABEL_REKEY) - 1,
+                      new_decrypt_key, PQC_MIG_SESSION_KEY_SIZE);
+    crypto_secure_zero(rekey_input_rx, sizeof(rekey_input_rx));
+    if (ret < 0) {
+        pr_err("pqc_migration: rekey decrypt derivation failed: %d\n", ret);
+        crypto_secure_zero(rekey_input, sizeof(rekey_input));
+        crypto_secure_zero(new_encrypt_key, sizeof(new_encrypt_key));
+        crypto_secure_zero(new_auth_key, sizeof(new_auth_key));
+        return ret;
+    }
+
     /* Securely zero old keys and install new ones */
     crypto_secure_zero(ctx->session.encrypt_key,
+                       PQC_MIG_SESSION_KEY_SIZE);
+    crypto_secure_zero(ctx->session.decrypt_key,
                        PQC_MIG_SESSION_KEY_SIZE);
     crypto_secure_zero(ctx->session.auth_key,
                        PQC_MIG_SESSION_KEY_SIZE);
 
     for (uint32_t i = 0; i < PQC_MIG_SESSION_KEY_SIZE; i++) {
         ctx->session.encrypt_key[i] = new_encrypt_key[i];
+        ctx->session.decrypt_key[i] = new_decrypt_key[i];
         ctx->session.auth_key[i] = new_auth_key[i];
     }
 
     /* Clean up temporaries */
     crypto_secure_zero(rekey_input, sizeof(rekey_input));
     crypto_secure_zero(new_encrypt_key, sizeof(new_encrypt_key));
+    crypto_secure_zero(new_decrypt_key, sizeof(new_decrypt_key));
     crypto_secure_zero(new_auth_key, sizeof(new_auth_key));
 
     /* Increment generation and reset counters */

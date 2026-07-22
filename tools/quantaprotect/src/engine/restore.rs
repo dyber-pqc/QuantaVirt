@@ -10,6 +10,7 @@ use crate::manifest::{BackupType, Manifest};
 use crate::target::BackupTarget;
 use anyhow::{bail, Context, Result};
 use lz4_flex::decompress_size_prepended;
+use sha3::{Digest, Sha3_256};
 
 #[allow(dead_code)]
 pub struct RestoreEngine {
@@ -69,15 +70,21 @@ impl RestoreEngine {
         let disk_size = manifest.disk_size_bytes as usize;
 
         let mut disk = vec![0u8; disk_size];
-        let mut dec = manifest.encryption.as_ref().map(|enc| {
-            let key_bytes = hex::decode(&enc.encapsulated_key).unwrap_or_default();
-            let mut key = [0u8; 32];
-            let len = key_bytes.len().min(32);
-            key[..len].copy_from_slice(&key_bytes[..len]);
-            DecryptStream::new(key)
-        });
+        let mut dec = match manifest.encryption.as_ref() {
+            Some(enc) => {
+                // Unwrap the DEK under the configured backup KEK; fails closed
+                // if the key is missing/wrong or the wrapped blob was tampered.
+                let dek = crate::crypto::unwrap_dek(&enc.encapsulated_key)
+                    .context("unwrap backup data key")?;
+                Some(DecryptStream::new(dek))
+            }
+            None => None,
+        };
 
         let mut offset = 0;
+        // Hash the stored ciphertext blocks to verify integrity against the
+        // manifest before trusting the restored data.
+        let mut data_hasher = Sha3_256::new();
         for block_idx in 0..total_blocks {
             // Each stored block is length-framed with a 4-byte LE prefix.
             if offset + 4 > data.len() {
@@ -95,6 +102,7 @@ impl RestoreEngine {
             }
             let chunk = &data[offset..offset + block_len];
             offset += block_len;
+            data_hasher.update(chunk);
 
             let decrypted = if let Some(ref mut d) = dec {
                 d.decrypt_block_data(chunk).context("decrypt block")?
@@ -114,6 +122,20 @@ impl RestoreEngine {
             let copy_len = end - disk_offset;
             disk[disk_offset..disk_offset + copy_len]
                 .copy_from_slice(&decompressed[..copy_len]);
+        }
+
+        // SECURITY: fail closed if the stored data does not match the manifest's
+        // recorded SHA3-256 — detects corruption or tampering of the backup.
+        if !manifest.checksums.data.is_empty() {
+            let actual = hex::encode(data_hasher.finalize());
+            if actual != manifest.checksums.data {
+                bail!(
+                    "backup data checksum mismatch (manifest {}, computed {}) — \
+                     refusing to restore corrupted/tampered data",
+                    manifest.checksums.data,
+                    actual
+                );
+            }
         }
 
         Ok(disk)
@@ -137,15 +159,19 @@ impl RestoreEngine {
         );
 
         let block_size = manifest.blocks.block_size as usize;
-        let mut dec = manifest.encryption.as_ref().map(|enc| {
-            let key_bytes = hex::decode(&enc.encapsulated_key).unwrap_or_default();
-            let mut key = [0u8; 32];
-            let len = key_bytes.len().min(32);
-            key[..len].copy_from_slice(&key_bytes[..len]);
-            DecryptStream::new(key)
-        });
+        let mut dec = match manifest.encryption.as_ref() {
+            Some(enc) => {
+                // Unwrap the DEK under the configured backup KEK; fails closed
+                // if the key is missing/wrong or the wrapped blob was tampered.
+                let dek = crate::crypto::unwrap_dek(&enc.encapsulated_key)
+                    .context("unwrap backup data key")?;
+                Some(DecryptStream::new(dek))
+            }
+            None => None,
+        };
 
         let mut data_offset = 0;
+        let mut data_hasher = Sha3_256::new();
         for block_idx in bitmap.dirty_block_iter() {
             // Each stored block is length-framed with a 4-byte LE prefix.
             if data_offset + 4 > data.len() {
@@ -163,6 +189,7 @@ impl RestoreEngine {
             }
             let chunk = &data[data_offset..data_offset + block_len];
             data_offset += block_len;
+            data_hasher.update(chunk);
 
             let decrypted = if let Some(ref mut d) = dec {
                 d.decrypt_block_data(chunk).context("decrypt inc block")?
@@ -182,6 +209,19 @@ impl RestoreEngine {
             let copy_len = end - disk_offset;
             disk[disk_offset..disk_offset + copy_len]
                 .copy_from_slice(&decompressed[..copy_len]);
+        }
+
+        // SECURITY: verify the incremental's stored data against its manifest.
+        if !manifest.checksums.data.is_empty() {
+            let actual = hex::encode(data_hasher.finalize());
+            if actual != manifest.checksums.data {
+                bail!(
+                    "incremental data checksum mismatch (manifest {}, computed {}) — \
+                     refusing to apply corrupted/tampered increment",
+                    manifest.checksums.data,
+                    actual
+                );
+            }
         }
 
         Ok(())

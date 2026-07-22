@@ -62,6 +62,10 @@ async fn full_backup_restore_plain() -> Result<()> {
 
 #[tokio::test]
 async fn full_backup_restore_encrypted_compressed() -> Result<()> {
+    // A backup key must be configured for encrypted backups (the DEK is
+    // wrapped under it rather than stored in plaintext).
+    std::env::set_var("QUANTAPROTECT_BACKUP_KEY", "integration-test-backup-key");
+
     let dir = scratch("full_enc_comp");
     let target = LocalTarget::new(&dir);
     let disk = make_disk(2 * 1024 * 1024); // 2 MiB
@@ -77,7 +81,13 @@ async fn full_backup_restore_encrypted_compressed() -> Result<()> {
         .encryption
         .as_ref()
         .expect("encrypted backup must record encryption info");
-    assert_eq!(enc.algorithm, "AES-256-GCM");
+    assert_eq!(enc.algorithm, "AES-256-GCM/KEK-wrap");
+    // The stored key must be the wrapped blob (nonce+ct+tag = 60 bytes),
+    // not a bare 32-byte DEK.
+    assert!(
+        enc.encapsulated_key.len() > 64,
+        "data key must be wrapped, not stored in plaintext"
+    );
 
     // The stored data must not equal the plaintext (it is encrypted).
     let stored = target_read_data(&target, &manifest.backup_id.to_string()).await?;
