@@ -8,6 +8,9 @@ build-kernel/
 
 # Rust
 target/
+# ...but NOT the quantaprotect backup-target *source* module, whose directory
+# name collides with Cargo's build dir above.
+!tools/quantaprotect/src/target/
 
 # Node.js / GUI
 node_modules/
