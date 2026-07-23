@@ -14,6 +14,7 @@ jobs:
   build-c:
     name: C Build (${{ matrix.compiler }}, ${{ matrix.build_type }})
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     continue-on-error: ${{ matrix.compiler == 'clang' }}
     strategy:
       fail-fast: false
@@ -21,9 +22,11 @@ jobs:
         compiler: [gcc, clang]
         build_type: [Debug, Release]
         include:
+          # gcc-12 has an optimizer hang on this codebase at -O2 (Release ran
+          # ~6h in CI); gcc-13 (the ubuntu-24.04 default) builds it cleanly.
           - compiler: gcc
-            cc: gcc-12
-            cxx: g++-12
+            cc: gcc-13
+            cxx: g++-13
           - compiler: clang
             cc: clang-16
             cxx: clang++-16
@@ -58,6 +61,7 @@ jobs:
   build-rust:
     name: Rust Build
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
@@ -85,6 +89,7 @@ jobs:
   build-asan:
     name: AddressSanitizer Build
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     continue-on-error: true
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
