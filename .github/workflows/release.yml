@@ -227,8 +227,10 @@ jobs:
 
   create-release:
     name: Create GitHub Release
+    # No `if: always()`: if a build job fails, do NOT publish a partial release.
+    # (Secondary platforms use continue-on-error / `|| true` and so still count
+    # as succeeded; the primary Linux x86_64 build failing will block the release.)
     needs: [build-linux-x86, build-linux-arm64, build-windows, build-docker]
-    if: always()
     runs-on: ubuntu-latest
     # Only this job may write to the repo (publish the release).
     permissions:
