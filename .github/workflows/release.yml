@@ -72,15 +72,15 @@ jobs:
           # Create tarball
           cd dist && tar czf quantavirt-${VERSION}-x86_64-linux.tar.gz quantavirt-${VERSION}/
 
-      - name: Build Debian package
-        run: cd build && cpack -G DEB || true
+      # NOTE: the Debian (.deb) package is disabled — CPack currently produces an
+      # empty, mis-versioned package. Re-add a `cpack -G DEB` step once CMake has
+      # proper install() rules and CPACK_PACKAGE_VERSION is wired to the tag.
 
       - name: Collect artifacts
         run: |
           VERSION=${GITHUB_REF_NAME#v}
           mkdir -p artifacts
           cp dist/quantavirt-${VERSION}-x86_64-linux.tar.gz artifacts/
-          cp build/*.deb artifacts/ 2>/dev/null || true
 
       - name: Upload artifacts
         uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
@@ -110,7 +110,7 @@ jobs:
           mkdir -p .cargo
           printf '[target.aarch64-unknown-linux-gnu]\nlinker = "aarch64-linux-gnu-gcc"\n' > .cargo/config.toml
           cargo build --workspace --release --locked --exclude quantacenter --exclude quantavirt-gui \
-            --target aarch64-unknown-linux-gnu || true
+            --target aarch64-unknown-linux-gnu
 
       - name: Create tarball
         run: |
@@ -121,16 +121,15 @@ jobs:
           done
           cp README.md LICENSE CHANGELOG.md dist/quantavirt-${VERSION}/ 2>/dev/null || true
           cp installer/linux/install.sh dist/quantavirt-${VERSION}/ 2>/dev/null || true
-          cd dist && tar czf quantavirt-${VERSION}-aarch64-linux.tar.gz quantavirt-${VERSION}/ || true
+          cd dist && tar czf quantavirt-${VERSION}-aarch64-linux.tar.gz quantavirt-${VERSION}/
           mkdir -p ../artifacts
-          cp quantavirt-${VERSION}-aarch64-linux.tar.gz ../artifacts/ 2>/dev/null || true
+          cp quantavirt-${VERSION}-aarch64-linux.tar.gz ../artifacts/
 
       - name: Upload artifacts
         uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
         with:
           name: release-linux-arm64
           path: artifacts/
-        if: always()
 
   build-windows:
     name: Build Windows x86_64
@@ -147,7 +146,6 @@ jobs:
 
       - name: Build Rust components
         run: cargo build --workspace --release --locked --exclude quantavirt-gui
-        continue-on-error: true
 
       - name: Create release package
         shell: pwsh
@@ -176,7 +174,6 @@ jobs:
         with:
           name: release-windows-x86_64
           path: artifacts/
-        if: always()
 
   build-docker:
     name: Build Docker Image
@@ -188,7 +185,7 @@ jobs:
         uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
 
       - name: Build QuantaCenter binary
-        run: cargo build -p quantacenter --release --locked || true
+        run: cargo build -p quantacenter --release --locked
 
       - name: Create Dockerfile
         run: |
@@ -213,9 +210,8 @@ jobs:
             mkdir -p artifacts
             mv docker-quantacenter-${VERSION}.tar.gz artifacts/
           else
-            echo "quantacenterd binary not found, skipping Docker build"
-            mkdir -p artifacts
-            echo "Docker build skipped - quantacenterd build failed" > artifacts/docker-skipped.txt
+            echo "quantacenterd binary not found — Docker build cannot proceed"
+            exit 1
           fi
 
       - name: Upload artifacts
@@ -223,14 +219,15 @@ jobs:
         with:
           name: release-docker
           path: artifacts/
-        if: always()
 
   create-release:
     name: Create GitHub Release
-    # No `if: always()`: if a build job fails, do NOT publish a partial release.
-    # (Secondary platforms use continue-on-error / `|| true` and so still count
-    # as succeeded; the primary Linux x86_64 build failing will block the release.)
+    # Publish only if the PRIMARY Linux x86_64 build succeeded. Secondary
+    # platforms (ARM64, Windows, Docker) now fail loudly (red) if they break; a
+    # failed one is simply absent from the release rather than published as an
+    # empty artifact, and it does not block the primary release.
     needs: [build-linux-x86, build-linux-arm64, build-windows, build-docker]
+    if: ${{ needs.build-linux-x86.result == 'success' }}
     runs-on: ubuntu-latest
     # Only this job may write to the repo (publish the release).
     permissions:
