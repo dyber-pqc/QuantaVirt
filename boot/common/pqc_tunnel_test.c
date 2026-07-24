@@ -22,6 +22,7 @@
 #include <boot/pqc_tunnel_test.h>
 #include <boot/types.h>
 #include <boot/print.h>
+#include <boot/heap.h>
 
 #include <string.h>
 
@@ -192,7 +193,7 @@ static void test_tunnel_setup(void)
 {
     mock_reset();
 
-    g_tunnel = kzalloc(sizeof(pqc_tunnel_ctx_t), 0);
+    g_tunnel = kzalloc(sizeof(pqc_tunnel_ctx_t));
     TEST_ASSERT(g_tunnel != NULL, "tunnel context alloc failed");
 
     /* Transport vtable */
@@ -205,8 +206,8 @@ static void test_tunnel_setup(void)
 
     /* Allocate small send/recv buffers */
     g_tunnel->buf_size = TEST_BUF_SIZE;
-    g_tunnel->send_buf = kzalloc(TEST_BUF_SIZE, 0);
-    g_tunnel->recv_buf = kzalloc(TEST_BUF_SIZE, 0);
+    g_tunnel->send_buf = kzalloc(TEST_BUF_SIZE);
+    g_tunnel->recv_buf = kzalloc(TEST_BUF_SIZE);
     TEST_ASSERT(g_tunnel->send_buf != NULL, "send_buf alloc failed");
     TEST_ASSERT(g_tunnel->recv_buf != NULL, "recv_buf alloc failed");
 

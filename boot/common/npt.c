@@ -602,7 +602,11 @@ void npt_invalidate(npt_context_t *ctx, uint64_t gpa, uint32_t asid)
     if (gpa == 0) {
         /* Flush all TLB entries for this ASID */
         __asm__ volatile(
-            "invlpga %0, %1"
+            /* INVLPGA (opcode 0F 01 DF): flush the ASID in ECX for the address
+             * in rAX. Byte-encoded for portability — clang's integrated
+             * assembler rejects the `invlpga %0, %1` operand form that GAS
+             * accepts. The "a"/"c" constraints still load rAX/rCX. */
+            ".byte 0x0F, 0x01, 0xDF"
             :
             : "a"(0), "c"(asid)
             : "memory"

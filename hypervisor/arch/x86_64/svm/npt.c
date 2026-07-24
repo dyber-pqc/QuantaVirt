@@ -749,7 +749,10 @@ void npt_flush_gpa(npt_context_t *ctx, uint64_t gpa, uint32_t asid)
     
     /* Use INVLPGA instruction */
     __asm__ volatile (
-        "invlpga %0, %1"
+        /* INVLPGA (opcode 0F 01 DF): flush the ASID in ECX for the address in
+         * rAX. Byte-encoded for portability — clang's integrated assembler
+         * rejects the `invlpga %0, %1` operand form that GAS accepts. */
+        ".byte 0x0F, 0x01, 0xDF"
         :
         : "a"(gpa), "c"((uint64_t)asid)
         : "memory"
