@@ -178,6 +178,11 @@ jobs:
   build-docker:
     name: Build Docker Image
     runs-on: ubuntu-24.04
+    # Push the image to GitHub Container Registry (ghcr.io) so it is published
+    # as a package of this repo, in addition to the tarball release asset.
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
@@ -189,9 +194,14 @@ jobs:
 
       - name: Create Dockerfile
         run: |
+          # Base must match the build host's glibc: the binary is built on
+          # ubuntu-24.04 (glibc 2.39) and will not start on bookworm (2.36).
           cat > Dockerfile << 'DOCKERFILE'
-          FROM debian:bookworm-slim
-          RUN apt-get update && apt-get install -y ca-certificates libssl3 && rm -rf /var/lib/apt/lists/*
+          FROM ubuntu:24.04
+          LABEL org.opencontainers.image.source="https://github.com/dyber-pqc/QuantaVirt"
+          LABEL org.opencontainers.image.description="QuantaCenter management daemon for QuantaVirt"
+          LABEL org.opencontainers.image.licenses="Apache-2.0 OR GPL-2.0"
+          RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
           RUN useradd -r -s /bin/false quantavirt
           COPY target/release/quantacenterd /usr/local/bin/quantacenterd
           COPY quantacenter.toml /etc/quantavirt/quantacenter.toml
@@ -206,6 +216,8 @@ jobs:
           VERSION=${GITHUB_REF_NAME#v}
           if [ -f target/release/quantacenterd ]; then
             docker build -t quantavirt/quantacenter:${VERSION} -t quantavirt/quantacenter:latest .
+            # Smoke test: the binary must actually start inside the image.
+            docker run --rm --entrypoint quantacenterd quantavirt/quantacenter:${VERSION} --help > /dev/null
             docker save quantavirt/quantacenter:${VERSION} | gzip > docker-quantacenter-${VERSION}.tar.gz
             mkdir -p artifacts
             mv docker-quantacenter-${VERSION}.tar.gz artifacts/
@@ -213,6 +225,22 @@ jobs:
             echo "quantacenterd binary not found — Docker build cannot proceed"
             exit 1
           fi
+
+      - name: Push image to GitHub Container Registry
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=${GITHUB_REF_NAME#v}
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/quantacenter"
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag quantavirt/quantacenter:${VERSION} "${IMAGE}:${VERSION}"
+          docker push "${IMAGE}:${VERSION}"
+          # Only move :latest for plain vX.Y.Z tags, not pre-releases.
+          if [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            docker tag quantavirt/quantacenter:${VERSION} "${IMAGE}:latest"
+            docker push "${IMAGE}:latest"
+          fi
+          docker logout ghcr.io
 
       - name: Upload artifacts
         uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
