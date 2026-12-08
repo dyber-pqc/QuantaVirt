@@ -18,39 +18,80 @@ QuantaVirt is a quantum-resistant hypervisor designed for the post-quantum era. 
 
 QuantaVirt works as a **standalone PQC hypervisor** using software implementations of ML-KEM and ML-DSA. When paired with the optional **QUAC100 PCIe accelerator**, PQC operations are hardware-accelerated with true quantum random number generation.
 
+![QuantaVirt architecture: QuantaCenter manages the bare-metal hypervisor (post-quantum crypto, device emulation, hypervisor core), which the PQC-verified boot chain starts](docs/diagrams/diagram-1.png)
+
+<details>
+<summary>📟 Plain-text version</summary>
+
+```text
+╔═══════════════════════════════════════════════════════════════╗
+║ QuantaCenter Management                                       ║
+║ GUI (Svelte/Tauri) / REST API / CLI / QuantaVNC / Metrics     ║
+╚═══════════════════════════════════════════════════════════════╝
+                                ┃  manages
+                                ▼
+╔═══════════════════════════════════════════════════════════════╗
+║  QuantaVirt Hypervisor (bare metal, Type 1)                   ║
+║                                                               ║
+║  ╭──────────────────────────╮  ╭───────────────────────────╮  ║
+║  │ Post-Quantum Crypto      │  │ Device Emulation          │  ║
+║  │ ML-KEM (FIPS 203)        │  │ PCI/PCIe  IDE/ATAPI  NVMe │  ║
+║  │ ML-DSA (FIPS 204)        │  │ VirtIO  AHCI  Network     │  ║
+║  │ liboqs / QUAC100         │  │ Serial  pflash  vTPM 2.0  │  ║
+║  │ FIPS 140-3 Module        │  │ ACPI  UEFI/OVMF  VGA      │  ║
+║  ╰──────────────────────────╯  ╰───────────────────────────╯  ║
+║                                                               ║
+║  ╭─────────────────────────────────────────────────────────╮  ║
+║  │ Hypervisor Core                                         │  ║
+║  │ VMX/SVM  Scheduling  Memory Mgmt  IOMMU  Interrupts     │  ║
+║  │ x86_64 (Intel/AMD)  ARM64 (AArch64)                     │  ║
+║  ├─────────────────────────────────────────────────────────┤  ║
+║  │ Security: SEV-SNP | TDX | CCA | vTPM | Attestation      │  ║
+║  ├─────────────────────────────────────────────────────────┤  ║
+║  │ Networking: VXLAN | Geneve | VirtIO-net | SDN Overlay   │  ║
+║  ├─────────────────────────────────────────────────────────┤  ║
+║  │ Storage: iSCSI | NVMe-oF | VirtIO-blk | QCOW2           │  ║
+║  ├─────────────────────────────────────────────────────────┤  ║
+║  │ Migration: Precopy/Postcopy + PQC-Encrypted Tunnels     │  ║
+║  ╰─────────────────────────────────────────────────────────╯  ║
+║                                                               ║
+╚═══════════════════════════════════════════════════════════════╝
+                                ▲
+                                ┃  boots, verifies
+╔═══════════════════════════════════════════════════════════════╗
+║ Boot: Dyber BIOS (legacy) | UEFI/OVMF | Multiboot2            ║
+║ Secure Boot: ML-DSA-65 Signature Verification                 ║
+╚═══════════════════════════════════════════════════════════════╝
 ```
-+--------------------------------------------------------------+
-|                    QuantaCenter Management                    |
-|    GUI (Svelte/Tauri) / REST API / CLI / QuantaVNC / Metrics  |
-+--------------------------------------------------------------+
-|                                                               |
-|  +---------------------+  +--------------------------------+  |
-|  |  Post-Quantum Crypto |  |      Device Emulation          | |
-|  |  ML-KEM (FIPS 203)   |  |  PCI/PCIe  IDE/ATAPI  NVMe     | |
-|  |  ML-DSA (FIPS 204)   |  |  VirtIO    AHCI     Network    | |
-|  |  liboqs / QUAC100    |  |  Serial    pflash   vTPM 2.0   | |
-|  |  FIPS 140-3 Module   |  |  ACPI      UEFI/OVMF  VGA      | |
-|  +---------------------+  +--------------------------------+  |
-|                                                               |
-|  +-----------------------------------------------------------+|
-|  |              Hypervisor Core (Bare Metal)                 ||
-|  |  VMX/SVM  Scheduling  Memory Mgmt  IOMMU  Interrupts      ||
-|  |  x86_64 (Intel/AMD)         ARM64 (AArch64)               ||
-|  +-----------------------------------------------------------+|
-|  |  Security: SEV-SNP | TDX | CCA | vTPM | Attestation       ||
-|  +-----------------------------------------------------------+|
-|  |  Networking: VXLAN | Geneve | VirtIO-net | SDN Overlay    ||
-|  +-----------------------------------------------------------+|
-|  |  Storage: iSCSI | NVMe-oF | VirtIO-blk | QCOW2            ||
-|  +-----------------------------------------------------------+|
-|  |  Migration: Precopy/Postcopy + PQC-Encrypted Tunnels      ||
-|  +-----------------------------------------------------------+|
-|                                                               |
-+---------------------------------------------------------------+
-|  Boot: Dyber BIOS (legacy) | UEFI/OVMF | Multiboot2           |
-|  Secure Boot: ML-DSA-65 Signature Verification                |
-+---------------------------------------------------------------+
+
+</details>
+
+<details>
+<summary>🧜 Mermaid source</summary>
+
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Segoe UI, Roboto, Helvetica Neue, Helvetica, Arial, sans-serif","primaryColor":"#2e1065","primaryTextColor":"#fdf4ff","primaryBorderColor":"#f0abfc","lineColor":"#22d3ee","textColor":"#fdf4ff","edgeLabelBackground":"#1e1b4b","clusterBkg":"#140b2e","clusterBorder":"#c084fc","titleColor":"#f5d0fe"},"flowchart":{"curve":"basis","padding":16,"nodeSpacing":45,"rankSpacing":70}}}%%
+flowchart TB
+  n0("🚀 <b>QuantaCenter Management</b><br/>GUI (Svelte/Tauri) / REST API / CLI / QuantaVNC / Metrics")
+  subgraph n1["<b>QuantaVirt Hypervisor (bare metal, Type 1)</b>"]
+    direction LR
+    n2("🔐 <b>Post-Quantum Crypto</b><br/>ML-KEM (FIPS 203)<br/>ML-DSA (FIPS 204)<br/>liboqs / QUAC100<br/>FIPS 140-3 Module")
+    n3("🌐 <b>Device Emulation</b><br/>PCI/PCIe IDE/ATAPI NVMe<br/>VirtIO AHCI Network<br/>Serial pflash vTPM 2.0<br/>ACPI UEFI/OVMF VGA")
+    n4("🔐 <b>Hypervisor Core</b><br/>VMX/SVM Scheduling Memory Mgmt IOMMU Interrupts<br/>x86_64 (Intel/AMD) ARM64 (AArch64)<br/>Security: SEV-SNP | TDX | CCA | vTPM | Attestation<br/>Networking: VXLAN | Geneve | VirtIO-net | SDN Overlay<br/>Storage: iSCSI | NVMe-oF | VirtIO-blk | QCOW2<br/>Migration: Precopy/Postcopy + PQC-Encrypted Tunnels")
+  end
+  n5("🔐 <b>Boot: Dyber BIOS (legacy) | UEFI/OVMF | Multiboot2</b><br/>Secure Boot: ML-DSA-65 Signature Verification")
+  n0 -->|"manages"| n1
+  n5 -->|"boots, verifies"| n1
+  classDef leaf fill:#2e1065,stroke:#f0abfc,color:#fdf4ff,stroke-width:2px
+  classDef info fill:transparent,stroke:#a855f7,color:#e9d5ff,stroke-dasharray:4 3
+  classDef note fill:#1e1b4b,stroke:#f472b6,color:#fdf4ff,stroke-dasharray:2 2
+  class n0,n2,n3,n4,n5 leaf
+  style n1 fill:#140b2e,stroke:#c084fc,color:#f5d0fe,stroke-width:2px
+  linkStyle 0 stroke:#22d3ee,stroke-width:2px,color:#fdf4ff
+  linkStyle 1 stroke:#f472b6,stroke-width:2px,color:#fdf4ff
 ```
+
+</details>
 
 ---
 
