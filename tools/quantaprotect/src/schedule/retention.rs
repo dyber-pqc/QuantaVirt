@@ -66,10 +66,7 @@ impl RetentionPolicy {
             }
         }
 
-        if self.keep_daily.is_some()
-            || self.keep_weekly.is_some()
-            || self.keep_monthly.is_some()
-        {
+        if self.keep_daily.is_some() || self.keep_weekly.is_some() || self.keep_monthly.is_some() {
             let gfs_keep = self.compute_gfs_keep(&sorted, now);
             for m in &sorted {
                 if !gfs_keep.contains(&m.backup_id) {
@@ -83,11 +80,7 @@ impl RetentionPolicy {
         to_delete
     }
 
-    fn compute_gfs_keep(
-        &self,
-        sorted: &[&Manifest],
-        _now: DateTime<Utc>,
-    ) -> Vec<uuid::Uuid> {
+    fn compute_gfs_keep(&self, sorted: &[&Manifest], _now: DateTime<Utc>) -> Vec<uuid::Uuid> {
         let mut keep = Vec::new();
 
         if let Some(daily) = self.keep_daily {

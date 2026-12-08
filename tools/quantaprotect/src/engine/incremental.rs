@@ -23,6 +23,7 @@ impl IncrementalBackupEngine {
         Self { encrypt, compress }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn run(
         &self,
         disk_data: &[u8],
@@ -34,13 +35,8 @@ impl IncrementalBackupEngine {
         job: &mut BackupJob,
     ) -> Result<Manifest> {
         let dirty_count = bitmap.dirty_count();
-        let mut manifest = Manifest::new_incremental(
-            vm_id,
-            vm_name,
-            parent,
-            bitmap.generation,
-            dirty_count,
-        );
+        let mut manifest =
+            Manifest::new_incremental(vm_id, vm_name, parent, bitmap.generation, dirty_count);
 
         job.start();
         job.blocks_total = dirty_count;

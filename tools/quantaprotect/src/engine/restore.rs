@@ -120,8 +120,7 @@ impl RestoreEngine {
             let disk_offset = block_idx as usize * block_size;
             let end = (disk_offset + decompressed.len()).min(disk_size);
             let copy_len = end - disk_offset;
-            disk[disk_offset..disk_offset + copy_len]
-                .copy_from_slice(&decompressed[..copy_len]);
+            disk[disk_offset..disk_offset + copy_len].copy_from_slice(&decompressed[..copy_len]);
         }
 
         // SECURITY: fail closed if the stored data does not match the manifest's
@@ -207,8 +206,7 @@ impl RestoreEngine {
             let disk_offset = block_idx as usize * block_size;
             let end = (disk_offset + decompressed.len()).min(disk.len());
             let copy_len = end - disk_offset;
-            disk[disk_offset..disk_offset + copy_len]
-                .copy_from_slice(&decompressed[..copy_len]);
+            disk[disk_offset..disk_offset + copy_len].copy_from_slice(&decompressed[..copy_len]);
         }
 
         // SECURITY: verify the incremental's stored data against its manifest.

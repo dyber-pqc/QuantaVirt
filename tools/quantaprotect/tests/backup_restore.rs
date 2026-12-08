@@ -44,7 +44,10 @@ async fn full_backup_restore_plain() -> Result<()> {
         .run(&disk, "vm-1", "TestVM", &target, &mut job)
         .await?;
 
-    assert!(matches!(job.state, JobState::Completed), "job should complete");
+    assert!(
+        matches!(job.state, JobState::Completed),
+        "job should complete"
+    );
     assert!(matches!(manifest.backup_type, BackupType::Full));
     assert!(manifest.encryption.is_none());
     assert_eq!(manifest.disk_size_bytes, disk.len() as u64);
@@ -95,7 +98,10 @@ async fn full_backup_restore_encrypted_compressed() -> Result<()> {
 
     let restore = RestoreEngine::new(true, true);
     let restored = restore.restore_chain(&[&manifest], &target).await?;
-    assert_eq!(restored, disk, "decrypted+decompressed disk must match original");
+    assert_eq!(
+        restored, disk,
+        "decrypted+decompressed disk must match original"
+    );
     Ok(())
 }
 
@@ -125,7 +131,15 @@ async fn incremental_backup_restore_chain() -> Result<()> {
     let mut job_inc = BackupJob::new("vm-3", "ChainVM", "local-1");
     let inc_engine = IncrementalBackupEngine::new(false, false);
     let inc = inc_engine
-        .run(&disk, &bitmap, &full, "vm-3", "ChainVM", &target, &mut job_inc)
+        .run(
+            &disk,
+            &bitmap,
+            &full,
+            "vm-3",
+            "ChainVM",
+            &target,
+            &mut job_inc,
+        )
         .await?;
 
     assert!(matches!(inc.backup_type, BackupType::Incremental));

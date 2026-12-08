@@ -36,12 +36,11 @@ impl S3Target {
             region.parse().context("parse S3 region")?
         };
 
-        let credentials =
-            Credentials::new(Some(access_key), Some(secret_key), None, None, None)
-                .context("create S3 credentials")?;
+        let credentials = Credentials::new(Some(access_key), Some(secret_key), None, None, None)
+            .context("create S3 credentials")?;
 
-        let mut bucket = Bucket::new(bucket_name, region, credentials)
-            .context("create S3 bucket handle")?;
+        let mut bucket =
+            Bucket::new(bucket_name, region, credentials).context("create S3 bucket handle")?;
 
         if use_path_style {
             bucket = bucket.with_path_style();

@@ -190,8 +190,7 @@ pub fn generate_self_signed_cert(
         let end = start + Duration::days(365 * 5);
         params.not_before =
             rcgen::date_time_ymd(start.year(), start.month() as u8, start.day() as u8);
-        params.not_after =
-            rcgen::date_time_ymd(end.year(), end.month() as u8, end.day() as u8);
+        params.not_after = rcgen::date_time_ymd(end.year(), end.month() as u8, end.day() as u8);
     }
 
     // Add SAN for IP addresses (127.0.0.1 and ::1)

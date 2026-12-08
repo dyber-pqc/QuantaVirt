@@ -90,9 +90,11 @@ async fn list_vms(
             // (plus legacy/unscoped VMs), not every VM cluster-wide.
             if claims.role != "admin" {
                 let allowed = crate::api::authz::caller_project_ids(&state.db, &claims).await;
-                result
-                    .data
-                    .retain(|v| v.project_id.as_ref().map_or(true, |pid| allowed.contains(pid)));
+                result.data.retain(|v| {
+                    v.project_id
+                        .as_ref()
+                        .map_or(true, |pid| allowed.contains(pid))
+                });
                 result.total = result.data.len() as i64;
             }
             Json(result)

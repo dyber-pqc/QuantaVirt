@@ -156,9 +156,11 @@ async fn list_secrets(
     // inventory was returned to any viewer.
     if claims.role != "admin" {
         let allowed = crate::api::authz::caller_project_ids(&state.db, &claims).await;
-        result
-            .data
-            .retain(|s| s.project_id.as_ref().map_or(true, |pid| allowed.contains(pid)));
+        result.data.retain(|s| {
+            s.project_id
+                .as_ref()
+                .map_or(true, |pid| allowed.contains(pid))
+        });
         result.total = result.data.len() as i64;
     }
     Ok(Json(result))
@@ -223,10 +225,10 @@ async fn create_secret(
         )
         .await
         .map_err(|e| {
-            err(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                { tracing::warn!("vault create error: {e}"); "failed to create secret" },
-            )
+            err(StatusCode::INTERNAL_SERVER_ERROR, {
+                tracing::warn!("vault create error: {e}");
+                "failed to create secret"
+            })
         })?;
 
     let _ = state
@@ -280,10 +282,10 @@ async fn get_secret(
         .get_current_version_encrypted(&id)
         .await
         .map_err(|e| {
-            err(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                { tracing::warn!("vault db error: {e}"); "database error" },
-            )
+            err(StatusCode::INTERNAL_SERVER_ERROR, {
+                tracing::warn!("vault db error: {e}");
+                "database error"
+            })
         })?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "No version data found"))?;
 
@@ -340,10 +342,10 @@ async fn update_secret(
     }
 
     let secret = state.db.update_secret(&id, &req).await.map_err(|e| {
-        err(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            { tracing::warn!("vault update error: {e}"); "failed to update secret" },
-        )
+        err(StatusCode::INTERNAL_SERVER_ERROR, {
+            tracing::warn!("vault update error: {e}");
+            "failed to update secret"
+        })
     })?;
 
     let _ = state.db.insert_event("secret", &id, "updated", None).await;
@@ -370,10 +372,10 @@ async fn delete_secret(
         .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Secret '{}' not found", id)))?;
 
     let deleted = state.db.delete_secret(&id).await.map_err(|e| {
-        err(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            { tracing::warn!("vault db error: {e}"); "database error" },
-        )
+        err(StatusCode::INTERNAL_SERVER_ERROR, {
+            tracing::warn!("vault db error: {e}");
+            "database error"
+        })
     })?;
 
     if !deleted {
@@ -413,10 +415,10 @@ async fn list_versions(
         .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Secret '{}' not found", id)))?;
 
     let versions = state.db.list_secret_versions(&id).await.map_err(|e| {
-        err(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            { tracing::warn!("vault db error: {e}"); "database error" },
-        )
+        err(StatusCode::INTERNAL_SERVER_ERROR, {
+            tracing::warn!("vault db error: {e}");
+            "database error"
+        })
     })?;
 
     Ok(Json(serde_json::json!({
@@ -457,10 +459,10 @@ async fn get_version(
         .get_secret_version_encrypted(&id, version)
         .await
         .map_err(|e| {
-            err(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                { tracing::warn!("vault db error: {e}"); "database error" },
-            )
+            err(StatusCode::INTERNAL_SERVER_ERROR, {
+                tracing::warn!("vault db error: {e}");
+                "database error"
+            })
         })?
         .ok_or_else(|| {
             err(
@@ -542,17 +544,17 @@ async fn rotate_secret(
         .insert_secret_version(&id, new_version, &encrypted, Some(&claims.sub))
         .await
         .map_err(|e| {
-            err(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                { tracing::warn!("vault rotate error: {e}"); "failed to rotate secret" },
-            )
+            err(StatusCode::INTERNAL_SERVER_ERROR, {
+                tracing::warn!("vault rotate error: {e}");
+                "failed to rotate secret"
+            })
         })?;
 
     let updated = state.db.get_secret(&id).await.map_err(|e| {
-        err(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            { tracing::warn!("vault db error: {e}"); "database error" },
-        )
+        err(StatusCode::INTERNAL_SERVER_ERROR, {
+            tracing::warn!("vault db error: {e}");
+            "database error"
+        })
     })?;
 
     let _ = state

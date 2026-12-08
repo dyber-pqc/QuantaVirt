@@ -73,11 +73,7 @@ fn read_l1_table(f: &mut (impl Read + Seek), hdr: &Qcow2Header) -> Result<Vec<u6
     Ok(table)
 }
 
-fn read_l2_table(
-    f: &mut (impl Read + Seek),
-    offset: u64,
-    entries: u32,
-) -> Result<Vec<u64>> {
+fn read_l2_table(f: &mut (impl Read + Seek), offset: u64, entries: u32) -> Result<Vec<u64>> {
     f.seek(SeekFrom::Start(offset))?;
     let mut table = Vec::with_capacity(entries as usize);
     for _ in 0..entries {
@@ -91,14 +87,9 @@ fn read_l2_table(
 /// `baseline` is a snapshot taken at the last backup; `current` is the
 /// live disk. Any cluster whose L2 entry differs (allocated, moved, or
 /// compressed differently) is marked dirty.
-pub fn diff_qcow2(
-    baseline_path: &Path,
-    current_path: &Path,
-) -> Result<BlockBitmap> {
-    let mut base_f = std::fs::File::open(baseline_path)
-        .context("open baseline QCOW2")?;
-    let mut cur_f = std::fs::File::open(current_path)
-        .context("open current QCOW2")?;
+pub fn diff_qcow2(baseline_path: &Path, current_path: &Path) -> Result<BlockBitmap> {
+    let mut base_f = std::fs::File::open(baseline_path).context("open baseline QCOW2")?;
+    let mut cur_f = std::fs::File::open(current_path).context("open current QCOW2")?;
 
     let base_hdr = parse_header(&mut base_f)?;
     let cur_hdr = parse_header(&mut cur_f)?;
@@ -116,7 +107,7 @@ pub fn diff_qcow2(
 
     let cluster_size = cur_hdr.cluster_size;
     let l2_entries = cluster_size / 8;
-    let total_clusters = (cur_hdr.size + cluster_size as u64 - 1) / cluster_size as u64;
+    let total_clusters = cur_hdr.size.div_ceil(cluster_size as u64);
 
     let mut bitmap = BlockBitmap::new(cur_hdr.size, cluster_size);
 

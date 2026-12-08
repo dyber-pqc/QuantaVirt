@@ -14,6 +14,12 @@ pub struct BackupChain {
     pub manifests: Vec<Manifest>,
 }
 
+impl Default for BackupChain {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl BackupChain {
     pub fn new() -> Self {
         Self {

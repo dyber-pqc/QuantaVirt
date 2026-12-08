@@ -132,20 +132,22 @@ pub async fn vm_console(
         host.address,
         id
     );
-    let vnc_port = query_vnc_port(&host.address, &id, &state.agent_http).await.map_err(|e| {
-        tracing::warn!(
-            "Failed to query VNC port for VM {} from {}: {}",
-            id,
-            host.address,
-            e
-        );
-        (
-            StatusCode::BAD_GATEWAY,
-            Json(ErrorResponse {
-                error: format!("Failed to query VNC port from host agent: {}", e),
-            }),
-        )
-    })?;
+    let vnc_port = query_vnc_port(&host.address, &id, &state.agent_http)
+        .await
+        .map_err(|e| {
+            tracing::warn!(
+                "Failed to query VNC port for VM {} from {}: {}",
+                id,
+                host.address,
+                e
+            );
+            (
+                StatusCode::BAD_GATEWAY,
+                Json(ErrorResponse {
+                    error: format!("Failed to query VNC port from host agent: {}", e),
+                }),
+            )
+        })?;
 
     // Extract host IP/hostname from the agent address (strip scheme + port).
     let host_ip = extract_host(&host.address);

@@ -26,8 +26,7 @@ pub struct AgentHttp {
 impl AgentHttp {
     /// Build the client from the agent configuration.
     pub fn new(cfg: &AgentConfig) -> Self {
-        let mut builder =
-            reqwest::Client::builder().timeout(Duration::from_secs(cfg.timeout_secs));
+        let mut builder = reqwest::Client::builder().timeout(Duration::from_secs(cfg.timeout_secs));
 
         if let Some(ca) = &cfg.ca_cert {
             match std::fs::read(ca) {

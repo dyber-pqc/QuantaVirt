@@ -191,9 +191,7 @@ async fn main() -> Result<()> {
                     }
                     Err(e) => {
                         // Fail closed (seal) instead of panicking the daemon.
-                        tracing::error!(
-                            "Vault key derivation failed ({e}); vault remains SEALED"
-                        );
+                        tracing::error!("Vault key derivation failed ({e}); vault remains SEALED");
                         None
                     }
                 }

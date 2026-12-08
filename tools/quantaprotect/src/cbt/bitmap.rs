@@ -18,8 +18,8 @@ pub struct BlockBitmap {
 
 impl BlockBitmap {
     pub fn new(disk_size: u64, block_size: u32) -> Self {
-        let num_blocks = (disk_size + block_size as u64 - 1) / block_size as u64;
-        let num_words = (num_blocks + BITS_PER_WORD - 1) / BITS_PER_WORD;
+        let num_blocks = disk_size.div_ceil(block_size as u64);
+        let num_words = num_blocks.div_ceil(BITS_PER_WORD);
         Self {
             bits: vec![0u64; num_words as usize],
             num_blocks,
@@ -29,7 +29,7 @@ impl BlockBitmap {
     }
 
     pub fn from_bytes(data: &[u8], num_blocks: u64, block_size: u32, generation: u64) -> Self {
-        let num_words = (num_blocks + BITS_PER_WORD - 1) / BITS_PER_WORD;
+        let num_words = num_blocks.div_ceil(BITS_PER_WORD);
         let mut bits = vec![0u64; num_words as usize];
         for (i, chunk) in data.chunks(8).enumerate() {
             if i >= bits.len() {

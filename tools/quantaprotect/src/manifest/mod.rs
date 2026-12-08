@@ -57,7 +57,7 @@ pub struct Manifest {
 
 impl Manifest {
     pub fn new_full(vm_id: &str, vm_name: &str, disk_size: u64, block_size: u32) -> Self {
-        let total_blocks = (disk_size + block_size as u64 - 1) / block_size as u64;
+        let total_blocks = disk_size.div_ceil(block_size as u64);
         Self {
             version: 1,
             backup_id: Uuid::new_v4(),

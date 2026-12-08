@@ -17,6 +17,12 @@ pub struct EncryptStream {
     pub total_ciphertext_bytes: u64,
 }
 
+impl Default for EncryptStream {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl EncryptStream {
     pub fn new() -> Self {
         Self {
@@ -94,9 +100,7 @@ mod tests {
         let mut enc = EncryptStream::new();
         let dek = *enc.dek();
 
-        let blocks: Vec<Vec<u8>> = (0..10)
-            .map(|i| vec![i as u8; 65536])
-            .collect();
+        let blocks: Vec<Vec<u8>> = (0..10).map(|i| vec![i as u8; 65536]).collect();
 
         let encrypted: Vec<Vec<u8>> = blocks
             .iter()
@@ -118,7 +122,11 @@ mod tests {
         let block5_data = vec![0x42u8; 4096];
         let mut encrypted = Vec::new();
         for i in 0..10 {
-            let data = if i == 5 { &block5_data } else { &vec![0u8; 4096] };
+            let data = if i == 5 {
+                &block5_data
+            } else {
+                &vec![0u8; 4096]
+            };
             encrypted.push(enc.encrypt_block_data(data).unwrap());
         }
 

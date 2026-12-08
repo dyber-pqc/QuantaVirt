@@ -127,10 +127,7 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/vms/:id/cbt/bitmap", get(cbt_bitmap))
         // Backup snapshots
         .route("/vms/:id/snapshot", post(create_backup_snapshot))
-        .route(
-            "/vms/:id/snapshot/:snap_id",
-            delete(delete_backup_snapshot),
-        )
+        .route("/vms/:id/snapshot/:snap_id", delete(delete_backup_snapshot))
         // Disk data access
         .route("/vms/:id/disks/:disk_id/read", get(disk_read))
         .route("/vms/:id/disks/:disk_id/metadata", get(disk_metadata))
@@ -402,10 +399,7 @@ async fn disk_read(
         None => return Err(err_response("VM not found or host agent unavailable")),
     };
 
-    let mut url = format!(
-        "{}/api/v1/vms/{}/disks/{}/read",
-        agent_url, vm_id, disk_id
-    );
+    let mut url = format!("{}/api/v1/vms/{}/disks/{}/read", agent_url, vm_id, disk_id);
     let mut params = Vec::new();
     if let Some(offset) = query.offset {
         params.push(format!("offset={}", offset));
@@ -421,9 +415,7 @@ async fn disk_read(
     let resp = client.get(&url).send().await;
 
     match resp {
-        Ok(r) if r.status().is_success() => {
-            Ok(r.bytes().await.unwrap_or_default().to_vec())
-        }
+        Ok(r) if r.status().is_success() => Ok(r.bytes().await.unwrap_or_default().to_vec()),
         Ok(r) => Err(err_response(&format!("agent error: {}", r.status()))),
         Err(e) => Err(err_response(&format!("agent unreachable: {}", e))),
     }

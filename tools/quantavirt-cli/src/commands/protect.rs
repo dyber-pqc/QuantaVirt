@@ -365,10 +365,7 @@ async fn list_backups(ctx: &CliContext, vm_id: &str) -> Result<()> {
             vm_id: b.vm_id.clone(),
             backup_type: b.backup_type.clone(),
             state: b.state.clone(),
-            size: b
-                .size_bytes
-                .map(|s| format_size(s))
-                .unwrap_or_else(|| "-".into()),
+            size: b.size_bytes.map(format_size).unwrap_or_else(|| "-".into()),
         })
         .collect();
 
@@ -416,7 +413,10 @@ async fn verify(ctx: &CliContext, backup_id: &str) -> Result<()> {
         Ok(resp) => print_error(&format!("Verification failed: {}", resp.status())),
         Err(_) => {
             print_demo_warning();
-            print_success(&format!("Backup {} verified — integrity OK (demo)", backup_id));
+            print_success(&format!(
+                "Backup {} verified — integrity OK (demo)",
+                backup_id
+            ));
         }
     }
     Ok(())

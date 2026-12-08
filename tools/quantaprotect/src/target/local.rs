@@ -44,7 +44,9 @@ impl LocalTarget {
 impl BackupTarget for LocalTarget {
     async fn write_manifest(&self, backup_id: &str, manifest: &Manifest) -> Result<()> {
         let dir = self.backup_dir(backup_id);
-        fs::create_dir_all(&dir).await.context("create backup dir")?;
+        fs::create_dir_all(&dir)
+            .await
+            .context("create backup dir")?;
 
         let json = manifest.to_json()?;
         let tmp = dir.join(".manifest.json.tmp");
@@ -57,7 +59,9 @@ impl BackupTarget for LocalTarget {
 
     async fn write_data(&self, backup_id: &str, data: &[u8]) -> Result<u64> {
         let dir = self.backup_dir(backup_id);
-        fs::create_dir_all(&dir).await.context("create backup dir")?;
+        fs::create_dir_all(&dir)
+            .await
+            .context("create backup dir")?;
 
         let tmp = dir.join(".data.qvbk.tmp");
         fs::write(&tmp, data).await.context("write data tmp")?;
@@ -69,7 +73,9 @@ impl BackupTarget for LocalTarget {
 
     async fn write_bitmap(&self, backup_id: &str, bitmap: &[u8]) -> Result<()> {
         let dir = self.backup_dir(backup_id);
-        fs::create_dir_all(&dir).await.context("create backup dir")?;
+        fs::create_dir_all(&dir)
+            .await
+            .context("create backup dir")?;
 
         fs::write(self.bitmap_path(backup_id), bitmap)
             .await
@@ -128,7 +134,9 @@ impl BackupTarget for LocalTarget {
     async fn delete_backup(&self, backup_id: &str) -> Result<()> {
         let dir = self.backup_dir(backup_id);
         if dir.exists() {
-            fs::remove_dir_all(&dir).await.context("delete backup dir")?;
+            fs::remove_dir_all(&dir)
+                .await
+                .context("delete backup dir")?;
         }
         Ok(())
     }

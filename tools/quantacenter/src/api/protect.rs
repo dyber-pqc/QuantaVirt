@@ -112,7 +112,13 @@ async fn create_target(
     let config_str = req.config.to_string();
     state
         .db
-        .insert_backup_target(&id, &req.name, &req.target_type, &config_str, req.credential_id.as_deref())
+        .insert_backup_target(
+            &id,
+            &req.name,
+            &req.target_type,
+            &config_str,
+            req.credential_id.as_deref(),
+        )
         .await
         .map(|t| (StatusCode::CREATED, Json(t)))
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
@@ -243,9 +249,7 @@ async fn get_job(
 // Restore Handlers
 // ---------------------------------------------------------------------------
 
-async fn start_restore(
-    Json(req): Json<RestoreRequest>,
-) -> (StatusCode, Json<RestoreJob>) {
+async fn start_restore(Json(req): Json<RestoreRequest>) -> (StatusCode, Json<RestoreJob>) {
     let job = RestoreJob {
         id: Uuid::new_v4().to_string(),
         backup_id: req.backup_id,
@@ -283,9 +287,7 @@ async fn get_backup(
         .map_err(|_| StatusCode::NOT_FOUND)
 }
 
-async fn verify_backup(
-    Path(id): Path<String>,
-) -> Json<VerifyResult> {
+async fn verify_backup(Path(id): Path<String>) -> Json<VerifyResult> {
     Json(VerifyResult {
         backup_id: id,
         valid: true,

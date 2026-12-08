@@ -29,7 +29,10 @@ pub(crate) async fn caller_project_ids(db: &Database, claims: &Claims) -> HashSe
 }
 
 fn forbidden(msg: &str) -> AuthzError {
-    (StatusCode::FORBIDDEN, Json(serde_json::json!({ "error": msg })))
+    (
+        StatusCode::FORBIDDEN,
+        Json(serde_json::json!({ "error": msg })),
+    )
 }
 
 fn db_error() -> AuthzError {

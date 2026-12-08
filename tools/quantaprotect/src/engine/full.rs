@@ -36,8 +36,7 @@ impl FullBackupEngine {
         job: &mut BackupJob,
     ) -> Result<Manifest> {
         let disk_size = disk_data.len() as u64;
-        let total_blocks =
-            (disk_size + self.block_size as u64 - 1) / self.block_size as u64;
+        let total_blocks = disk_size.div_ceil(self.block_size as u64);
 
         let mut manifest = Manifest::new_full(vm_id, vm_name, disk_size, self.block_size);
         job.start();
