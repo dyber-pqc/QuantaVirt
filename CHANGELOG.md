@@ -5,6 +5,30 @@ All notable changes to QuantaVirt will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Security
+- The self-signed agent and QuantaCenter TLS keys that were committed before
+  v1.3.1 (still readable in the git history) are now treated as revoked: a
+  configured revoked key is refused, and one found in the certificate
+  directory is moved aside (`*.revoked`) and replaced. Matching is by private
+  key, so a new certificate made from a leaked key is caught too.
+- Generated TLS private keys are written owner-only (0600) on Unix.
+
+### Fixed
+- QuantaCenter against PostgreSQL/FortressQL: OIDC login, device login, API
+  key expiry and session cleanup failed (`text > timestamp` comparisons);
+  quotas, snapshots, templates, image registry and SAN pools failed on
+  32-bit columns holding 64-bit values, and sizes over 2 GiB could not be
+  stored. Migration 020 widens byte counts and quotas to `BIGINT`.
+- Compliance scan durations are read and written as 64-bit.
+
+### Testing
+- The QuantaCenter test suite compiles again (80 errors) and all 219 tests
+  pass against a real FortressQL instance in CI; the job is now blocking.
+- README architecture diagram converted with ascii-md (image, styled text,
+  Mermaid source).
+
 ## [1.4.2] - 2026-12-08
 
 ### Security
