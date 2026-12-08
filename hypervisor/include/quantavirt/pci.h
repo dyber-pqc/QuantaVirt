@@ -237,10 +237,12 @@ typedef struct pci_device {
     uint8_t         prog_if;
     uint8_t         header_type;
 
-    /* Configuration space */
-    uint8_t         config[PCIE_CONFIG_SPACE_SIZE];
-    uint8_t         wmask[PCIE_CONFIG_SPACE_SIZE];  /* Write mask */
-    uint8_t         w1cmask[PCIE_CONFIG_SPACE_SIZE]; /* Write-1-to-clear mask */
+    /* Configuration space. 8-byte aligned: device code accesses these as
+     * uint16_t/uint32_t arrays (config dwords, BAR masks), which was
+     * misaligned UB after the preceding uint8_t fields (UBSan, fuzz CI). */
+    uint8_t         config[PCIE_CONFIG_SPACE_SIZE] __attribute__((aligned(8)));
+    uint8_t         wmask[PCIE_CONFIG_SPACE_SIZE] __attribute__((aligned(8)));  /* Write mask */
+    uint8_t         w1cmask[PCIE_CONFIG_SPACE_SIZE] __attribute__((aligned(8))); /* Write-1-to-clear mask */
 
     /* BARs */
     pci_bar_t       bars[PCI_MAX_BARS];

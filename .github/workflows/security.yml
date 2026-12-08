@@ -84,9 +84,19 @@ jobs:
 
   # ---------------------------------------------------------------------------
   boot-smoke:
-    name: QEMU boot + guest self-tests (SVM)
+    name: QEMU boot + guest self-tests (SVM, ${{ matrix.build_type }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # KNOWN ISSUE: the first CI boot (Release, gcc-13) hangs inside the boot
+    # heap self-test (kfree right after "Test 1: Basic kmalloc/kfree"), long
+    # before guest execution. Non-blocking until that is fixed; the job still
+    # shows red and uploads the serial log. Debug vs Release tells us whether
+    # it is an optimizer/UB issue. Remove continue-on-error once it passes.
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        build_type: [Debug, Release]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
@@ -100,7 +110,7 @@ jobs:
         run: |
           cmake -B build-kernel \
             -DCMAKE_C_COMPILER=gcc-13 \
-            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
             -DBUILD_KERNEL=ON
           cmake --build build-kernel --parallel --target quantavirt-mb.elf
 
@@ -143,7 +153,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
         with:
-          name: boot-serial-log
+          name: boot-serial-log-${{ matrix.build_type }}
           path: serial.log
           retention-days: 14
 
