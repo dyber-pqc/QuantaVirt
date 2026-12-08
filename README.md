@@ -6,7 +6,7 @@
 [![Tests](https://github.com/dyber-pqc/quantavirt/actions/workflows/test.yml/badge.svg)](https://github.com/dyber-pqc/quantavirt/actions/workflows/test.yml)
 [![Lint](https://github.com/dyber-pqc/quantavirt/actions/workflows/lint.yml/badge.svg)](https://github.com/dyber-pqc/quantavirt/actions/workflows/lint.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0%20OR%20GPL--2.0-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.4.0-orange.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.4.2-orange.svg)](CHANGELOG.md)
 
 > **Dyber, Inc.** | [dyber.org](https://dyber.org) | [github.com/dyber-pqc/quantavirt](https://github.com/dyber-pqc/quantavirt)
 

@@ -4,7 +4,7 @@ QuantaVirt is a Type-1 post-quantum hypervisor with a full management plane. The
 stabilization, security, migration, and tooling milestones are **shipped**; this roadmap
 now tracks ongoing hardening and the path to production bare-metal deployment.
 
-## Current Release: v1.4.0
+## Current Release: v1.4.2
 
 GPU passthrough (VFIO), cloud-init provisioning, VM templates, per-VM firewall/security
 groups, Ceph RBD storage, and WebSocket VNC — on top of the full PQC hypervisor and the

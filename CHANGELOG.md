@@ -5,6 +5,60 @@ All notable changes to QuantaVirt will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.2] - 2026-12-08
+
+### Security
+- VMX (Intel) Linux guest path: guest RAM window is now published and fails
+  closed, closing a guest-to-host memory escape through VirtIO descriptors.
+- Agent: VM names, disk/ISO paths, port-forward protocols, PCI addresses and
+  Ceph settings are validated and escaped, closing QEMU argument injection
+  (e.g. `hostfwd`/`guestfwd` `cmd:`).
+- VirtIO net/blk/balloon config-space reads past the end of the config
+  structure (guest-triggerable out-of-bounds read), found by fuzzing.
+- MMIO instruction decoder could report an instruction longer than the bytes
+  it was given, found by fuzzing.
+- GPU/accelerator passthrough no longer binds devices via `vfio-pci/new_id`,
+  which also grabbed every identical device the host was using; it now uses
+  per-device `driver_override` and refuses devices whose IOMMU group is not
+  safely assignable.
+- PCI passthrough: moving a BAR now removes the old IOMMU mapping instead of
+  leaving a stale guest-to-device mapping.
+- 47 vulnerable dependency versions patched; `cargo audit` is clean.
+
+### Fixed
+- Bootable kernel hung in its first `kfree`/`kzalloc`: a userspace test file
+  in `boot/common/` was linked into the kernel and its libc-backed
+  allocator stubs replaced the kernel's (moved to `tests/unit/`).
+- Boot heap: `kmalloc_aligned()` pointers can now be freed (kfree used to read
+  a bogus header and could free random pages); heap growth into
+  non-contiguous memory no longer coalesces with memory the heap does not own.
+- Page allocator: freeing a reserved/firmware/MMIO page no longer adds it to
+  the free pool; per-zone counters no longer drift on contiguous allocations;
+  non-power-of-two alignments are rejected; the early heap is sized from the
+  memory map (it capped hosts at 32 GiB).
+- Slab allocator: multi-page slabs are allocated slab-aligned (frees from the
+  1 KiB cache were silently leaked), double/foreign/interior frees are
+  rejected, and constructed objects are no longer handed out with a clobbered
+  first word.
+- Zone and memory-limit constants overflowed on 32-bit-`long` toolchains.
+
+### Added
+- `quantavirt-agent --hw-report [--json]` and `GET /api/v1/system/hardware`:
+  host compatibility report (CPU virtualization, KVM, IOMMU, RAM, hugepages,
+  NUMA, ECC) with passthrough readiness for every GPU and accelerator card
+  (QUAC100, Intel QAT, FPGAs, AI/NPU accelerators, co-processors). See
+  [docs/HARDWARE_COMPATIBILITY.md](docs/HARDWARE_COMPATIBILITY.md).
+- `pci_devices` VM setting: pass accelerator cards and extra GPUs through
+  alongside `gpu_passthrough`; companion functions (GPU HDMI audio) follow
+  automatically.
+- Security CI workflow: libFuzzer + ASan/UBSan fuzzing of the guest-facing
+  VirtIO/PCI/decoder code, CodeQL (C, Rust, Actions), RustSec audit, unit
+  tests under ASan/UBSan, kernel link-hygiene check, and QEMU boot tests of
+  the hypervisor with 256 MiB, 1 GiB and 6 GiB of RAM.
+- Unit tests running the real boot heap, page and slab allocators; block CBT
+  tests now run in CI.
+- Release workflow publishes the QuantaCenter container image to GHCR.
+
 ## [1.4.0] - 2026-03-25
 
 ### Added — GPU Passthrough, Cloud-Init, Templates, Firewall, Ceph, WebSocket VNC
