@@ -389,10 +389,15 @@ int page_alloc_init(multiboot2_tag_mmap_t *mmap)
     uint64_t early_heap_size = early_alloc_total();
     if (early_heap_size < 1024 * 1024)
         early_heap_size = 1024 * 1024;
-    uint64_t early_heap_end = PAGE_ALIGN(kernel_end) + early_heap_size;
+    /* The early heap is not always right after the kernel: it is moved past
+     * the Multiboot2 info and boot modules when GRUB put them there. */
+    uint64_t early_heap_start = (uint64_t)early_alloc_base();
+    if (early_heap_start == 0)
+        early_heap_start = PAGE_ALIGN(kernel_end);
+    uint64_t early_heap_end = early_heap_start + early_heap_size;
     kprintf("[PAGE_ALLOC] Reserving early heap: 0x%lx - 0x%lx\n",
-            PAGE_ALIGN(kernel_end), early_heap_end);
-    page_reserve_range(PAGE_ALIGN(kernel_end), early_heap_end);
+            early_heap_start, early_heap_end);
+    page_reserve_range(early_heap_start, early_heap_end);
 
     /* Reserve bitmap memory */
     uint64_t bitmap_start = (uint64_t)g_page_alloc.bitmap;
@@ -406,9 +411,6 @@ int page_alloc_init(multiboot2_tag_mmap_t *mmap)
     page_reserve_range((uint64_t)(uintptr_t)g_page_alloc.reserved_map,
                        (uint64_t)(uintptr_t)g_page_alloc.reserved_map +
                        g_page_alloc.bitmap_size);
-
-    /* Reserve multiboot info area */
-    /* The multiboot2 boot info and module data should not be overwritten */
 
     /* Initialize zones */
     init_zones();

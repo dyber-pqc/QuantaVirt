@@ -50,6 +50,7 @@ int kprintf(const char *fmt, ...)
 }
 
 size_t early_alloc_total(void) { return 1024 * 1024; }
+uintptr_t early_alloc_base(void) { return 0; }  /* page_alloc falls back to kernel end */
 
 void *early_alloc_aligned(size_t size, size_t alignment)
 {

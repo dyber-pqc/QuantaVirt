@@ -59,6 +59,41 @@ extern char __bss_end[];
  * Initialize early boot heap for initial allocations
  * This is used before the page allocator is ready
  */
+/*
+ * Boot data that GRUB placed in RAM: the Multiboot2 info and any boot
+ * modules. GRUB usually puts them right after the kernel image, which is
+ * where the early heap would start. The memory map lives in the Multiboot2
+ * info and is read again after the page bitmap is filled, so the early heap
+ * must not overlap these ranges, and the page allocator must never hand them
+ * out (ACPI and module code read them later).
+ */
+#define MAX_BOOT_RANGES 32
+static uint64_t g_boot_ranges[MAX_BOOT_RANGES][2];
+static uint32_t g_boot_range_count;
+
+static void add_boot_range(uint64_t start, uint64_t end)
+{
+    if (end <= start || g_boot_range_count >= MAX_BOOT_RANGES)
+        return;
+    g_boot_ranges[g_boot_range_count][0] = start & ~(uint64_t)(PAGE_SIZE - 1);
+    g_boot_ranges[g_boot_range_count][1] = PAGE_ALIGN(end);
+    g_boot_range_count++;
+}
+
+static void collect_boot_module(multiboot2_tag_module_t *mod, void *user_data)
+{
+    (void)user_data;
+    add_boot_range(mod->mod_start, mod->mod_end);
+}
+
+static void collect_boot_ranges(multiboot2_info_t *mbi)
+{
+    g_boot_range_count = 0;
+    add_boot_range((uint64_t)(uintptr_t)mbi,
+                   (uint64_t)(uintptr_t)mbi + mbi->total_size);
+    multiboot2_foreach_module(mbi, collect_boot_module, NULL);
+}
+
 static int init_early_heap(multiboot2_tag_mmap_t *mmap)
 {
     /* Find a suitable memory region for early heap */
@@ -85,6 +120,21 @@ static int init_early_heap(multiboot2_tag_mmap_t *mmap)
     uint64_t bitmap_bytes = (ADDR_TO_PFN(highest) + 7) / 8;
     uint64_t early_heap_size = 1024 * 1024 + 2 * PAGE_ALIGN(bitmap_bytes);
     early_heap_size = (early_heap_size + (1024 * 1024 - 1)) & ~(uint64_t)(1024 * 1024 - 1);
+
+    /* Move the heap past any boot data it would overlap. Each move goes
+     * strictly upward, so this ends after at most one pass per range. */
+    for (uint32_t pass = 0; pass <= g_boot_range_count; pass++) {
+        bool moved = false;
+        for (uint32_t r = 0; r < g_boot_range_count; r++) {
+            if (early_heap_start < g_boot_ranges[r][1] &&
+                g_boot_ranges[r][0] < early_heap_start + early_heap_size) {
+                early_heap_start = g_boot_ranges[r][1];
+                moved = true;
+            }
+        }
+        if (!moved)
+            break;
+    }
 
     /* Verify this region is usable */
     bool found = false;
@@ -137,6 +187,7 @@ static int init_memory(multiboot2_info_t *mbi)
     }
     
     /* Initialize early heap first (needed for page allocator bitmap) */
+    collect_boot_ranges(mbi);
     ret = init_early_heap(mmap);
     if (ret != 0) {
         kprintf("[INIT] Error: Early heap initialization failed\n");
@@ -149,6 +200,12 @@ static int init_memory(multiboot2_info_t *mbi)
     if (ret != 0) {
         kprintf("[INIT] Error: Page allocator initialization failed\n");
         return ret;
+    }
+
+    for (uint32_t r = 0; r < g_boot_range_count; r++) {
+        kprintf("[INIT] Reserving boot data: 0x%lx - 0x%lx\n",
+                g_boot_ranges[r][0], g_boot_ranges[r][1]);
+        page_reserve_range(g_boot_ranges[r][0], g_boot_ranges[r][1]);
     }
     
     /* Initialize kernel heap */

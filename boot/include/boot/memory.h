@@ -201,6 +201,13 @@ size_t early_alloc_remaining(void);
 size_t early_alloc_total(void);
 
 /**
+ * Get the start address of the early heap
+ *
+ * @return              Address passed to early_alloc_init()
+ */
+uintptr_t early_alloc_base(void);
+
+/**
  * Get heap usage
  * 
  * @return              Number of bytes allocated from heap

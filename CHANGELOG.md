@@ -29,6 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bootable kernel hung in its first `kfree`/`kzalloc`: a userspace test file
   in `boot/common/` was linked into the kernel and its libc-backed
   allocator stubs replaced the kernel's (moved to `tests/unit/`).
+- Bootable kernel page-faulted on hosts with more than about 4 GiB of RAM:
+  the early heap started right after the kernel, where GRUB puts the
+  Multiboot2 info, so the page bitmap overwrote the memory map. The early
+  heap now skips the Multiboot2 info and boot modules, and the page allocator
+  reserves them.
 - Boot heap: `kmalloc_aligned()` pointers can now be freed (kfree used to read
   a bogus header and could free random pages); heap growth into
   non-contiguous memory no longer coalesces with memory the heap does not own.

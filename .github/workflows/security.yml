@@ -121,13 +121,11 @@ jobs:
     name: QEMU boot + guest self-tests (SVM, ${{ matrix.build_type }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    # Non-blocking until it has passed on main: the first CI boots hung in
-    # kfree/kzalloc because a userspace test file (boot/common/
-    # block_cbt_test.c) was linked into the kernel and its libc-backed
-    # kfree/kzalloc replaced the kernel's. That file now lives in tests/unit/
-    # and the link-hygiene step below guards against a repeat. Remove
-    # continue-on-error once this job is green.
-    continue-on-error: true
+    # Blocking. Two past failures this job catches:
+    # - boots hung in kfree/kzalloc because a userspace test file was linked
+    #   into the kernel (the link-hygiene step below guards against that);
+    # - with 6 GiB, the page bitmap overwrote the Multiboot2 memory map that
+    #   GRUB put right after the kernel.
     strategy:
       fail-fast: false
       matrix:
