@@ -85,3 +85,4 @@ corpus/
 crash-*
 leak-*
 timeout-*
+build-ut/

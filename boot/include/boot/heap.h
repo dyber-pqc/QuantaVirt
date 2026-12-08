@@ -62,6 +62,7 @@
 #define BLOCK_FLAG_ALLOCATED    0x01
 #define BLOCK_FLAG_LAST         0x02    /* Last block in heap (for growth) */
 #define BLOCK_FLAG_PAGE_ALLOC   0x04    /* Direct page allocation (not in heap) */
+#define BLOCK_FLAG_ALIGNED      0x08    /* Alignment shim: size = offset back to the real allocation */
 
 /* Magic values for debugging */
 #define HEAP_MAGIC_FREE         0xDEADBEEFCAFEBABEULL
@@ -111,14 +112,26 @@ typedef struct heap_stats {
 /**
  * Heap state
  */
+/* Maximum number of discontiguous memory regions the heap can span. */
+#define HEAP_MAX_REGIONS        64
+
+typedef struct heap_region {
+    uint8_t     *start;             /* First byte of the region */
+    uint64_t    size;               /* Region size in bytes */
+} heap_region_t;
+
 typedef struct heap {
-    void        *base;              /* Heap base address */
-    uint64_t    size;               /* Current heap size */
+    void        *base;              /* Heap base address (first region) */
+    uint64_t    size;               /* Current heap size (all regions) */
     uint64_t    max_size;           /* Maximum heap size */
     heap_block_t *free_list;        /* Head of free list */
     heap_stats_t stats;             /* Statistics */
     bool        initialized;        /* Initialization flag */
     bool        allow_growth;       /* Allow heap to grow */
+    /* Growth adds pages from wherever the page allocator finds them, so
+     * the heap is a set of regions, not one [base, base+size) range. */
+    heap_region_t regions[HEAP_MAX_REGIONS];
+    uint32_t    region_count;
 } heap_t;
 
 /* ===========================================================================

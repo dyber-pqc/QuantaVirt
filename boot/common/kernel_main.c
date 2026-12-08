@@ -66,10 +66,27 @@ static int init_early_heap(multiboot2_tag_mmap_t *mmap)
     
     uint64_t kernel_end_addr = PAGE_ALIGN((uint64_t)__kernel_end);
     uint64_t early_heap_start = kernel_end_addr;
-    uint64_t early_heap_size = 1024 * 1024;  /* 1MB early heap */
-    
-    /* Verify this region is usable */
     uint32_t entry_count = (mmap->size - sizeof(multiboot2_tag_mmap_t)) / mmap->entry_size;
+
+    /* The page allocator takes its allocation bitmap and reserved-page map
+     * (1 bit per page each) from this heap, so size it from the highest
+     * usable address: 1 MiB of slack plus both bitmaps, rounded to 1 MiB.
+     * (A fixed 1 MiB used to cap the kernel at 32 GiB of RAM.) */
+    uint64_t highest = 0;
+    for (uint32_t i = 0; i < entry_count; i++) {
+        multiboot2_mmap_entry_t *entry = (multiboot2_mmap_entry_t *)
+            ((uint8_t *)mmap->entries + i * mmap->entry_size);
+        if (entry->type == MULTIBOOT2_MEMORY_AVAILABLE &&
+            entry->addr + entry->len > highest)
+            highest = entry->addr + entry->len;
+    }
+    if (highest > MAX_PHYSICAL_MEMORY)
+        highest = MAX_PHYSICAL_MEMORY;
+    uint64_t bitmap_bytes = (ADDR_TO_PFN(highest) + 7) / 8;
+    uint64_t early_heap_size = 1024 * 1024 + 2 * PAGE_ALIGN(bitmap_bytes);
+    early_heap_size = (early_heap_size + (1024 * 1024 - 1)) & ~(uint64_t)(1024 * 1024 - 1);
+
+    /* Verify this region is usable */
     bool found = false;
     
     for (uint32_t i = 0; i < entry_count; i++) {

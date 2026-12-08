@@ -89,6 +89,28 @@ bool bitmap_test(uint64_t pfn)
 }
 
 /**
+ * Reserved-page map: pages that were never available (firmware holes, MMIO,
+ * ACPI) or that the kernel reserved for itself. page_free() must never put
+ * these into the free pool, whatever address a caller hands it.
+ */
+static bool page_is_reserved(uint64_t pfn)
+{
+    if (pfn >= g_page_alloc.total_pages || !g_page_alloc.reserved_map)
+        return true;
+    return (g_page_alloc.reserved_map[pfn / 8] & (1 << (pfn % 8))) != 0;
+}
+
+static void page_set_reserved(uint64_t pfn, bool reserved)
+{
+    if (pfn >= g_page_alloc.total_pages || !g_page_alloc.reserved_map)
+        return;
+    if (reserved)
+        g_page_alloc.reserved_map[pfn / 8] |= (uint8_t)(1 << (pfn % 8));
+    else
+        g_page_alloc.reserved_map[pfn / 8] &= (uint8_t)~(1 << (pfn % 8));
+}
+
+/**
  * Find first clear bit starting from given position
  */
 uint64_t bitmap_find_free(uint64_t start_pfn)
@@ -227,6 +249,23 @@ static void update_zone_stats(void)
     }
 }
 
+/**
+ * Book-keep pages [pfn, pfn+count) that were just marked allocated:
+ * global counters, peak usage, and the per-zone free counts (which
+ * page_free/page_free_contiguous increment again on release).
+ */
+static void account_alloc_range(uint64_t pfn, uint64_t count)
+{
+    g_page_alloc.stats.free_pages -= count;
+    g_page_alloc.stats.allocated_pages += count;
+
+    if (g_page_alloc.stats.allocated_pages > g_page_alloc.stats.peak_usage)
+        g_page_alloc.stats.peak_usage = g_page_alloc.stats.allocated_pages;
+
+    for (uint64_t i = 0; i < count; i++)
+        g_page_alloc.zones[get_zone_for_addr(PFN_TO_ADDR(pfn + i))].free_pages--;
+}
+
 /* ===========================================================================
  * Initialization
  * ===========================================================================
@@ -286,6 +325,13 @@ int page_alloc_init(multiboot2_tag_mmap_t *mmap)
     }
     
     kprintf("[PAGE_ALLOC] Bitmap at: 0x%p\n", g_page_alloc.bitmap);
+
+    g_page_alloc.reserved_map = early_alloc_aligned(g_page_alloc.bitmap_size, PAGE_SIZE);
+    if (!g_page_alloc.reserved_map) {
+        kprintf("[PAGE_ALLOC] Error: Failed to allocate reserved map\n");
+        return -1;
+    }
+    memset(g_page_alloc.reserved_map, 0xFF, g_page_alloc.bitmap_size);
     
     /* Mark all pages as allocated (reserved) initially */
     memset(g_page_alloc.bitmap, 0xFF, g_page_alloc.bitmap_size);
@@ -316,6 +362,7 @@ int page_alloc_init(multiboot2_tag_mmap_t *mmap)
             
             for (uint64_t pfn = start_pfn; pfn < end_pfn; pfn++) {
                 bitmap_clear(pfn);
+                page_set_reserved(pfn, false);
                 g_page_alloc.stats.free_pages++;
                 g_page_alloc.stats.reserved_pages--;
             }
@@ -339,7 +386,10 @@ int page_alloc_init(multiboot2_tag_mmap_t *mmap)
     page_reserve_range(kernel_start, kernel_end);
 
     /* Reserve early heap memory (used for bitmap and early allocations) */
-    uint64_t early_heap_end = PAGE_ALIGN(kernel_end) + (1024 * 1024);
+    uint64_t early_heap_size = early_alloc_total();
+    if (early_heap_size < 1024 * 1024)
+        early_heap_size = 1024 * 1024;
+    uint64_t early_heap_end = PAGE_ALIGN(kernel_end) + early_heap_size;
     kprintf("[PAGE_ALLOC] Reserving early heap: 0x%lx - 0x%lx\n",
             PAGE_ALIGN(kernel_end), early_heap_end);
     page_reserve_range(PAGE_ALIGN(kernel_end), early_heap_end);
@@ -351,6 +401,11 @@ int page_alloc_init(multiboot2_tag_mmap_t *mmap)
     kprintf("[PAGE_ALLOC] Reserving bitmap: 0x%lx - 0x%lx\n",
             bitmap_start, bitmap_end);
     page_reserve_range(bitmap_start, bitmap_end);
+
+    /* Reserve the reserved-page map itself */
+    page_reserve_range((uint64_t)(uintptr_t)g_page_alloc.reserved_map,
+                       (uint64_t)(uintptr_t)g_page_alloc.reserved_map +
+                       g_page_alloc.bitmap_size);
 
     /* Reserve multiboot info area */
     /* The multiboot2 boot info and module data should not be overwritten */
@@ -432,16 +487,7 @@ uint64_t page_alloc_zone(int zone)
         if (!bitmap_test(pfn)) {
             /* Found free page, allocate it */
             bitmap_set(pfn);
-            g_page_alloc.stats.free_pages--;
-            g_page_alloc.stats.allocated_pages++;
-            
-            /* Update peak usage */
-            if (g_page_alloc.stats.allocated_pages > g_page_alloc.stats.peak_usage)
-                g_page_alloc.stats.peak_usage = g_page_alloc.stats.allocated_pages;
-            
-            /* Update zone stats */
-            int z = get_zone_for_addr(PFN_TO_ADDR(pfn));
-            g_page_alloc.zones[z].free_pages--;
+            account_alloc_range(pfn, 1);
             
             return PFN_TO_ADDR(pfn);
         }
@@ -489,12 +535,7 @@ uint64_t page_alloc_contiguous_zone(uint64_t count, int zone)
         for (uint64_t i = 0; i < count; i++) {
             bitmap_set(pfn + i);
         }
-        
-        g_page_alloc.stats.free_pages -= count;
-        g_page_alloc.stats.allocated_pages += count;
-        
-        if (g_page_alloc.stats.allocated_pages > g_page_alloc.stats.peak_usage)
-            g_page_alloc.stats.peak_usage = g_page_alloc.stats.allocated_pages;
+        account_alloc_range(pfn, count);
         
         return PFN_TO_ADDR(pfn);
     }
@@ -509,6 +550,10 @@ uint64_t page_alloc_contiguous_zone(uint64_t count, int zone)
 uint64_t page_alloc_aligned(uint64_t count, uint64_t align_pages)
 {
     if (!g_page_alloc.initialized || count == 0 || align_pages == 0)
+        return 0;
+
+    /* The rounding below only works for power-of-two alignments */
+    if (align_pages & (align_pages - 1))
         return 0;
     
     g_page_alloc.stats.alloc_calls++;
@@ -538,12 +583,7 @@ uint64_t page_alloc_aligned(uint64_t count, uint64_t align_pages)
             for (uint64_t i = 0; i < count; i++) {
                 bitmap_set(pfn + i);
             }
-            
-            g_page_alloc.stats.free_pages -= count;
-            g_page_alloc.stats.allocated_pages += count;
-            
-            if (g_page_alloc.stats.allocated_pages > g_page_alloc.stats.peak_usage)
-                g_page_alloc.stats.peak_usage = g_page_alloc.stats.allocated_pages;
+            account_alloc_range(pfn, count);
             
             return PFN_TO_ADDR(pfn);
         }
@@ -574,6 +614,11 @@ void page_free(void *addr)
         return;
     }
 
+    if (page_is_reserved(pfn)) {
+        kprintf("[PAGE_ALLOC] Warning: Refusing to free reserved page 0x%lx\n", phys);
+        return;
+    }
+
     if (!bitmap_test(pfn)) {
         kprintf("[PAGE_ALLOC] Warning: Double-free of page at 0x%lx\n", phys);
         return;
@@ -601,7 +646,8 @@ void page_free_contiguous(void *addr, size_t count)
     uint64_t pfn = ADDR_TO_PFN(phys);
     
     for (uint64_t i = 0; i < count; i++) {
-        if (pfn + i < g_page_alloc.total_pages && bitmap_test(pfn + i)) {
+        if (pfn + i < g_page_alloc.total_pages && bitmap_test(pfn + i) &&
+            !page_is_reserved(pfn + i)) {
             bitmap_clear(pfn + i);
             g_page_alloc.stats.free_pages++;
             g_page_alloc.stats.allocated_pages--;
@@ -627,10 +673,14 @@ uint64_t page_reserve_range(uint64_t start, uint64_t end)
     uint64_t reserved = 0;
     
     for (uint64_t pfn = start_pfn; pfn < end_pfn && pfn < g_page_alloc.total_pages; pfn++) {
+        page_set_reserved(pfn, true);
         if (!bitmap_test(pfn)) {
             bitmap_set(pfn);
             g_page_alloc.stats.free_pages--;
             g_page_alloc.stats.reserved_pages++;
+            /* Keep zone counters in step (during init they are rebuilt by
+             * update_zone_stats() afterwards, so this is harmless there). */
+            g_page_alloc.zones[get_zone_for_addr(PFN_TO_ADDR(pfn))].free_pages--;
             reserved++;
         }
     }
@@ -771,6 +821,15 @@ int page_alloc_verify(void)
     if (counted_free != g_page_alloc.stats.free_pages) {
         kprintf("[PAGE_ALLOC] Integrity check failed: counted %lu free, stats say %lu\n",
                 counted_free, g_page_alloc.stats.free_pages);
+        return -1;
+    }
+
+    uint64_t zone_free = 0;
+    for (int z = 0; z < ZONE_COUNT; z++)
+        zone_free += g_page_alloc.zones[z].free_pages;
+    if (zone_free != counted_free) {
+        kprintf("[PAGE_ALLOC] Integrity check failed: zones say %lu free, bitmap %lu\n",
+                zone_free, counted_free);
         return -1;
     }
     

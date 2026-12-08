@@ -73,12 +73,42 @@ static inline uint64_t block_usable_size(heap_block_t *block)
 }
 
 /**
- * Check if block is valid (within heap bounds)
+ * Find the heap region containing an address (-1 if none)
+ */
+static int region_of(const void *addr)
+{
+    const uint8_t *p = (const uint8_t *)addr;
+    for (uint32_t i = 0; i < g_heap.region_count; i++) {
+        const heap_region_t *r = &g_heap.regions[i];
+        if (p >= r->start && p < r->start + r->size)
+            return (int)i;
+    }
+    return -1;
+}
+
+/**
+ * Check if block is valid (inside one of the heap's regions)
  */
 static inline bool block_is_valid(heap_block_t *block)
 {
-    return block >= (heap_block_t *)g_heap.base &&
-           (uint8_t *)block < (uint8_t *)g_heap.base + g_heap.size;
+    return region_of(block) >= 0;
+}
+
+/**
+ * Physical successor of block, or NULL when block is the last one in its
+ * region. Never steps into memory between regions, which belongs to
+ * someone else.
+ */
+static heap_block_t *block_next_in_region(heap_block_t *block)
+{
+    int r = region_of(block);
+    if (r < 0)
+        return NULL;
+    uint8_t *next = (uint8_t *)BLOCK_NEXT(block);
+    const heap_region_t *reg = &g_heap.regions[r];
+    if (next <= (uint8_t *)block || next >= reg->start + reg->size)
+        return NULL;
+    return (heap_block_t *)next;
 }
 
 /* ===========================================================================
@@ -157,9 +187,9 @@ static heap_block_t *coalesce(heap_block_t *block)
     if (!BLOCK_IS_FREE(block))
         return block;
     
-    /* Try to coalesce with next block */
-    heap_block_t *next = BLOCK_NEXT(block);
-    if (block_is_valid(next) && BLOCK_IS_FREE(next)) {
+    /* Try to coalesce with next block (same region only) */
+    heap_block_t *next = block_next_in_region(block);
+    if (next && BLOCK_IS_FREE(next)) {
         /* Merge with next block */
         free_list_remove(next);
         block_set(block, BLOCK_SIZE(block) + BLOCK_SIZE(next), 0);
@@ -258,6 +288,10 @@ int heap_init(void *base, uint64_t initial_size, uint64_t max_size)
     initial_block->next_free = NULL;
     
     g_heap.free_list = initial_block;
+
+    g_heap.regions[0].start = (uint8_t *)base;
+    g_heap.regions[0].size = initial_size;
+    g_heap.region_count = 1;
     
     /* Initialize statistics */
     g_heap.stats.total_size = initial_size;
@@ -410,43 +444,61 @@ void *kcalloc(size_t count, size_t size)
 
 /**
  * Allocate aligned memory
+ *
+ * Over-allocates from kmalloc() and places a 16-byte shim header directly in
+ * front of the aligned pointer. The shim carries BLOCK_FLAG_ALIGNED and, in
+ * its size field, the distance back to the real allocation, so kfree(),
+ * kmalloc_size() and krealloc() accept the aligned pointer like any other.
+ * (Previously the aligned pointer had no header at all, so kfree() read
+ * arbitrary data as a block header and could free random pages.)
  */
 void *kmalloc_aligned(size_t size, size_t alignment)
 {
     if (!g_heap.initialized || size == 0 || alignment == 0)
         return NULL;
-    
+
     /* Alignment must be power of 2 */
     if (alignment & (alignment - 1))
         return NULL;
-    
-    /* For large alignments, use page allocator */
-    if (alignment >= PAGE_SIZE) {
-        uint64_t pages = (size + alignment - 1) / PAGE_SIZE;
-        uint64_t align_pages = alignment / PAGE_SIZE;
-        uint64_t addr = page_alloc_aligned(pages, align_pages);
-        if (addr)
-            return (void *)addr;
+
+    /* kmalloc() already guarantees HEAP_ALIGNMENT */
+    if (alignment <= HEAP_ALIGNMENT)
+        return kmalloc(size);
+
+    /* Room for the shim header plus worst-case alignment padding */
+    if (size > SIZE_MAX - alignment - HEAP_BLOCK_HEADER_SIZE)
         return NULL;
-    }
-    
-    /* Allocate extra space to ensure alignment */
     size_t total = size + alignment + HEAP_BLOCK_HEADER_SIZE;
     void *raw = kmalloc(total);
     if (!raw)
         return NULL;
-    
-    /* Calculate aligned address */
+
     uintptr_t addr = (uintptr_t)raw;
-    uintptr_t aligned = (addr + alignment - 1) & ~(alignment - 1);
-    
-    if (aligned == addr)
-        return raw;
-    
-    /* Store original pointer just before aligned address */
-    /* This is a simple approach; more sophisticated tracking could be used */
-    
+    uintptr_t aligned = (addr + HEAP_BLOCK_HEADER_SIZE + alignment - 1) &
+                        ~(uintptr_t)(alignment - 1);
+
+    heap_block_t *shim = DATA_BLOCK((void *)aligned);
+    block_set(shim, aligned - addr, BLOCK_FLAG_ALLOCATED | BLOCK_FLAG_ALIGNED);
+
     return (void *)aligned;
+}
+
+/**
+ * Map an aligned (shim) pointer back to the allocation that owns it.
+ * Returns ptr unchanged for ordinary allocations.
+ */
+static void *resolve_aligned(void *ptr, uint64_t *offset_out)
+{
+    heap_block_t *hdr = DATA_BLOCK(ptr);
+    uint64_t off = 0;
+
+    if (BLOCK_FLAGS(hdr) == (BLOCK_FLAG_ALLOCATED | BLOCK_FLAG_ALIGNED)) {
+        off = BLOCK_SIZE(hdr);
+        ptr = (uint8_t *)ptr - off;
+    }
+    if (offset_out)
+        *offset_out = off;
+    return ptr;
 }
 
 /**
@@ -464,9 +516,10 @@ void *krealloc(void *ptr, size_t new_size)
     
     g_heap.stats.realloc_count++;
     
-    /* Get current block */
-    heap_block_t *block = DATA_BLOCK(ptr);
-    size_t current_size = block_usable_size(block);
+    /* Usable bytes behind ptr (aligned pointers have less than their block) */
+    size_t current_size = kmalloc_size(ptr);
+    if (current_size == 0)
+        return NULL;    /* not a live heap allocation */
     
     /* If new size fits in current block, return same pointer */
     if (new_size <= current_size)
@@ -493,6 +546,9 @@ void kfree(void *ptr)
     
     g_heap.stats.free_count++;
     
+    /* Aligned allocations free the allocation that backs them */
+    ptr = resolve_aligned(ptr, NULL);
+
     /* Get block header */
     heap_block_t *block = DATA_BLOCK(ptr);
     
@@ -546,11 +602,16 @@ size_t kmalloc_size(void *ptr)
     if (!ptr)
         return 0;
     
+    uint64_t offset;
+    ptr = resolve_aligned(ptr, &offset);
+
     heap_block_t *block = DATA_BLOCK(ptr);
-    if (!block_is_valid(block) || !BLOCK_IS_ALLOCATED(block))
+    if (!BLOCK_IS_ALLOCATED(block))
+        return 0;
+    if (!(BLOCK_FLAGS(block) & BLOCK_FLAG_PAGE_ALLOC) && !block_is_valid(block))
         return 0;
     
-    return block_usable_size(block);
+    return block_usable_size(block) - offset;
 }
 
 /* ===========================================================================
@@ -587,6 +648,27 @@ int heap_grow(uint64_t additional)
         return -1;
     }
     
+    /* Record the new memory: extend a region it directly follows, or start
+     * a new region (the page allocator rarely returns adjacent pages). */
+    int extended = -1;
+    for (uint32_t i = 0; i < g_heap.region_count; i++) {
+        if (g_heap.regions[i].start + g_heap.regions[i].size == (uint8_t *)new_addr) {
+            g_heap.regions[i].size += grow_size;
+            extended = (int)i;
+            break;
+        }
+    }
+    if (extended < 0) {
+        if (g_heap.region_count >= HEAP_MAX_REGIONS) {
+            page_free_contiguous((void *)new_addr, pages);
+            kprintf("[HEAP] Cannot grow: region table full\n");
+            return -1;
+        }
+        g_heap.regions[g_heap.region_count].start = (uint8_t *)new_addr;
+        g_heap.regions[g_heap.region_count].size = grow_size;
+        g_heap.region_count++;
+    }
+
     kprintf("[HEAP] Growing heap by %lu KB\n", grow_size / 1024);
     
     /* Create new free block */
@@ -713,21 +795,19 @@ void heap_dump_blocks(void)
     
     kprintf("\n=== Heap Blocks ===\n");
     
-    heap_block_t *block = (heap_block_t *)g_heap.base;
     int count = 0;
     
-    while (block_is_valid(block) && count < 100) {  /* Limit output */
-        uint64_t size = BLOCK_SIZE(block);
-        bool allocated = BLOCK_IS_ALLOCATED(block);
-        
-        kprintf("[%d] 0x%p: %lu bytes (%s)\n",
-                count,
-                block,
-                size,
-                allocated ? "ALLOCATED" : "FREE");
-        
-        block = BLOCK_NEXT(block);
-        count++;
+    for (uint32_t r = 0; r < g_heap.region_count && count < 100; r++) {
+        heap_block_t *block = (heap_block_t *)g_heap.regions[r].start;
+        while (block && count < 100) {  /* Limit output */
+            kprintf("[%d] 0x%p: %lu bytes (%s)\n",
+                    count,
+                    block,
+                    BLOCK_SIZE(block),
+                    BLOCK_IS_ALLOCATED(block) ? "ALLOCATED" : "FREE");
+            block = block_next_in_region(block);
+            count++;
+        }
     }
 }
 
@@ -740,39 +820,42 @@ int heap_verify(void)
         return -1;
     
     uint64_t total_size = 0;
-    uint64_t free_size = 0;
-    uint64_t free_count = 0;
     
-    heap_block_t *block = (heap_block_t *)g_heap.base;
-    
-    while (block_is_valid(block)) {
-        uint64_t size = BLOCK_SIZE(block);
-        
-        if (size == 0) {
-            kprintf("[HEAP] Integrity error: zero-size block at 0x%p\n", block);
-            return -1;
+    for (uint32_t r = 0; r < g_heap.region_count; r++) {
+        const heap_region_t *reg = &g_heap.regions[r];
+        uint8_t *p = reg->start;
+        uint8_t *end = reg->start + reg->size;
+
+        /* Blocks must tile each region exactly */
+        while (p < end) {
+            uint64_t size = BLOCK_SIZE((heap_block_t *)p);
+            if (size < HEAP_BLOCK_HEADER_SIZE || size > (uint64_t)(end - p)) {
+                kprintf("[HEAP] Integrity error: bad block size %lu at 0x%p\n",
+                        size, p);
+                return -1;
+            }
+            p += size;
         }
-        
-        total_size += size;
-        
-        if (BLOCK_IS_FREE(block)) {
-            free_size += size;
-            free_count++;
-        }
-        
-        block = BLOCK_NEXT(block);
-        
-        /* Prevent infinite loop */
-        if (total_size > g_heap.size) {
-            kprintf("[HEAP] Integrity error: blocks exceed heap size\n");
-            return -1;
-        }
+        total_size += reg->size;
     }
     
     if (total_size != g_heap.size) {
         kprintf("[HEAP] Integrity error: size mismatch (%lu vs %lu)\n",
                 total_size, g_heap.size);
         return -1;
+    }
+
+    /* Every free-list entry must be a free block inside the heap, in
+     * ascending address order, with consistent back links. */
+    heap_block_t *prev = NULL;
+    uint64_t guard = 0;
+    for (heap_block_t *b = g_heap.free_list; b; b = b->next_free) {
+        if (!block_is_valid(b) || !BLOCK_IS_FREE(b) || b->prev_free != prev ||
+            (prev && b <= prev) || ++guard > g_heap.size / HEAP_BLOCK_HEADER_SIZE) {
+            kprintf("[HEAP] Integrity error: corrupt free list at 0x%p\n", b);
+            return -1;
+        }
+        prev = b;
     }
     
     return 0;
@@ -787,12 +870,13 @@ void heap_walk(void (*callback)(void *ptr, size_t size, void *user_data),
     if (!g_heap.initialized || !callback)
         return;
     
-    heap_block_t *block = (heap_block_t *)g_heap.base;
-    
-    while (block_is_valid(block)) {
-        if (BLOCK_IS_ALLOCATED(block)) {
-            callback(BLOCK_DATA(block), block_usable_size(block), user_data);
+    for (uint32_t r = 0; r < g_heap.region_count; r++) {
+        heap_block_t *block = (heap_block_t *)g_heap.regions[r].start;
+        while (block) {
+            if (BLOCK_IS_ALLOCATED(block)) {
+                callback(BLOCK_DATA(block), block_usable_size(block), user_data);
+            }
+            block = block_next_in_region(block);
         }
-        block = BLOCK_NEXT(block);
     }
 }

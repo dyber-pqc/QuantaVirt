@@ -65,7 +65,7 @@
 #define PFN_TO_ADDR(pfn)        ((pfn) << PAGE_SHIFT)
 
 /* Maximum supported physical memory (256 GB = 64M pages) */
-#define MAX_PHYSICAL_MEMORY     (256UL * 1024 * 1024 * 1024)
+#define MAX_PHYSICAL_MEMORY     (256ULL * 1024 * 1024 * 1024)
 #define MAX_PAGE_FRAMES         (MAX_PHYSICAL_MEMORY / PAGE_SIZE)
 
 /* Bitmap size (1 bit per page, so 64M pages = 8MB bitmap) */
@@ -78,8 +78,8 @@
 #define ZONE_COUNT              3
 
 /* Zone boundaries */
-#define ZONE_DMA_END            (16UL * 1024 * 1024)
-#define ZONE_DMA32_END          (4UL * 1024 * 1024 * 1024)
+#define ZONE_DMA_END            (16ULL * 1024 * 1024)
+#define ZONE_DMA32_END          (4ULL * 1024 * 1024 * 1024)
 
 /* ===========================================================================
  * Page Allocator Structures
@@ -116,6 +116,7 @@ typedef struct page_alloc_stats {
  */
 typedef struct page_allocator {
     uint8_t     *bitmap;            /* Allocation bitmap */
+    uint8_t     *reserved_map;      /* Pages firmware/kernel own: never freeable */
     uint64_t    bitmap_size;        /* Bitmap size in bytes */
     uint64_t    total_pages;        /* Total managed pages */
     uint64_t    highest_pfn;        /* Highest page frame number */

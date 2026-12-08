@@ -147,8 +147,12 @@ static void slab_init_objects(slab_t *slab, slab_cache_t *cache)
  */
 static slab_t *slab_create(slab_cache_t *cache)
 {
-    /* Allocate pages for slab */
-    uint64_t addr = page_alloc_contiguous(cache->pages_per_slab);
+    /* Allocate pages for slab. They must be aligned to the slab size:
+     * slab_free() finds an object's slab descriptor by rounding the object
+     * address down to that boundary. (Unaligned multi-page slabs made every
+     * free from the 1 KiB cache look like a foreign pointer and leak.) */
+    uint64_t addr = page_alloc_aligned(cache->pages_per_slab,
+                                       cache->pages_per_slab);
     if (addr == 0) {
         return NULL;
     }
@@ -597,6 +601,12 @@ void *slab_alloc(slab_cache_t *cache)
     /* Update statistics */
     cache->stats.active_objects++;
     
+    /* The free-list link lives in the object's first word, clobbering what
+     * the constructor set up, so construct the object again on hand-out. */
+    if (cache->ctor) {
+        cache->ctor(obj, cache->obj_size);
+    }
+
     /* Handle flags */
     if (cache->flags & SLAB_FLAG_ZERO) {
         memset(obj, 0, cache->obj_size);
@@ -635,7 +645,29 @@ void slab_free(slab_cache_t *cache, void *obj)
         }
         return;
     }
-    
+
+    /* Must be the start of an object inside this slab */
+    uint64_t first = (uint64_t)slab->objects;
+    uint64_t span = (uint64_t)slab->total_count * cache->obj_size_aligned;
+    if (obj_addr < first || obj_addr >= first + span ||
+        (obj_addr - first) % cache->obj_size_aligned != 0) {
+        kprintf("[SLAB] Error: 0x%p is not an object of cache '%s'\n",
+                obj, cache->name);
+        return;
+    }
+
+    /* Double free: the object is already on this slab's free list. The walk
+     * is bounded by free_count, so a corrupted list cannot loop forever. */
+    void *it = slab->free_list;
+    for (uint32_t n = 0; it && n < slab->free_count; n++) {
+        if (it == obj) {
+            kprintf("[SLAB] Error: double free of 0x%p in cache '%s'\n",
+                    obj, cache->name);
+            return;
+        }
+        it = *(void **)it;
+    }
+
     /* Poison the object if debug enabled */
     if (cache->flags & SLAB_FLAG_POISON) {
         memset(obj, SLAB_POISON_FREE, cache->obj_size_aligned);

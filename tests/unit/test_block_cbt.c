@@ -1,28 +1,43 @@
 /* ===========================================================================
  * QuantaVirt Hypervisor - Block CBT Unit Tests
- * File: boot/common/block_cbt_test.c
+ * File: tests/unit/test_block_cbt.c
  * Copyright (c) 2024 Dyber, Inc.
  * SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
  * ===========================================================================
- * Tests for block-level Changed Block Tracking (CBT).
+ * Tests for block-level Changed Block Tracking (CBT), compiled against the
+ * real migration/block_cbt.c.
+ *
+ * This file used to live in boot/common/, which the kernel build globs, so
+ * its userspace stubs (kzalloc -> calloc, kfree -> free) were linked INTO the
+ * bootable kernel. With --allow-multiple-definition and unresolved libc
+ * symbols that made every kernel kfree/kzalloc jump to address 0 and hang
+ * the boot. Keep host-only test code out of boot/.
  * ===========================================================================
  */
 
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <assert.h>
 #include <errno.h>
 
-#include "../../migration/dirty_tracking.h"
+/* Compile the real implementation into this test binary. */
+#include "../../migration/block_cbt.c"
 
-/* Stub kernel functions for userspace testing */
-void *kzalloc(size_t size, int flags) {
-    (void)flags;
-    void *p = calloc(1, size);
-    return p;
-}
+/* Userspace stand-ins for the kernel services block_cbt.c uses */
+void *_kzalloc(size_t size) { return calloc(1, size); }
 void kfree(void *ptr) { free(ptr); }
+int kprintf(const char *fmt, ...)
+{
+    if (!getenv("CBT_TEST_VERBOSE"))
+        return 0;
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vprintf(fmt, ap);
+    va_end(ap);
+    return n;
+}
 
 /* Test 1: Init and cleanup */
 static void test_init_cleanup(void)
