@@ -293,6 +293,16 @@ async fn require_agent_auth(
     }
 }
 
+/// GET /api/v1/system/hardware — host compatibility report: CPU
+/// virtualization, KVM, IOMMU, RAM, and passthrough readiness of every GPU
+/// and accelerator card.
+async fn hardware_report() -> Result<Json<crate::hw::compat::HostReport>, StatusCode> {
+    tokio::task::spawn_blocking(|| crate::hw::compat::host_report(&crate::hw::HostPaths::system()))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
 /// Build the complete axum router.
 pub fn router(state: Arc<AgentState>) -> Router {
     let vm_routes = Router::new()
@@ -315,6 +325,7 @@ pub fn router(state: Arc<AgentState>) -> Router {
 
     let api = Router::new()
         .route("/system/health", get(health::system_health))
+        .route("/system/hardware", get(hardware_report))
         .route("/metrics", get(metrics_endpoint))
         .nest("/vms", vm_routes)
         .nest("/guest", guest_routes)

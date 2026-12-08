@@ -22,6 +22,7 @@ mod controller;
 mod guest;
 mod health;
 mod heartbeat;
+mod hw;
 mod metrics;
 mod san;
 mod sdn;
@@ -68,11 +69,42 @@ struct Cli {
     /// Enable verbose logging
     #[arg(short, long, default_value_t = false)]
     verbose: bool,
+
+    /// Print a host compatibility report (CPU virtualization, KVM, IOMMU,
+    /// RAM, GPUs and accelerator cards) and exit. Exit code 1 on failure.
+    #[arg(long, default_value_t = false)]
+    hw_report: bool,
+
+    /// With --hw-report: emit JSON instead of text.
+    #[arg(long, default_value_t = false, requires = "hw_report")]
+    json: bool,
+
+    /// With --hw-report: read sysfs/procfs under this root (testing).
+    #[arg(long, hide = true, requires = "hw_report")]
+    hw_root: Option<PathBuf>,
 }
 
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
+
+    if cli.hw_report {
+        let paths = match cli.hw_root {
+            Some(ref root) => hw::HostPaths::under(root),
+            None => hw::HostPaths::system(),
+        };
+        let report = hw::compat::host_report(&paths);
+        if cli.json {
+            println!("{}", serde_json::to_string_pretty(&report)?);
+        } else {
+            print!("{}", report.to_text());
+        }
+        std::process::exit(if report.status == hw::compat::Status::Fail {
+            1
+        } else {
+            0
+        });
+    }
 
     // Load config (logging format comes from config)
     let using_defaults;

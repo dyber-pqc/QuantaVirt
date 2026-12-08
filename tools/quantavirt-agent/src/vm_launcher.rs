@@ -86,6 +86,10 @@ pub struct VmConfig {
     /// PCI address for GPU passthrough via VFIO (e.g., "0000:01:00.0").
     /// Linux-only; ignored on Windows.
     pub gpu_passthrough: Option<String>,
+    /// Additional PCI devices to pass through via VFIO, e.g. accelerator
+    /// cards (QUAC100, Intel QAT VFs, FPGAs, NPUs) or more GPUs. Linux-only.
+    #[serde(default)]
+    pub pci_devices: Vec<String>,
     /// Cloud-init configuration for automatic guest provisioning.
     pub cloud_init: Option<CloudInitConfig>,
     /// Storage backend: Local (QCOW2) or Ceph (RBD).
@@ -159,6 +163,9 @@ pub fn validate_port_forward_protocol(protocol: &str) -> Result<&'static str, St
 
 /// PCI addresses for VFIO must be exactly `DDDD:BB:DD.F` (hex). This also keeps
 /// them from walking out of `/sys/bus/pci/devices/` in `prepare_vfio_device`.
+/// Upper bound on passthrough devices per VM.
+pub const MAX_PCI_DEVICES: usize = 16;
+
 pub fn validate_pci_address(addr: &str) -> Result<(), String> {
     let b = addr.as_bytes();
     let hex = |r: std::ops::Range<usize>| b[r].iter().all(|c| c.is_ascii_hexdigit());
@@ -244,6 +251,15 @@ impl VmConfig {
         if let Some(ref pci) = self.gpu_passthrough {
             validate_pci_address(pci)?;
         }
+        if self.pci_devices.len() > MAX_PCI_DEVICES {
+            return Err(format!(
+                "too many passthrough devices (max {})",
+                MAX_PCI_DEVICES
+            ));
+        }
+        for pci in &self.pci_devices {
+            validate_pci_address(pci)?;
+        }
 
         if let StorageBackend::Ceph { pool, monitors } = &self.storage_backend {
             validate_ceph_pool(pool)?;
@@ -278,6 +294,7 @@ impl Default for VmConfig {
             firmware: "bios".to_string(),
             disk_size_gb: 0,
             gpu_passthrough: None,
+            pci_devices: Vec::new(),
             cloud_init: None,
             storage_backend: StorageBackend::default(),
             port_forwards: Vec::new(),
@@ -285,57 +302,25 @@ impl Default for VmConfig {
     }
 }
 
-/// Prepare a PCI device for VFIO passthrough by unbinding its current driver
-/// and binding it to the vfio-pci driver. Linux-only.
-pub fn prepare_vfio_device(pci_addr: &str) -> Result<(), String> {
+/// Hand a PCI device (and its sibling functions, e.g. a GPU's HDMI audio) to
+/// vfio-pci for passthrough, after checking that its IOMMU group can safely
+/// be given to a guest. Returns the QEMU `-device` values to use. Linux-only.
+pub fn prepare_vfio_device(pci_addr: &str) -> Result<Vec<String>, String> {
     if cfg!(target_os = "windows") {
-        return Err("VFIO GPU passthrough is not supported on Windows".to_string());
+        return Err("VFIO passthrough is not supported on Windows".to_string());
     }
 
-    // SECURITY: pci_addr is interpolated into /sys paths below.
+    // SECURITY: pci_addr is interpolated into /sys paths.
     validate_pci_address(pci_addr)?;
 
-    // Unbind from current driver
-    let unbind_path = format!("/sys/bus/pci/devices/{}/driver/unbind", pci_addr);
-    std::fs::write(&unbind_path, pci_addr).map_err(|e| {
-        format!(
-            "Failed to unbind PCI device {} ({}): {}",
-            pci_addr, unbind_path, e
-        )
-    })?;
-    tracing::info!("Unbound PCI device {} from current driver", pci_addr);
-
-    // Read vendor and device IDs
-    let vendor_path = format!("/sys/bus/pci/devices/{}/vendor", pci_addr);
-    let device_path = format!("/sys/bus/pci/devices/{}/device", pci_addr);
-    let vendor = std::fs::read_to_string(&vendor_path)
-        .map_err(|e| format!("Failed to read vendor ID for {}: {}", pci_addr, e))?
-        .trim()
-        .trim_start_matches("0x")
-        .to_string();
-    let device = std::fs::read_to_string(&device_path)
-        .map_err(|e| format!("Failed to read device ID for {}: {}", pci_addr, e))?
-        .trim()
-        .trim_start_matches("0x")
-        .to_string();
-
-    // Bind to vfio-pci driver
-    let new_id_path = "/sys/bus/pci/drivers/vfio-pci/new_id";
-    let id_string = format!("{} {}", vendor, device);
-    std::fs::write(new_id_path, &id_string).map_err(|e| {
-        format!(
-            "Failed to bind {} to vfio-pci ({}): {}",
-            pci_addr, id_string, e
-        )
-    })?;
-    tracing::info!(
-        "Bound PCI device {} to vfio-pci (vendor={}, device={})",
-        pci_addr,
-        vendor,
-        device
-    );
-
-    Ok(())
+    let paths = crate::hw::HostPaths::system();
+    let assessment = crate::hw::passthrough::bind_to_vfio(&paths, pci_addr)?;
+    for f in &assessment.findings {
+        if f.severity >= crate::hw::passthrough::Severity::Warning {
+            tracing::warn!("passthrough {}: {}", assessment.address, f.message);
+        }
+    }
+    Ok(crate::hw::passthrough::qemu_device_args(&assessment))
 }
 
 /// Status of a running (or recently stopped) VM process.
@@ -759,22 +744,28 @@ impl VmManager {
         // Memory ballooning support
         cmd.arg("-device").arg("virtio-balloon-pci");
 
-        // GPU passthrough via VFIO (Linux-only)
-        if let Some(ref pci_addr) = vm.config.gpu_passthrough {
+        // GPU and accelerator passthrough via VFIO (Linux-only). A device that
+        // cannot be passed through safely fails the start instead of letting
+        // QEMU die later or taking a device away from the host.
+        let passthrough: Vec<&String> = vm
+            .config
+            .gpu_passthrough
+            .iter()
+            .chain(vm.config.pci_devices.iter())
+            .collect();
+        if !passthrough.is_empty() {
             if cfg!(target_os = "windows") {
-                tracing::warn!("GPU passthrough (VFIO) is not supported on Windows — ignoring");
+                tracing::warn!("PCI passthrough (VFIO) is not supported on Windows — ignoring");
             } else {
-                // Attempt to prepare the VFIO device (non-fatal if already bound)
-                if let Err(e) = prepare_vfio_device(pci_addr) {
-                    tracing::warn!(
-                        "VFIO prepare for {} failed (may already be bound): {}",
-                        pci_addr,
-                        e
-                    );
+                let mut seen = std::collections::HashSet::new();
+                for pci_addr in passthrough {
+                    for dev_arg in prepare_vfio_device(pci_addr)? {
+                        if seen.insert(dev_arg.clone()) {
+                            cmd.arg("-device").arg(&dev_arg);
+                        }
+                    }
+                    tracing::info!("PCI passthrough enabled: VFIO device {}", pci_addr);
                 }
-                cmd.arg("-device")
-                    .arg(format!("vfio-pci,host={},multifunction=on", pci_addr));
-                tracing::info!("GPU passthrough enabled: VFIO device {}", pci_addr);
             }
         }
 

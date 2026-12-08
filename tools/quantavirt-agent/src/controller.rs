@@ -114,6 +114,9 @@ pub struct RegisterVmRequest {
     /// PCI address for GPU passthrough via VFIO (e.g., "0000:01:00.0").
     #[serde(default)]
     pub gpu_passthrough: Option<String>,
+    /// Further PCI devices (accelerator cards, extra GPUs) to pass through.
+    #[serde(default)]
+    pub pci_devices: Vec<String>,
     /// Cloud-init hostname for automatic guest provisioning.
     #[serde(default)]
     pub cloud_init_hostname: Option<String>,
@@ -221,6 +224,7 @@ impl VmController {
             firmware: req.firmware.clone(),
             disk_size_gb: req.disk_size_gb.unwrap_or(0).max(0) as u32,
             gpu_passthrough: req.gpu_passthrough.clone(),
+            pci_devices: req.pci_devices.clone(),
             cloud_init,
             storage_backend,
             port_forwards: req
@@ -634,6 +638,7 @@ mod tests {
             firmware: "bios".to_string(),
             boot_order: "cdn".to_string(),
             gpu_passthrough: None,
+            pci_devices: Vec::new(),
             cloud_init_hostname: None,
             cloud_init_ssh_keys: None,
             storage_backend: None,

@@ -57,27 +57,18 @@ impl AgentState {
     }
 }
 
-/// Detect whether a QUAC100 PQC accelerator is present.
-/// Checks for the PCIe device via sysfs. Returns false if not found.
+/// Detect whether a QUAC100 PQC accelerator is present (PCI 1DE5:0100).
 fn detect_pqc_hardware() -> bool {
-    // QUAC100 PCI vendor:device = 1DE5:0100 (Dyber, Inc.)
-    let sysfs_path = "/sys/bus/pci/devices";
-    if let Ok(entries) = std::fs::read_dir(sysfs_path) {
-        for entry in entries.flatten() {
-            let vendor_path = entry.path().join("vendor");
-            let device_path = entry.path().join("device");
-            if let (Ok(vendor), Ok(device)) = (
-                std::fs::read_to_string(&vendor_path),
-                std::fs::read_to_string(&device_path),
-            ) {
-                if vendor.trim() == "0x1de5" && device.trim() == "0x0100" {
-                    tracing::info!("QUAC100 PQC accelerator detected at {:?}", entry.path());
-                    return true;
-                }
-            }
+    let paths = crate::hw::HostPaths::system();
+    match crate::hw::pci::scan(&paths).into_iter().find(|d| {
+        d.kind == crate::hw::pci::DeviceKind::Accelerator(crate::hw::pci::AcceleratorKind::Quac100)
+    }) {
+        Some(d) => {
+            tracing::info!("QUAC100 PQC accelerator detected at {}", d.address);
+            true
         }
+        None => false,
     }
-    false
 }
 
 #[cfg(test)]

@@ -346,6 +346,7 @@ mod tests {
             firmware: "bios".to_string(),
             boot_order: "cdn".to_string(),
             gpu_passthrough: None,
+            pci_devices: Vec::new(),
             cloud_init_hostname: None,
             cloud_init_ssh_keys: None,
             storage_backend: None,

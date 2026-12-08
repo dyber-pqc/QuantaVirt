@@ -791,18 +791,21 @@ static void pt_handle_bar_write(passthrough_device_t *pt, int bar, uint32_t val)
     }
     
     /* Update guest address */
+    uint64_t old_guest_addr = b->guest_addr;
     if (b->is_io) {
         b->guest_addr = val & PCI_BAR_IO_ADDR_MASK;
     } else {
         b->guest_addr = val & PCI_BAR_MEM_ADDR_MASK;
     }
-    
+
     pr_debug("pt: BAR%d guest address set to 0x%lx\n", bar, b->guest_addr);
-    
-    /* Update IOMMU mapping if needed */
-    if (b->type == PT_BAR_MAPPED && pt->iommu_domain) {
-        /* Remap in IOMMU */
-        iommu_unmap(pt->iommu_domain, b->guest_addr, b->size);
+
+    /* Move the IOMMU mapping: drop the OLD guest address (it used to unmap
+     * the new one, leaving a stale guest->device-BAR mapping behind). */
+    if (b->type == PT_BAR_MAPPED && pt->iommu_domain &&
+        old_guest_addr != b->guest_addr) {
+        if (old_guest_addr)
+            iommu_unmap(pt->iommu_domain, old_guest_addr, b->size);
         iommu_map(pt->iommu_domain, b->guest_addr, b->host_addr, b->size,
                   IOMMU_READ | IOMMU_WRITE);
     }
