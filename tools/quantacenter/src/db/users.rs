@@ -538,7 +538,10 @@ impl Database {
     pub async fn purge_expired_sessions(&self) -> Result<u64> {
         let client = self.pool.get().await?;
         let rows = client
-            .execute("DELETE FROM sessions WHERE expires_at::timestamptz <= NOW()", &[])
+            .execute(
+                "DELETE FROM sessions WHERE expires_at::timestamptz <= NOW()",
+                &[],
+            )
             .await?;
         Ok(rows)
     }
