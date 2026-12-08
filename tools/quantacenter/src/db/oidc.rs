@@ -147,7 +147,7 @@ impl Database {
         let row = client
             .query_opt(
                 "SELECT id, provider_id, pkce_verifier, nonce, redirect_uri, created_at, expires_at
-             FROM oidc_auth_states WHERE id = $1 AND expires_at > NOW()",
+             FROM oidc_auth_states WHERE id = $1 AND expires_at::timestamptz > NOW()",
                 &[&id],
             )
             .await?;
@@ -169,7 +169,7 @@ impl Database {
         let client = self.pool.get().await?;
         let rows = client
             .execute(
-                "DELETE FROM oidc_auth_states WHERE expires_at <= NOW()",
+                "DELETE FROM oidc_auth_states WHERE expires_at::timestamptz <= NOW()",
                 &[],
             )
             .await?;
@@ -242,7 +242,7 @@ impl Database {
         let rows = client
             .execute(
                 "UPDATE device_auth_grants SET status = 'authorized', user_id = $1
-             WHERE device_code = $2 AND status = 'pending' AND expires_at > NOW()",
+             WHERE device_code = $2 AND status = 'pending' AND expires_at::timestamptz > NOW()",
                 &[&user_id, &device_code],
             )
             .await?;
@@ -285,7 +285,7 @@ impl Database {
         let client = self.pool.get().await?;
         let rows = client
             .execute(
-                "DELETE FROM device_auth_grants WHERE expires_at <= NOW()",
+                "DELETE FROM device_auth_grants WHERE expires_at::timestamptz <= NOW()",
                 &[],
             )
             .await?;

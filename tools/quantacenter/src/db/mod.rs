@@ -321,6 +321,12 @@ impl Database {
             .batch_execute(sql_019)
             .await
             .context("Failed to run migration 019_backup_system")?;
+        // 64-bit byte counts and quotas (columns were 32-bit INTEGER)
+        let sql_020 = include_str!("../../migrations/020_bigint_sizes.sql");
+        client
+            .batch_execute(sql_020)
+            .await
+            .context("Failed to run migration 020_bigint_sizes")?;
         Ok(())
     }
 

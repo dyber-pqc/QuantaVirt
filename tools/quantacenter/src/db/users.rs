@@ -421,7 +421,7 @@ impl Database {
                  FROM api_keys ak \
                  JOIN users u ON u.id = ak.user_id \
                  WHERE ak.key_hash = $1 AND u.enabled = true \
-                   AND (ak.expires_at IS NULL OR ak.expires_at > NOW())",
+                   AND (ak.expires_at IS NULL OR ak.expires_at::timestamptz > NOW())",
                 &[&key_hash.as_str()],
             )
             .await?;
@@ -538,7 +538,7 @@ impl Database {
     pub async fn purge_expired_sessions(&self) -> Result<u64> {
         let client = self.pool.get().await?;
         let rows = client
-            .execute("DELETE FROM sessions WHERE expires_at <= NOW()", &[])
+            .execute("DELETE FROM sessions WHERE expires_at::timestamptz <= NOW()", &[])
             .await?;
         Ok(rows)
     }
