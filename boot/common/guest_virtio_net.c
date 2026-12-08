@@ -297,8 +297,16 @@ static int vnet_get_config(void *opaque, uint32_t offset, void *buf,
     uint16_t mtu = 1500;
     memcpy(config + 10, &mtu, 2);
 
-    if (offset + len > sizeof(config))
-        len = sizeof(config) - offset;
+    /* SECURITY: guest-controlled offset/len. Never index past config (the
+     * old clamp underflowed for offset > sizeof(config)). */
+    if (offset >= sizeof(config)) {
+        memset(buf, 0, len);
+        return 0;
+    }
+    if (len > sizeof(config) - offset) {
+        memset(buf, 0, len);
+        len = (uint32_t)(sizeof(config) - offset);
+    }
 
     memcpy(buf, config + offset, len);
     return 0;

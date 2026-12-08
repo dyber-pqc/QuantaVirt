@@ -688,11 +688,26 @@ int virtio_device_read_config(virtio_device_t *dev, uint32_t offset, void *buf,
     if (!dev || !buf)
         return -EINVAL;
 
+    /* SECURITY: offset and len come straight from guest port/MMIO accesses
+     * to the device-config BAR, which is larger than any device's config
+     * struct. Bytes outside the config read as zero, and the device callback
+     * only ever sees a range that lies inside its declared config size, so a
+     * read past the end can no longer underflow a length inside a handler
+     * (previously a single guest inl at BAR3+0x14 made the hypervisor memcpy
+     * ~4GB onto its own stack). */
+    memset(buf, 0, len);
+
     if (dev->ops && dev->ops->get_config) {
+        if (dev->ops->get_config_size) {
+            uint32_t cfg_size = dev->ops->get_config_size(dev->ops_opaque);
+            if (offset >= cfg_size)
+                return 0;
+            if (len > cfg_size - offset)
+                len = cfg_size - offset;
+        }
         return dev->ops->get_config(dev->ops_opaque, offset, buf, len);
     }
 
-    memset(buf, 0, len);
     return 0;
 }
 
@@ -702,6 +717,13 @@ int virtio_device_write_config(virtio_device_t *dev, uint32_t offset,
         return -EINVAL;
 
     if (dev->ops && dev->ops->set_config) {
+        /* SECURITY: same guest-controlled range as reads; ignore writes that
+         * fall outside the device's declared config size. */
+        if (dev->ops->get_config_size) {
+            uint32_t cfg_size = dev->ops->get_config_size(dev->ops_opaque);
+            if (offset >= cfg_size || len > cfg_size - offset)
+                return 0;
+        }
         int ret = dev->ops->set_config(dev->ops_opaque, offset, buf, len);
         if (ret == 0) {
             /* Configuration changed - set ISR bit and notify */

@@ -78,3 +78,10 @@ release-v*.md
 
 # Security scratch build dir
 build-sec/
+
+# Fuzzing outputs (tests/fuzz)
+build-fuzz/
+corpus/
+crash-*
+leak-*
+timeout-*

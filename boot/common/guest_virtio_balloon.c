@@ -302,8 +302,16 @@ static int vbal_get_config(void *opaque, uint32_t offset, void *buf,
     memcpy(config + 0, &vbal->num_pages, 4);
     memcpy(config + 4, &vbal->actual, 4);
 
-    if (offset + len > sizeof(config))
-        len = sizeof(config) - offset;
+    /* SECURITY: guest-controlled offset/len. Never index past config (the
+     * old clamp underflowed for offset > sizeof(config)). */
+    if (offset >= sizeof(config)) {
+        memset(buf, 0, len);
+        return 0;
+    }
+    if (len > sizeof(config) - offset) {
+        memset(buf, 0, len);
+        len = (uint32_t)(sizeof(config) - offset);
+    }
 
     memcpy(buf, config + offset, len);
     return 0;

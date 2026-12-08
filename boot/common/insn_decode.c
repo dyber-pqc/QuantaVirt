@@ -293,6 +293,14 @@ int insn_decode_mmio(const uint8_t *insn, int max_len,
         return -1;
     }
 
+    /* The opcode cases above skip displacement/immediate/moffs bytes without
+     * reading them, so pos can run past the bytes we were given (and past the
+     * architectural 15-byte limit, e.g. 14 prefixes + A0 + moffs64). Reject
+     * that instead of letting the VM-exit handler advance guest RIP by a
+     * length that was never decoded. Found by tests/fuzz/fuzz_insn_decode. */
+    if (pos > max_len)
+        return -1;
+
     out->valid = true;
     out->insn_len = pos;
     return 0;
