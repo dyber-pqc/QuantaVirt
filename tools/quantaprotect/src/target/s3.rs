@@ -142,20 +142,20 @@ impl BackupTarget for S3Target {
 
         let mut summaries = Vec::new();
         for result in &results {
-            for prefix in &result.common_prefixes {
-                if let Some(p) = &prefix.prefix {
-                    let backup_id = p.trim_end_matches('/').rsplit('/').next().unwrap_or("");
-                    if let Ok(manifest) = self.read_manifest(backup_id).await {
-                        if manifest.vm_id == vm_id {
-                            summaries.push(ManifestSummary {
-                                backup_id: manifest.backup_id.to_string(),
-                                vm_id: manifest.vm_id.clone(),
-                                backup_type: format!("{:?}", manifest.backup_type),
-                                generation: manifest.generation,
-                                timestamp: manifest.timestamp,
-                                size_bytes: manifest.size_bytes,
-                            });
-                        }
+            // rust-s3 >= 0.37: common_prefixes is Option<Vec<_>>, prefix is String.
+            for prefix in result.common_prefixes.iter().flatten() {
+                let p = &prefix.prefix;
+                let backup_id = p.trim_end_matches('/').rsplit('/').next().unwrap_or("");
+                if let Ok(manifest) = self.read_manifest(backup_id).await {
+                    if manifest.vm_id == vm_id {
+                        summaries.push(ManifestSummary {
+                            backup_id: manifest.backup_id.to_string(),
+                            vm_id: manifest.vm_id.clone(),
+                            backup_type: format!("{:?}", manifest.backup_type),
+                            generation: manifest.generation,
+                            timestamp: manifest.timestamp,
+                            size_bytes: manifest.size_bytes,
+                        });
                     }
                 }
             }

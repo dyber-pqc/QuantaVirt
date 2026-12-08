@@ -1,0 +1,19 @@
+# cargo-audit configuration (used by the Security workflow's `audit` job).
+#
+# Every ignore here must name the advisory, the dependency path, and why it is
+# not reachable / cannot be fixed yet. Remove entries as soon as the upstream
+# upgrade lands.
+
+[advisories]
+ignore = [
+    # glib 0.15 VariantStrIter unsoundness. Pulled in only by Tauri 1
+    # (quantavirt-gui -> tauri 1.8 -> wry/tao/gtk 0.15). The GUI never uses
+    # glib::VariantStrIter. Fixed by the planned Tauri 2 migration.
+    "RUSTSEC-2024-0429",
+
+    # rand 0.7 unsound only with a custom logger calling rand::rng(). Pulled in
+    # at build time only (quantavirt-gui -> tauri-utils 1.x -> kuchikiki ->
+    # selectors -> phf_codegen 0.8 -> phf_generator 0.8). Not linked into any
+    # shipped binary. Fixed by the planned Tauri 2 migration.
+    "RUSTSEC-2026-0097",
+]
