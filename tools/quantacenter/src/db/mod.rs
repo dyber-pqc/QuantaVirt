@@ -122,63 +122,35 @@ impl Database {
         Ok(db)
     }
 
-    /// Drop all known tables (reverse FK order) for test isolation.
+    /// Drop every table in the test database, for test isolation.
     #[cfg(test)]
     async fn clean_test_tables(&self) -> Result<()> {
         let client = self.pool.get().await?;
+        // Every test drops the whole schema, so refuse to run against a
+        // database that does not look like a test database.
+        let db_name: String = client
+            .query_one("SELECT current_database()", &[])
+            .await?
+            .get(0);
+        anyhow::ensure!(
+            db_name.contains("test"),
+            "refusing to drop tables in database {:?}: test database names must contain \"test\"",
+            db_name
+        );
+        // Drop every table in the schema. A hand-kept list went stale: it
+        // still named "templates" (now vm_templates) and missed newer
+        // tables, so rows leaked from one test into the next.
         client
             .batch_execute(
-                "
-            DROP TABLE IF EXISTS compliance_scans CASCADE;
-            DROP TABLE IF EXISTS policy_versions CASCADE;
-            DROP TABLE IF EXISTS policy_violations CASCADE;
-            DROP TABLE IF EXISTS policies CASCADE;
-            DROP TABLE IF EXISTS secret_versions CASCADE;
-            DROP TABLE IF EXISTS secrets CASCADE;
-            DROP TABLE IF EXISTS device_auth_grants CASCADE;
-            DROP TABLE IF EXISTS oidc_auth_states CASCADE;
-            DROP TABLE IF EXISTS group_mappings CASCADE;
-            DROP TABLE IF EXISTS auth_providers CASCADE;
-            DROP TABLE IF EXISTS webhook_deliveries CASCADE;
-            DROP TABLE IF EXISTS webhooks CASCADE;
-            DROP TABLE IF EXISTS notification_log CASCADE;
-            DROP TABLE IF EXISTS notification_channels CASCADE;
-            DROP TABLE IF EXISTS templates CASCADE;
-            DROP TABLE IF EXISTS snapshots CASCADE;
-            DROP TABLE IF EXISTS quotas CASCADE;
-            DROP TABLE IF EXISTS project_members CASCADE;
-            DROP TABLE IF EXISTS audit_log CASCADE;
-            DROP TABLE IF EXISTS sessions CASCADE;
-            DROP TABLE IF EXISTS api_keys CASCADE;
-            DROP TABLE IF EXISTS dr_protected_vms CASCADE;
-            DROP TABLE IF EXISTS dr_pairs CASCADE;
-            DROP TABLE IF EXISTS stack_vms CASCADE;
-            DROP TABLE IF EXISTS stacks CASCADE;
-            DROP TABLE IF EXISTS images CASCADE;
-            DROP TABLE IF EXISTS drs_recommendations CASCADE;
-            DROP TABLE IF EXISTS drs_config CASCADE;
-            DROP TABLE IF EXISTS affinity_rules CASCADE;
-            DROP TABLE IF EXISTS alert_history CASCADE;
-            DROP TABLE IF EXISTS alert_rules CASCADE;
-            DROP TABLE IF EXISTS metrics CASCADE;
-            DROP TABLE IF EXISTS ha_policies CASCADE;
-            DROP TABLE IF EXISTS guest_agents CASCADE;
-            DROP TABLE IF EXISTS sdn_tunnels CASCADE;
-            DROP TABLE IF EXISTS sdn_security_rules CASCADE;
-            DROP TABLE IF EXISTS sdn_security_groups CASCADE;
-            DROP TABLE IF EXISTS sdn_ports CASCADE;
-            DROP TABLE IF EXISTS sdn_networks CASCADE;
-            DROP TABLE IF EXISTS san_chunks CASCADE;
-            DROP TABLE IF EXISTS san_volumes CASCADE;
-            DROP TABLE IF EXISTS san_pools CASCADE;
-            DROP TABLE IF EXISTS disks CASCADE;
-            DROP TABLE IF EXISTS vms CASCADE;
-            DROP TABLE IF EXISTS migrations CASCADE;
-            DROP TABLE IF EXISTS events CASCADE;
-            DROP TABLE IF EXISTS projects CASCADE;
-            DROP TABLE IF EXISTS users CASCADE;
-            DROP TABLE IF EXISTS hosts CASCADE;
-            ",
+                "DO $$
+                DECLARE r record;
+                BEGIN
+                    FOR r IN SELECT tablename FROM pg_tables
+                             WHERE schemaname = current_schema()
+                    LOOP
+                        EXECUTE 'DROP TABLE IF EXISTS ' || quote_ident(r.tablename) || ' CASCADE';
+                    END LOOP;
+                END $$;",
             )
             .await?;
         Ok(())

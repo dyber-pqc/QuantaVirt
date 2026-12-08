@@ -312,11 +312,17 @@ impl Database {
             .await?;
         let volumes_healthy: i64 = row.get(0);
         let row = client
-            .query_one("SELECT COALESCE(SUM(total_bytes), 0) FROM san_pools", &[])
+            .query_one(
+                "SELECT COALESCE(SUM(total_bytes), 0)::BIGINT FROM san_pools",
+                &[],
+            )
             .await?;
         let total_cap: i64 = row.get(0);
         let row = client
-            .query_one("SELECT COALESCE(SUM(used_bytes), 0) FROM san_pools", &[])
+            .query_one(
+                "SELECT COALESCE(SUM(used_bytes), 0)::BIGINT FROM san_pools",
+                &[],
+            )
             .await?;
         let used: i64 = row.get(0);
 

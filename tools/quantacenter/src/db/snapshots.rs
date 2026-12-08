@@ -277,7 +277,7 @@ impl Database {
         let client = self.pool.get().await?;
         let row = client
             .query_one(
-                "SELECT COALESCE(SUM(size_bytes), 0) FROM snapshots WHERE vm_id = $1",
+                "SELECT COALESCE(SUM(size_bytes), 0)::BIGINT FROM snapshots WHERE vm_id = $1",
                 &[&vm_id],
             )
             .await?;

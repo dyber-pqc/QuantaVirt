@@ -312,7 +312,7 @@ impl Database {
         // vCPUs sum (from VMs)
         let row = client
             .query_one(
-                "SELECT COALESCE(SUM(vcpus), 0) FROM vms WHERE project_id = $1",
+                "SELECT COALESCE(SUM(vcpus), 0)::BIGINT FROM vms WHERE project_id = $1",
                 &[&project_id],
             )
             .await;
@@ -328,7 +328,7 @@ impl Database {
         // Memory sum (from VMs)
         let row = client
             .query_one(
-                "SELECT COALESCE(SUM(memory_mb), 0) FROM vms WHERE project_id = $1",
+                "SELECT COALESCE(SUM(memory_mb), 0)::BIGINT FROM vms WHERE project_id = $1",
                 &[&project_id],
             )
             .await;
@@ -360,7 +360,7 @@ impl Database {
         // Storage bytes sum (from disks)
         let row = client
             .query_one(
-                "SELECT COALESCE(SUM(size_bytes), 0) FROM disks WHERE project_id = $1",
+                "SELECT COALESCE(SUM(size_bytes), 0)::BIGINT FROM disks WHERE project_id = $1",
                 &[&project_id],
             )
             .await;

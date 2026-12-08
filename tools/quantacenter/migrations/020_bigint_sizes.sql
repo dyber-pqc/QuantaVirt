@@ -7,6 +7,9 @@
 -- lossless, and re-running ALTER ... TYPE BIGINT on a BIGINT column is a
 -- no-op, so this is safe on every start.
 
+ALTER TABLE disks
+    ALTER COLUMN size_bytes TYPE BIGINT;
+
 ALTER TABLE images
     ALTER COLUMN size_bytes TYPE BIGINT;
 
