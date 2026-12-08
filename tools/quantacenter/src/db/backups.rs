@@ -198,6 +198,7 @@ impl Database {
 
     // --- Protection Policies ---
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn insert_protection_policy(
         &self,
         id: &str,

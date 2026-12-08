@@ -16,7 +16,12 @@ on:
 
 env:
   FORTRESSQL_VERSION: "17.4"
-  FORTRESSQL_PREFIX: /usr/local/fortressql
+  # Installed under the runner's home, not /usr/local: actions/cache restores
+  # as the unprivileged runner user and cannot create /usr/local/fortressql,
+  # which left the test job with no initdb. liboqs goes into the same prefix
+  # so the cached tree is self-contained.
+  FORTRESSQL_PREFIX: /home/runner/fortressql
+  FORTRESSQL_CACHE_KEY: fortressql-17.4-ubuntu2404-v3
   CARGO_TERM_COLOR: always
 
 # Least privilege: CI jobs only read the repo.
@@ -38,8 +43,8 @@ jobs:
         id: cache-fortressql
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          path: /usr/local/fortressql
-          key: fortressql-${{ env.FORTRESSQL_VERSION }}-ubuntu2404-v2
+          path: ${{ env.FORTRESSQL_PREFIX }}
+          key: ${{ env.FORTRESSQL_CACHE_KEY }}
 
       - name: Install build dependencies
         if: steps.cache-fortressql.outputs.cache-hit != 'true'
@@ -57,12 +62,12 @@ jobs:
           git -C /tmp/liboqs checkout 1904ace162621cc2cc554ee6372f7d250330ec40
           cd /tmp/liboqs
           mkdir build && cd build
-          cmake -DCMAKE_INSTALL_PREFIX=/usr/local \
+          cmake -DCMAKE_INSTALL_PREFIX=${{ env.FORTRESSQL_PREFIX }} \
+                -DCMAKE_INSTALL_LIBDIR=lib \
                 -DBUILD_SHARED_LIBS=ON \
                 -DOQS_BUILD_ONLY_LIB=ON ..
           make -j$(nproc)
-          sudo make install
-          sudo ldconfig
+          make install
 
       - name: Build FortressQL
         if: steps.cache-fortressql.outputs.cache-hit != 'true'
@@ -71,18 +76,24 @@ jobs:
           # SECURITY: pin to a specific commit (was tracking mutable main).
           git -C /tmp/fortressql checkout 474609628f61767e766865ee6621b297a72928af
           cd /tmp/fortressql
+          export PKG_CONFIG_PATH="${{ env.FORTRESSQL_PREFIX }}/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
+          export CMAKE_PREFIX_PATH="${{ env.FORTRESSQL_PREFIX }}"
+          export LD_LIBRARY_PATH="${{ env.FORTRESSQL_PREFIX }}/lib:${LD_LIBRARY_PATH:-}"
           meson setup build \
             -Dpqc=enabled \
             -Dssl=openssl \
-            --prefix=${{ env.FORTRESSQL_PREFIX }}
+            --prefix=${{ env.FORTRESSQL_PREFIX }} \
+            --libdir=lib
           ninja -C build -j$(nproc)
-          sudo ninja -C build install
+          ninja -C build install
+          # Fail here (not later in the test job) if the install is incomplete.
+          test -x "${{ env.FORTRESSQL_PREFIX }}/bin/initdb"
 
       - name: Upload FortressQL binaries
         uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
         with:
           name: fortressql-binaries
-          path: /usr/local/fortressql
+          path: ${{ env.FORTRESSQL_PREFIX }}
           retention-days: 7
 
   # ---------------------------------------------------------------------------
@@ -109,10 +120,11 @@ jobs:
           key: ${{ runner.os }}-cargo-qc-${{ hashFiles('**/Cargo.lock') }}
 
       - name: Restore FortressQL binaries
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          path: /usr/local/fortressql
-          key: fortressql-${{ env.FORTRESSQL_VERSION }}-ubuntu2404-v2
+          path: ${{ env.FORTRESSQL_PREFIX }}
+          key: ${{ env.FORTRESSQL_CACHE_KEY }}
+          fail-on-cache-miss: true
 
       - name: Install runtime dependencies
         run: |

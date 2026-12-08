@@ -93,7 +93,7 @@ async fn list_vms(
                 result.data.retain(|v| {
                     v.project_id
                         .as_ref()
-                        .map_or(true, |pid| allowed.contains(pid))
+                        .is_none_or(|pid| allowed.contains(pid))
                 });
                 result.total = result.data.len() as i64;
             }
