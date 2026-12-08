@@ -21,6 +21,7 @@ aws-lc-rs = { version = "1", features = ["unstable"] }
 tokio-rustls = "0.26"
 rustls-pemfile = "2"
 rcgen = "0.13"
+sha2 = "0.10"
 
 # Async runtime
 tokio = { version = "1.35", features = ["full"] }

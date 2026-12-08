@@ -122,6 +122,13 @@ fn load_or_generate_certs(config: &TlsConfig) -> Result<(String, String)> {
             .with_context(|| format!("Failed to read cert: {:?}", cert_path))?;
         let key = std::fs::read_to_string(key_path)
             .with_context(|| format!("Failed to read key: {:?}", key_path))?;
+        if is_revoked_key(&key) {
+            anyhow::bail!(
+                "TLS key {:?} was published in the QuantaVirt git history and is revoked; \
+                 configure a new key",
+                key_path
+            );
+        }
         return Ok((cert, key));
     }
 
@@ -132,7 +139,15 @@ fn load_or_generate_certs(config: &TlsConfig) -> Result<(String, String)> {
         tracing::info!("Loading TLS certificates from {:?}", config.cert_dir);
         let cert = std::fs::read_to_string(&cert_file)?;
         let key = std::fs::read_to_string(&key_file)?;
-        return Ok((cert, key));
+        if !is_revoked_key(&key) {
+            return Ok((cert, key));
+        }
+        tracing::error!(
+            "TLS key {:?} was published in the QuantaVirt git history and is revoked; \
+             moving it aside",
+            key_file
+        );
+        quarantine_revoked(&cert_file, &key_file);
     }
 
     // Auto-generate self-signed certificate
@@ -142,6 +157,71 @@ fn load_or_generate_certs(config: &TlsConfig) -> Result<(String, String)> {
     }
 
     anyhow::bail!("No TLS certificates found and auto_generate is disabled")
+}
+
+/// SHA-256 of the PKCS#8 DER of TLS private keys that were committed to the
+/// public QuantaVirt repository (removed in v1.3.1, but still in the git
+/// history). Anyone can read them, so they are treated as revoked: an
+/// explicitly configured revoked key is refused, and a revoked key found in
+/// `cert_dir` is moved aside and replaced. Matching the key, not the
+/// certificate, also catches new certificates made from a leaked key.
+///
+/// Keep this list identical in quantacenter and quantavirt-agent.
+const REVOKED_KEY_SHA256: &[&str] = &[
+    // certs/quantavirt-agent.key (self-signed, CN "QuantaVirt Agent (DYBR-OFFICE-LEN)")
+    "8570f6a8b097198252cec236fde2926991844729374c81efcf88da53fcc54999",
+    // tools/quantacenter/certs/quantacenter.key (self-signed, CN "QuantaCenter")
+    "c7ad34e4a78f10f3f20f889317e70f3426b615e23e863bfbba5fa01cb8499fe8",
+];
+
+/// SHA-256 (lowercase hex) of the DER of the first private key in `key_pem`.
+fn private_key_sha256(key_pem: &str) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let key = rustls_pemfile::private_key(&mut key_pem.as_bytes()).ok()??;
+    let digest = Sha256::digest(key.secret_der());
+    Some(digest.iter().map(|b| format!("{:02x}", b)).collect())
+}
+
+fn key_in_list(key_pem: &str, list: &[&str]) -> bool {
+    private_key_sha256(key_pem).is_some_and(|h| list.contains(&h.as_str()))
+}
+
+/// True if `key_pem` is one of the keys published in the git history.
+fn is_revoked_key(key_pem: &str) -> bool {
+    key_in_list(key_pem, REVOKED_KEY_SHA256)
+}
+
+/// Move a revoked cert/key pair aside (`*.revoked`) so it is not loaded again.
+fn quarantine_revoked(cert_file: &Path, key_file: &Path) {
+    for f in [cert_file, key_file] {
+        let mut aside = f.as_os_str().to_owned();
+        aside.push(".revoked");
+        if let Err(e) = std::fs::rename(f, &aside) {
+            tracing::error!("Could not move revoked file {:?} aside: {}", f, e);
+        }
+    }
+}
+
+/// Write a private key readable by the owner only (0600 on Unix).
+fn write_private_key(path: &Path, key_pem: &str) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::io::Write;
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(path)?;
+        // mode() only applies when the file is created; tighten an old one too.
+        f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        f.write_all(key_pem.as_bytes())
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::write(path, key_pem)
+    }
 }
 
 /// Generate a self-signed certificate and save to cert_dir.
@@ -222,10 +302,68 @@ pub fn generate_self_signed_cert(
 
     std::fs::write(cert_path, &cert_pem)
         .with_context(|| format!("Failed to write certificate to {:?}", cert_path))?;
-    std::fs::write(key_path, &key_pem)
+    write_private_key(key_path, &key_pem)
         .with_context(|| format!("Failed to write private key to {:?}", key_path))?;
 
     tracing::info!("Saved self-signed cert to {:?}", cert_path);
 
     Ok((cert_pem, key_pem))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir() -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("qv-tls-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn revoked_list_is_well_formed() {
+        for h in REVOKED_KEY_SHA256 {
+            assert_eq!(h.len(), 64);
+            assert!(h
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
+        }
+    }
+
+    #[test]
+    fn fresh_key_is_not_revoked_but_listed_key_is() {
+        let key_pem = rcgen::KeyPair::generate().unwrap().serialize_pem();
+        assert!(!is_revoked_key(&key_pem));
+        let h = private_key_sha256(&key_pem).expect("parse generated key");
+        assert!(key_in_list(&key_pem, &[h.as_str()]));
+        assert!(!key_in_list("not a key", &[h.as_str()]));
+    }
+
+    #[test]
+    fn generated_key_is_owner_only_and_loads() {
+        let dir = temp_dir();
+        let (_cert, key) = generate_self_signed(&dir).unwrap();
+        assert!(!is_revoked_key(&key));
+        let key_path = dir.join("quantacenter.key");
+        assert!(key_path.exists());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&key_path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "private key must be 0600");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn quarantine_moves_files_aside() {
+        let dir = temp_dir();
+        let (c, k) = (dir.join("a.crt"), dir.join("a.key"));
+        std::fs::write(&c, "c").unwrap();
+        std::fs::write(&k, "k").unwrap();
+        quarantine_revoked(&c, &k);
+        assert!(!c.exists() && !k.exists());
+        assert!(dir.join("a.crt.revoked").exists() && dir.join("a.key.revoked").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
