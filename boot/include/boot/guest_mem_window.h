@@ -20,15 +20,23 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+/* Identity window (host base 0) published only while the built-in real-mode
+ * self-test guests run; they keep all guest data below 1MB. */
+#define SELFTEST_GUEST_WINDOW_SIZE (1ULL << 20)
+
 /* Configure the guest RAM window. @host_base is the host address at which the
  * guest's physical address 0 lives (NPT/EPT base); @size is the guest RAM size
- * in bytes. Passing size 0 clears the window (validation then fails open and
- * translation is the identity, preserving any base-0 path wired before the
- * window is set). */
+ * in bytes. Passing size 0 clears the window, after which
+ * every guest access is rejected. Every guest-boot path that wires up device
+ * backends MUST call this before the guest runs. */
 void guest_mem_window_set(uint64_t host_base, uint64_t size);
 
+/* Clear the window if it currently points at @host_base. Call this before the
+ * guest RAM at @host_base is freed so no backend can touch freed memory. */
+void guest_mem_window_release(uint64_t host_base);
+
 /* Return true if the guest-relative range [gpa, gpa+len) fits within guest RAM
- * ([0, size)). Overflow-safe. Fails OPEN (true) only when unconfigured. */
+ * ([0, size)). Overflow-safe. Fails CLOSED (false) when unconfigured. */
 bool guest_mem_window_valid(uint64_t gpa, uint64_t len);
 
 /* Translate a guest physical address to a host pointer (guest_memory_base+gpa).

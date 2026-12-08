@@ -96,6 +96,173 @@ pub struct VmConfig {
     pub port_forwards: Vec<PortForward>,
 }
 
+// ---------------------------------------------------------------------------
+// Input validation
+// ---------------------------------------------------------------------------
+//
+// SECURITY: VmConfig fields arrive from the management API (QuantaCenter
+// forwards user requests verbatim). Several of them are spliced into QEMU's
+// comma-separated option strings (`-netdev user,...`, `-drive file=...`,
+// `-device vfio-pci,host=...`) or into host filesystem paths. An unvalidated
+// value can therefore add QEMU sub-options — e.g. a port-forward protocol of
+// `tcp,guestfwd=tcp:10.0.2.100:1-cmd:<shell>` makes QEMU run a host command —
+// or escape the VM runtime directory / sysfs PCI device directory.
+//
+// Every field that reaches QEMU or the filesystem is either checked against a
+// strict allow-list here, or (for free-form paths/names) escaped with
+// `qemu_opt_escape` at the point it is embedded in an option string.
+
+const MAX_VM_ID_LEN: usize = 64;
+const MAX_NAME_LEN: usize = 128;
+const MAX_PATH_LEN: usize = 4096;
+
+/// Escape a value for use inside a QEMU `key=value,key=value` option string.
+/// QEMU treats `,,` as a literal comma, so doubling commas prevents a value
+/// from terminating its option and starting a new one.
+pub fn qemu_opt_escape(value: &str) -> String {
+    value.replace(',', ",,")
+}
+
+fn has_control_chars(s: &str) -> bool {
+    s.chars().any(|c| c.is_control())
+}
+
+/// VM ids become a directory name under the agent's runtime directory and part
+/// of a Ceph image name, so they must be a single, plain path component.
+pub fn validate_vm_id(id: &str) -> Result<(), String> {
+    if id.is_empty() || id.len() > MAX_VM_ID_LEN {
+        return Err(format!(
+            "invalid VM id: must be 1-{} characters",
+            MAX_VM_ID_LEN
+        ));
+    }
+    if !id
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err("invalid VM id: only letters, digits, '-' and '_' are allowed".to_string());
+    }
+    Ok(())
+}
+
+/// Port-forward protocols are a closed set. Returns the canonical lowercase form.
+pub fn validate_port_forward_protocol(protocol: &str) -> Result<&'static str, String> {
+    match protocol.to_ascii_lowercase().as_str() {
+        "tcp" => Ok("tcp"),
+        "udp" => Ok("udp"),
+        _ => Err(format!(
+            "invalid port-forward protocol {:?}: must be \"tcp\" or \"udp\"",
+            protocol
+        )),
+    }
+}
+
+/// PCI addresses for VFIO must be exactly `DDDD:BB:DD.F` (hex). This also keeps
+/// them from walking out of `/sys/bus/pci/devices/` in `prepare_vfio_device`.
+pub fn validate_pci_address(addr: &str) -> Result<(), String> {
+    let b = addr.as_bytes();
+    let hex = |r: std::ops::Range<usize>| b[r].iter().all(|c| c.is_ascii_hexdigit());
+    let ok = b.len() == 12
+        && hex(0..4)
+        && b[4] == b':'
+        && hex(5..7)
+        && b[7] == b':'
+        && hex(8..10)
+        && b[10] == b'.'
+        && (b'0'..=b'7').contains(&b[11]);
+    if ok {
+        Ok(())
+    } else {
+        Err(format!(
+            "invalid PCI address {:?}: expected DDDD:BB:DD.F",
+            addr
+        ))
+    }
+}
+
+/// Ceph pool names: letters, digits, '.', '_', '-'; must not start with '-'
+/// (it is also passed as an argument to the `rbd` CLI).
+pub fn validate_ceph_pool(pool: &str) -> Result<(), String> {
+    let ok = !pool.is_empty()
+        && pool.len() <= 128
+        && !pool.starts_with('-')
+        && pool
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
+    if ok {
+        Ok(())
+    } else {
+        Err(format!("invalid Ceph pool name {:?}", pool))
+    }
+}
+
+/// Ceph monitor addresses: `host`, `host:port`, `[v6]` or `[v6]:port`. The
+/// characters that carry meaning in QEMU's rbd filename syntax (',', '=',
+/// '\\', ';', '@', '/') are rejected so a monitor cannot inject rbd options
+/// such as `conf=` or `keyring=`.
+pub fn validate_ceph_monitor(mon: &str) -> Result<(), String> {
+    let ok = !mon.is_empty()
+        && mon.len() <= 255
+        && mon
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']'));
+    if ok {
+        Ok(())
+    } else {
+        Err(format!("invalid Ceph monitor address {:?}", mon))
+    }
+}
+
+fn validate_path_field(field: &str, path: &str) -> Result<(), String> {
+    if path.is_empty() || path.len() > MAX_PATH_LEN || has_control_chars(path) {
+        return Err(format!("invalid {}", field));
+    }
+    Ok(())
+}
+
+impl VmConfig {
+    /// Reject any configuration that could inject QEMU options or escape the
+    /// agent's directories. Called when a VM is created and again right before
+    /// its QEMU command line is built.
+    pub fn validate(&self) -> Result<(), String> {
+        validate_vm_id(&self.uuid)?;
+
+        if self.name.is_empty() || self.name.len() > MAX_NAME_LEN || has_control_chars(&self.name) {
+            return Err(format!(
+                "invalid VM name: must be 1-{} printable characters",
+                MAX_NAME_LEN
+            ));
+        }
+
+        if let Some(ref p) = self.disk_path {
+            validate_path_field("disk_path", p)?;
+        }
+        if let Some(ref p) = self.cdrom_path {
+            validate_path_field("cdrom_path", p)?;
+        }
+
+        if let Some(ref pci) = self.gpu_passthrough {
+            validate_pci_address(pci)?;
+        }
+
+        if let StorageBackend::Ceph { pool, monitors } = &self.storage_backend {
+            validate_ceph_pool(pool)?;
+            if monitors.is_empty() {
+                return Err("Ceph storage requires at least one monitor address".to_string());
+            }
+            for m in monitors {
+                validate_ceph_monitor(m)?;
+            }
+        }
+
+        for pf in &self.port_forwards {
+            validate_port_forward_protocol(&pf.protocol)?;
+        }
+
+        Ok(())
+    }
+}
+
 impl Default for VmConfig {
     fn default() -> Self {
         Self {
@@ -124,6 +291,9 @@ pub fn prepare_vfio_device(pci_addr: &str) -> Result<(), String> {
     if cfg!(target_os = "windows") {
         return Err("VFIO GPU passthrough is not supported on Windows".to_string());
     }
+
+    // SECURITY: pci_addr is interpolated into /sys paths below.
+    validate_pci_address(pci_addr)?;
 
     // Unbind from current driver
     let unbind_path = format!("/sys/bus/pci/devices/{}/driver/unbind", pci_addr);
@@ -317,6 +487,8 @@ impl VmManager {
     /// Create a VM (register config, allocate VNC port, prepare directories).
     /// Does NOT start the VM — call `start_vm` afterwards.
     pub fn create_vm(&self, mut config: VmConfig) -> Result<String, String> {
+        // SECURITY: reject injection / traversal before touching the filesystem.
+        config.validate()?;
         let id = config.uuid.clone();
 
         // Allocate VNC port if not explicitly set or conflicts
@@ -360,6 +532,10 @@ impl VmManager {
             return Err(format!("VM {} is already running", id));
         }
 
+        // SECURITY: re-check right before building the command line (defense
+        // in depth: the config is embedded in QEMU option strings below).
+        vm.config.validate()?;
+
         // Build QEMU command line
         let mut cmd = Command::new(&self.qemu_binary);
 
@@ -373,7 +549,8 @@ impl VmManager {
         }
 
         // VM name
-        cmd.arg("-name").arg(format!("guest={}", vm.config.name));
+        cmd.arg("-name")
+            .arg(format!("guest={}", qemu_opt_escape(&vm.config.name)));
 
         // vCPUs and memory
         cmd.arg("-smp").arg(vm.config.vcpus.to_string());
@@ -507,8 +684,11 @@ impl VmManager {
                     } else {
                         "raw"
                     };
-                    cmd.arg("-drive")
-                        .arg(format!("file={},format={},if=virtio", disk, format));
+                    cmd.arg("-drive").arg(format!(
+                        "file={},format={},if=virtio",
+                        qemu_opt_escape(disk),
+                        format
+                    ));
                 }
             }
         }
@@ -537,7 +717,7 @@ impl VmManager {
         }
         #[cfg(not(windows))]
         {
-            let sock_path = vm.monitor_socket.display().to_string();
+            let sock_path = qemu_opt_escape(&vm.monitor_socket.display().to_string());
             cmd.arg("-qmp")
                 .arg(format!("unix:{},server,nowait", sock_path));
         }
@@ -565,9 +745,11 @@ impl VmManager {
             netdev_arg.push_str(&format!(",hostfwd=tcp::{}-:22", ssh_port));
         } else {
             for pf in &vm.config.port_forwards {
+                // Only the canonical "tcp"/"udp" literal ever reaches QEMU.
+                let proto = validate_port_forward_protocol(&pf.protocol)?;
                 netdev_arg.push_str(&format!(
                     ",hostfwd={}::{}-:{}",
-                    pf.protocol, pf.host_port, pf.guest_port
+                    proto, pf.host_port, pf.guest_port
                 ));
             }
         }
@@ -687,7 +869,7 @@ impl VmManager {
             if ci_iso.exists() {
                 cmd.arg("-drive").arg(format!(
                     "file={},if=ide,media=cdrom,index=1",
-                    ci_iso.display()
+                    qemu_opt_escape(&ci_iso.display().to_string())
                 ));
             }
         }
@@ -1629,6 +1811,133 @@ mod tests {
         assert!(json.contains("\"state\":\"running\""));
         assert!(json.contains("\"pid\":12345"));
         assert!(json.contains("\"vnc_port\":5901"));
+    }
+
+    fn valid_config() -> VmConfig {
+        VmConfig {
+            name: "web, prod".to_string(),
+            uuid: "3f2b8c1e-0d4a-4e6b-9a51-7c2d1e0f9b3a".to_string(),
+            disk_path: Some("/var/lib/quantavirt/disk0.qcow2".to_string()),
+            port_forwards: vec![PortForward {
+                protocol: "TCP".to_string(),
+                host_port: 8080,
+                guest_port: 80,
+            }],
+            ..VmConfig::default()
+        }
+    }
+
+    #[test]
+    fn test_validate_accepts_normal_config() {
+        assert!(valid_config().validate().is_ok());
+
+        let mut ceph = valid_config();
+        ceph.storage_backend = StorageBackend::Ceph {
+            pool: "vms".to_string(),
+            monitors: vec![
+                "10.0.0.1:6789".to_string(),
+                "mon-2.example.com".to_string(),
+                "[2001:db8::1]:6789".to_string(),
+            ],
+        };
+        ceph.gpu_passthrough = Some("0000:01:00.0".to_string());
+        assert!(ceph.validate().is_ok());
+    }
+
+    #[test]
+    fn test_port_forward_protocol_injection_rejected() {
+        // The exploit: smuggle a guestfwd rule that makes QEMU run a host command.
+        let mut cfg = valid_config();
+        cfg.port_forwards[0].protocol =
+            "tcp,guestfwd=tcp:10.0.2.100:1-cmd:/bin/sh -c id".to_string();
+        assert!(cfg.validate().is_err());
+
+        for bad in ["", "sctp", "tcp ", "tcp,", "udp:"] {
+            assert!(validate_port_forward_protocol(bad).is_err(), "{bad:?}");
+        }
+        assert_eq!(validate_port_forward_protocol("UDP").unwrap(), "udp");
+    }
+
+    #[test]
+    fn test_vm_id_traversal_rejected() {
+        for bad in ["", "../../etc", "/etc", "a/b", "a\\b", "..", "id,x", "id\n"] {
+            let mut cfg = valid_config();
+            cfg.uuid = bad.to_string();
+            assert!(cfg.validate().is_err(), "{bad:?}");
+        }
+        let mut cfg = valid_config();
+        cfg.uuid = "x".repeat(MAX_VM_ID_LEN + 1);
+        assert!(cfg.validate().is_err());
+    }
+
+    #[test]
+    fn test_pci_address_validation() {
+        assert!(validate_pci_address("0000:01:00.0").is_ok());
+        assert!(validate_pci_address("abcd:ef:1f.7").is_ok());
+        for bad in [
+            "",
+            "01:00.0",
+            "0000:01:00.8",
+            "0000:01:00.0,x-vga=on",
+            "../../../../../../etc/x",
+            "0000:01:00.0/../../x",
+        ] {
+            assert!(validate_pci_address(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn test_ceph_injection_rejected() {
+        for bad_pool in ["", "-rf", "vms,file.driver=x", "a/b", "a:conf=/tmp/x"] {
+            assert!(validate_ceph_pool(bad_pool).is_err(), "{bad_pool:?}");
+        }
+        for bad_mon in [
+            "",
+            "10.0.0.1:6789:conf=/tmp/evil.conf",
+            "10.0.0.1,file.driver=x",
+            "10.0.0.1\\:6789",
+            "a;b",
+            "user@host",
+        ] {
+            assert!(validate_ceph_monitor(bad_mon).is_err(), "{bad_mon:?}");
+        }
+    }
+
+    #[test]
+    fn test_path_and_name_control_chars_rejected() {
+        let mut cfg = valid_config();
+        cfg.disk_path = Some("/tmp/a\nb".to_string());
+        assert!(cfg.validate().is_err());
+
+        let mut cfg = valid_config();
+        cfg.name = "vm\0".to_string();
+        assert!(cfg.validate().is_err());
+
+        let mut cfg = valid_config();
+        cfg.name = String::new();
+        assert!(cfg.validate().is_err());
+    }
+
+    #[test]
+    fn test_qemu_opt_escape() {
+        assert_eq!(qemu_opt_escape("/a/b.qcow2"), "/a/b.qcow2");
+        // A comma in a path can no longer start a new QEMU sub-option.
+        assert_eq!(
+            qemu_opt_escape("/a.img,file.locking=off"),
+            "/a.img,,file.locking=off"
+        );
+        assert_eq!(qemu_opt_escape("web, prod"), "web,, prod");
+    }
+
+    #[test]
+    fn test_create_vm_rejects_invalid_before_touching_disk() {
+        let dir = std::env::temp_dir().join(format!("qv-validate-{}", std::process::id()));
+        let mgr = VmManager::new_with_dir(dir.clone());
+        let mut cfg = valid_config();
+        cfg.uuid = "../escape".to_string();
+        assert!(mgr.create_vm(cfg).is_err());
+        assert!(!dir.parent().unwrap().join("escape").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

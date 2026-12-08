@@ -32,6 +32,7 @@
 #include <boot/insn_decode.h>
 #include <boot/linux_boot.h>
 #include <boot/string.h>
+#include <boot/guest_mem_window.h>
 
 /* PIO dispatch (devices/common/pio.c) */
 extern uint32_t pio_read(void *pio, uint16_t port, int size);
@@ -1227,6 +1228,12 @@ int vmx_run_guest_tests(void)
     /* Reset statistics */
     memset(&g_vmx_stats, 0, sizeof(g_vmx_stats));
 
+    /* The built-in test guests are trusted real-mode programs that run on the
+     * EPT identity map (GPA == HPA) and place their virtqueues below 1MB.
+     * Publish an explicit identity window just for them; the device backends
+     * fail closed outside of it. */
+    guest_mem_window_set(0, SELFTEST_GUEST_WINDOW_SIZE);
+
     /* Run individual tests */
     if (vmx_test_hlt() != 0) failures++;
     if (vmx_test_cpuid() != 0) failures++;
@@ -1237,6 +1244,8 @@ int vmx_run_guest_tests(void)
     if (vmx_test_mmio_decode() != 0) failures++;
     if (vmx_test_irq_injection() != 0) failures++;
     if (vmx_test_virtio_init() != 0) failures++;
+
+    guest_mem_window_release(0);
 
     /* Summary */
     kprintf("\n");
@@ -2184,6 +2193,14 @@ int vmx_run_linux_guest(void *info)
     memset(guest_mem, 0, guest_mem_size);
     uint64_t guest_mem_base = virt_to_phys(guest_mem);
     g_linux_guest_mem_base = guest_mem_base;
+
+    /* SECURITY: publish the guest-RAM window before any VirtIO backend can
+     * see a descriptor. EPT maps GPA 0 -> guest_mem (not an identity map), so
+     * the backends must translate GPAs through this window and reject any
+     * address outside [0, guest_mem_size). Without it, descriptor addresses
+     * were dereferenced as raw host addresses (guest -> hypervisor escape).
+     * Matches the SVM/NPT path in kernel_main.c. */
+    guest_mem_window_set((uint64_t)(uintptr_t)guest_mem, guest_mem_size);
     kprintf("[LINUX] Guest memory: %lluMB at HPA 0x%llx\n",
             (unsigned long long)(guest_mem_size >> 20),
             (unsigned long long)guest_mem_base);
@@ -3083,6 +3100,9 @@ int vmx_run_linux_guest(void *info)
             kprintf("%s", cap);
         kprintf("\n[LINUX] === End Guest Serial Output ===\n");
     }
+
+    /* Guest is gone: stop the device backends from touching its RAM. */
+    guest_mem_window_release((uint64_t)(uintptr_t)guest_mem);
 
     vmx_vcpu_destroy(vcpu);
     return result;

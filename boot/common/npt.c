@@ -13,6 +13,7 @@
 #include <boot/heap.h>
 #include <boot/memory.h>
 #include <boot/print.h>
+#include <boot/guest_mem_window.h>
 
 /* ===========================================================================
  * Module State
@@ -211,6 +212,8 @@ void npt_destroy_context(npt_context_t *ctx)
     
     /* Free guest memory if allocated */
     if (ctx->guest_memory_base && ctx->guest_memory_size) {
+        /* Unpublish the device-emulation window before the RAM goes away. */
+        guest_mem_window_release(ctx->guest_memory_base);
         uint32_t pages = (uint32_t)(ctx->guest_memory_size / NPT_PAGE_SIZE_4K);
         page_free_contiguous((void *)(uintptr_t)ctx->guest_memory_base, pages);
     }

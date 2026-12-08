@@ -18,6 +18,7 @@
 #include <boot/memory.h>
 #include <boot/page_alloc.h>
 #include <boot/device_init.h>
+#include <boot/guest_mem_window.h>
 
 /* ===========================================================================
  * Guest Code Definitions
@@ -735,6 +736,12 @@ int svm_run_guest_tests(void)
     /* Reset statistics before running tests */
     vmexit_reset_stats();
     
+    /* The built-in test guests are trusted real-mode programs that run
+     * without NPT (GPA == HPA) and place their virtqueues below 1MB
+     * (e.g. the net loopback rings at 0x8000). Publish an explicit identity
+     * window just for them; the device backends fail closed outside it. */
+    guest_mem_window_set(0, SELFTEST_GUEST_WINDOW_SIZE);
+
     /* Run individual tests */
     if (svm_test_hlt_guest() != 0) failures++;
     if (svm_test_cpuid_guest() != 0) failures++;
@@ -747,6 +754,8 @@ int svm_run_guest_tests(void)
     if (svm_test_virtio_init() != 0) failures++;
     if (svm_test_balloon_init() != 0) failures++;
     if (svm_test_net_loopback() != 0) failures++;
+
+    guest_mem_window_release(0);
 
     /* Summary */
     kprintf("\n");
