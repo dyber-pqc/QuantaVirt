@@ -83,15 +83,50 @@ jobs:
           retention-days: 30
 
   # ---------------------------------------------------------------------------
+  # Every C unit test under AddressSanitizer + UndefinedBehaviorSanitizer. The
+  # memory tests (boot heap, page and slab allocators, guest RAM window) run
+  # the real kernel allocators, so ASan catches out-of-bounds or use-after-free
+  # bookkeeping that a plain assert-based run would miss.
+  sanitizers:
+    name: Unit tests (ASan + UBSan)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build nasm libssl-dev clang
+
+      - name: Build tests with sanitizers
+        run: |
+          SAN="-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
+          cmake -B build-san -G Ninja \
+            -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DENABLE_TESTS=ON \
+            -DCMAKE_C_FLAGS="$SAN" \
+            -DCMAKE_EXE_LINKER_FLAGS="$SAN"
+          cmake --build build-san --parallel
+
+      - name: Run unit tests
+        env:
+          ASAN_OPTIONS: detect_leaks=1:abort_on_error=1:strict_string_checks=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+        run: cd build-san && ctest -L unit --output-on-failure --timeout 300
+
+  # ---------------------------------------------------------------------------
   boot-smoke:
     name: QEMU boot + guest self-tests (SVM, ${{ matrix.build_type }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    # KNOWN ISSUE: the first CI boot (Release, gcc-13) hangs inside the boot
-    # heap self-test (kfree right after "Test 1: Basic kmalloc/kfree"), long
-    # before guest execution. Non-blocking until that is fixed; the job still
-    # shows red and uploads the serial log. Debug vs Release tells us whether
-    # it is an optimizer/UB issue. Remove continue-on-error once it passes.
+    # Non-blocking until it has passed on main: the first CI boots hung in
+    # kfree/kzalloc because a userspace test file (boot/common/
+    # block_cbt_test.c) was linked into the kernel and its libc-backed
+    # kfree/kzalloc replaced the kernel's. That file now lives in tests/unit/
+    # and the link-hygiene step below guards against a repeat. Remove
+    # continue-on-error once this job is green.
     continue-on-error: true
     strategy:
       fail-fast: false
@@ -114,47 +149,61 @@ jobs:
             -DBUILD_KERNEL=ON
           cmake --build build-kernel --parallel --target quantavirt-mb.elf
 
+      - name: Kernel link hygiene (no libc / test code in the kernel)
+        run: |
+          ELF=$(find build-kernel -name quantavirt-mb.elf | head -n1)
+          bash scripts/testing/check-kernel-link.sh "$ELF" build-kernel
+
       - name: Create ISO
         run: bash scripts/testing/create-test-iso.sh build-kernel
 
-      - name: Boot under QEMU (TCG, emulated SVM)
+      # RAM coverage: the same image is booted with different amounts of guest
+      # RAM. 6G puts memory above the 4 GiB PCI hole, so the page allocator's
+      # zones, the reserved-page map and the early-heap sizing all get a real
+      # firmware memory map rather than one small region.
+      - name: Boot under QEMU (TCG, emulated SVM) with 256M / 1G / 6G RAM
         run: |
-          : > serial.log
-          qemu-system-x86_64 \
-            -machine q35 -cpu qemu64,+svm -m 256M \
-            -cdrom build-kernel/quantavirt.iso \
-            -serial file:serial.log -display none -no-reboot &
-          QEMU_PID=$!
-          # Stop as soon as the hypervisor reports a verdict (or QEMU exits).
-          for _ in $(seq 1 300); do
-            if grep -qE "All guest execution tests passed!|guest test\(s\) failed|PANIC|Triple fault" serial.log; then
-              sleep 2
-              break
+          rc=0
+          for MEM in 256M 1G 6G; do
+            LOG="serial-${MEM}.log"
+            : > "$LOG"
+            qemu-system-x86_64 \
+              -machine q35 -cpu qemu64,+svm -m "$MEM" \
+              -cdrom build-kernel/quantavirt.iso \
+              -serial "file:$LOG" -display none -no-reboot &
+            QEMU_PID=$!
+            # Stop as soon as the hypervisor reports a verdict (or QEMU exits).
+            for _ in $(seq 1 300); do
+              if grep -qE "All guest execution tests passed!|guest test\(s\) failed|PANIC|Triple fault" "$LOG"; then
+                sleep 2
+                break
+              fi
+              kill -0 "$QEMU_PID" 2>/dev/null || break
+              sleep 1
+            done
+            kill "$QEMU_PID" 2>/dev/null || true
+            wait "$QEMU_PID" 2>/dev/null || true
+            echo "----- serial log, ${MEM} RAM (tail) -----"
+            tail -n 80 "$LOG"
+            echo "-----------------------------------------"
+            if grep -q "guest test(s) failed" "$LOG"; then
+              echo "::error::${MEM}: hypervisor guest self-tests FAILED"
+              rc=1
+            elif ! grep -q "All guest execution tests passed!" "$LOG"; then
+              echo "::error::${MEM}: hypervisor never reported passing guest self-tests"
+              rc=1
+            else
+              echo "${MEM}: guest self-tests passed."
             fi
-            kill -0 "$QEMU_PID" 2>/dev/null || break
-            sleep 1
           done
-          kill "$QEMU_PID" 2>/dev/null || true
-          wait "$QEMU_PID" 2>/dev/null || true
-          echo "----- serial log (tail) -----"
-          tail -n 120 serial.log
-          echo "-----------------------------"
-          if grep -q "guest test(s) failed" serial.log; then
-            echo "::error::hypervisor guest self-tests FAILED"
-            exit 1
-          fi
-          if ! grep -q "All guest execution tests passed!" serial.log; then
-            echo "::error::hypervisor never reported passing guest self-tests"
-            exit 1
-          fi
-          echo "Guest self-tests passed."
+          exit $rc
 
-      - name: Upload serial log
+      - name: Upload serial logs
         if: always()
         uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
         with:
           name: boot-serial-log-${{ matrix.build_type }}
-          path: serial.log
+          path: serial-*.log
           retention-days: 14
 
   # ---------------------------------------------------------------------------

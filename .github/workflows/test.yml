@@ -95,6 +95,26 @@ jobs:
       - name: Run tests
         run: cargo test --workspace --locked --exclude quantacenter --exclude quantavirt-gui
 
+      # The hardware module is unit-tested against simulated hosts (GPU
+      # workstations, QAT/FPGA/QUAC100 servers, broken IOMMU groups). This runs
+      # it against a real Linux sysfs/procfs too and keeps the report.
+      - name: Host compatibility report (real runner hardware)
+        run: |
+          cargo build -p quantavirt-agent --locked
+          ./target/debug/quantavirt-agent --hw-report || true
+          ./target/debug/quantavirt-agent --hw-report --json > hw-report.json || true
+          jq -e '.checks | length > 0' hw-report.json
+          jq -e '.cpu.logical_cpus > 0 and .memory.total_mb > 0' hw-report.json
+          jq -r '.checks[] | "\(.status)\t\(.name)\t\(.detail)"' hw-report.json
+
+      - name: Upload host compatibility report
+        if: always()
+        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
+        with:
+          name: hw-report
+          path: hw-report.json
+          retention-days: 14
+
   performance:
     name: Performance Benchmarks
     runs-on: ubuntu-24.04
