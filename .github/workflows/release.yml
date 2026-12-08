@@ -105,6 +105,11 @@ jobs:
         with:
           targets: aarch64-unknown-linux-gnu
 
+      # rust-toolchain.toml pins the toolchain cargo actually uses, so the
+      # target installed above (for "stable") is not enough on its own.
+      - name: Add ARM64 target to the pinned toolchain
+        run: rustup target add aarch64-unknown-linux-gnu
+
       - name: Build Rust components (cross-compile)
         run: |
           mkdir -p .cargo
@@ -255,7 +260,9 @@ jobs:
     # failed one is simply absent from the release rather than published as an
     # empty artifact, and it does not block the primary release.
     needs: [build-linux-x86, build-linux-arm64, build-windows, build-docker]
-    if: ${{ needs.build-linux-x86.result == 'success' }}
+    # !cancelled() is required: without a status function GitHub skips this
+    # job whenever any job in needs failed, whatever the rest of the if says.
+    if: ${{ !cancelled() && needs.build-linux-x86.result == 'success' }}
     runs-on: ubuntu-latest
     # Only this job may write to the repo (publish the release).
     permissions:
