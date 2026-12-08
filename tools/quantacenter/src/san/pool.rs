@@ -40,7 +40,7 @@ mod tests {
 
     #[tokio::test]
     async fn recalculate_empty_pool() {
-        let db = Database::open_in_memory().await.unwrap();
+        let db = Database::connect_test().await.unwrap();
         let pool = db.insert_san_pool("test-pool").await.unwrap();
         recalculate_pool_capacity(&db, &pool.id).await.unwrap();
         let updated = db.get_san_pool(&pool.id).await.unwrap();
@@ -51,7 +51,7 @@ mod tests {
 
     #[tokio::test]
     async fn recalculate_with_members() {
-        let db = Database::open_in_memory().await.unwrap();
+        let db = Database::connect_test().await.unwrap();
         let pool = db.insert_san_pool("test-pool-2").await.unwrap();
 
         // Add two members

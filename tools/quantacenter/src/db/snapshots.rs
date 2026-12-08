@@ -351,13 +351,14 @@ mod tests {
         use crate::db::vms::CreateVm;
         db.insert_vm(
             "vm-1",
-            "host-1",
+            Some("host-1"),
             &CreateVm {
                 name: "test-vm".to_string(),
                 vcpus: 2,
                 memory_mb: 4096,
                 pqc_enabled: true,
                 host_id: None,
+                ..Default::default()
             },
         )
         .await

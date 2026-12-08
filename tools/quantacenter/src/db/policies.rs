@@ -1080,7 +1080,7 @@ mod tests {
     #[tokio::test]
     async fn test_list_policies_filter() {
         let db = test_db().await;
-        let mk = |id: &str, name: &str, ptype: &str, rtype: &str| CreatePolicy {
+        let mk = |_id: &str, name: &str, ptype: &str, rtype: &str| CreatePolicy {
             name: name.to_string(),
             description: None,
             policy_type: ptype.to_string(),

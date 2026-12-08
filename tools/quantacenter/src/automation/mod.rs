@@ -264,7 +264,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_apply_stack() {
-        let db = Database::open_in_memory().await.unwrap();
+        let db = Database::connect_test().await.unwrap();
 
         // Create a host
         db.insert_host(
@@ -305,7 +305,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_plan_stack() {
-        let db = Database::open_in_memory().await.unwrap();
+        let db = Database::connect_test().await.unwrap();
 
         db.insert_host(
             "h1",

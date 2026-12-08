@@ -583,7 +583,7 @@ mod tests {
         use crate::db::vms::CreateVm;
         db.insert_vm(
             "vm-1",
-            "host-1",
+            Some("host-1"),
             &CreateVm {
                 name: "test-vm".to_string(),
                 vcpus: 4,
@@ -961,32 +961,29 @@ mod tests {
     #[tokio::test]
     async fn test_duplicate_template_name_rejected() {
         let db = test_db().await;
-        let make = |id: &str| {
-            let db = &db;
-            async move {
-                db.insert_template(
-                    id,
-                    &CreateTemplate {
-                        name: "same-name".to_string(),
-                        description: "".to_string(),
-                        source_vm_id: None,
-                        source_image_id: None,
-                        vcpus: Some(1),
-                        memory_mb: Some(512),
-                        disk_size_bytes: None,
-                        pqc_enabled: true,
-                        cloud_init: "".to_string(),
-                        network_ids: "[]".to_string(),
-                        tags: "[]".to_string(),
-                    },
-                    None,
-                    None,
-                )
-                .await
-            }
-        };
+        async fn make(db: &Database, id: &str) -> Result<VmTemplate> {
+            db.insert_template(
+                id,
+                &CreateTemplate {
+                    name: "same-name".to_string(),
+                    description: "".to_string(),
+                    source_vm_id: None,
+                    source_image_id: None,
+                    vcpus: Some(1),
+                    memory_mb: Some(512),
+                    disk_size_bytes: None,
+                    pqc_enabled: true,
+                    cloud_init: "".to_string(),
+                    network_ids: "[]".to_string(),
+                    tags: "[]".to_string(),
+                },
+                None,
+                None,
+            )
+            .await
+        }
 
-        assert!(make("tpl-1").await.is_ok());
-        assert!(make("tpl-2").await.is_err()); // duplicate name
+        assert!(make(&db, "tpl-1").await.is_ok());
+        assert!(make(&db, "tpl-2").await.is_err()); // duplicate name
     }
 }

@@ -272,7 +272,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_evaluate_balanced_cluster() {
-        let db = Database::open_in_memory().await.unwrap();
+        let db = Database::connect_test().await.unwrap();
 
         // Two hosts with similar utilization
         db.insert_host(
@@ -315,7 +315,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_evaluate_imbalanced_cluster() {
-        let db = Database::open_in_memory().await.unwrap();
+        let db = Database::connect_test().await.unwrap();
 
         // Overloaded host
         db.insert_host(

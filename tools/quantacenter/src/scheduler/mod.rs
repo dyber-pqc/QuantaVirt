@@ -52,9 +52,9 @@ mod tests {
     use super::*;
     use crate::db::hosts::CreateHost;
 
-    #[test]
-    fn test_pick_host_spread() {
-        let db = Database::open_in_memory().unwrap();
+    #[tokio::test]
+    async fn test_pick_host_spread() {
+        let db = Database::connect_test().await.unwrap();
 
         // Register two hosts
         let _h1 = db
@@ -68,8 +68,10 @@ mod tests {
                     pqc_capable: None,
                 },
             )
+            .await
             .unwrap();
         db.update_host_resources("h1", 16, 4, 32768, 8192, true, Some("1.0"))
+            .await
             .unwrap();
 
         let _h2 = db
@@ -83,18 +85,20 @@ mod tests {
                     pqc_capable: None,
                 },
             )
+            .await
             .unwrap();
         db.update_host_resources("h2", 32, 2, 65536, 4096, true, Some("1.0"))
+            .await
             .unwrap();
 
         // Spread should pick host-b (more free resources)
-        let picked = pick_host(&db, 2, 2048).unwrap();
+        let picked = pick_host(&db, 2, 2048).await.unwrap();
         assert_eq!(picked, "h2");
     }
 
-    #[test]
-    fn test_pick_host_no_capacity() {
-        let db = Database::open_in_memory().unwrap();
+    #[tokio::test]
+    async fn test_pick_host_no_capacity() {
+        let db = Database::connect_test().await.unwrap();
         db.insert_host(
             "h1",
             &CreateHost {
@@ -105,17 +109,19 @@ mod tests {
                 pqc_capable: None,
             },
         )
+        .await
         .unwrap();
         db.update_host_resources("h1", 4, 4, 8192, 8192, false, None)
+            .await
             .unwrap();
 
-        let result = pick_host(&db, 2, 2048);
+        let result = pick_host(&db, 2, 2048).await;
         assert!(result.is_err());
     }
 
-    #[test]
-    fn test_pick_host_skips_offline() {
-        let db = Database::open_in_memory().unwrap();
+    #[tokio::test]
+    async fn test_pick_host_skips_offline() {
+        let db = Database::connect_test().await.unwrap();
         db.insert_host(
             "h1",
             &CreateHost {
@@ -126,11 +132,12 @@ mod tests {
                 pqc_capable: None,
             },
         )
+        .await
         .unwrap();
         // State is 'registering' (not online), should be skipped
-        db.update_host_state("h1", "offline").unwrap();
+        db.update_host_state("h1", "offline").await.unwrap();
 
-        let result = pick_host(&db, 1, 512);
+        let result = pick_host(&db, 1, 512).await;
         assert!(result.is_err());
     }
 }

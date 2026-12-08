@@ -206,7 +206,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_store_host_metrics() {
-        let db = Database::open_in_memory().await.unwrap();
+        let db = Database::connect_test().await.unwrap();
         let host_req = crate::db::hosts::CreateHost {
             name: "metrics-host".into(),
             address: "http://metrics:8080".into(),
@@ -236,7 +236,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_alert_evaluation() {
-        let db = Database::open_in_memory().await.unwrap();
+        let db = Database::connect_test().await.unwrap();
         let host_req = crate::db::hosts::CreateHost {
             name: "alert-host".into(),
             address: "http://alert:8080".into(),

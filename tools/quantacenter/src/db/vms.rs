@@ -32,7 +32,7 @@ pub struct Vm {
     pub project_id: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub struct CreateVm {
     pub name: String,
     pub vcpus: i64,

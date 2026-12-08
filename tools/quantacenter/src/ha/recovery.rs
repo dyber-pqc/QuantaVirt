@@ -289,7 +289,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_simulate_failover() {
-        let db = Database::open_in_memory().await.unwrap();
+        let db = Database::connect_test().await.unwrap();
 
         // Create two hosts
         db.insert_host(
@@ -327,13 +327,14 @@ mod tests {
         // Create a VM on host-a with HA enabled
         db.insert_vm(
             "vm1",
-            "h1",
+            Some("h1"),
             &CreateVm {
                 name: "web-1".into(),
                 vcpus: 2,
                 memory_mb: 2048,
                 pqc_enabled: true,
                 host_id: None,
+                ..Default::default()
             },
         )
         .await
@@ -351,7 +352,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_recovery_skips_non_ha_vms() {
-        let db = Database::open_in_memory().await.unwrap();
+        let db = Database::connect_test().await.unwrap();
 
         db.insert_host(
             "h1",
@@ -385,13 +386,14 @@ mod tests {
         // VM without HA
         db.insert_vm(
             "vm-noha",
-            "h1",
+            Some("h1"),
             &CreateVm {
                 name: "test-vm".into(),
                 vcpus: 2,
                 memory_mb: 2048,
                 pqc_enabled: false,
                 host_id: None,
+                ..Default::default()
             },
         )
         .await

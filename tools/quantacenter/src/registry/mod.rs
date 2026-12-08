@@ -70,7 +70,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_register_and_summary() {
-        let db = Database::open_in_memory().await.unwrap();
+        let db = Database::connect_test().await.unwrap();
 
         register_image(
             &db,

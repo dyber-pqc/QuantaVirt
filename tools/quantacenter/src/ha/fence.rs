@@ -160,7 +160,7 @@ mod tests {
 
     #[tokio::test]
     async fn fence_host_integration() {
-        let db = Database::open_in_memory().await.unwrap();
+        let db = Database::connect_test().await.unwrap();
         let host_req = crate::db::hosts::CreateHost {
             name: "faulted-host".into(),
             address: "http://10.0.1.5:8080".into(),

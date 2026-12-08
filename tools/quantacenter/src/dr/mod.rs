@@ -133,7 +133,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_create_pair_and_failover() {
-        let db = Database::open_in_memory().await.unwrap();
+        let db = Database::connect_test().await.unwrap();
 
         let pair = create_pair(&db, "https://dr-site:8443").await.unwrap();
         assert_eq!(pair.state, "paired");
@@ -154,7 +154,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_test_failover() {
-        let db = Database::open_in_memory().await.unwrap();
+        let db = Database::connect_test().await.unwrap();
         let pair = create_pair(&db, "https://test-dr:8443").await.unwrap();
 
         let result = failover(&db, &pair.id, "test").await.unwrap();
