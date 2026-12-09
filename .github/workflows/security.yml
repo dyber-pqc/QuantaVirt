@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        harness: [fuzz_virtio_devices, fuzz_insn_decode]
+        harness: [fuzz_virtio_devices, fuzz_insn_decode, fuzz_pt_walk]
     env:
       # push/PR: quick regression run; schedule: deep run; manual: as requested.
       FUZZ_SECONDS: ${{ github.event.inputs.fuzz_seconds || (github.event_name == 'schedule' && '1800') || '120' }}
@@ -166,7 +166,7 @@ jobs:
             LOG="serial-${MEM}.log"
             : > "$LOG"
             qemu-system-x86_64 \
-              -machine q35 -cpu qemu64,+svm -m "$MEM" \
+              -machine q35 -cpu qemu64,+svm,+npt -m "$MEM" \
               -cdrom build-kernel/quantavirt.iso \
               -serial "file:$LOG" -display none -no-reboot &
             QEMU_PID=$!

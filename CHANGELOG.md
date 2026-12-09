@@ -8,6 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- Intel VMX path: the guest page-table walk used to fetch the instruction
+  behind an MMIO exit dereferenced guest CR3 and every guest page-table entry
+  as host pointers with no bounds check, and outside 64-bit mode used guest
+  RIP itself as a host pointer, so a guest could make the hypervisor read
+  host memory. VMX and SVM now share one walker that reads guest RAM only
+  through bounds-checked accessors, rejects non-canonical addresses and
+  reserved bits, fetches page-crossing instructions page by page, and fails
+  closed for paging modes it does not implement. The SVM string-I/O length
+  decoder had the same unbounded read and now uses it too.
+
 - The self-signed agent and QuantaCenter TLS keys that were committed before
   v1.3.1 (still readable in the git history) are now treated as revoked: a
   configured revoked key is refused, and one found in the certificate
@@ -29,6 +39,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the error; `--demo` restores sample data for demos.
 
 ### Fixed
+- MMIO emulation: `MOV [mmio], imm` (opcodes C6/C7) wrote 0 instead of the
+  immediate on both VMX and SVM, because the decoder skipped the immediate
+  without reading it. 8-bit moves to and from AH/CH/DH/BH used SPL/BPL/SIL/DIL.
+  The three MMIO handlers now share one store/load helper.
 - QuantaCenter against PostgreSQL/FortressQL: OIDC login, device login, API
   key expiry and session cleanup failed (`text > timestamp` comparisons);
   quotas, snapshots, templates, image registry and SAN pools failed on
@@ -37,6 +51,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Compliance scan durations are read and written as 64-bit.
 
 ### Testing
+- Unit tests for the MMIO decoder and the guest page-table walker (including
+  hostile page tables), a new `fuzz_pt_walk` harness, and the in-guest MMIO
+  self-test now stores an immediate and the host checks the device got it.
+  CI boots with emulated nested paging (`+npt`) so that test actually runs.
 - The QuantaCenter test suite compiles again (80 errors) and all 219 tests
   pass against a real FortressQL instance in CI; the job is now blocking.
 - README architecture diagram converted with ascii-md (image, styled text,

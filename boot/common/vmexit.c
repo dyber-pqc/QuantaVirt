@@ -19,6 +19,7 @@
 #include <boot/types.h>
 #include <boot/memory.h>
 #include <boot/insn_decode.h>
+#include <boot/guest_pt_walk.h>
 #include <boot/device_init.h>
 #include <boot/guest_smp.h>
 
@@ -297,83 +298,29 @@ static void lapic_mmio_write(svm_vcpu_t *vcpu, uint64_t offset, uint64_t val)
  */
 
 /**
- * Translate a guest virtual address to guest physical address by walking
- * the guest's 4-level page tables via NPT-mapped memory.
- *
- * Returns 0 on success, -1 on translation failure.
+ * Fetch up to 15 instruction bytes at the guest's CS:RIP into buf, through
+ * the guest's paging and bounded to guest RAM (NPT RAM when nested paging is
+ * on, otherwise the published guest RAM window). Returns the byte count.
  */
-/*
- * SECURITY: a guest page-table entry (and CR3) supplies the physical address of
- * the next-level table. Before dereferencing guest_base + off, ensure the whole
- * 4 KB table page lies within guest RAM — otherwise a crafted page table makes
- * the walker read arbitrary host memory.
- */
-static inline bool svm_pt_off_ok(uint64_t off, uint64_t guest_size)
+static int svm_fetch_insn(svm_vcpu_t *vcpu, uint8_t *buf, int len)
 {
-    return guest_size >= 4096 && off <= guest_size - 4096;
-}
-
-static int svm_translate_gva(svm_vcpu_t *vcpu, uint64_t gva, uint64_t *gpa_out)
-{
-    if (!vcpu->npt || !vcpu->use_npt) {
-        /* No NPT — assume identity mapping */
-        *gpa_out = gva;
-        return 0;
+    vmcb_t *vmcb = vcpu->vmcb;
+    guest_ram_flat_t flat;
+    guest_ram_t ram = { guest_ram_window_read, NULL };
+    if (vcpu->npt && vcpu->use_npt) {
+        flat.host_base = vcpu->npt->guest_memory_base;
+        flat.size = vcpu->npt->guest_memory_size;
+        ram.read = guest_ram_flat_read;
+        ram.ctx = &flat;
     }
 
-    uint64_t cr3 = vcpu->vmcb->state.cr3;
-    uint64_t guest_base = vcpu->npt->guest_memory_base;
-    uint64_t guest_size = vcpu->npt->guest_memory_size;
-
-    /* 4-level page table indices */
-    uint64_t pml4_idx = (gva >> 39) & 0x1FF;
-    uint64_t pdpt_idx = (gva >> 30) & 0x1FF;
-    uint64_t pd_idx   = (gva >> 21) & 0x1FF;
-    uint64_t pt_idx   = (gva >> 12) & 0x1FF;
-    uint64_t page_off = gva & 0xFFF;
-
-    /* Read PML4 entry (each table address is guest-controlled — bound it). */
-    uint64_t pml4_off = cr3 & 0x000FFFFFFFFFF000ULL;
-    if (!svm_pt_off_ok(pml4_off, guest_size)) return -1;
-    uint64_t *pml4 = (uint64_t *)(guest_base + pml4_off);
-    uint64_t pml4e = pml4[pml4_idx];
-    if (!(pml4e & 1)) return -1;  /* Not present */
-
-    /* Read PDPT entry */
-    uint64_t pdpt_off = pml4e & 0x000FFFFFFFFFF000ULL;
-    if (!svm_pt_off_ok(pdpt_off, guest_size)) return -1;
-    uint64_t *pdpt = (uint64_t *)(guest_base + pdpt_off);
-    uint64_t pdpte = pdpt[pdpt_idx];
-    if (!(pdpte & 1)) return -1;
-
-    /* 1GB huge page? */
-    if (pdpte & (1ULL << 7)) {
-        *gpa_out = (pdpte & 0x000FFFFFC0000000ULL) | (gva & 0x3FFFFFFF);
-        return 0;
-    }
-
-    /* Read PD entry */
-    uint64_t pd_off = pdpte & 0x000FFFFFFFFFF000ULL;
-    if (!svm_pt_off_ok(pd_off, guest_size)) return -1;
-    uint64_t *pd = (uint64_t *)(guest_base + pd_off);
-    uint64_t pde = pd[pd_idx];
-    if (!(pde & 1)) return -1;
-
-    /* 2MB huge page? */
-    if (pde & (1ULL << 7)) {
-        *gpa_out = (pde & 0x000FFFFFFFE00000ULL) | (gva & 0x1FFFFF);
-        return 0;
-    }
-
-    /* Read PT entry */
-    uint64_t pt_off = pde & 0x000FFFFFFFFFF000ULL;
-    if (!svm_pt_off_ok(pt_off, guest_size)) return -1;
-    uint64_t *pt = (uint64_t *)(guest_base + pt_off);
-    uint64_t pte = pt[pt_idx];
-    if (!(pte & 1)) return -1;
-
-    *gpa_out = (pte & 0x000FFFFFFFFFF000ULL) | page_off;
-    return 0;
+    bool lma = (vmcb->state.efer & BIT(10)) != 0;      /* EFER.LMA */
+    bool cs_l = (vmcb->state.cs.attrib & (1 << 9)) != 0;
+    int paging = guest_paging_mode(vmcb->state.cr0, vmcb->state.cr4, lma);
+    uint64_t la = vmcb->state.rip;
+    if (!(lma && cs_l))
+        la = (vmcb->state.cs.base + vmcb->state.rip) & 0xFFFFFFFFULL;
+    return guest_fetch(&ram, paging, vmcb->state.cr3, la, buf, len);
 }
 
 /* ===========================================================================
@@ -538,10 +485,16 @@ vmexit_result_t handle_exit_cpuid(svm_vcpu_t *vcpu)
  *          INS/OUTS string I/O (6C-6F, 1+ bytes),
  *          and 0x66/0x67/REP/segment prefixes.
  */
-static uint32_t decode_io_insn_len(uint64_t rip, uint64_t cs_base)
+static uint32_t decode_io_insn_len(svm_vcpu_t *vcpu)
 {
-    uint8_t *insn = (uint8_t *)(uintptr_t)(cs_base + rip);
+    uint8_t insn[15];
+    int avail = svm_fetch_insn(vcpu, insn, (int)sizeof(insn));
     uint32_t len = 0;
+
+    if (avail < 1)
+        return 1;
+    for (int i = avail; i < (int)sizeof(insn); i++)
+        insn[i] = 0x90;    /* never read past what was fetched */
 
     /* Skip instruction prefixes */
     for (;;) {
@@ -622,8 +575,12 @@ vmexit_result_t handle_exit_ioio(svm_vcpu_t *vcpu)
     /* Advance past I/O instruction by decoding its length from guest memory.
      * We cannot use exit_info_2 because NRIP_SAVE is not available on
      * QEMU emulated SVM, and exit_info_2 is undefined without it. */
-    vmexit_advance_rip(vcpu, decode_io_insn_len(vmcb->state.rip,
-                                                 vmcb->state.cs.base));
+    {
+        const svm_state_t *st = svm_get_state();
+        uint32_t len = (st->has_nrip && vmcb->control.nrip != 0)
+            ? 0 : decode_io_insn_len(vcpu);
+        vmexit_advance_rip(vcpu, len);
+    }
 
     /* Check if PIO handler requested an interrupt injection */
     int pending_vec = device_get_pending_irq();
@@ -979,32 +936,13 @@ static vmexit_result_t handle_npf_mmio(svm_vcpu_t *vcpu, uint64_t gpa)
 {
     vmcb_t *vmcb = vcpu->vmcb;
 
-    /* Read instruction bytes from guest RIP.
-     * In long mode, RIP is a virtual address — translate via guest page tables.
-     * In real/protected mode, RIP is identity-mapped. */
     uint64_t rip = vmcb->state.rip;
-    uint64_t rip_gpa = rip;
-
-    bool long_mode = (vmcb->state.efer & BIT(10)) != 0;  /* EFER.LMA */
-    if (long_mode && vcpu->npt && vcpu->use_npt) {
-        if (svm_translate_gva(vcpu, rip, &rip_gpa) != 0) {
-            kprintf("  [MMIO] Failed to translate RIP 0x%llx\n",
-                    (unsigned long long)rip);
-            return VMEXIT_ERROR;
-        }
-    }
-
-    const uint8_t *insn;
-    if (vcpu->npt && vcpu->use_npt) {
-        /* SECURITY: bound the guest-controlled RIP GPA before reading up to
-         * 15 instruction bytes from guest_base + rip_gpa. */
-        if (vcpu->npt->guest_memory_size < 15 ||
-            rip_gpa > vcpu->npt->guest_memory_size - 15) {
-            return VMEXIT_ERROR;
-        }
-        insn = (const uint8_t *)(vcpu->npt->guest_memory_base + rip_gpa);
-    } else {
-        insn = (const uint8_t *)(uintptr_t)rip_gpa;
+    uint8_t insn[15];
+    int insn_bytes = svm_fetch_insn(vcpu, insn, (int)sizeof(insn));
+    if (insn_bytes == 0) {
+        kprintf("  [MMIO] Cannot fetch instruction at RIP=0x%llx\n",
+                (unsigned long long)rip);
+        return VMEXIT_ERROR;
     }
 
     /* Determine CPU mode from CS attributes */
@@ -1017,7 +955,7 @@ static vmexit_result_t handle_npf_mmio(svm_vcpu_t *vcpu, uint64_t gpa)
 
     /* Decode instruction */
     insn_mmio_decode_t decode;
-    if (insn_decode_mmio(insn, 15, mode, &decode) != 0 || !decode.valid) {
+    if (insn_decode_mmio(insn, insn_bytes, mode, &decode) != 0 || !decode.valid) {
         kprintf("  [MMIO] Failed to decode instruction at RIP=0x%llx\n",
                 (unsigned long long)rip);
         return VMEXIT_ERROR;
@@ -1031,34 +969,12 @@ static vmexit_result_t handle_npf_mmio(svm_vcpu_t *vcpu, uint64_t gpa)
     }
 
     if (decode.is_write) {
-        uint64_t val = 0;
-        if (decode.reg_index >= 0) {
-            uint64_t *reg = svm_get_reg(vcpu, decode.reg_index);
-            if (reg) {
-                uint64_t mask = (decode.access_size < 8)
-                    ? ((1ULL << (decode.access_size * 8)) - 1) : ~0ULL;
-                val = *reg & mask;
-            }
-        }
+        uint64_t *reg = decode.has_imm ? NULL : svm_get_reg(vcpu, decode.reg_index);
+        uint64_t val = insn_mmio_store_value(&decode, reg);
         mmio_write(NULL, gpa, val, decode.access_size);
     } else {
         uint64_t val = mmio_read(NULL, gpa, decode.access_size);
-
-        if (decode.sign_extend && decode.access_size < 8) {
-            int shift = 64 - (decode.access_size * 8);
-            val = (uint64_t)((int64_t)(val << shift) >> shift);
-        }
-
-        uint64_t *reg = svm_get_reg(vcpu, decode.reg_index);
-        if (reg) {
-            int write_size = decode.extend_size ? decode.extend_size : decode.access_size;
-            if (write_size >= 4) {
-                *reg = val & ((write_size >= 8) ? ~0ULL : 0xFFFFFFFFULL);
-            } else {
-                uint64_t mask = (1ULL << (write_size * 8)) - 1;
-                *reg = (*reg & ~mask) | (val & mask);
-            }
-        }
+        insn_mmio_load_apply(&decode, val, svm_get_reg(vcpu, decode.reg_index));
     }
 
     /* Advance RIP past the decoded instruction */
@@ -1079,28 +995,14 @@ static vmexit_result_t handle_npf_lapic(svm_vcpu_t *vcpu, uint64_t gpa)
     vmcb_t *vmcb = vcpu->vmcb;
     uint64_t offset = gpa - LAPIC_BASE_ADDR;
 
-    /* Fetch instruction bytes at guest RIP.
-     * In long mode, RIP is a virtual address — translate via guest page tables. */
     uint64_t rip = vmcb->state.rip;
-    uint64_t rip_gpa = rip;
-
-    /* If guest is in long mode, translate RIP via guest page tables */
-    bool long_mode = (vmcb->state.efer & BIT(10)) != 0;  /* EFER.LMA */
-    if (long_mode) {
-        if (svm_translate_gva(vcpu, rip, &rip_gpa) != 0) {
-            kprintf("  [LAPIC] Failed to translate RIP 0x%llx\n",
-                    (unsigned long long)rip);
-            return VMEXIT_ERROR;
-        }
-    }
-
-    /* SECURITY: bound the guest-controlled RIP GPA before reading instruction
-     * bytes from guest_base + rip_gpa. */
-    if (vcpu->npt->guest_memory_size < 15 ||
-        rip_gpa > vcpu->npt->guest_memory_size - 15) {
+    uint8_t insn[15];
+    int insn_bytes = svm_fetch_insn(vcpu, insn, (int)sizeof(insn));
+    if (insn_bytes == 0) {
+        kprintf("  [LAPIC] Cannot fetch instruction at RIP=0x%llx\n",
+                (unsigned long long)rip);
         return VMEXIT_ERROR;
     }
-    uint8_t *insn = (uint8_t *)(vcpu->npt->guest_memory_base + rip_gpa);
 
     /* Determine CPU mode */
     int mode = INSN_MODE_16;
@@ -1112,41 +1014,19 @@ static vmexit_result_t handle_npf_lapic(svm_vcpu_t *vcpu, uint64_t gpa)
 
     /* Decode instruction */
     insn_mmio_decode_t decode;
-    if (insn_decode_mmio(insn, 15, mode, &decode) != 0 || !decode.valid) {
+    if (insn_decode_mmio(insn, insn_bytes, mode, &decode) != 0 || !decode.valid) {
         kprintf("  [LAPIC] Failed to decode instruction at RIP=0x%llx\n",
                 (unsigned long long)rip);
         return VMEXIT_ERROR;
     }
 
     if (decode.is_write) {
-        uint64_t val = 0;
-        if (decode.reg_index >= 0) {
-            uint64_t *reg = svm_get_reg(vcpu, decode.reg_index);
-            if (reg) {
-                uint64_t mask = (decode.access_size < 8)
-                    ? ((1ULL << (decode.access_size * 8)) - 1) : ~0ULL;
-                val = *reg & mask;
-            }
-        }
+        uint64_t *reg = decode.has_imm ? NULL : svm_get_reg(vcpu, decode.reg_index);
+        uint64_t val = insn_mmio_store_value(&decode, reg);
         lapic_mmio_write(vcpu, offset, val);
     } else {
         uint64_t val = lapic_mmio_read(vcpu, offset);
-
-        if (decode.sign_extend && decode.access_size < 8) {
-            int shift = 64 - (decode.access_size * 8);
-            val = (uint64_t)((int64_t)(val << shift) >> shift);
-        }
-
-        uint64_t *reg = svm_get_reg(vcpu, decode.reg_index);
-        if (reg) {
-            int write_size = decode.extend_size ? decode.extend_size : decode.access_size;
-            if (write_size >= 4) {
-                *reg = val & ((write_size >= 8) ? ~0ULL : 0xFFFFFFFFULL);
-            } else {
-                uint64_t mask = (1ULL << (write_size * 8)) - 1;
-                *reg = (*reg & ~mask) | (val & mask);
-            }
-        }
+        insn_mmio_load_apply(&decode, val, svm_get_reg(vcpu, decode.reg_index));
     }
 
     vmcb->state.rip += decode.insn_len;

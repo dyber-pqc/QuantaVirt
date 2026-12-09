@@ -486,10 +486,11 @@ int svm_test_mmio_decode(void)
     /* Run guest (allow more exits for NPT faults) */
     vmexit_result_t result = run_guest_loop(vcpu, 50);
 
-    bool passed = (result == VMEXIT_HALT);
-    kprintf("Test 7 %s: MMIO decode guest %s\n",
+    uint32_t stored = device_mmio_test_scratch();
+    bool passed = (result == VMEXIT_HALT) && stored == 0x12345678;
+    kprintf("Test 7 %s: MMIO decode guest %s (immediate store 0x%x)\n",
             passed ? "PASSED" : "FAILED",
-            passed ? "completed" : "failed");
+            passed ? "completed" : "failed", stored);
 
     svm_vcpu_destroy(vcpu);
     return passed ? 0 : -1;

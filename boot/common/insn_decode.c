@@ -89,6 +89,9 @@ int insn_decode_mmio(const uint8_t *insn, int max_len,
     out->insn_len = 0;
     out->sign_extend = false;
     out->extend_size = 0;
+    out->has_imm = false;
+    out->imm = 0;
+    out->high_byte = false;
 
     if (max_len < 1)
         return -1;
@@ -197,10 +200,17 @@ int insn_decode_mmio(const uint8_t *insn, int max_len,
 
         out->reg_index = reg;
 
-        if (opcode == 0x88 || opcode == 0x8A)
+        if (opcode == 0x88 || opcode == 0x8A) {
             out->access_size = 1;
-        else
+            /* Without any REX prefix, 8-bit register numbers 4-7 are
+             * AH/CH/DH/BH (bits 15:8 of RAX..RBX), not SPL/BPL/SIL/DIL. */
+            if (rex == 0 && reg >= 4 && reg <= 7) {
+                out->reg_index = reg - 4;
+                out->high_byte = true;
+            }
+        } else {
             out->access_size = op_size;
+        }
 
         out->is_write = (opcode == 0x88 || opcode == 0x89);
 
@@ -213,10 +223,8 @@ int insn_decode_mmio(const uint8_t *insn, int max_len,
 
     /* ---------------------------------------------------------------
      * MOV r/m, imm: C6/C7 (store immediate to memory)
-     * The "register" is the immediate value — reg_index is not meaningful
-     * for reads, but the caller needs to know the immediate value.
-     * We set reg_index = -1 to indicate "immediate" and store the imm
-     * value in extend_size field (repurposed).
+     * reg_index = -1 and the value is returned in out->imm. (The immediate
+     * used to be skipped without being read, so these stores wrote 0.)
      * --------------------------------------------------------------- */
     case 0xC6:  /* MOV r/m8, imm8 */
     case 0xC7:  /* MOV r/m16/32/64, imm16/32 */
@@ -224,7 +232,11 @@ int insn_decode_mmio(const uint8_t *insn, int max_len,
         if (pos >= max_len) return -1;
 
         uint8_t modrm = insn[pos];
-        /* C6/C7 use /0 — reg field must be 0 */
+        /* C6 /0 and C7 /0 are MOV; other reg values are not (C6 F8 is
+         * XABORT, C7 F8 is XBEGIN), and a register operand (mod == 3)
+         * cannot fault on MMIO. */
+        if (((modrm >> 3) & 7) != 0 || (modrm >> 6) == 3)
+            return -1;
 
         out->is_write = true;
         out->reg_index = -1;  /* Indicates immediate operand */
@@ -235,11 +247,19 @@ int insn_decode_mmio(const uint8_t *insn, int max_len,
         if (extra < 0) return -1;
         pos += 1 + extra;
 
-        /* Skip immediate value */
-        if (opcode == 0xC6)
-            pos += 1;
-        else
-            pos += (op_size == 8) ? 4 : op_size; /* In 64-bit mode, imm is still 32-bit sign-extended */
+        /* Read the immediate: imm8, imm16, or imm32 (sign-extended to 64
+         * bits when REX.W makes the operand 64-bit). */
+        int imm_len = (opcode == 0xC6) ? 1 : ((op_size == 8) ? 4 : op_size);
+        if (pos + imm_len > max_len)
+            return -1;
+        uint64_t imm = 0;
+        for (int i = 0; i < imm_len; i++)
+            imm |= (uint64_t)insn[pos + i] << (8 * i);
+        if (op_size == 8 && opcode == 0xC7)
+            imm = (uint64_t)(int64_t)(int32_t)(uint32_t)imm;
+        out->has_imm = true;
+        out->imm = imm;
+        pos += imm_len;
         break;
     }
 
@@ -304,4 +324,50 @@ int insn_decode_mmio(const uint8_t *insn, int max_len,
     out->valid = true;
     out->insn_len = pos;
     return 0;
+}
+
+/* ===========================================================================
+ * Register helpers shared by the VMX and SVM MMIO exit handlers
+ * ===========================================================================
+ */
+
+static uint64_t size_mask(int size)
+{
+    return (size >= 8) ? ~0ULL : ((1ULL << (size * 8)) - 1);
+}
+
+uint64_t insn_mmio_store_value(const insn_mmio_decode_t *d, const uint64_t *reg)
+{
+    uint64_t mask = size_mask(d->access_size);
+    if (d->has_imm)
+        return d->imm & mask;
+    if (!reg)
+        return 0;
+    uint64_t v = *reg;
+    if (d->high_byte)
+        v >>= 8;
+    return v & mask;
+}
+
+void insn_mmio_load_apply(const insn_mmio_decode_t *d, uint64_t val, uint64_t *reg)
+{
+    if (!reg)
+        return;
+    int size = d->access_size;
+    val &= size_mask(size);
+    if (d->sign_extend && size < 8) {
+        int shift = 64 - (size * 8);
+        val = (uint64_t)((int64_t)(val << shift) >> shift);
+    }
+    if (d->high_byte) {
+        *reg = (*reg & ~0xFF00ULL) | ((val & 0xFF) << 8);
+        return;
+    }
+    int ws = d->extend_size ? d->extend_size : size;
+    if (ws >= 8)
+        *reg = val;
+    else if (ws == 4)
+        *reg = val & 0xFFFFFFFFULL;      /* 32-bit writes zero bits 63:32 */
+    else
+        *reg = (*reg & ~size_mask(ws)) | (val & size_mask(ws));
 }

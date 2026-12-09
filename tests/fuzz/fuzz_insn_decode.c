@@ -48,11 +48,24 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         /* -1 means "immediate operand" and is only legal on stores
          * (MOV r/m, imm); loads always need a real destination register. */
         if (out.reg_index == -1) {
-            if (!out.is_write)
+            if (!out.is_write || !out.has_imm)
+                abort();
+            /* The immediate must fit the access (imm32 sign-extended for
+             * 64-bit stores). */
+            if (out.access_size < 8 &&
+                (out.imm >> (out.access_size * 8)) != 0)
+                abort();
+            if (out.access_size == 8 &&
+                out.imm != (uint64_t)(int64_t)(int32_t)(uint32_t)out.imm)
                 abort();
         } else if (out.reg_index < 0 || out.reg_index > 15) {
             abort();
+        } else if (out.has_imm) {
+            abort();
         }
+        if (out.high_byte &&
+            (out.access_size != 1 || out.reg_index < 0 || out.reg_index > 3))
+            abort();
     }
 
     free(insn);

@@ -33,6 +33,7 @@
 #include <boot/linux_boot.h>
 #include <boot/string.h>
 #include <boot/guest_mem_window.h>
+#include <boot/guest_pt_walk.h>
 
 /* PIO dispatch (devices/common/pio.c) */
 extern uint32_t pio_read(void *pio, uint16_t port, int size);
@@ -336,79 +337,41 @@ static vmx_msr_entry_t g_vmexit_msr_load[VMX_MSR_AREA_COUNT]
     { 0xC0000102, 0, 0 },
 };
 
-/**
- * Translate a guest virtual address to a host pointer.
- * Walks the guest's 4-level page tables (using EPT GPA->HPA mapping).
- * Returns NULL if translation fails.
- */
-static const uint8_t *guest_va_to_host_ptr(uint64_t guest_va)
-{
-    if (g_linux_guest_mem_base == 0)
-        return (const uint8_t *)(uintptr_t)guest_va; /* fallback for real/32-bit mode */
-
-    uint64_t cr3 = vmread(VMCS_GUEST_CR3) & ~0xFFFULL;
-    uint64_t base = g_linux_guest_mem_base;
-
-    /* PML4 */
-    uint64_t *pml4 = (uint64_t *)(uintptr_t)(base + cr3);
-    uint64_t pml4e = pml4[(guest_va >> 39) & 0x1FF];
-    if (!(pml4e & 1)) return NULL;
-
-    /* PDPT */
-    uint64_t *pdpt = (uint64_t *)(uintptr_t)(base + (pml4e & 0x000FFFFFFFFFF000ULL));
-    uint64_t pdpte = pdpt[(guest_va >> 30) & 0x1FF];
-    if (!(pdpte & 1)) return NULL;
-    if (pdpte & (1ULL << 7)) { /* 1GB page */
-        uint64_t pa = (pdpte & 0x000FFFFFC0000000ULL) | (guest_va & 0x3FFFFFFFULL);
-        return (const uint8_t *)(uintptr_t)(base + pa);
-    }
-
-    /* PD */
-    uint64_t *pd = (uint64_t *)(uintptr_t)(base + (pdpte & 0x000FFFFFFFFFF000ULL));
-    uint64_t pde = pd[(guest_va >> 21) & 0x1FF];
-    if (!(pde & 1)) return NULL;
-    if (pde & (1ULL << 7)) { /* 2MB page */
-        uint64_t pa = (pde & 0x000FFFFFFFE00000ULL) | (guest_va & 0x1FFFFFULL);
-        return (const uint8_t *)(uintptr_t)(base + pa);
-    }
-
-    /* PT */
-    uint64_t *pt = (uint64_t *)(uintptr_t)(base + (pde & 0x000FFFFFFFFFF000ULL));
-    uint64_t pte = pt[(guest_va >> 12) & 0x1FF];
-    if (!(pte & 1)) return NULL;
-    uint64_t pa = (pte & 0x000FFFFFFFFFF000ULL) | (guest_va & 0xFFFULL);
-    return (const uint8_t *)(uintptr_t)(base + pa);
-}
-
 static int vmx_handle_ept_mmio(vmx_vcpu_t *vcpu, uint64_t gpa)
 {
     uint64_t rip = vmread(VMCS_GUEST_RIP);
-    const uint8_t *insn;
 
-    /* Translate guest RIP to host pointer via guest page tables */
+    /* Determine CPU mode from CS access rights */
     uint64_t cs_ar = vmread(VMCS_GUEST_CS_ACCESS_RIGHTS);
-    if (cs_ar & (1 << 13)) {
-        /* 64-bit mode: need page table walk */
-        insn = guest_va_to_host_ptr(rip);
-        if (!insn) {
-            kprintf("  [MMIO] Failed to translate guest RIP=0x%llx\n",
-                    (unsigned long long)rip);
-            return VMX_TEST_ERROR;
-        }
-    } else {
-        /* Real/32-bit mode: guest VA == guest PA, EPT maps it */
-        insn = (const uint8_t *)(uintptr_t)rip;
-    }
-
-    /* Determine CPU mode from CS access rights (already read above) */
     int mode = INSN_MODE_16;
     if (cs_ar & (1 << 13))        /* L bit — 64-bit */
         mode = INSN_MODE_64;
     else if (cs_ar & (1 << 14))   /* D/B bit — 32-bit */
         mode = INSN_MODE_32;
 
+    /* Fetch the faulting instruction through the guest's own paging into a
+     * local buffer. Every guest-controlled address is bounded by the guest
+     * RAM window (this used to walk guest page tables, and outside 64-bit
+     * mode use RIP itself, as raw host pointers). On VM exit the IA-32e
+     * mode guest entry control holds the guest's EFER.LMA. */
+    bool lma = (vmread(VMCS_ENTRY_CTLS) & VMX_ENTRY_IA32E_MODE) != 0;
+    int paging = guest_paging_mode(vmread(VMCS_GUEST_CR0),
+                                   vmread(VMCS_GUEST_CR4), lma);
+    uint64_t la = rip;
+    if (mode != INSN_MODE_64)
+        la = (vmread(VMCS_GUEST_CS_BASE) + rip) & 0xFFFFFFFFULL;
+    guest_ram_t ram = { guest_ram_window_read, NULL };
+    uint8_t insn[15];
+    int insn_bytes = guest_fetch(&ram, paging, vmread(VMCS_GUEST_CR3), la,
+                                 insn, (int)sizeof(insn));
+    if (insn_bytes == 0) {
+        kprintf("  [MMIO] Cannot fetch instruction at RIP=0x%llx\n",
+                (unsigned long long)rip);
+        return VMX_TEST_ERROR;
+    }
+
     insn_mmio_decode_t decode;
-    if (insn_decode_mmio(insn, 15, mode, &decode) != 0 || !decode.valid) {
+    if (insn_decode_mmio(insn, insn_bytes, mode, &decode) != 0 || !decode.valid) {
         kprintf("  [MMIO] Failed to decode instruction at RIP=0x%llx\n",
                 (unsigned long long)rip);
         return VMX_TEST_ERROR;
@@ -423,34 +386,12 @@ static int vmx_handle_ept_mmio(vmx_vcpu_t *vcpu, uint64_t gpa)
     }
 
     if (decode.is_write) {
-        uint64_t val = 0;
-        if (decode.reg_index >= 0) {
-            uint64_t *reg = vmx_get_reg(vcpu, decode.reg_index);
-            if (reg) {
-                uint64_t mask = (decode.access_size < 8)
-                    ? ((1ULL << (decode.access_size * 8)) - 1) : ~0ULL;
-                val = *reg & mask;
-            }
-        }
+        uint64_t *reg = decode.has_imm ? NULL : vmx_get_reg(vcpu, decode.reg_index);
+        uint64_t val = insn_mmio_store_value(&decode, reg);
         mmio_write(NULL, gpa, val, decode.access_size);
     } else {
         uint64_t val = mmio_read(NULL, gpa, decode.access_size);
-
-        if (decode.sign_extend && decode.access_size < 8) {
-            int shift = 64 - (decode.access_size * 8);
-            val = (uint64_t)((int64_t)(val << shift) >> shift);
-        }
-
-        uint64_t *reg = vmx_get_reg(vcpu, decode.reg_index);
-        if (reg) {
-            int write_size = decode.extend_size ? decode.extend_size : decode.access_size;
-            if (write_size >= 4) {
-                *reg = val & ((write_size >= 8) ? ~0ULL : 0xFFFFFFFFULL);
-            } else {
-                uint64_t mask = (1ULL << (write_size * 8)) - 1;
-                *reg = (*reg & ~mask) | (val & mask);
-            }
-        }
+        insn_mmio_load_apply(&decode, val, vmx_get_reg(vcpu, decode.reg_index));
     }
 
     /* Advance RIP past the decoded instruction */
@@ -1102,10 +1043,11 @@ static int vmx_test_mmio_decode(void)
 
     int result = vmx_run_guest(vcpu, code, code_size, 50);
 
-    bool passed = (result == VMX_TEST_HALT);
-    kprintf("Test 7 %s: MMIO decode guest %s\n",
+    uint32_t stored = device_mmio_test_scratch();
+    bool passed = (result == VMX_TEST_HALT) && stored == 0x12345678;
+    kprintf("Test 7 %s: MMIO decode guest %s (immediate store 0x%x)\n",
             passed ? "PASSED" : "FAILED",
-            passed ? "completed" : "failed");
+            passed ? "completed" : "failed", stored);
 
     vmx_vcpu_destroy(vcpu);
     return passed ? 0 : -1;

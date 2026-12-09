@@ -45,7 +45,14 @@ INSN_SRCS=(
     "$ROOT/boot/common/insn_decode.c"
 )
 
+PTWALK_SRCS=(
+    "$ROOT/tests/fuzz/fuzz_pt_walk.c"
+    "$ROOT/boot/common/guest_pt_walk.c"
+    "$ROOT/boot/common/guest_mem_window.c"
+)
+
 echo "[fuzz] $MODE build with $CC -> $OUT"
 "$CC" "${FLAGS[@]}" "${INC[@]}" "${VIRTIO_SRCS[@]}" "${DRIVER[@]}" -o "$OUT/fuzz_virtio_devices"
 "$CC" "${FLAGS[@]}" "${INC[@]}" "${INSN_SRCS[@]}" "${DRIVER[@]}" -o "$OUT/fuzz_insn_decode"
-echo "[fuzz] built: fuzz_virtio_devices fuzz_insn_decode"
+"$CC" "${FLAGS[@]}" "${INC[@]}" "${PTWALK_SRCS[@]}" "${DRIVER[@]}" -o "$OUT/fuzz_pt_walk"
+echo "[fuzz] built: fuzz_virtio_devices fuzz_insn_decode fuzz_pt_walk"

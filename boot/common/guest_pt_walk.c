@@ -1,0 +1,130 @@
+/* ===========================================================================
+ * QuantaVirt Hypervisor - Guest Page-Table Walk and Instruction Fetch
+ * File: boot/common/guest_pt_walk.c
+ * Copyright (c) 2024 Dyber, Inc.
+ * SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
+ * ===========================================================================
+ * Replaces two separate walkers: the VMX one dereferenced guest CR3 and every
+ * guest page-table entry as host pointers with no bounds check (a guest could
+ * make the hypervisor read arbitrary host memory), and outside 64-bit mode it
+ * used guest RIP directly as a host pointer.
+ * ===========================================================================
+ */
+
+#include <boot/guest_pt_walk.h>
+#include <boot/guest_mem_window.h>
+
+#define PTE_P       (1ULL << 0)
+#define PTE_PS      (1ULL << 7)
+#define PTE_ADDR    0x000FFFFFFFFFF000ULL
+#define PTE_1G_ADDR 0x000FFFFFC0000000ULL
+#define PTE_2M_ADDR 0x000FFFFFFFE00000ULL
+
+#define CR0_PG      (1ULL << 31)
+#define CR4_PAE     (1ULL << 5)
+#define CR4_LA57    (1ULL << 12)
+
+static void copy_bytes(void *dst, const void *src, uint64_t len)
+{
+    uint8_t *d = dst;
+    const uint8_t *s = src;
+    for (uint64_t i = 0; i < len; i++)
+        d[i] = s[i];
+}
+
+bool guest_ram_flat_read(void *ctx, uint64_t gpa, void *dst, uint64_t len)
+{
+    const guest_ram_flat_t *r = ctx;
+    if (!r || r->size == 0 || len > r->size || gpa > r->size - len)
+        return false;
+    copy_bytes(dst, (const void *)(uintptr_t)(r->host_base + gpa), len);
+    return true;
+}
+
+bool guest_ram_window_read(void *ctx, uint64_t gpa, void *dst, uint64_t len)
+{
+    (void)ctx;
+    if (!guest_mem_window_valid(gpa, len))
+        return false;
+    copy_bytes(dst, guest_mem_window_host(gpa), len);
+    return true;
+}
+
+int guest_paging_mode(uint64_t cr0, uint64_t cr4, bool lma)
+{
+    if (!(cr0 & CR0_PG))
+        return GUEST_PAGING_OFF;
+    if (lma && (cr4 & CR4_PAE) && !(cr4 & CR4_LA57))
+        return GUEST_PAGING_4LEVEL;
+    return GUEST_PAGING_UNSUPPORTED;
+}
+
+static bool read_entry(const guest_ram_t *ram, uint64_t table, unsigned idx,
+                       uint64_t *entry)
+{
+    return ram->read(ram->ctx, (table & PTE_ADDR) + (uint64_t)idx * 8,
+                     entry, sizeof(*entry));
+}
+
+int guest_walk_gva(const guest_ram_t *ram, uint64_t cr3, uint64_t gva,
+                   uint64_t *gpa_out)
+{
+    /* Canonical: bits 63:47 all equal (48-bit linear addresses). */
+    uint64_t top = gva >> 47;
+    if (top != 0 && top != 0x1FFFF)
+        return -1;
+
+    uint64_t e;
+    if (!read_entry(ram, cr3, (gva >> 39) & 0x1FF, &e) || !(e & PTE_P) ||
+        (e & PTE_PS))                       /* PS is reserved in a PML4E */
+        return -1;
+
+    if (!read_entry(ram, e, (gva >> 30) & 0x1FF, &e) || !(e & PTE_P))
+        return -1;
+    if (e & PTE_PS) {
+        *gpa_out = (e & PTE_1G_ADDR) | (gva & 0x3FFFFFFFULL);
+        return 0;
+    }
+
+    if (!read_entry(ram, e, (gva >> 21) & 0x1FF, &e) || !(e & PTE_P))
+        return -1;
+    if (e & PTE_PS) {
+        *gpa_out = (e & PTE_2M_ADDR) | (gva & 0x1FFFFFULL);
+        return 0;
+    }
+
+    if (!read_entry(ram, e, (gva >> 12) & 0x1FF, &e) || !(e & PTE_P))
+        return -1;
+    *gpa_out = (e & PTE_ADDR) | (gva & 0xFFFULL);
+    return 0;
+}
+
+int guest_fetch(const guest_ram_t *ram, int paging, uint64_t cr3, uint64_t la,
+                uint8_t *buf, int len)
+{
+    if (paging != GUEST_PAGING_OFF && paging != GUEST_PAGING_4LEVEL)
+        return 0;
+
+    int got = 0;
+    while (got < len) {
+        uint64_t addr = la + (uint64_t)got;
+        uint64_t gpa = addr;
+        if (paging == GUEST_PAGING_4LEVEL &&
+            guest_walk_gva(ram, cr3, addr, &gpa) != 0)
+            break;
+        /* Stay inside this page; the next page is translated separately. */
+        int chunk = (int)(4096 - (addr & 0xFFF));
+        if (chunk > len - got)
+            chunk = len - got;
+        if (!ram->read(ram->ctx, gpa, buf + got, (uint64_t)chunk)) {
+            /* Near the end of guest RAM: take the bytes that do exist. */
+            while (chunk-- > 0 && ram->read(ram->ctx, gpa, buf + got, 1)) {
+                gpa++;
+                got++;
+            }
+            break;
+        }
+        got += chunk;
+    }
+    return got;
+}

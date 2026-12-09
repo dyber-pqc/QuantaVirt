@@ -55,6 +55,9 @@ void device_get_pci_test_guest(const uint8_t **code_out, size_t *size_out);
  */
 void device_get_mmio_test_guest(const uint8_t **code_out, size_t *size_out);
 
+/* Last value the MMIO self-test guest stored at offset 4 (expect 0x12345678). */
+uint32_t device_mmio_test_scratch(void);
+
 /**
  * Get the interrupt injection test guest bytecode and size.
  * This guest sets up an IVT entry for vector 0x30, enables interrupts,

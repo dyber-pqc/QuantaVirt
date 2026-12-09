@@ -30,6 +30,9 @@ typedef struct insn_mmio_decode {
     int     insn_len;       /* total instruction length in bytes */
     bool    sign_extend;    /* true for MOVSX (sign-extend result) */
     int     extend_size;    /* for MOVZX/MOVSX: size the result extends to */
+    bool    has_imm;        /* store of an immediate (MOV r/m, imm); reg_index == -1 */
+    uint64_t imm;           /* the immediate, sign-extended to 64 bits for REX.W */
+    bool    high_byte;      /* 8-bit operand is AH/CH/DH/BH (bits 15:8 of reg_index) */
 } insn_mmio_decode_t;
 
 /**
@@ -50,5 +53,19 @@ typedef struct insn_mmio_decode {
  */
 int insn_decode_mmio(const uint8_t *insn, int max_len,
                      int mode, insn_mmio_decode_t *out);
+
+/**
+ * Value an MMIO store writes: the immediate for MOV r/m, imm, otherwise the
+ * low access_size bytes of the source register (bits 15:8 for AH..BH).
+ * @param reg  Source register, or NULL when the decode has an immediate.
+ */
+uint64_t insn_mmio_store_value(const insn_mmio_decode_t *d, const uint64_t *reg);
+
+/**
+ * Write the value an MMIO load returned into the destination register with
+ * x86 semantics: 32-bit results zero the upper half, 8/16-bit results merge,
+ * MOVSX sign-extends, AH..BH update bits 15:8.
+ */
+void insn_mmio_load_apply(const insn_mmio_decode_t *d, uint64_t val, uint64_t *reg);
 
 #endif /* QUANTAVIRT_BOOT_INSN_DECODE_H */

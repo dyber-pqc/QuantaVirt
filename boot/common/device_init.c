@@ -1117,8 +1117,10 @@ void device_get_pci_test_guest(const uint8_t **code_out, size_t *size_out)
 /* ===========================================================================
  * MMIO Test Guest Bytecode
  * ===========================================================================
- * Real-mode guest that reads 32-bit from MMIO address 0x00A00000.
- * The MMIO test region returns 0xCAFEBABE for offset 0.
+ * Real-mode guest that reads 32-bit from MMIO address 0x00A00000 (the MMIO
+ * test region returns 0xCAFEBABE for offset 0), then stores an immediate to
+ * offset 4 and reads it back. The host also checks the device received the
+ * immediate (MOV r/m, imm used to store 0).
  */
 static const uint8_t mmio_test_guest_code[] = {
     /* MOV EAX, [0x00A00000] — 32-bit load from MMIO */
@@ -1126,6 +1128,14 @@ static const uint8_t mmio_test_guest_code[] = {
 
     /* Check low byte == 0xBE (low byte of 0xCAFEBABE) */
     0x3C, 0xBE,                                     /* cmp al, 0xBE */
+    0x75, 0x21,                                     /* jne fail */
+
+    /* mov dword [0x00A00004], 0x12345678 — immediate store to MMIO */
+    0x67, 0x66, 0xC7, 0x05, 0x04, 0x00, 0xA0, 0x00,
+    0x78, 0x56, 0x34, 0x12,
+    /* mov eax, [0x00A00004] ; cmp eax, 0x12345678 ; jne fail */
+    0x67, 0x66, 0xA1, 0x04, 0x00, 0xA0, 0x00,
+    0x66, 0x3D, 0x78, 0x56, 0x34, 0x12,
     0x75, 0x06,                                     /* jne fail */
 
     /* Output 'M' — MMIO read OK */
@@ -1141,8 +1151,14 @@ static const uint8_t mmio_test_guest_code[] = {
     0xF4,                                           /* hlt */
 };
 
+uint32_t device_mmio_test_scratch(void)
+{
+    return mmio_test_scratch;
+}
+
 void device_get_mmio_test_guest(const uint8_t **code_out, size_t *size_out)
 {
+    mmio_test_scratch = 0;
     *code_out = mmio_test_guest_code;
     *size_out = sizeof(mmio_test_guest_code);
 }
