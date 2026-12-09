@@ -34,7 +34,7 @@ extern int mldsa_65_keypair(uint8_t pk[MLDSA_65_PUBLICKEYBYTES],
 /* pqc/rng/pqc_randombytes.c: getrandom(2) / BCryptGenRandom */
 extern int qv_pqc_randombytes(uint8_t *out, size_t outlen);
 
-static int read_urandom(uint8_t *buf, size_t len)
+static int read_system_random(uint8_t *buf, size_t len)
 {
     if (qv_pqc_randombytes(buf, len) != 0) {
         fprintf(stderr, "Error: system random number generator failed\n");
@@ -138,11 +138,11 @@ int main(int argc, char **argv)
 
     /* Get randomness */
     if (!use_custom_seed) {
-        if (read_urandom(seed, MLDSA_SEEDBYTES) != 0) {
+        if (read_system_random(seed, MLDSA_SEEDBYTES) != 0) {
             fprintf(stderr, "Error: failed to read random seed\n");
             return 1;
         }
-        printf("  Seed source: /dev/urandom\n");
+        printf("  Seed source: system RNG (getrandom / BCryptGenRandom)\n");
     } else {
         printf("  Seed source: command line (deterministic)\n");
     }

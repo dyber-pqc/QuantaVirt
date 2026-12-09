@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   manifest is QVSH v3; v2 manifests are refused. Generate a new boot key
   with `tools/pqc-sign/pqc-keygen`, replace `keys/boot_pk.bin` (or pass
   `-DQV_BOOT_PUBKEY`) and re-sign. Keys made by the old code are not valid.
+  The project's own `keys/boot_pk.bin` has been regenerated with the new
+  code; images signed with the previous project key no longer boot.
 - Randomness: key generation in the boot attestation and migration
   self-tests used RDTSC timestamps hashed with SHA3 as "entropy", and key
   wrapping used a fixed-seed linear congruential generator. All of them now
