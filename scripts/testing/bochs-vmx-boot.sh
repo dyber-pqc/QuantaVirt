@@ -11,24 +11,26 @@
 #
 # Needs: bochs built with --enable-vmx=2 (Debian/Ubuntu's is), bochsbios,
 # vgabios, and a display plugin: Ubuntu's build has no "nogui", so it uses
-# the X display under xvfb-run (packages bochs-x, xvfb). BOCHS_CPU sets the
-# CPU model(s) to try, in order; BOCHS_DISPLAY the display library.
+# the X display under xvfb-run (packages bochs-x, xvfb), and SeaBIOS
+# (package seabios). BOCHS_CPU sets the CPU model, BOCHS_BIOS the BIOS
+# image(s) to try in order, BOCHS_DISPLAY the display library.
 set -u
 
 ISO="$1"
 LOG="${2:-serial-bochs.log}"
 TIMEOUT="${3:-1500}"
-# All of these emulate VMX with EPT and unrestricted guest. If the BIOS
-# cannot boot one of them (it resets before the boot loader prints anything),
-# the next is tried.
-CPU_MODELS="${BOCHS_CPU:-corei7_haswell_4770 corei7_ivy_bridge_3770k corei7_sandy_bridge_2600k corei5_lynnfield_750}"
+CPU_MODEL="${BOCHS_CPU:-corei7_haswell_4770}"   # VMX with EPT, unrestricted guest
+# Ubuntu 24.04's Bochs BIOS (rombios32) corrupts its own stack after
+# detecting the CPUs and resets forever, whatever the CPU model (it returns
+# to EIP 0x322f3130, "01/2"). SeaBIOS boots Bochs; rombios stays as the
+# fallback for systems without SeaBIOS.
+BIOS_IMAGES="${BOCHS_BIOS:-/usr/share/seabios/bios.bin /usr/share/bochs/BIOS-bochs-latest}"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-BIOS=/usr/share/bochs/BIOS-bochs-latest
 VGABIOS=/usr/share/vgabios/vgabios.bin
 [ -f "$VGABIOS" ] || VGABIOS=/usr/share/bochs/VGABIOS-lgpl-latest
-for f in "$ISO" "$BIOS" "$VGABIOS"; do
+for f in "$ISO" "$VGABIOS"; do
     [ -f "$f" ] || { echo "::error::missing $f"; exit 1; }
 done
 
@@ -47,14 +49,14 @@ fi
     for cmd in r sreg creg quit; do echo "$cmd"; done
 } > "$WORK/debugger.rc"
 
-# run_bochs MODEL: boot once; returns 2 if the BIOS reset the machine before
-# anything reached the serial port (so another model is worth trying).
+# run_bochs BIOS: boot once; returns 2 if the BIOS reset the machine before
+# anything reached the serial port (so another BIOS is worth trying).
 run_bochs() {
-    local model="$1"
+    local bios="$1"
     cat > "$WORK/bochsrc" <<EOF
 megs: 512
-cpu: model=$model, count=1, ips=200000000
-romimage: file=$BIOS
+cpu: model=$CPU_MODEL, count=1, ips=200000000
+romimage: file=$bios
 vgaromimage: file=$VGABIOS
 ata0-master: type=cdrom, path=$ISO, status=inserted
 boot: cdrom
@@ -87,20 +89,24 @@ EOF
     kill "$pid" 2>/dev/null
     pkill -f "bochs -q -f $WORK/bochsrc" 2>/dev/null
     wait "$pid" 2>/dev/null
-    echo "Bochs ran $(( $(date +%s) - start ))s (CPU model $model)"
+    echo "Bochs ran $(( $(date +%s) - start ))s (CPU model $CPU_MODEL, BIOS $bios)"
 
     if [ ! -s "$LOG" ] && grep -q "exception with no resolution" "$WORK/bochs.log"; then
-        echo "----- $model: the machine reset before the boot loader ran; first reset: -----"
+        echo "----- $bios: the machine reset before the boot loader ran; first reset: -----"
         grep -n -m1 -B40 "exception with no resolution" "$WORK/bochs.log" | grep -v "plugin device by virtual method"
         return 2
     fi
     return 0
 }
 
-for CPU_MODEL in $CPU_MODELS; do
-    run_bochs "$CPU_MODEL"
+TRIED=0
+for BIOS in $BIOS_IMAGES; do
+    [ -f "$BIOS" ] || { echo "(no $BIOS)"; continue; }
+    TRIED=1
+    run_bochs "$BIOS"
     [ $? -eq 2 ] || break
 done
+[ "$TRIED" = 1 ] || { echo "::error::no BIOS image found ($BIOS_IMAGES)"; exit 1; }
 
 echo "----- bochs output (head) -----"
 head -n 60 "$WORK/bochs.out" | grep -v "lt_dlhandle\|loaded plugin\|^ALSA"
