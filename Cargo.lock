@@ -3809,6 +3809,7 @@ version = "1.4.2"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
+ "cc",
  "chrono",
  "clap",
  "dirs",

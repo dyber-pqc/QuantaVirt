@@ -38,12 +38,16 @@ foreach(test_source ${INTEG_TESTS})
 endforeach()
 
 # --- Compliance Tests ---
+# Known-answer tests against NIST's ACVP vectors, linked against the real
+# PQC library (quantavirt_pqc), not test doubles.
 file(GLOB_RECURSE COMPLIANCE_TESTS ${CMAKE_CURRENT_SOURCE_DIR}/compliance/*.c)
 foreach(test_source ${COMPLIANCE_TESTS})
     get_filename_component(test_name ${test_source} NAME_WE)
+    get_filename_component(test_dir ${test_source} DIRECTORY)
     add_executable(test_${test_name} ${test_source})
-    target_include_directories(test_${test_name} PRIVATE ${TEST_INCLUDES})
+    target_include_directories(test_${test_name} PRIVATE ${TEST_INCLUDES} ${test_dir})
     target_compile_definitions(test_${test_name} PRIVATE ${TEST_CFLAGS})
+    target_link_libraries(test_${test_name} PRIVATE quantavirt_pqc)
     add_test(NAME compliance_${test_name} COMMAND test_${test_name})
     set_tests_properties(compliance_${test_name} PROPERTIES LABELS "compliance")
 endforeach()

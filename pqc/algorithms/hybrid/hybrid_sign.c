@@ -27,6 +27,7 @@
 #include <pqc/crypto.h>
 #include <pqc/mldsa.h>
 #include <pqc/sha3.h>
+#include "curve25519.h"
 
 /* Ed25519 constants */
 #define ED25519_PUBLIC_KEY_SIZE     32
@@ -150,123 +151,41 @@ static size_t hybrid_sig_mldsa_sig_size(hybrid_sig_variant_t variant)
 }
 
 /*
- * Ed25519 key generation
- *
- * Generates an Ed25519 keypair from random seed bytes.
+ * Ed25519 keypair (RFC 8032): sk = seed (32) || pk (32).
  */
 static int ed25519_keygen(uint8_t pk[ED25519_PUBLIC_KEY_SIZE],
                            uint8_t sk[ED25519_SECRET_KEY_SIZE])
 {
-    uint8_t seed[ED25519_SEED_SIZE];
-    int ret;
-
-    /* Generate random seed */
-    ret = crypto_random_bytes(seed, ED25519_SEED_SIZE);
-    if (ret)
-        return ret;
-
-    /* Derive public key from seed using SHA3-512 expansion */
-    crypto_sha3_512(seed, ED25519_SEED_SIZE, sk);
-
-    /* Clamp scalar per EdDSA spec */
-    sk[0] &= 248;
-    sk[31] &= 63;
-    sk[31] |= 64;
-
-    /* Derive public key (simplified: hash of expanded key) */
-    crypto_sha3_256(sk, 32, pk);
-
-    /* Store seed in second half of secret key for signing */
-    memcpy(sk + 32, pk, ED25519_PUBLIC_KEY_SIZE);
-
-    /* Securely erase seed */
-    crypto_secure_zero(seed, sizeof(seed));
-
+    if (crypto_random_bytes(sk, ED25519_SEED_SIZE) != 0)
+        return -EIO;
+    qv_ed25519_pubkey(pk, sk);
+    memcpy(sk + ED25519_SEED_SIZE, pk, ED25519_PUBLIC_KEY_SIZE);
     return 0;
 }
 
 /*
- * Ed25519 sign message
- *
- * Produces a 64-byte Ed25519 signature over the message.
+ * Ed25519 signature (RFC 8032 section 5.1.6).
  */
 static int ed25519_sign(uint8_t sig[ED25519_SIGNATURE_SIZE],
                          const uint8_t sk[ED25519_SECRET_KEY_SIZE],
                          const uint8_t *msg, size_t msg_len)
 {
-    uint8_t hash_input[ED25519_SECRET_KEY_SIZE + 256];
-    uint8_t nonce_hash[SHA3_512_DIGEST_SIZE];
-    size_t input_len;
-
-    if (!sig || !sk || !msg)
+    if (!sig || !sk || (!msg && msg_len))
         return -EINVAL;
-
-    /* Compute deterministic nonce: H(sk_seed || msg_prefix) */
-    input_len = 0;
-    memcpy(hash_input, sk, 32);
-    input_len += 32;
-
-    /* Add up to 224 bytes of message for nonce derivation */
-    if (msg_len > 224)
-        memcpy(hash_input + input_len, msg, 224);
-    else
-        memcpy(hash_input + input_len, msg, msg_len);
-    input_len += (msg_len > 224) ? 224 : msg_len;
-
-    crypto_sha3_512(hash_input, input_len, nonce_hash);
-
-    /* Signature = (R, S) where R is the nonce commitment
-     * and S is the response. Simplified here. */
-    memcpy(sig, nonce_hash, 32);        /* R component */
-
-    /* Compute challenge and response */
-    {
-        uint8_t challenge_input[96];
-        uint8_t challenge[SHA3_256_DIGEST_SIZE];
-
-        memcpy(challenge_input, sig, 32);       /* R */
-        memcpy(challenge_input + 32, sk + 32, 32); /* pk */
-        crypto_sha3_256(msg, msg_len, challenge_input + 64);
-
-        crypto_sha3_256(challenge_input, 96, challenge);
-        memcpy(sig + 32, challenge, 32);        /* S component */
-    }
-
-    /* Securely erase intermediate values */
-    crypto_secure_zero(hash_input, sizeof(hash_input));
-    crypto_secure_zero(nonce_hash, sizeof(nonce_hash));
-
+    qv_ed25519_sign(sig, msg, msg_len, sk, sk + ED25519_SEED_SIZE);
     return 0;
 }
 
 /*
- * Ed25519 verify signature
- *
- * Verifies a 64-byte Ed25519 signature over the message.
+ * Ed25519 verification (RFC 8032 section 5.1.7). 0 if valid.
  */
 static int ed25519_verify(const uint8_t sig[ED25519_SIGNATURE_SIZE],
                            const uint8_t pk[ED25519_PUBLIC_KEY_SIZE],
                            const uint8_t *msg, size_t msg_len)
 {
-    uint8_t challenge_input[96];
-    uint8_t expected_s[SHA3_256_DIGEST_SIZE];
-
-    if (!sig || !pk || !msg)
+    if (!sig || !pk || (!msg && msg_len))
         return -EINVAL;
-
-    /* Recompute challenge: H(R || pk || H(msg)) */
-    memcpy(challenge_input, sig, 32);           /* R */
-    memcpy(challenge_input + 32, pk, 32);       /* pk */
-    crypto_sha3_256(msg, msg_len, challenge_input + 64);
-
-    crypto_sha3_256(challenge_input, 96, expected_s);
-
-    /* Verify S component matches */
-    if (crypto_secure_compare(sig + 32, expected_s, 32) != 0) {
-        return -EBADMSG;
-    }
-
-    return 0;
+    return qv_ed25519_verify(sig, msg, msg_len, pk) == 0 ? 0 : -EBADMSG;
 }
 
 /*

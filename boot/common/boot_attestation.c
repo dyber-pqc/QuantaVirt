@@ -74,42 +74,13 @@ static void pcr_extend(int idx, const uint8_t *data, size_t len)
 }
 
 /* ===========================================================================
- * Entropy Generation
+ * Entropy
  * ===========================================================================
- * Uses RDTSC-seeded SHA3-256 for deterministic-enough entropy.
- * Not cryptographically strong in QEMU, but sufficient for demonstration.
+ * pqc/rng/pqc_randombytes.c: the QRNG/DRBG once initialized, else
+ * RDSEED/RDRAND. Fails if the CPU has no hardware RNG: there is no fallback
+ * to guessable data such as timestamps.
  */
-
-static void get_entropy(uint8_t *buf, size_t len)
-{
-    uint8_t seed_material[64];
-    size_t pos = 0;
-
-    while (pos < len) {
-        /* Gather entropy from RDTSC (varies each call) */
-        uint64_t tsc1 = rdtsc();
-        uint64_t tsc2 = rdtsc();
-        uint64_t tsc3 = rdtsc();
-
-        memcpy(seed_material + 0,  &tsc1, 8);
-        memcpy(seed_material + 8,  &tsc2, 8);
-        memcpy(seed_material + 16, &tsc3, 8);
-        /* Mix in the output position for uniqueness */
-        memcpy(seed_material + 24, &pos, sizeof(pos));
-        /* Mix in previous output if available */
-        if (pos >= ATTEST_PCR_SIZE)
-            memcpy(seed_material + 32, buf + pos - ATTEST_PCR_SIZE, ATTEST_PCR_SIZE);
-
-        uint8_t hash[ATTEST_PCR_SIZE];
-        sha3_256(seed_material, sizeof(seed_material), hash);
-
-        size_t copy = len - pos;
-        if (copy > ATTEST_PCR_SIZE)
-            copy = ATTEST_PCR_SIZE;
-        memcpy(buf + pos, hash, copy);
-        pos += copy;
-    }
-}
+extern int qv_pqc_randombytes(uint8_t *out, size_t outlen);
 
 /* ===========================================================================
  * Attestation Report Structure
@@ -254,7 +225,10 @@ int boot_attestation_generate(const uint8_t *kernel_hash, uint64_t total_mem)
 
     kprintf("[ATTEST]   Generating ephemeral ML-DSA-65 keypair...\n");
 
-    get_entropy(seed, MLDSA_SEEDBYTES);
+    if (qv_pqc_randombytes(seed, MLDSA_SEEDBYTES) != 0) {
+        kprintf("[ATTEST]   ERROR: no hardware random number generator\n");
+        return -1;
+    }
     ret = mldsa_65_keypair(attest_pk, attest_sk, seed);
     /* Clear seed immediately */
     memset(seed, 0, MLDSA_SEEDBYTES);

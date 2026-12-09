@@ -5,38 +5,29 @@
 # SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
 # ===========================================================================
 # Builds host tools for PQC secure boot:
-#   pqc-keygen   - Generate ML-DSA-65 keypair
-#   sign-kernel  - Sign kernel with ML-DSA-65
+#   pqc-keygen   - Generate an ML-DSA-65 (FIPS 204) keypair
+#   sign-kernel  - Sign the hypervisor and boot modules with ML-DSA-65
+# ML-DSA is the vendored mldsa-native (third_party/pqca), the same code the
+# kernel uses to verify (pqc/pqc-host.mk).
 # ===========================================================================
 
 CC ?= gcc
-CFLAGS = -O2 -Wall -Wextra -std=c11
+CFLAGS = -O2 -Wall -Wextra -std=gnu11
 CFLAGS += -Wno-unused-parameter -Wno-sign-compare
 
-# Project root
 ROOT = ../..
-
-# Include paths for PQC headers
-INCLUDES = -I$(ROOT)/boot/include -I$(ROOT)/pqc/include
-
-# PQC source files needed for ML-DSA-65
-PQC_SRCS = \
-    $(ROOT)/pqc/algorithms/mldsa/mldsa.c \
-    $(ROOT)/pqc/algorithms/mldsa/mldsa_65.c \
-    $(ROOT)/pqc/algorithms/mldsa/sign.c \
-    $(ROOT)/pqc/algorithms/mldsa/verify.c \
-    $(ROOT)/pqc/algorithms/mldsa/packing.c \
-    $(ROOT)/pqc/crypto/sha3.c
+.DEFAULT_GOAL := all
+include $(ROOT)/pqc/pqc-host.mk
 
 .PHONY: all clean
 
 all: pqc-keygen sign-kernel
 
-pqc-keygen: keygen.c host_stubs.c $(PQC_SRCS)
-	$(CC) $(CFLAGS) $(INCLUDES) -o $@ $^
+pqc-keygen: keygen.c $(PQC_HOST_LIB)
+	$(CC) $(CFLAGS) $(PQC_HOST_INCLUDES) -o $@ $^ $(PQC_HOST_LDLIBS)
 
-sign-kernel: sign_kernel.c host_stubs.c $(PQC_SRCS)
-	$(CC) $(CFLAGS) $(INCLUDES) -o $@ $^
+sign-kernel: sign_kernel.c $(PQC_HOST_LIB)
+	$(CC) $(CFLAGS) $(PQC_HOST_INCLUDES) -o $@ $^ $(PQC_HOST_LDLIBS)
 
 clean:
-	rm -f pqc-keygen sign-kernel
+	rm -rf pqc-keygen sign-kernel $(PQC_HOST_BUILD)

@@ -2,11 +2,11 @@
 
 > **Draft, not a validation.** QuantaVirt is not a FIPS 140-3 validated
 > module and has not been submitted to the CMVP. This document is a draft
-> for a possible future submission. The in-tree ML-KEM and ML-DSA follow the
-> Kyber/Dilithium round-3 encodings rather than FIPS 203/204, and the
-> self-test known-answer vectors are placeholders, so the module as built
-> today could not be validated. Do not cite this document as evidence of
-> FIPS compliance.
+> for a possible future submission. ML-KEM, ML-DSA and SLH-DSA are the PQCA
+> implementations and pass NIST ACVP vectors, but the module boundary,
+> entropy source (SP 800-90B) and operational environment have not been
+> assessed, so the module as built today could not be validated. Do not cite
+> this document as evidence of FIPS compliance.
 
 ## QuantaVirt PQC Cryptographic Module
 

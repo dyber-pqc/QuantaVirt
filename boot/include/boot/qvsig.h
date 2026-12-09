@@ -28,7 +28,9 @@
 #include <stdint.h>
 
 #define QVSIG_MAGIC             0x48535651u     /* 'QVSH' */
-#define QVSIG_VERSION           2u
+/* 3: FIPS 204 ML-DSA-65 (PQCA mldsa-native). 2 was signed with the former
+ * in-house round-3 Dilithium, which FIPS 204 verification rejects. */
+#define QVSIG_VERSION           3u
 #define QVSIG_LEVEL_MLDSA65     65u
 #define QVSIG_MAX_MODULES       16u
 #define QVSIG_HASH_BYTES        64u             /* SHA3-512 */

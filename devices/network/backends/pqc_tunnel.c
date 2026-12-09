@@ -50,13 +50,23 @@ extern int quac100_mldsa_verify(void *ctx, const uint8_t *pk, const uint8_t *msg
 extern int quac100_aes_gcm_encrypt(void *ctx, const uint8_t *key, const uint8_t *iv, const uint8_t *aad, size_t aad_len, const uint8_t *pt, size_t pt_len, uint8_t *ct, uint8_t *tag);
 extern int quac100_aes_gcm_decrypt(void *ctx, const uint8_t *key, const uint8_t *iv, const uint8_t *aad, size_t aad_len, const uint8_t *ct, size_t ct_len, uint8_t *pt, const uint8_t *tag);
 
-/* Forward declarations for software PQC fallback functions */
-extern int mlkem_768_keygen(uint8_t *pk, uint8_t *sk);
-extern int mlkem_768_encaps(const uint8_t *pk, uint8_t *ct, uint8_t *ss);
-extern int mlkem_768_decaps(const uint8_t *sk, const uint8_t *ct, uint8_t *ss);
-extern int mldsa_65_keygen(uint8_t *pk, uint8_t *sk);
-extern int mldsa_65_sign(const uint8_t *sk, const uint8_t *msg, size_t msg_len, uint8_t *sig, size_t *sig_len);
-extern int mldsa_65_verify(const uint8_t *pk, const uint8_t *msg, size_t msg_len, const uint8_t *sig, size_t sig_len);
+/* Software PQC: the variant-parametric API of pqc/include/pqc/mlkem.h and
+ * mldsa.h (FIPS 203/204, third_party/pqca). Declared here with their exact
+ * prototypes because those headers pull in the bare-metal boot types. The
+ * previous declarations named functions that did not exist and had their
+ * arguments in the wrong order. */
+#define PQC_TUNNEL_MLKEM_768  1   /* MLKEM_VARIANT_768 */
+#define PQC_TUNNEL_MLDSA_65   1   /* MLDSA_VARIANT_65 */
+extern int mlkem_keypair_generate(int variant, uint8_t *pk, uint8_t *sk);
+extern int mlkem_encapsulate(int variant, uint8_t *ct, uint8_t *ss,
+                             const uint8_t *pk);
+extern int mlkem_decapsulate(int variant, uint8_t *ss, const uint8_t *ct,
+                             const uint8_t *sk);
+extern int mldsa_keypair_generate(int variant, uint8_t *pk, uint8_t *sk);
+extern int mldsa_sign(int variant, uint8_t *sig, size_t *sig_len,
+                      const uint8_t *msg, size_t msg_len, const uint8_t *sk);
+extern int mldsa_verify(int variant, const uint8_t *msg, size_t msg_len,
+                        const uint8_t *sig, size_t sig_len, const uint8_t *pk);
 
 /* Forward declarations for symmetric crypto */
 extern int aes_gcm_encrypt(const uint8_t *key, const uint8_t *iv, const uint8_t *aad, size_t aad_len, const uint8_t *pt, size_t pt_len, uint8_t *ct, uint8_t *tag);
@@ -277,7 +287,8 @@ static int pqc_generate_keypair_kem(pqc_tunnel_backend_t *tunnel) {
     }
 
     /* Software fallback */
-    return mlkem_768_keygen(keys->kem_pk, keys->kem_sk);
+    return mlkem_keypair_generate(PQC_TUNNEL_MLKEM_768, keys->kem_pk,
+                                  keys->kem_sk);
 }
 
 static int pqc_generate_keypair_sig(pqc_tunnel_backend_t *tunnel) {
@@ -288,7 +299,8 @@ static int pqc_generate_keypair_sig(pqc_tunnel_backend_t *tunnel) {
                                     keys->sig_sk);
     }
 
-    return mldsa_65_keygen(keys->sig_pk, keys->sig_sk);
+    return mldsa_keypair_generate(PQC_TUNNEL_MLDSA_65, keys->sig_pk,
+                                  keys->sig_sk);
 }
 
 static int pqc_encapsulate(pqc_tunnel_backend_t *tunnel, const uint8_t *pk,
@@ -297,7 +309,7 @@ static int pqc_encapsulate(pqc_tunnel_backend_t *tunnel, const uint8_t *pk,
         return quac100_mlkem_encaps(tunnel->crypto_ctx, pk, ct, ss);
     }
 
-    return mlkem_768_encaps(pk, ct, ss);
+    return mlkem_encapsulate(PQC_TUNNEL_MLKEM_768, ct, ss, pk);
 }
 
 static int pqc_decapsulate(pqc_tunnel_backend_t *tunnel, const uint8_t *ct,
@@ -308,7 +320,7 @@ static int pqc_decapsulate(pqc_tunnel_backend_t *tunnel, const uint8_t *ct,
         return quac100_mlkem_decaps(tunnel->crypto_ctx, keys->kem_sk, ct, ss);
     }
 
-    return mlkem_768_decaps(keys->kem_sk, ct, ss);
+    return mlkem_decapsulate(PQC_TUNNEL_MLKEM_768, ss, ct, keys->kem_sk);
 }
 
 static int pqc_tunnel_sign(pqc_tunnel_backend_t *tunnel, const uint8_t *msg,
@@ -320,7 +332,8 @@ static int pqc_tunnel_sign(pqc_tunnel_backend_t *tunnel, const uint8_t *msg,
                                   msg_len, sig, sig_len);
     }
 
-    return mldsa_65_sign(keys->sig_sk, msg, msg_len, sig, sig_len);
+    return mldsa_sign(PQC_TUNNEL_MLDSA_65, sig, sig_len, msg, msg_len,
+                      keys->sig_sk);
 }
 
 static int pqc_tunnel_verify(pqc_tunnel_backend_t *tunnel, const uint8_t *pk,
@@ -331,7 +344,7 @@ static int pqc_tunnel_verify(pqc_tunnel_backend_t *tunnel, const uint8_t *pk,
                                     sig_len);
     }
 
-    return mldsa_65_verify(pk, msg, msg_len, sig, sig_len);
+    return mldsa_verify(PQC_TUNNEL_MLDSA_65, msg, msg_len, sig, sig_len, pk);
 }
 
 static int pqc_derive_session_keys(pqc_tunnel_backend_t *tunnel) {

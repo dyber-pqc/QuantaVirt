@@ -241,10 +241,9 @@ The Multiboot2 boot path checks a signed boot manifest (QVSH v2, format in
    (`QV_SECURE_BOOT_ENFORCE`, on by default).
 
 Not covered: the hypervisor's own command line, its `.data` section (written
-before verification runs), and UEFI boot. The ML-DSA implementation is the
-in-house one, which follows the Dilithium round-3 encoding rather than
-FIPS 204; it is to be replaced with a vetted implementation, which will
-change the key and signature formats.
+before verification runs), and UEFI boot. ML-DSA is PQCA mldsa-native
+(FIPS 204, `third_party/pqca`); signatures are 3309 bytes and keys made by
+the earlier in-house implementation are not valid with it.
 
 ### Keystore
 

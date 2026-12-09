@@ -355,6 +355,28 @@ void shake256(const uint8_t *data, size_t data_len, uint8_t *out, size_t out_len
     secure_zero(&ctx, sizeof(ctx));
 }
 
+/* The crypto_* names used across the hypervisor (pqc/include/pqc/sha3.h,
+ * crypto.h). They were declared but never defined, so every caller linked
+ * against nothing. */
+void crypto_sha3_256(const uint8_t *input, size_t len, uint8_t *output)
+{
+    sha3_256(input, len, output);
+}
+
+void crypto_sha3_512(const uint8_t *input, size_t len, uint8_t *output)
+{
+    sha3_512(input, len, output);
+}
+
+int crypto_shake256(const uint8_t *input, size_t in_len,
+                    uint8_t *output, size_t out_len)
+{
+    if ((!input && in_len) || (!output && out_len))
+        return -1;
+    shake256(input, in_len, output, out_len);
+    return 0;
+}
+
 /* ===========================================================================
  * cSHAKE Functions (Customizable SHAKE)
  * Reference: NIST SP 800-185

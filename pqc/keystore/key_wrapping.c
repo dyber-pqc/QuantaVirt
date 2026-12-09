@@ -157,28 +157,13 @@ static void debug_print(const char *fmt, ...);
  * ===========================================================================
  */
 
-/**
- * Generate cryptographically secure random bytes
- * Uses QRNG if available, falls back to software PRNG
- */
+/* pqc/rng/pqc_randombytes.c: QRNG/DRBG, else RDSEED/RDRAND (getrandom or
+ * BCryptGenRandom on a host). Fails rather than fall back to guessable data. */
+extern int qv_pqc_randombytes(uint8_t *out, size_t outlen);
+
 static int get_random_bytes(uint8_t *buf, size_t len)
 {
-    /* TODO: Integrate with QRNG from pqc/rng/qrng.c */
-    /* For now, use a simple PRNG seeded from available entropy */
-    
-    static uint64_t state = 0x5DEECE66DULL;
-    size_t i;
-    
-    /* Add some entropy from the "address" of the buffer */
-    state ^= (uint64_t)(uintptr_t)buf;
-    state ^= len * 0x1234567890ABCDEFULL;
-    
-    for (i = 0; i < len; i++) {
-        state = state * 6364136223846793005ULL + 1442695040888963407ULL;
-        buf[i] = (uint8_t)(state >> 56);
-    }
-    
-    return 0;
+    return qv_pqc_randombytes(buf, len) == 0 ? 0 : -1;
 }
 
 /**
@@ -322,8 +307,11 @@ int key_wrap(const uint8_t *key_data, size_t key_data_len,
     }
     
     /* Generate random salt and IV */
-    get_random_bytes(salt, WRAP_SALT_SIZE);
-    get_random_bytes(iv, WRAP_GCM_IV_SIZE);
+    if (get_random_bytes(salt, WRAP_SALT_SIZE) != 0 ||
+        get_random_bytes(iv, WRAP_GCM_IV_SIZE) != 0) {
+        ret = KEYSTORE_ERR_CRYPTO;
+        goto cleanup;
+    }
     
     /* Step 1: ML-KEM encapsulation to get shared secret */
     kem_ciphertext = wrapped + sizeof(wrapped_key_header_t);

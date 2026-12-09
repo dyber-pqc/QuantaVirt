@@ -39,8 +39,8 @@ attestation landed as interfaces or prototypes, not working features.
 - [x] Intel VMX + EPT boot in CI (Bochs); AMD SVM + NPT boot in CI (QEMU)
 - [x] Device passthrough on emulated IOMMU (Intel, AMD) and SR-IOV in CI
 - [x] Measured benchmarks replacing simulated ones
-- [ ] Replace the in-tree ML-KEM / ML-DSA with vetted FIPS 203 / 204 implementations, with
-      a blocking ACVP known-answer test harness
+- [x] Replace the in-tree ML-KEM / ML-DSA with vetted FIPS 203 / 204 implementations (PQCA
+      mlkem-native, mldsa-native; SLH-DSA from slhdsa-c), with a blocking ACVP known-answer test
 - [ ] Bare-metal validation runs ([docs/testing/HARDWARE_VALIDATION.md](docs/testing/HARDWARE_VALIDATION.md))
 - [ ] PQC-protected migration for agent-managed VMs
 - [ ] Signed boot on the UEFI path
@@ -53,11 +53,11 @@ attestation landed as interfaces or prototypes, not working features.
 and finishing the data-protection stack.
 
 - [x] Version/build metadata consistency across CMake, Cargo, packaging
-- [ ] PQC keystore wired to real ML-KEM / ML-DSA / AEAD primitives (an audit found placeholder key material; in progress)
+- [x] PQC keystore wired to real ML-KEM / ML-DSA / SLH-DSA / AEAD primitives (replacing placeholder key material)
 - [x] Authenticated at-rest key storage (AES-256-GCM) replacing XOR
 - [x] QuantaProtect backup/restore: full + incremental, encrypted, with integration tests
 - [x] Verified software-only operation (no QUAC100 accelerator required)
-- [ ] SLH-DSA (FIPS 205) sign/verify exposed through the keystore
+- [x] SLH-DSA (FIPS 205) sign/verify exposed through the keystore
 - [ ] Backup scheduling, retention enforcement, and S3 target end-to-end coverage
 - [ ] Expanded aarch64 test coverage to parity with x86_64
 

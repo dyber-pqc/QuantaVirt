@@ -1,17 +1,9 @@
-﻿# Third-Party Dependencies
+﻿# Third-party code
 
-This directory contains third-party libraries used by QuantaVirt.
+| Directory | Contents |
+|---|---|
+| `pqca/` | **Vendored, built into QuantaVirt.** The PQCA implementations of ML-KEM (mlkem-native), ML-DSA (mldsa-native) and SLH-DSA (slhdsa-c). Pinned commits, licences and how to update: [`pqca/VENDOR.md`](pqca/VENDOR.md). |
+| `liboqs/`, `mbedtls/`, `zlib/`, `lz4/`, `pixman/`, `spice/`, `dtc/` | Empty placeholders (`.gitkeep` only). Nothing in the build uses them. liboqs is optional: `pqc/CMakeLists.txt` uses an installed liboqs found by pkg-config, if any, only for its adapter in `pqc/oqs/`. |
 
-## Dependencies
-
-- **liboqs** - Open Quantum Safe library (reference implementation)
-- **mbedtls** - Mbed TLS for traditional crypto
-- **zlib** - Compression
-- **lz4** - Fast compression
-- **pixman** - Pixel manipulation
-- **spice** - SPICE protocol
-- **dtc** - Device tree compiler
-
-## Setup
-
-Run \git submodule update --init --recursive\ to fetch all dependencies.
+These are not git submodules; the repository's only submodule is
+`tools/quantavnc`.

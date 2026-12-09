@@ -14,8 +14,11 @@
 # the kernel's kfree/kzalloc.
 #
 # Usage: check-kernel-link.sh <kernel.elf> [<build-dir with lib*.a>]
-# Fails on (1) for libc allocation/stdio/exit symbols and on (2) for core
-# allocator and string symbols. Other unresolved symbols are reported.
+# Fails on any unresolved symbol (pointing at the referencing objects for
+# host libc ones) and reports duplicate core symbols. The kernel links with
+# zero unresolved symbols; keep it that way, since an API that is declared
+# but never defined (as the crypto_* helpers once were) otherwise builds and
+# jumps to address 0.
 
 set -euo pipefail
 
@@ -51,8 +54,9 @@ if ((${#fatal[@]})); then
     status=1
 fi
 if ((${#others[@]})); then
-    echo "::warning::${#others[@]} other unresolved kernel symbols (see log)"
+    echo "::error::${#others[@]} unresolved kernel symbol(s): every call to one jumps to address 0"
     printf '   %s\n' "${others[@]}" | head -200 || true
+    status=1
 fi
 
 echo

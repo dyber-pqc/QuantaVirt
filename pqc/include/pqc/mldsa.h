@@ -152,69 +152,6 @@ typedef enum {
 #define MLDSA_65    MLDSA_VARIANT_65
 #define MLDSA_87    MLDSA_VARIANT_87
 
-/*
- * The following struct types are also defined in the internal header
- * (pqc/algorithms/mldsa/mldsa.h). When both headers are included, the
- * internal definitions take precedence and these are skipped.
- */
-#ifndef QUANTAVIRT_PQC_MLDSA_INTERNAL_H
-
-/**
- * Polynomial: array of N coefficients mod q
- */
-typedef struct {
-    int32_t coeffs[MLDSA_N];
-} mldsa_poly_t;
-
-/**
- * Vector of k polynomials
- */
-typedef struct {
-    mldsa_poly_t vec[MLDSA_MAX_K];
-} mldsa_polyveck_t;
-
-/**
- * Vector of l polynomials
- */
-typedef struct {
-    mldsa_poly_t vec[MLDSA_MAX_L];
-} mldsa_polyvecl_t;
-
-#endif /* !QUANTAVIRT_PQC_MLDSA_INTERNAL_H */
-
-/**
- * ML-DSA public key structure
- */
-typedef struct {
-    mldsa_variant_t variant;
-    uint8_t rho[MLDSA_SEEDBYTES];   /* Seed for matrix A */
-    mldsa_polyveck_t t1;            /* Public key vector (high bits) */
-} mldsa_public_key_t;
-
-/**
- * ML-DSA secret key structure
- */
-typedef struct {
-    mldsa_variant_t variant;
-    uint8_t rho[MLDSA_SEEDBYTES];   /* Seed for matrix A */
-    uint8_t K[MLDSA_SEEDBYTES];     /* Key for sampling y */
-    uint8_t tr[MLDSA_TRBYTES];      /* H(pk) */
-    mldsa_polyvecl_t s1;            /* Secret vector s1 */
-    mldsa_polyveck_t s2;            /* Secret vector s2 */
-    mldsa_polyveck_t t0;            /* Public key vector (low bits) */
-} mldsa_secret_key_t;
-
-/**
- * ML-DSA signature structure
- */
-typedef struct {
-    mldsa_variant_t variant;
-    uint8_t c_tilde[MLDSA_87_CTILDEBYTES];  /* Challenge seed */
-    mldsa_polyvecl_t z;             /* Response vector */
-    uint8_t h[MLDSA_MAX_K * MLDSA_N / 8];   /* Hints */
-    size_t h_len;
-} mldsa_signature_t;
-
 /**
  * ML-DSA keypair
  */
@@ -528,215 +465,37 @@ int mldsa_verify_ctx(mldsa_variant_t variant,
  * checking declarations below conflict with the internal header when both
  * are included. Guard them so the internal versions take precedence.
  */
-#ifndef QUANTAVIRT_PQC_MLDSA_INTERNAL_H
-
 /* ===========================================================================
- * Key Serialization
+ * FIPS 204 internal and explicit-randomness interfaces
  * ===========================================================================
+ * Used by the ACVP known-answer tests and by callers that must supply their
+ * own randomness. Ordinary callers want mldsa_sign/mldsa_sign_ctx.
  */
 
 /**
- * Pack public key
+ * ML-DSA.Sign with an explicit context and per-signature randomness
+ * (FIPS 204 Algorithm 2 with rnd supplied; all-zero rnd = deterministic).
+ * ctx_len must be <= 255.
  */
-void mldsa_pack_pk(uint8_t *pk,
-                   const uint8_t rho[MLDSA_SEEDBYTES],
-                   const mldsa_polyveck_t *t1,
-                   mldsa_variant_t variant);
+int mldsa_sign_ctx_rnd(mldsa_variant_t variant,
+                       uint8_t *sig, size_t *sig_len,
+                       const uint8_t *msg, size_t msg_len,
+                       const uint8_t *ctx, size_t ctx_len,
+                       const uint8_t rnd[MLDSA_SEEDBYTES],
+                       const uint8_t *sk);
 
-/**
- * Unpack public key
- */
-void mldsa_unpack_pk(uint8_t rho[MLDSA_SEEDBYTES],
-                     mldsa_polyveck_t *t1,
-                     const uint8_t *pk,
-                     mldsa_variant_t variant);
+/** ML-DSA.Sign_internal (FIPS 204 Algorithm 7): msg is M' as given. */
+int mldsa_sign_internal(mldsa_variant_t variant,
+                        uint8_t *sig, size_t *sig_len,
+                        const uint8_t *msg, size_t msg_len,
+                        const uint8_t rnd[MLDSA_SEEDBYTES],
+                        const uint8_t *sk);
 
-/**
- * Pack secret key
- */
-void mldsa_pack_sk(uint8_t *sk,
-                   const uint8_t rho[MLDSA_SEEDBYTES],
-                   const uint8_t K[MLDSA_SEEDBYTES],
-                   const uint8_t tr[MLDSA_TRBYTES],
-                   const mldsa_polyvecl_t *s1,
-                   const mldsa_polyveck_t *s2,
-                   const mldsa_polyveck_t *t0,
-                   mldsa_variant_t variant);
-
-/**
- * Unpack secret key
- */
-void mldsa_unpack_sk(uint8_t rho[MLDSA_SEEDBYTES],
-                     uint8_t K[MLDSA_SEEDBYTES],
-                     uint8_t tr[MLDSA_TRBYTES],
-                     mldsa_polyvecl_t *s1,
-                     mldsa_polyveck_t *s2,
-                     mldsa_polyveck_t *t0,
-                     const uint8_t *sk,
-                     mldsa_variant_t variant);
-
-/**
- * Pack signature
- */
-void mldsa_pack_sig(uint8_t *sig,
-                    const uint8_t c_tilde[],
-                    const mldsa_polyvecl_t *z,
-                    const uint8_t *h, size_t h_len,
-                    mldsa_variant_t variant);
-
-/**
- * Unpack signature
- */
-int mldsa_unpack_sig(uint8_t c_tilde[],
-                     mldsa_polyvecl_t *z,
-                     uint8_t *h, size_t *h_len,
-                     const uint8_t *sig, size_t sig_len,
-                     mldsa_variant_t variant);
-
-/* ===========================================================================
- * Polynomial Arithmetic (Internal)
- * ===========================================================================
- */
-
-/**
- * NTT transformation
- */
-void mldsa_ntt(mldsa_poly_t *p);
-
-/**
- * Inverse NTT
- */
-void mldsa_invntt(mldsa_poly_t *p);
-
-/**
- * Pointwise multiplication in NTT domain
- */
-void mldsa_poly_pointwise_montgomery(mldsa_poly_t *c,
-                                     const mldsa_poly_t *a,
-                                     const mldsa_poly_t *b);
-
-/**
- * Reduce coefficients mod q
- */
-void mldsa_poly_reduce(mldsa_poly_t *p);
-
-/**
- * Conditional add q to negative coefficients
- */
-void mldsa_poly_caddq(mldsa_poly_t *p);
-
-/**
- * Add polynomials
- */
-void mldsa_poly_add(mldsa_poly_t *c,
-                    const mldsa_poly_t *a,
-                    const mldsa_poly_t *b);
-
-/**
- * Subtract polynomials
- */
-void mldsa_poly_sub(mldsa_poly_t *c,
-                    const mldsa_poly_t *a,
-                    const mldsa_poly_t *b);
-
-/**
- * Shift polynomial left
- */
-void mldsa_poly_shiftl(mldsa_poly_t *p);
-
-
-/* ===========================================================================
- * Rounding and Decomposition (Internal)
- * ===========================================================================
- */
-
-/**
- * Power2Round: decompose r into r0, r1 where r = r1*2^d + r0
- */
-void mldsa_poly_power2round(mldsa_poly_t *r1, mldsa_poly_t *r0,
-                            const mldsa_poly_t *r);
-
-/**
- * Decompose: decompose r into r0, r1 where r = r1*alpha + r0
- */
-void mldsa_poly_decompose(mldsa_poly_t *r1, mldsa_poly_t *r0,
-                          const mldsa_poly_t *r,
-                          mldsa_variant_t variant);
-
-/**
- * Make hint polynomial
- */
-int mldsa_poly_make_hint(mldsa_poly_t *h,
-                         const mldsa_poly_t *r0,
-                         const mldsa_poly_t *r1,
-                         mldsa_variant_t variant);
-
-/**
- * Use hint to correct high bits
- */
-void mldsa_poly_use_hint(mldsa_poly_t *r,
-                         const mldsa_poly_t *a,
-                         const mldsa_poly_t *h,
-                         mldsa_variant_t variant);
-
-/* ===========================================================================
- * Sampling Functions (Internal)
- * ===========================================================================
- */
-
-/**
- * Sample uniformly random polynomial from SHAKE128
- */
-void mldsa_poly_uniform(mldsa_poly_t *p,
-                        const uint8_t seed[MLDSA_SEEDBYTES],
-                        uint16_t nonce);
-
-/**
- * Sample polynomial with coefficients in [-eta, eta]
- */
-void mldsa_poly_uniform_eta(mldsa_poly_t *p,
-                            const uint8_t seed[MLDSA_CRHBYTES],
-                            uint16_t nonce,
-                            mldsa_variant_t variant);
-
-/**
- * Sample polynomial with coefficients in [-gamma1+1, gamma1]
- */
-void mldsa_poly_uniform_gamma1(mldsa_poly_t *p,
-                               const uint8_t seed[MLDSA_CRHBYTES],
-                               uint16_t nonce,
-                               mldsa_variant_t variant);
-
-/**
- * Sample challenge polynomial c from seed
- */
-void mldsa_poly_challenge(mldsa_poly_t *c,
-                          const uint8_t seed[],
-                          mldsa_variant_t variant);
-
-/**
- * Expand matrix A from seed
- */
-void mldsa_matrix_expand(mldsa_polyveck_t *mat,
-                         const uint8_t rho[MLDSA_SEEDBYTES],
-                         mldsa_variant_t variant);
-
-/* ===========================================================================
- * Norm Checking (Internal)
- * ===========================================================================
- */
-
-/**
- * Check if polynomial coefficients are less than bound
- */
-int mldsa_poly_chknorm(const mldsa_poly_t *p, int32_t bound);
-
-/**
- * Check if vector coefficients are less than bound
- */
-int mldsa_polyvec_chknorm(const void *v, int len, int32_t bound);
-
-#endif /* !QUANTAVIRT_PQC_MLDSA_INTERNAL_H -- end of guarded declarations */
+/** ML-DSA.Verify_internal (FIPS 204 Algorithm 8). 0 = valid. */
+int mldsa_verify_internal(mldsa_variant_t variant,
+                          const uint8_t *msg, size_t msg_len,
+                          const uint8_t *sig, size_t sig_len,
+                          const uint8_t *pk);
 
 /* ===========================================================================
  * Function Aliases (Short Names)

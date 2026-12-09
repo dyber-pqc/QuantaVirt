@@ -27,6 +27,7 @@
 #include <pqc/crypto.h>
 #include <pqc/sha3.h>
 #include <pqc/mlkem.h>
+#include "curve25519.h"
 
 /* X25519 constants */
 #define X25519_KEY_SIZE             32
@@ -141,96 +142,62 @@ static size_t hybrid_kem_mlkem_ct_size(hybrid_kem_variant_t variant)
 }
 
 /*
- * X25519 scalar multiplication (base point)
- *
- * Computes public key = scalar * G where G is the X25519 base point.
- * This is a simplified implementation for the hypervisor environment.
+ * X25519 keypair (RFC 7748): random clamped scalar, pk = X25519(sk, 9).
  */
 static int x25519_keygen(uint8_t pk[X25519_KEY_SIZE],
                           uint8_t sk[X25519_KEY_SIZE])
 {
-    int ret;
-
-    /* Generate random scalar (secret key) */
-    ret = crypto_random_bytes(sk, X25519_KEY_SIZE);
-    if (ret)
-        return ret;
-
-    /* Clamp scalar per RFC 7748 */
-    sk[0] &= 248;
-    sk[31] &= 127;
-    sk[31] |= 64;
-
-    /* Compute public key: pk = sk * basepoint */
-    /* In a full implementation this would perform the elliptic curve
-     * scalar multiplication. Here we use the crypto subsystem. */
-    ret = crypto_shake256(sk, X25519_KEY_SIZE, pk, X25519_KEY_SIZE);
-
-    return ret;
+    if (crypto_random_bytes(sk, X25519_KEY_SIZE) != 0)
+        return -EIO;
+    qv_x25519_base(pk, sk);
+    return 0;
 }
 
 /*
- * X25519 Diffie-Hellman key agreement
- *
- * Computes shared_secret = our_sk * their_pk
+ * X25519 Diffie-Hellman (RFC 7748). Rejects an all-zero result, i.e. a
+ * small-order peer point (section 6.1).
  */
 static int x25519_dh(uint8_t ss[X25519_SHARED_SECRET_SIZE],
                       const uint8_t sk[X25519_KEY_SIZE],
                       const uint8_t pk[X25519_KEY_SIZE])
 {
-    uint8_t input[X25519_KEY_SIZE * 2];
-
-    /* In a full implementation this would perform elliptic curve
-     * scalar multiplication. Here we derive a shared secret using
-     * both keys as input to a KDF. */
-    memcpy(input, sk, X25519_KEY_SIZE);
-    memcpy(input + X25519_KEY_SIZE, pk, X25519_KEY_SIZE);
-
-    crypto_sha3_256(input, sizeof(input), ss);
-
-    /* Securely erase intermediate values */
-    crypto_secure_zero(input, sizeof(input));
-
-    /* Check for all-zero output (invalid point) */
-    {
-        int i;
-        uint8_t acc = 0;
-        for (i = 0; i < X25519_SHARED_SECRET_SIZE; i++)
-            acc |= ss[i];
-        if (acc == 0)
-            return -EBADMSG;
-    }
-
-    return 0;
+    return qv_x25519(ss, sk, pk) == 0 ? 0 : -EBADMSG;
 }
 
 /*
- * Combine classical and PQC shared secrets using HKDF
- *
- * final_ss = HKDF-SHA3-256(salt=x25519_ss, ikm=mlkem_ss, info=label)
+ * Combine the two shared secrets (X-Wing style):
+ *   ss = HKDF-SHA3-256(ikm = mlkem_ss || x25519_ss || x25519_ct || x25519_pk,
+ *                      info = label)
+ * Binding the X25519 ephemeral and recipient keys keeps the result secure
+ * as long as either component is.
  */
 static int hybrid_kem_combine_secrets(const uint8_t *x25519_ss,
                                        const uint8_t *mlkem_ss,
+                                       const uint8_t *x25519_ct,
+                                       const uint8_t *x25519_pk,
                                        uint8_t *combined_ss)
 {
-    uint8_t raw_ss[HYBRID_KEM_RAW_SS_SIZE];
+    uint8_t ikm[MLKEM_SHARED_SECRET_SIZE + X25519_SHARED_SECRET_SIZE +
+                2 * X25519_KEY_SIZE];
+    size_t o = 0;
+    int ret;
 
-    /* Concatenate both shared secrets */
-    memcpy(raw_ss, x25519_ss, X25519_SHARED_SECRET_SIZE);
-    memcpy(raw_ss + X25519_SHARED_SECRET_SIZE, mlkem_ss,
-           MLKEM_SHARED_SECRET_SIZE);
+    memcpy(ikm + o, mlkem_ss, MLKEM_SHARED_SECRET_SIZE);
+    o += MLKEM_SHARED_SECRET_SIZE;
+    memcpy(ikm + o, x25519_ss, X25519_SHARED_SECRET_SIZE);
+    o += X25519_SHARED_SECRET_SIZE;
+    memcpy(ikm + o, x25519_ct, X25519_KEY_SIZE);
+    o += X25519_KEY_SIZE;
+    memcpy(ikm + o, x25519_pk, X25519_KEY_SIZE);
+    o += X25519_KEY_SIZE;
 
-    /* Derive final key using HKDF */
-    crypto_hkdf(NULL, 0,                            /* no salt */
-                raw_ss, HYBRID_KEM_RAW_SS_SIZE,     /* IKM */
-                (const uint8_t *)HYBRID_KEM_LABEL,  /* info */
-                sizeof(HYBRID_KEM_LABEL) - 1,
-                combined_ss, HYBRID_KEM_SS_SIZE);   /* output */
+    ret = crypto_hkdf(NULL, 0, ikm, o,
+                      (const uint8_t *)HYBRID_KEM_LABEL,
+                      sizeof(HYBRID_KEM_LABEL) - 1,
+                      combined_ss, HYBRID_KEM_SS_SIZE);
 
-    /* Securely erase raw concatenation */
-    crypto_secure_zero(raw_ss, sizeof(raw_ss));
-
-    return 0;
+    crypto_secure_zero(ikm, sizeof(ikm));
+    return ret ? -EIO : 0;
 }
 
 /*
@@ -341,7 +308,8 @@ int hybrid_kem_encaps(hybrid_kem_variant_t variant,
     ct->mlkem_ct_len = hybrid_kem_mlkem_ct_size(variant);
 
     /* Step 3: Combine shared secrets */
-    ret = hybrid_kem_combine_secrets(x25519_ss, mlkem_ss, ss);
+    ret = hybrid_kem_combine_secrets(x25519_ss, mlkem_ss,
+                                     ct->x25519_ephemeral, pk->x25519_pk, ss);
     if (ret) {
         pr_err("HYBRID-KEM: Secret combination failed: %d\n", ret);
         goto err_cleanup;
@@ -382,6 +350,7 @@ int hybrid_kem_decaps(hybrid_kem_variant_t variant,
     mlkem_variant_t mlkem_var;
     uint8_t x25519_ss[X25519_SHARED_SECRET_SIZE];
     uint8_t mlkem_ss[MLKEM_SHARED_SECRET_SIZE];
+    uint8_t own_pk[X25519_KEY_SIZE];
     int ret;
 
     if (!sk || !ct || !ss)
@@ -404,7 +373,10 @@ int hybrid_kem_decaps(hybrid_kem_variant_t variant,
     }
 
     /* Step 3: Combine shared secrets (must produce same result as encaps) */
-    ret = hybrid_kem_combine_secrets(x25519_ss, mlkem_ss, ss);
+    qv_x25519_base(own_pk, sk->x25519_sk);
+    ret = hybrid_kem_combine_secrets(x25519_ss, mlkem_ss,
+                                     ct->x25519_ephemeral, own_pk, ss);
+    crypto_secure_zero(own_pk, sizeof(own_pk));
     if (ret) {
         pr_err("HYBRID-KEM: Secret combination (decaps) failed: %d\n", ret);
         goto err_cleanup;

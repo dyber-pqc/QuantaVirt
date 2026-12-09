@@ -75,7 +75,7 @@ expect_refused() {  # name tree
     local name="$1" tree="$2" iso="$WORK/$1.iso" log="serial-secureboot-$1.log"
     grub-mkrescue -o "$iso" "$tree" 2>/dev/null || { echo "::error::$name: grub-mkrescue failed"; FAILS=$((FAILS+1)); return; }
     : > "$log"
-    qemu-system-x86_64 -machine q35 -cpu qemu64,+svm,+npt -m 256M \
+    qemu-system-x86_64 -machine q35 -cpu qemu64,+svm,+npt,+rdrand -m 256M \
         -cdrom "$iso" -serial "file:$log" -display none -no-reboot &
     local pid=$!
     for _ in $(seq 1 180); do

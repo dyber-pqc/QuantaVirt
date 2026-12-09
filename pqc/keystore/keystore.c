@@ -81,6 +81,7 @@ static size_t get_algorithm_private_key_size(key_algorithm_t alg);
 static uint32_t get_algorithm_security_level(key_algorithm_t alg);
 static int keystore_mlkem_variant(key_algorithm_t alg, mlkem_variant_t *variant);
 static int keystore_mldsa_variant(key_algorithm_t alg, mldsa_variant_t *variant);
+static int keystore_slhdsa_variant(key_algorithm_t alg, slhdsa_variant_t *variant);
 static int keystore_aead_cipher(key_algorithm_t alg, int *cipher);
 
 /*============================================================================
@@ -303,42 +304,49 @@ int keystore_generate(
         }
     }
     
-    /* Generate key pair based on algorithm */
+    /* Generate the key pair (FIPS 203/204/205, pqc/algorithms) */
     switch (algorithm) {
     case KEY_ALG_MLKEM_512:
     case KEY_ALG_MLKEM_768:
-    case KEY_ALG_MLKEM_1024:
-        /* ML-KEM key generation */
-        printf("[KEYSTORE] Generating ML-KEM key (variant %d)\n", algorithm);
-        /* In production: call mlkem_keygen() */
-        /* For now, fill with placeholder */
-        memset(entry->public_key, 0xAA, entry->public_key_len);
-        memset(entry->private_key, 0xBB, entry->private_key_len);
+    case KEY_ALG_MLKEM_1024: {
+        mlkem_variant_t v;
+        if (keystore_mlkem_variant(algorithm, &v) != 0 ||
+            mlkem_keypair_generate(v, entry->public_key,
+                                   entry->private_key) != 0) {
+            ret = KEYSTORE_ERR_CRYPTO;
+            goto error;
+        }
         break;
-        
+    }
+
     case KEY_ALG_MLDSA_44:
     case KEY_ALG_MLDSA_65:
-    case KEY_ALG_MLDSA_87:
-        /* ML-DSA key generation */
-        printf("[KEYSTORE] Generating ML-DSA key (variant %d)\n", algorithm);
-        /* In production: call mldsa_keygen() */
-        memset(entry->public_key, 0xCC, entry->public_key_len);
-        memset(entry->private_key, 0xDD, entry->private_key_len);
+    case KEY_ALG_MLDSA_87: {
+        mldsa_variant_t v;
+        if (keystore_mldsa_variant(algorithm, &v) != 0 ||
+            mldsa_keypair_generate(v, entry->public_key,
+                                   entry->private_key) != 0) {
+            ret = KEYSTORE_ERR_CRYPTO;
+            goto error;
+        }
         break;
-        
+    }
+
     case KEY_ALG_SLHDSA_128F:
     case KEY_ALG_SLHDSA_128S:
     case KEY_ALG_SLHDSA_192F:
     case KEY_ALG_SLHDSA_192S:
     case KEY_ALG_SLHDSA_256F:
-    case KEY_ALG_SLHDSA_256S:
-        /* SLH-DSA key generation */
-        printf("[KEYSTORE] Generating SLH-DSA key (variant %d)\n", algorithm);
-        /* In production: call slhdsa_keygen() */
-        memset(entry->public_key, 0xEE, entry->public_key_len);
-        memset(entry->private_key, 0xFF, entry->private_key_len);
+    case KEY_ALG_SLHDSA_256S: {
+        slhdsa_variant_t v;
+        if (keystore_slhdsa_variant(algorithm, &v) != 0 ||
+            slhdsa_keygen(v, entry->public_key, entry->private_key) != 0) {
+            ret = KEYSTORE_ERR_CRYPTO;
+            goto error;
+        }
         break;
-        
+    }
+
     default:
         ret = KEYSTORE_ERR_INVAL;
         goto error;
@@ -885,9 +893,29 @@ int keystore_sign(
         return KEYSTORE_ERR_EXPIRED;
     
     if (is_slhdsa) {
-        /* SLH-DSA signing is not yet wired into the keystore backend.
-         * Fail closed rather than emitting an unverifiable signature. */
-        return KEYSTORE_ERR_CRYPTO;
+        slhdsa_variant_t sv;
+        if (keystore_slhdsa_variant(entry->metadata.algorithm, &sv) != 0)
+            return KEYSTORE_ERR_INVAL;
+        if (*sig_len < slhdsa_signature_size(sv))
+            return KEYSTORE_ERR_INVAL;
+
+        uint8_t ssk[SLHDSA_MAX_SK_SIZE];
+        size_t ssk_len = sizeof(ssk);
+        int sdrc = decrypt_private_key(ctx, entry, ssk, &ssk_len);
+        if (sdrc != KEYSTORE_SUCCESS)
+            return sdrc;
+
+        size_t sout = *sig_len;
+        int src = slhdsa_sign(sv, ssk, message, msg_len, signature, &sout);
+        crypto_secure_zero(ssk, sizeof(ssk));
+        if (src != 0)
+            return KEYSTORE_ERR_CRYPTO;
+        *sig_len = sout;
+
+        entry->metadata.last_used_at = get_current_time();
+        entry->use_count++;
+        ctx->stats.sign_operations++;
+        return KEYSTORE_SUCCESS;
     }
 
     mldsa_variant_t variant;
@@ -955,9 +983,11 @@ int keystore_verify(
     
     int vrc;
     if (is_slhdsa) {
-        /* SLH-DSA verification is not yet wired into the keystore backend.
-         * Fail closed: never report an unverified signature as valid. */
-        return KEYSTORE_ERR_CRYPTO;
+        slhdsa_variant_t sv;
+        if (keystore_slhdsa_variant(entry->metadata.algorithm, &sv) != 0)
+            return KEYSTORE_ERR_INVAL;
+        vrc = slhdsa_verify(sv, entry->public_key, message, msg_len,
+                            signature, sig_len);
     } else {
         mldsa_variant_t variant;
         if (keystore_mldsa_variant(entry->metadata.algorithm, &variant) != 0)
@@ -1515,6 +1545,22 @@ static int keystore_mldsa_variant(key_algorithm_t alg, mldsa_variant_t *variant)
     }
 }
 
+/* Map a keystore algorithm id to an SLH-DSA parameter set. The keystore ids
+ * name only the security level and s/f trade-off; they use the SHAKE sets,
+ * matching the SHA-3 used elsewhere in QuantaVirt. Returns 0 on success. */
+static int keystore_slhdsa_variant(key_algorithm_t alg, slhdsa_variant_t *variant)
+{
+    switch (alg) {
+    case KEY_ALG_SLHDSA_128F: *variant = SLHDSA_SHAKE_128F; return 0;
+    case KEY_ALG_SLHDSA_128S: *variant = SLHDSA_SHAKE_128S; return 0;
+    case KEY_ALG_SLHDSA_192F: *variant = SLHDSA_SHAKE_192F; return 0;
+    case KEY_ALG_SLHDSA_192S: *variant = SLHDSA_SHAKE_192S; return 0;
+    case KEY_ALG_SLHDSA_256F: *variant = SLHDSA_SHAKE_256F; return 0;
+    case KEY_ALG_SLHDSA_256S: *variant = SLHDSA_SHAKE_256S; return 0;
+    default: return -1;
+    }
+}
+
 /* Map a keystore symmetric algorithm id to an AEAD cipher id. Returns 0 on
  * success. AES-128 is intentionally unsupported: the AEAD backend is 256-bit. */
 static int keystore_aead_cipher(key_algorithm_t alg, int *cipher)
@@ -1551,9 +1597,9 @@ static size_t get_algorithm_private_key_size(key_algorithm_t alg)
     case KEY_ALG_MLKEM_512:   return 1632;
     case KEY_ALG_MLKEM_768:   return 2400;
     case KEY_ALG_MLKEM_1024:  return 3168;
-    case KEY_ALG_MLDSA_44:    return 2528;
-    case KEY_ALG_MLDSA_65:    return 4000;
-    case KEY_ALG_MLDSA_87:    return 4864;
+    case KEY_ALG_MLDSA_44:    return 2560;   /* FIPS 204 */
+    case KEY_ALG_MLDSA_65:    return 4032;
+    case KEY_ALG_MLDSA_87:    return 4896;
     case KEY_ALG_SLHDSA_128F: return 64;
     case KEY_ALG_SLHDSA_128S: return 64;
     case KEY_ALG_SLHDSA_192F: return 96;

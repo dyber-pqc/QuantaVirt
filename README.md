@@ -25,9 +25,9 @@ QuantaVirt is a hypervisor designed for the post-quantum era. Its kernel runs di
 >   are tracked in [docs/testing/HARDWARE_VALIDATION.md](docs/testing/HARDWARE_VALIDATION.md).
 > - VMs managed through QuantaCenter and the host agent run on QEMU/KVM on a
 >   Linux host.
-> - The in-tree ML-KEM and ML-DSA follow the Kyber/Dilithium round-3
->   encodings, not FIPS 203/204, and are being replaced with vetted
->   implementations.
+> - ML-KEM, ML-DSA and SLH-DSA are the PQCA implementations (mlkem-native,
+>   mldsa-native, slhdsa-c), checked in CI against NIST ACVP vectors. Nothing
+>   is FIPS 140-3 validated.
 > - Confidential computing (SEV-SNP, TDX, CCA), the QUAC 100 accelerator
 >   driver, PQC live migration, and IOMMU/SR-IOV in the bare-metal kernel are
 >   not functional yet.
@@ -362,21 +362,22 @@ QuantaCenter is the management platform. Full API documentation: [docs/API_REFER
 
 ### Algorithms
 
-| Algorithm | Specified in | Use case | In-tree implementation |
-|-----------|--------------|----------|------------------------|
-| ML-KEM-768 | FIPS 203 | VM migration key exchange | Kyber round-3 encoding; not FIPS 203 conformant |
-| ML-KEM-1024 | FIPS 203 | PQC tunnel handshake | Kyber round-3 encoding; not FIPS 203 conformant |
-| ML-DSA-65 | FIPS 204 | Secure boot, attestation | Dilithium round-3 encoding (3293-byte signatures); not FIPS 204 conformant |
-| ML-DSA-87 | FIPS 204 | High-security signatures | Dilithium round-3 encoding; not FIPS 204 conformant |
-| SHA3-256/512 | FIPS 202 | Hashing, key derivation | Implemented |
-| SHAKE256 | FIPS 202 | Extensible output | Implemented |
-| AES-256-GCM | FIPS 197 / SP 800-38D | Data encryption | Implemented; not constant-time |
+| Algorithm | Specified in | Use case | Implementation |
+|-----------|--------------|----------|----------------|
+| ML-KEM-512/768/1024 | FIPS 203 | Migration key exchange, PQC tunnels, keystore | PQCA mlkem-native v2.1.0 |
+| ML-DSA-44/65/87 | FIPS 204 | Secure boot, attestation, keystore | PQCA mldsa-native v2.1.0 |
+| SLH-DSA (all 12 sets) | FIPS 205 | Keystore signatures | PQCA slhdsa-c |
+| SHA3-256/512 | FIPS 202 | Hashing, key derivation | In-tree |
+| SHAKE256 | FIPS 202 | Extensible output | In-tree |
+| AES-256-GCM | FIPS 197 / SP 800-38D | Data encryption | In-tree; not constant-time |
+| X25519, Ed25519 | RFC 7748 / RFC 8032 | Classical half of the hybrid KEM and signatures | In-tree (`pqc/algorithms/hybrid/curve25519.c`), RFC test vectors in CI |
 | X25519+ML-KEM | Hybrid | TLS key exchange | Through the TLS library in the Rust tools |
 
-The in-tree ML-KEM and ML-DSA are to be replaced by vetted implementations
-(PQCA mlkem-native and mldsa-native). Until then they do not interoperate with
-FIPS 203/204 implementations, and keys and signatures will change format when
-they are replaced.
+The PQCA libraries are vendored unmodified in
+[third_party/pqca](third_party/pqca/VENDOR.md) (portable C backends, pinned
+commits). `tests/compliance/acvp` runs NIST ACVP-Server vectors for ML-KEM
+keyGen/encap/decap, ML-DSA keyGen/sigGen/sigVer and SLH-DSA
+keyGen/sigGen/sigVer through QuantaVirt's API as a blocking CI step.
 
 ### liboqs Integration
 
@@ -388,8 +389,9 @@ QuantaVirt is **not** a FIPS 140-3 validated cryptographic module and has not
 been submitted to the CMVP. Do not describe any build as FIPS validated or
 FIPS compliant.
 
-- Power-on self-test, integrity-check and zeroization code exists; its
-  known-answer vectors are placeholders being replaced with ACVP vectors.
+- The power-on self-tests check SHA-3/SHAKE against FIPS 202 values and
+  ML-KEM-768/1024 and ML-DSA-65/87 against fixed-seed known answers
+  (`pqc/fips/fips_kat.c`); integrity-check and zeroization code also exists.
 - [docs/FIPS_140_3_SECURITY_POLICY.md](docs/FIPS_140_3_SECURITY_POLICY.md) is
   a draft for a possible future submission, not a validation.
 
@@ -487,17 +489,15 @@ These capabilities are missing, partial, or not yet validated:
   from a RAM disk; there is no persistent disk, IOMMU or SR-IOV support in
   the kernel. Multi-VM workloads, storage and device passthrough run through
   the agent on QEMU/KVM.
-- **PQC conformance.** The in-tree ML-KEM and ML-DSA use the Kyber/Dilithium
-  round-3 encodings, not FIPS 203/204, and SLH-DSA (FIPS 205) is not
-  implemented. Nothing is FIPS 140-3 validated.
+- **PQC conformance.** ML-KEM, ML-DSA and SLH-DSA pass NIST ACVP vectors,
+  but nothing is FIPS 140-3 validated, and the hardware RNG behind key
+  generation has not been assessed as an entropy source (SP 800-90B).
 - **Live migration** of agent-managed VMs uses QEMU migration over TCP
   without PQC protection; the kernel's PQC migration is a self-test.
 
 - **Nested virtualization (nested VMX) is not implemented.** The VMX instruction
   intercepts (`VMXON`/`VMLAUNCH`/`VMREAD`/…) are present as a scaffold but disabled by
   default; running a hypervisor *inside* a QuantaVirt guest is not yet supported.
-- **SLH-DSA is not wired through the keystore.** Its sign/verify paths
-  **fail closed** rather than returning unverified results.
 - **QUAC 100 support is not functional.** The driver does not build, so all
   post-quantum crypto, AEAD and random-number generation run in software.
 - **x86_64 is the primary target.** AMD SVM and Intel VMX are the most thoroughly

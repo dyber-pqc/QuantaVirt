@@ -184,7 +184,7 @@ jobs:
             LOG="serial-${MEM}.log"
             : > "$LOG"
             qemu-system-x86_64 \
-              -machine q35 -cpu qemu64,+svm,+npt -m "$MEM" \
+              -machine q35 -cpu qemu64,+svm,+npt,+rdrand -m "$MEM" \
               -cdrom build-kernel/quantavirt.iso \
               -serial "file:$LOG" -display none -no-reboot &
             QEMU_PID=$!

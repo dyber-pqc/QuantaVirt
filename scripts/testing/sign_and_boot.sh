@@ -18,5 +18,5 @@ KEY="${2:-$ROOT_DIR/keys/boot_sk.bin}"
 make -C "$ROOT_DIR/tools/pqc-sign"
 QV_SIGN_KEY="$KEY" bash "$ROOT_DIR/scripts/testing/create-test-iso.sh" "$BUILD_DIR"
 
-timeout 30 qemu-system-x86_64 -machine q35 -cpu qemu64,+svm,+npt -m 256M \
+timeout 30 qemu-system-x86_64 -machine q35 -cpu qemu64,+svm,+npt,+rdrand -m 256M \
     -cdrom "$BUILD_DIR/quantavirt.iso" -serial stdio -display none -no-reboot || true

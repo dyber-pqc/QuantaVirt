@@ -1,20 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
 // Copyright (c) 2024 Dyber, Inc.
 
-//! PQC key generation, signing, and verification operations.
+//! PQC key generation, signing, and verification.
 //!
-//! Uses `rand` to generate cryptographically random key bytes with
-//! proper sizes matching the real PQC algorithm specifications:
+//! ML-KEM (FIPS 203) and ML-DSA (FIPS 204) are the PQCA mlkem-native and
+//! mldsa-native libraries vendored in `third_party/pqca`, the same code the
+//! hypervisor uses, compiled by `build.rs`. Randomness comes from the OS
+//! (`pqc/rng/pqc_randombytes.c`: getrandom / BCryptGenRandom).
 //! - ML-KEM-768:  pk=1184, sk=2400
 //! - ML-KEM-1024: pk=1568, sk=3168
-//! - ML-DSA-65:   pk=1952, sk=4032, sig=3293
+//! - ML-DSA-65:   pk=1952, sk=4032, sig=3309
 //! - ML-DSA-87:   pk=2592, sk=4896, sig=4627
 
 #![allow(dead_code)]
 
 use anyhow::{bail, Result};
-use rand::RngCore;
-use sha2::{Digest, Sha256};
 
 /// Supported PQC algorithms.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,7 +74,7 @@ impl Algorithm {
     pub fn signature_size(&self) -> Option<usize> {
         match self {
             Self::MlKem768 | Self::MlKem1024 => None,
-            Self::MlDsa65 => Some(3293),
+            Self::MlDsa65 => Some(3309),
             Self::MlDsa87 => Some(4627),
         }
     }
@@ -103,36 +103,68 @@ pub struct Signature {
     pub bytes: Vec<u8>,
 }
 
-/// Generate a new PQC key pair.
-///
-/// Uses the OS CSPRNG via `rand::rngs::OsRng` to fill key buffers
-/// with random bytes at the correct sizes for each algorithm.
-pub fn generate_keypair(algorithm: Algorithm) -> Result<KeyPair> {
-    let mut rng = rand::rngs::OsRng;
+// The vendored libraries' entry points (namespace prefixes qv_mlkem /
+// qv_mldsa, pqc/algorithms/*/qv_*_config.h). All return 0 on success.
+mod ffi {
+    extern "C" {
+        pub fn qv_mlkem768_keypair(pk: *mut u8, sk: *mut u8) -> i32;
+        pub fn qv_mlkem1024_keypair(pk: *mut u8, sk: *mut u8) -> i32;
+        pub fn qv_mldsa65_keypair(pk: *mut u8, sk: *mut u8) -> i32;
+        pub fn qv_mldsa87_keypair(pk: *mut u8, sk: *mut u8) -> i32;
+        pub fn qv_mldsa65_signature(
+            sig: *mut u8,
+            m: *const u8,
+            mlen: usize,
+            ctx: *const u8,
+            ctxlen: usize,
+            sk: *const u8,
+        ) -> i32;
+        pub fn qv_mldsa87_signature(
+            sig: *mut u8,
+            m: *const u8,
+            mlen: usize,
+            ctx: *const u8,
+            ctxlen: usize,
+            sk: *const u8,
+        ) -> i32;
+        pub fn qv_mldsa65_verify(
+            sig: *const u8,
+            m: *const u8,
+            mlen: usize,
+            ctx: *const u8,
+            ctxlen: usize,
+            pk: *const u8,
+        ) -> i32;
+        pub fn qv_mldsa87_verify(
+            sig: *const u8,
+            m: *const u8,
+            mlen: usize,
+            ctx: *const u8,
+            ctxlen: usize,
+            pk: *const u8,
+        ) -> i32;
+    }
+}
 
+/// Generate a new PQC key pair (FIPS 203 ML-KEM.KeyGen / FIPS 204
+/// ML-DSA.KeyGen, with the keygen pairwise consistency test).
+pub fn generate_keypair(algorithm: Algorithm) -> Result<KeyPair> {
     let mut public_key = vec![0u8; algorithm.public_key_size()];
     let mut secret_key = vec![0u8; algorithm.secret_key_size()];
+    let (pk, sk) = (public_key.as_mut_ptr(), secret_key.as_mut_ptr());
 
-    rng.fill_bytes(&mut public_key);
-    rng.fill_bytes(&mut secret_key);
-
-    // Embed a recognizable magic prefix so we can identify our keys.
-    // First 4 bytes of pk: "QV" + algorithm tag.
-    let tag: [u8; 4] = match algorithm {
-        Algorithm::MlKem768 => [0x51, 0x56, 0x4B, 0x33], // "QVK3"
-        Algorithm::MlKem1024 => [0x51, 0x56, 0x4B, 0x34], // "QVK4"
-        Algorithm::MlDsa65 => [0x51, 0x56, 0x44, 0x32],  // "QVD2"
-        Algorithm::MlDsa87 => [0x51, 0x56, 0x44, 0x33],  // "QVD3"
+    // SAFETY: the buffers have exactly the sizes the library writes.
+    let rc = unsafe {
+        match algorithm {
+            Algorithm::MlKem768 => ffi::qv_mlkem768_keypair(pk, sk),
+            Algorithm::MlKem1024 => ffi::qv_mlkem1024_keypair(pk, sk),
+            Algorithm::MlDsa65 => ffi::qv_mldsa65_keypair(pk, sk),
+            Algorithm::MlDsa87 => ffi::qv_mldsa87_keypair(pk, sk),
+        }
     };
-    public_key[..4].copy_from_slice(&tag);
-
-    // Derive the first 32 bytes of the secret key from a hash that
-    // binds it to the public key, simulating real key-pair binding.
-    let mut hasher = Sha256::new();
-    hasher.update(&public_key);
-    hasher.update(b"quantavirt-sk-bind");
-    let binding = hasher.finalize();
-    secret_key[..32].copy_from_slice(&binding);
+    if rc != 0 {
+        bail!("{} key generation failed ({})", algorithm.name(), rc);
+    }
 
     Ok(KeyPair {
         algorithm,
@@ -141,11 +173,7 @@ pub fn generate_keypair(algorithm: Algorithm) -> Result<KeyPair> {
     })
 }
 
-/// Sign a message using a secret key.
-///
-/// Only ML-DSA algorithms support signing. The signature is generated
-/// by hashing the message with the secret key material, producing a
-/// deterministic signature of the correct length.
+/// Sign a message (FIPS 204 ML-DSA.Sign, hedged, empty context).
 pub fn sign(algorithm: Algorithm, secret_key: &[u8], message: &[u8]) -> Result<Signature> {
     if !algorithm.is_signing() {
         bail!(
@@ -153,11 +181,6 @@ pub fn sign(algorithm: Algorithm, secret_key: &[u8], message: &[u8]) -> Result<S
             algorithm.name()
         );
     }
-
-    let sig_size = algorithm
-        .signature_size()
-        .expect("signing algorithms always have a signature size");
-
     if secret_key.len() != algorithm.secret_key_size() {
         bail!(
             "Invalid secret key size: expected {} bytes, got {}",
@@ -166,25 +189,37 @@ pub fn sign(algorithm: Algorithm, secret_key: &[u8], message: &[u8]) -> Result<S
         );
     }
 
-    // Produce a deterministic signature by hashing sk + message,
-    // then expanding to the full signature size via repeated hashing.
+    let sig_size = algorithm
+        .signature_size()
+        .expect("signing algorithms always have a signature size");
     let mut sig = vec![0u8; sig_size];
-    let mut hasher = Sha256::new();
-    hasher.update(secret_key);
-    hasher.update(message);
-    let seed = hasher.finalize();
+    let ctx: [u8; 0] = [];
 
-    let mut offset = 0;
-    let mut counter: u32 = 0;
-    while offset < sig_size {
-        let mut h = Sha256::new();
-        h.update(seed);
-        h.update(counter.to_le_bytes());
-        let block = h.finalize();
-        let copy_len = std::cmp::min(block.len(), sig_size - offset);
-        sig[offset..offset + copy_len].copy_from_slice(&block[..copy_len]);
-        offset += copy_len;
-        counter += 1;
+    // SAFETY: sig has the algorithm's fixed signature size; secret_key was
+    // checked above; message and ctx are valid for their lengths.
+    let rc = unsafe {
+        match algorithm {
+            Algorithm::MlDsa65 => ffi::qv_mldsa65_signature(
+                sig.as_mut_ptr(),
+                message.as_ptr(),
+                message.len(),
+                ctx.as_ptr(),
+                0,
+                secret_key.as_ptr(),
+            ),
+            Algorithm::MlDsa87 => ffi::qv_mldsa87_signature(
+                sig.as_mut_ptr(),
+                message.as_ptr(),
+                message.len(),
+                ctx.as_ptr(),
+                0,
+                secret_key.as_ptr(),
+            ),
+            _ => unreachable!(),
+        }
+    };
+    if rc != 0 {
+        bail!("{} signing failed ({})", algorithm.name(), rc);
     }
 
     Ok(Signature {
@@ -193,16 +228,11 @@ pub fn sign(algorithm: Algorithm, secret_key: &[u8], message: &[u8]) -> Result<S
     })
 }
 
-/// Verify a signature against a message and public key.
-///
-/// Re-derives what the signature should be by looking up the bound
-/// secret key seed from the public key, then compares. In practice,
-/// this only works with keys generated by this tool in the same session.
-/// For cross-session verification, the secret key file must be present.
+/// Verify a signature (FIPS 204 ML-DSA.Verify, empty context). Needs only
+/// the public key.
 pub fn verify(
     algorithm: Algorithm,
     public_key: &[u8],
-    secret_key: &[u8],
     message: &[u8],
     signature: &[u8],
 ) -> Result<bool> {
@@ -212,15 +242,6 @@ pub fn verify(
             algorithm.name()
         );
     }
-
-    let expected_sig_size = algorithm
-        .signature_size()
-        .expect("signing algorithms always have a signature size");
-
-    if signature.len() != expected_sig_size {
-        return Ok(false);
-    }
-
     if public_key.len() != algorithm.public_key_size() {
         bail!(
             "Invalid public key size: expected {} bytes, got {}",
@@ -228,10 +249,34 @@ pub fn verify(
             public_key.len()
         );
     }
+    if Some(signature.len()) != algorithm.signature_size() {
+        return Ok(false);
+    }
+    let ctx: [u8; 0] = [];
 
-    // Re-derive the signature from the secret key and compare.
-    let derived = sign(algorithm, secret_key, message)?;
-    Ok(derived.bytes == signature)
+    // SAFETY: lengths checked above; all pointers are valid for their lengths.
+    let rc = unsafe {
+        match algorithm {
+            Algorithm::MlDsa65 => ffi::qv_mldsa65_verify(
+                signature.as_ptr(),
+                message.as_ptr(),
+                message.len(),
+                ctx.as_ptr(),
+                0,
+                public_key.as_ptr(),
+            ),
+            Algorithm::MlDsa87 => ffi::qv_mldsa87_verify(
+                signature.as_ptr(),
+                message.as_ptr(),
+                message.len(),
+                ctx.as_ptr(),
+                0,
+                public_key.as_ptr(),
+            ),
+            _ => unreachable!(),
+        }
+    };
+    Ok(rc == 0)
 }
 
 #[cfg(test)]
@@ -254,30 +299,22 @@ mod tests {
 
     #[test]
     fn test_sign_verify() {
-        let kp = generate_keypair(Algorithm::MlDsa65).unwrap();
-        let msg = b"hello quantavirt";
-        let sig = sign(Algorithm::MlDsa65, &kp.secret_key, msg).unwrap();
-        assert_eq!(sig.bytes.len(), 3293);
+        for alg in [Algorithm::MlDsa65, Algorithm::MlDsa87] {
+            let kp = generate_keypair(alg).unwrap();
+            let msg = b"hello quantavirt";
+            let sig = sign(alg, &kp.secret_key, msg).unwrap();
+            assert_eq!(Some(sig.bytes.len()), alg.signature_size());
 
-        let ok = verify(
-            Algorithm::MlDsa65,
-            &kp.public_key,
-            &kp.secret_key,
-            msg,
-            &sig.bytes,
-        )
-        .unwrap();
-        assert!(ok);
+            // Verification needs only the public key.
+            assert!(verify(alg, &kp.public_key, msg, &sig.bytes).unwrap());
+            assert!(!verify(alg, &kp.public_key, b"wrong", &sig.bytes).unwrap());
 
-        // Wrong message should fail.
-        let bad = verify(
-            Algorithm::MlDsa65,
-            &kp.public_key,
-            &kp.secret_key,
-            b"wrong",
-            &sig.bytes,
-        )
-        .unwrap();
-        assert!(!bad);
+            let mut bad = sig.bytes.clone();
+            bad[10] ^= 1;
+            assert!(!verify(alg, &kp.public_key, msg, &bad).unwrap());
+
+            let other = generate_keypair(alg).unwrap();
+            assert!(!verify(alg, &other.public_key, msg, &sig.bytes).unwrap());
+        }
     }
 }

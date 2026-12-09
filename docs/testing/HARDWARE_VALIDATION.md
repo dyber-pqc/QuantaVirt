@@ -73,8 +73,8 @@ exit. Numbers from QEMU TCG, Bochs or nested KVM are not meaningful.
 make -C tools/pqc-bench && tools/pqc-bench/bench-pqc --iterations 1000
 ```
 
-These time the in-tree implementation, which is to be replaced by a vetted
-one; rerun after that change and keep both results.
+These time the vendored PQCA implementations (portable C backends), the
+code the kernel runs.
 
 ### 4. IOMMU and DMA isolation (agent-managed VMs)
 
@@ -123,11 +123,12 @@ guest from a RAM disk, with no disk or network path to benchmark.
 - **Independent security assessment**: scope the QuantaVirt kernel's guest
   exit handlers and device emulation, the agent and QuantaCenter APIs, and
   the boot chain. Provide this file, the fuzz targets and CI logs.
-- **FIPS 140-3**: nothing in QuantaVirt is a validated module. The in-tree
-  ML-KEM / ML-DSA follow the Kyber/Dilithium round-3 encodings, not FIPS
-  203/204. Do not describe any build as FIPS validated or compliant; "uses
-  algorithms specified in FIPS 203/204" becomes accurate only after the
-  vetted implementations replace the in-tree ones.
+- **FIPS 140-3**: nothing in QuantaVirt is a validated module. ML-KEM,
+  ML-DSA and SLH-DSA are the PQCA implementations and pass NIST ACVP
+  vectors in CI, so "uses algorithms specified in FIPS 203/204/205" is
+  accurate; "FIPS validated" or "FIPS compliant" is not. A validation would
+  also need an SP 800-90B assessment of the entropy source (RDSEED/RDRAND,
+  or the QUAC 100 QRNG once its driver works).
 
 ## Results
 

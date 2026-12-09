@@ -11,7 +11,37 @@ file(GLOB_RECURSE PQC_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/oqs/*.c
 )
 
-add_library(quantavirt_pqc STATIC ${PQC_SOURCES})
+# Vendored PQCA implementations (third_party/pqca, see VENDOR.md).
+# mlkem-native and mldsa-native are compiled through the monobuild units
+# pqc/algorithms/{mlkem,mldsa}/*_pqca.c (already in PQC_SOURCES); slhdsa-c's
+# sources are compiled directly, with its generic hash symbols renamed.
+set(PQCA_DIR ${CMAKE_SOURCE_DIR}/third_party/pqca)
+set(SLHDSA_C_SOURCES
+    ${PQCA_DIR}/slhdsa-c/sha2_256.c
+    ${PQCA_DIR}/slhdsa-c/sha2_512.c
+    ${PQCA_DIR}/slhdsa-c/sha3_api.c
+    ${PQCA_DIR}/slhdsa-c/sha3_f1600.c
+    ${PQCA_DIR}/slhdsa-c/slh_dsa.c
+    ${PQCA_DIR}/slhdsa-c/slh_sha2.c
+    ${PQCA_DIR}/slhdsa-c/slh_shake.c
+)
+
+add_library(quantavirt_pqc STATIC ${PQC_SOURCES} ${SLHDSA_C_SOURCES})
+
+set_source_files_properties(
+    ${CMAKE_CURRENT_SOURCE_DIR}/algorithms/mlkem/mlkem_pqca.c
+    PROPERTIES INCLUDE_DIRECTORIES
+        "${PQCA_DIR}/mlkem-native/mlkem;${CMAKE_CURRENT_SOURCE_DIR}/algorithms/mlkem")
+set_source_files_properties(
+    ${CMAKE_CURRENT_SOURCE_DIR}/algorithms/mldsa/mldsa_pqca.c
+    PROPERTIES INCLUDE_DIRECTORIES
+        "${PQCA_DIR}/mldsa-native/mldsa;${CMAKE_CURRENT_SOURCE_DIR}/algorithms/mldsa")
+set_source_files_properties(
+    ${SLHDSA_C_SOURCES}
+    ${CMAKE_CURRENT_SOURCE_DIR}/algorithms/slhdsa/slhdsa_api.c
+    PROPERTIES
+        INCLUDE_DIRECTORIES "${PQCA_DIR}/slhdsa-c"
+        COMPILE_OPTIONS "-include;${CMAKE_CURRENT_SOURCE_DIR}/algorithms/slhdsa/qv_slhdsa_namespace.h")
 
 # Disable _FORTIFY_SOURCE for bare-metal builds — the fortified libc
 # functions (__memcpy_chk, __printf_chk, etc.) are not available in

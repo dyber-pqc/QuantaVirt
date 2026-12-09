@@ -54,9 +54,13 @@ if [ "${BOCHS_DISPLAY:-x}" = x ] && [ -z "${DISPLAY:-}" ] && command -v xvfb-run
 fi
 # Ubuntu's bochs is built with the internal debugger, which stops at a
 # prompt before the first instruction: tell it to continue.
-# If the simulation stops (a panic), dump the CPU state and quit instead of
-# waiting at the prompt until the timeout.
-for cmd in continue r sreg creg quit; do echo "$cmd"; done > "$WORK/debugger.rc"
+# The debugger also stops when the machine resets (the BIOS may reset it
+# during POST), so continue a few times; if it keeps stopping, dump the CPU
+# state and quit instead of waiting at the prompt until the timeout.
+{
+    for _ in 1 2 3 4 5 6 7 8; do echo continue; done
+    for cmd in r sreg creg quit; do echo "$cmd"; done
+} > "$WORK/debugger.rc"
 "${RUNNER[@]}" bochs -q -f "$WORK/bochsrc" -rc "$WORK/debugger.rc" > "$WORK/bochs.out" 2>&1 < /dev/null &
 PID=$!
 START=$(date +%s)
@@ -76,6 +80,8 @@ pkill -f "bochs -q -f $WORK/bochsrc" 2>/dev/null
 wait "$PID" 2>/dev/null
 echo "Bochs ran $(( $(date +%s) - START ))s (CPU model $CPU_MODEL)"
 
+echo "----- bochs output: resets, faults, stops -----"
+grep -niE "reset|triple|shutdown|panic|exception|interrupt|stopped|next at|>>" "$WORK/bochs.out" | head -n 40
 echo "----- bochs output (tail) -----"
 tail -n 25 "$WORK/bochs.out"
 grep -iE "panic|error|vmx" "$WORK/bochs.log" | tail -n 25

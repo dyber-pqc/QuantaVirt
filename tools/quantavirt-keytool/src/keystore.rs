@@ -222,8 +222,7 @@ impl Keystore {
         }
 
         let pk = self.read_public_key(&meta.id)?;
-        let sk = self.read_secret_key(&meta.id)?;
-        pqc_ops::verify(algorithm, &pk, &sk, message, signature_bytes)
+        pqc_ops::verify(algorithm, &pk, message, signature_bytes)
     }
 }
 

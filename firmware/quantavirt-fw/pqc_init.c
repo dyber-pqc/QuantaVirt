@@ -86,11 +86,11 @@
 
 #define MLDSA_65_PK_SIZE 1952
 #define MLDSA_65_SK_SIZE 4032
-#define MLDSA_65_SIG_SIZE 3293
+#define MLDSA_65_SIG_SIZE 3309
 
 #define MLDSA_87_PK_SIZE 2592
 #define MLDSA_87_SK_SIZE 4896
-#define MLDSA_87_SIG_SIZE 4595
+#define MLDSA_87_SIG_SIZE 4627
 
 /* Security levels */
 #define PQC_LEVEL_128 1

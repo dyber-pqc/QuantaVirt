@@ -8,6 +8,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **Post-quantum crypto replaced with vetted implementations.** ML-KEM
+  (FIPS 203), ML-DSA (FIPS 204) and SLH-DSA (FIPS 205) are now the PQCA
+  libraries mlkem-native v2.1.0, mldsa-native v2.1.0 and slhdsa-c, vendored
+  unmodified in `third_party/pqca` (pinned commits, licences and the
+  re-vendoring script are in `third_party/pqca/VENDOR.md`). The former
+  in-house code followed the Kyber/Dilithium round-3 encodings, so it did not
+  interoperate with FIPS 203/204, and its SLH-DSA was not wired up. The
+  kernel, the host tools (`pqc-keygen`, `sign-kernel`, `pqc-bench`, via
+  `pqc/pqc-host.mk`) and `quantavirt-keytool` all build the same sources.
+  **Upgrading:** ML-DSA-65 signatures are now 3309 bytes and the boot
+  manifest is QVSH v3; v2 manifests are refused. Generate a new boot key
+  with `tools/pqc-sign/pqc-keygen`, replace `keys/boot_pk.bin` (or pass
+  `-DQV_BOOT_PUBKEY`) and re-sign. Keys made by the old code are not valid.
+- Randomness: key generation in the boot attestation and migration
+  self-tests used RDTSC timestamps hashed with SHA3 as "entropy", and key
+  wrapping used a fixed-seed linear congruential generator. All of them now
+  use `qv_pqc_randombytes()` (QRNG/DRBG when initialized, else RDSEED or
+  RDRAND; `getrandom()`/`BCryptGenRandom` on a host), which fails rather than
+  fall back to guessable data. `crypto_random_bytes()`, used by the keystore
+  for its storage key, symmetric keys and nonces, was declared but never
+  defined; it now uses the same source. CI's QEMU CPU models enable RDRAND.
+- The keystore's key generation filled every ML-KEM, ML-DSA and SLH-DSA key
+  with a constant byte (0xAA, 0xCC, 0xEE, ...). It now generates real keys;
+  SLH-DSA signing and verification work instead of failing closed, and the
+  ML-DSA secret-key sizes are the FIPS 204 ones.
+- Hybrid KEM and hybrid signatures had no real classical half: "X25519" was
+  SHAKE256 of the secret key and SHA3 of both keys (the two sides never
+  agreed), and "Ed25519" verification used only public values, so anyone
+  could forge that half. They now use real X25519 (RFC 7748) and Ed25519
+  (RFC 8032) in `pqc/algorithms/hybrid/curve25519.c`, and the KEM combiner
+  binds the X25519 ciphertext and public key (X-Wing style).
+- `quantavirt-keytool` produced random bytes as "keys" and a SHA-256
+  expansion of the secret key as the "signature"; verifying needed the
+  secret key. It now uses the vendored ML-KEM/ML-DSA, and verification
+  needs only the public key.
+- `crypto_sha3_256`, `crypto_sha3_512` and `crypto_shake256`, called by
+  measured boot, signature verification, attestation and the VM-isolation
+  code, were declared but never defined. They are now defined, and
+  `scripts/testing/check-kernel-link.sh` fails on any unresolved kernel
+  symbol instead of only warning.
+- The kernel migration self-test printed the start of the ML-KEM secret key
+  and both shared secrets to the serial console; it no longer prints secret
+  material.
+- `vm_crypto_encrypt_page`/`decrypt_page` (not in the build) reported
+  success without encrypting; they now return `-EOPNOTSUPP`.
 - Intel VMX path: the guest page-table walk used to fetch the instruction
   behind an MMIO exit dereferenced guest CR3 and every guest page-table entry
   as host pointers with no bounds check, and outside 64-bit mode used guest
@@ -57,10 +102,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `scripts/build-live-iso.sh` or `scripts/build-usb-image.sh`. The prebuilt
   signer binaries are no longer committed (`make -C tools/pqc-sign`).
   Not covered yet: the hypervisor's own command line and its `.data`
-  section, and there is no UEFI path. ML-DSA itself is still the in-house
-  implementation, which follows Dilithium round 3 rather than FIPS 204.
+  section, and there is no UEFI path. (ML-DSA is now FIPS 204; see above.)
 
 ### Testing
+- NIST ACVP known-answer tests (`tests/compliance/acvp`, blocking in the
+  "NIST Compliance Tests" CI step): ACVP-Server 1.1.0.43 vectors for ML-KEM
+  keyGen/encap/decap, ML-DSA keyGen/sigGen/sigVer and SLH-DSA
+  keyGen/sigGen/sigVer, run through QuantaVirt's API, plus the RFC 7748 and
+  RFC 8032 vectors for X25519/Ed25519. The previous compliance tests were
+  mocks and were removed. `scripts/crypto/gen-acvp-kat.py` regenerates the
+  vectors.
+- The kernel's FIPS power-on self-tests for ML-KEM-768/1024 and
+  ML-DSA-65/87 were round trips with fresh randomness; they are now
+  known-answer tests on fixed seeds. Their SHAKE256 vector was wrong (only
+  its first four bytes matched SHAKE256("abc")), so that self-test could
+  never pass; it is corrected.
 - CI boots a kernel signed with a throwaway per-job key, requires the
   manifest to verify, and boots tampered copies that must be refused: no
   signature, a flipped signature byte, a modified hypervisor, a modified or
@@ -86,8 +142,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   PF and each other, DMA mapping works and overlapping maps are refused.
   Non-blocking until it has a green history.
 - Benchmarks: the `tests/performance` programs reported fixed, made-up cycle
-  counts and were removed. `tools/pqc-bench` times the in-tree ML-KEM-768,
-  ML-DSA-65 and SHA3-512 code; the hypervisor self-tests time 1000 CPUID
+  counts and were removed. `tools/pqc-bench` times the ML-KEM-768,
+  ML-DSA-65 and SHA3-512 code the kernel runs; the hypervisor self-tests time 1000 CPUID
   exits (`[BENCH] svm_/vmx_cpuid_exit_roundtrip_cycles`, meaningful on bare
   metal only); `scripts/testing/benchmark.sh` collects both and compares
   with a baseline.

@@ -298,12 +298,12 @@ int vm_crypto_encrypt_page(struct vm *vm, void *page, size_t size)
     
     ctx = vm->crypto_ctx;
     
-    /* Use AES-GCM with memory key */
-    /* TODO: Implement AES-GCM encryption using QUAC100 */
-    
-    atomic64_inc(&ctx->encrypt_ops);
-    
-    return 0;
+    /* Page encryption is not implemented. Fail closed: returning success
+     * here would leave guest memory in plaintext while callers believe it
+     * is protected. (This file is not part of the build.) */
+    (void)ctx;
+    (void)size;
+    return -EOPNOTSUPP;
 }
 
 /* Decrypt memory page */
@@ -316,12 +316,12 @@ int vm_crypto_decrypt_page(struct vm *vm, void *page, size_t size)
     
     ctx = vm->crypto_ctx;
     
-    /* Use AES-GCM with memory key */
-    /* TODO: Implement AES-GCM decryption using QUAC100 */
-    
-    atomic64_inc(&ctx->decrypt_ops);
-    
-    return 0;
+    /* Page decryption is not implemented. Fail closed: returning success
+     * here would leave guest memory in plaintext while callers believe it
+     * is protected. (This file is not part of the build.) */
+    (void)ctx;
+    (void)size;
+    return -EOPNOTSUPP;
 }
 
 /* Get crypto statistics */

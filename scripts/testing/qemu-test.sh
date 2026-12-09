@@ -27,7 +27,7 @@ echo ""
 # The key is using -machine type with multiboot support
 qemu-system-x86_64 \
     -machine q35 \
-    -cpu qemu64 \
+    -cpu qemu64,+rdrand \
     -m 128M \
     -kernel "$KERNEL" \
     -append "console=serial" \

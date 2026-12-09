@@ -72,7 +72,7 @@ jobs:
           cmake --build build --parallel
 
       - name: Run NIST compliance vectors
-        run: cd build && ctest -R compliance --output-on-failure --timeout 600
+        run: cd build && ctest -R compliance --no-tests=error --output-on-failure --timeout 600
 
   rust-tests:
     name: Rust Tests

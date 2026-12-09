@@ -76,26 +76,17 @@ extern int hkdf(const uint8_t *salt, size_t salt_len,
  * ===========================================================================
  */
 
-static void migration_get_entropy(uint8_t *buf, size_t len)
+/* pqc/rng/pqc_randombytes.c: QRNG/DRBG, else RDSEED/RDRAND; fails rather
+ * than fall back to guessable data. */
+extern int qv_pqc_randombytes(uint8_t *out, size_t outlen);
+
+static int migration_get_entropy(uint8_t *buf, size_t len)
 {
-    size_t pos = 0;
-    while (pos < len) {
-        uint64_t tsc1 = rdtsc();
-        uint64_t tsc2 = rdtsc();
-        uint8_t seed[32];
-        memcpy(seed + 0,  &tsc1, 8);
-        memcpy(seed + 8,  &tsc2, 8);
-        memcpy(seed + 16, &pos, sizeof(pos));
-        memset(seed + 24, 0, 8);
-
-        uint8_t hash[32];
-        sha3_256(seed, sizeof(seed), hash);
-
-        size_t copy = len - pos;
-        if (copy > 32) copy = 32;
-        memcpy(buf + pos, hash, copy);
-        pos += copy;
+    if (qv_pqc_randombytes(buf, len) != 0) {
+        kprintf("[MIGRATION]   ERROR: no hardware random number generator\n");
+        return -1;
     }
+    return 0;
 }
 
 /* ===========================================================================
@@ -390,7 +381,8 @@ int pqc_migration_test(void)
 
     /* Generate KEM keypair */
     uint8_t kem_entropy[64];
-    migration_get_entropy(kem_entropy, 64);
+    if (migration_get_entropy(kem_entropy, 64) != 0)
+        return -1;
 
     kprintf("[MIGRATION]   ML-KEM-768 keypair...\n");
     ret = mlkem_768_keypair(kem_pk, kem_sk, kem_entropy);
@@ -399,33 +391,29 @@ int pqc_migration_test(void)
         kprintf("[MIGRATION]   ERROR: ML-KEM-768 keygen failed (ret=%d)\n", ret);
         return -1;
     }
-    kprintf("[MIGRATION]     pk[0..3]=%02x%02x%02x%02x sk[0..3]=%02x%02x%02x%02x\n",
-            kem_pk[0], kem_pk[1], kem_pk[2], kem_pk[3],
-            kem_sk[0], kem_sk[1], kem_sk[2], kem_sk[3]);
+    /* Secret keys, shared secrets and their prefixes are never printed. */
+    kprintf("[MIGRATION]     pk[0..3]=%02x%02x%02x%02x\n",
+            kem_pk[0], kem_pk[1], kem_pk[2], kem_pk[3]);
 
     /* Encapsulate — sender derives shared secret */
     uint8_t encaps_entropy[32];
-    migration_get_entropy(encaps_entropy, 32);
+    if (migration_get_entropy(encaps_entropy, 32) != 0) {
+        memset(kem_sk, 0, MLKEM_768_SECRETKEYBYTES);
+        return -1;
+    }
 
     kprintf("[MIGRATION]   ML-KEM-768 encaps...\n");
     ret = mlkem_768_encaps(kem_ct, ss_enc, kem_pk, encaps_entropy);
-    /* Save encaps m for debug comparison (don't zero yet) */
+    memset(encaps_entropy, 0, 32);
     if (ret != 0) {
         kprintf("[MIGRATION]   ERROR: ML-KEM-768 encaps failed (ret=%d)\n", ret);
+        memset(kem_sk, 0, MLKEM_768_SECRETKEYBYTES);
         return -1;
     }
-    kprintf("[MIGRATION]     ss_enc=%02x%02x%02x%02x%02x%02x%02x%02x (ret=%d)\n",
-            ss_enc[0], ss_enc[1], ss_enc[2], ss_enc[3],
-            ss_enc[4], ss_enc[5], ss_enc[6], ss_enc[7], ret);
-
-    memset(encaps_entropy, 0, 32);
 
     /* Decapsulate — receiver recovers shared secret */
     kprintf("[MIGRATION]   ML-KEM-768 decaps...\n");
     ret = mlkem_768_decaps(ss_dec, kem_ct, kem_sk);
-    kprintf("[MIGRATION]     ss_dec=%02x%02x%02x%02x%02x%02x%02x%02x (ret=%d)\n",
-            ss_dec[0], ss_dec[1], ss_dec[2], ss_dec[3],
-            ss_dec[4], ss_dec[5], ss_dec[6], ss_dec[7], ret);
     memset(kem_sk, 0, MLKEM_768_SECRETKEYBYTES);
     if (ret != 0) {
         kprintf("[MIGRATION]   ERROR: ML-KEM-768 decaps failed (ret=%d)\n", ret);
@@ -435,12 +423,9 @@ int pqc_migration_test(void)
     /* Verify shared secrets match */
     if (memcmp(ss_enc, ss_dec, MLKEM_SYMBYTES) != 0) {
         kprintf("[MIGRATION]   ERROR: Shared secrets DO NOT MATCH!\n");
-        kprintf("[MIGRATION]     sk still valid? sk[0..3]=%02x%02x%02x%02x\n",
-                kem_sk[0], kem_sk[1], kem_sk[2], kem_sk[3]);
         return -1;
     }
-    kprintf("[MIGRATION]   Shared secrets MATCH (%02x%02x%02x%02x...)\n",
-            ss_enc[0], ss_enc[1], ss_enc[2], ss_enc[3]);
+    kprintf("[MIGRATION]   Shared secrets match\n");
 
     /* -----------------------------------------------------------------------
      * Step 4: Derive AES-256 key + IV from shared secret

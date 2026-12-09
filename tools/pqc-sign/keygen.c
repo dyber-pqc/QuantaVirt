@@ -31,19 +31,15 @@ extern int mldsa_65_keypair(uint8_t pk[MLDSA_65_PUBLICKEYBYTES],
                             uint8_t sk[MLDSA_65_SECRETKEYBYTES],
                             const uint8_t seed[MLDSA_SEEDBYTES]);
 
+/* pqc/rng/pqc_randombytes.c: getrandom(2) / BCryptGenRandom */
+extern int qv_pqc_randombytes(uint8_t *out, size_t outlen);
+
 static int read_urandom(uint8_t *buf, size_t len)
 {
-    FILE *f = fopen("/dev/urandom", "rb");
-    if (!f) {
-        perror("fopen /dev/urandom");
+    if (qv_pqc_randombytes(buf, len) != 0) {
+        fprintf(stderr, "Error: system random number generator failed\n");
         return -1;
     }
-    if (fread(buf, 1, len, f) != len) {
-        perror("fread /dev/urandom");
-        fclose(f);
-        return -1;
-    }
-    fclose(f);
     return 0;
 }
 

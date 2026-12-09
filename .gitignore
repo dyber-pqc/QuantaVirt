@@ -90,3 +90,5 @@ build-ut/
 # Built PQC signing tools (build with: make -C tools/pqc-sign)
 tools/pqc-sign/pqc-keygen
 tools/pqc-sign/sign-kernel
+tools/pqc-sign/build-pqc/
+tools/pqc-sign/*.exe
