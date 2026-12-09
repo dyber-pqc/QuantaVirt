@@ -542,12 +542,9 @@ int svm_test_mmio_decode(void)
         return 0;  /* Not a failure — just not testable */
     }
 
-    /* Run the guest in 64-bit long mode with its own page tables. This
-     * exercises the guest page walk the MMIO path uses to fetch the faulting
-     * instruction, and it is needed under QEMU's emulated SVM, which does
-     * not apply NPT to a guest with paging off (so a real-mode access to
-     * 0xA00000 never faults there). The real-mode MMIO path is covered by
-     * the VMX test.
+    /* Run the guest in 64-bit long mode with its own page tables, so the
+     * MMIO path's guest page walk (used to fetch the faulting instruction)
+     * is exercised. The real-mode MMIO path is covered by the VMX test.
      *
      * Guest page tables at GPA 0x10000: PML4 -> PDPT -> PD, 2 MiB pages
      * identity-mapping 16 MiB. NPT backs only the first 8 MiB, so 0xA00000

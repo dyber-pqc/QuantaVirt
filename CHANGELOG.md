@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   directory is moved aside (`*.revoked`) and replaced. Matching is by private
   key, so a new certificate made from a leaked key is caught too.
 - Generated TLS private keys are written owner-only (0600) on Unix.
+- Agent passthrough: assigning one SR-IOV VF also took every other VF in the
+  same PCI slot (e.g. `01:10.0` and `01:10.2`) and passed them to the same
+  VM, so one tenant could receive another tenant's VF. VFs are now assigned
+  individually. Found by the new emulated SR-IOV passthrough test.
 - The CLI and the host agent's heartbeat now verify QuantaCenter's TLS
   certificate. Both previously accepted any certificate, so anyone on the
   network could impersonate QuantaCenter and collect API tokens. For
@@ -63,13 +67,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unlisted module, a changed module command line, a signature from another
   key, and a rolled-back security version
   (`scripts/testing/secure-boot-tests.sh`).
-- The SVM MMIO self-test (guest test 7) never exercised MMIO: its program
-  was copied to host memory instead of the guest's NPT-backed memory, QEMU's
-  emulated SVM does not apply NPT to a real-mode guest anyway, and the test
-  passed on any halt. It now runs in 64-bit long mode with guest page tables
-  (so it also exercises the guest page walk) and requires the device to have
-  received the guest's immediate store. The VMX test keeps the real-mode
-  case.
+- The SVM MMIO self-test (guest test 7) never exercised MMIO or nested
+  paging: `svm_vmcb_init` cleared the vCPU's NPT settings, so the guest ran
+  on host physical memory, its program was copied to the wrong place, and the
+  test passed on any halt. NPT is now kept, and the test runs in 64-bit long
+  mode with guest page tables (exercising the guest page walk) and requires
+  the device to have received the guest's immediate store. The VMX test
+  keeps the real-mode case.
 - Intel VMX + EPT is now booted in CI under Bochs, which emulates VT-x in
   software (`vmx-bochs`, `scripts/testing/bochs-vmx-boot.sh`). QEMU's TCG
   cannot emulate VMX and hosted runners have no nested virtualization.

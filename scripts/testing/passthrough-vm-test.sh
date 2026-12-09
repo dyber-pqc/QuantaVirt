@@ -88,7 +88,11 @@ else
     fail "no IOMMU registered"; finish
 fi
 missing=0
-for d in /sys/bus/pci/devices/*; do [ -e "$d/iommu_group" ] || missing=$((missing+1)); done
+for d in /sys/bus/pci/devices/*; do
+    # The IOMMU's own PCI function (class 0x0806xx) is not translated by itself.
+    case "$(cat $d/class)" in 0x0806*) continue ;; esac
+    [ -e "$d/iommu_group" ] || { missing=$((missing+1)); echo "no IOMMU group: $(basename $d) class $(cat $d/class)"; }
+done
 [ "$missing" = 0 ] && pass "every PCI device has an IOMMU group" || fail "$missing PCI device(s) without an IOMMU group"
 
 PF=""

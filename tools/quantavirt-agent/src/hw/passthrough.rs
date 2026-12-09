@@ -91,6 +91,10 @@ pub fn assess(address: &str, devices: &[PciDevice]) -> Result<PassthroughAssessm
         .iter()
         .filter(|d| d.address != dev.address && d.slot() == dev.slot())
         .filter(|d| d.kind != DeviceKind::Bridge)
+        // SR-IOV VFs often share a slot (e.g. 01:10.0 and 01:10.2) but each
+        // is assigned on its own: a VF is never a companion and never has
+        // any, or giving one tenant a VF would hand it its neighbours too.
+        .filter(|d| d.physfn.is_none() && dev.physfn.is_none())
         .collect();
 
     let group_members: Vec<&PciDevice> = match dev.iommu_group {
@@ -621,6 +625,43 @@ mod tests {
         let vf = assess("0000:3d:00.1", &devs).unwrap();
         assert_ne!(vf.verdict, Verdict::Blocked, "{:?}", vf.findings);
         assert!(codes(&vf).contains(&"sriov-vf"));
+    }
+
+    #[test]
+    fn vfs_sharing_a_slot_are_assigned_separately() {
+        let h = FakeHost::new();
+        h.add(FakeDev {
+            addr: "0000:01:00.0",
+            vendor: 0x8086,
+            device: 0x10c9,
+            class: 0x020000,
+            driver: Some("igb"),
+            group: Some(3),
+            sriov: Some((7, 2)),
+            ..Default::default()
+        });
+        for (addr, group) in [("0000:01:10.0", 4), ("0000:01:10.2", 5)] {
+            h.add(FakeDev {
+                addr,
+                vendor: 0x8086,
+                device: 0x10ca,
+                class: 0x020000,
+                driver: Some("igbvf"),
+                group: Some(group),
+                physfn: Some("0000:01:00.0"),
+                ..Default::default()
+            });
+        }
+        let a = bind_to_vfio(&h.paths(), "0000:01:10.0").unwrap();
+        assert!(a.companions.is_empty(), "{:?}", a.companions);
+        assert_eq!(qemu_device_args(&a), vec!["vfio-pci,host=0000:01:10.0"]);
+        let ovr = |addr: &str| h.dev_file(addr, "driver_override").unwrap_or_default();
+        assert_eq!(ovr("0000:01:10.0"), "vfio-pci");
+        assert_ne!(
+            ovr("0000:01:10.2"),
+            "vfio-pci",
+            "the other tenant's VF was taken"
+        );
     }
 
     #[test]

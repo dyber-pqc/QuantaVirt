@@ -209,6 +209,13 @@ void svm_vmcb_init(svm_vcpu_t *vcpu)
     /* Clear entire VMCB */
     memset(vmcb, 0, sizeof(vmcb_t));
 
+    /* Keep nested paging for a vCPU created with NPT. (Clearing it here made
+     * the NPT test guest run on host physical memory with no NPT at all.) */
+    if (vcpu->npt && vcpu->use_npt) {
+        vmcb->control.np_enable = 1;
+        vmcb->control.n_cr3 = npt_get_cr3(vcpu->npt);
+    }
+
     /* Set up control area intercepts */
     vmcb->control.intercept_cr = 0;  /* No CR intercepts */
     vmcb->control.intercept_dr = 0;  /* No DR intercepts */
