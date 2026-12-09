@@ -133,7 +133,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Intel VMX + EPT is now booted in CI under Bochs, which emulates VT-x in
   software (`vmx-bochs`, `scripts/testing/bochs-vmx-boot.sh`). QEMU's TCG
   cannot emulate VMX and hosted runners have no nested virtualization.
-  Non-blocking until it has a green history.
+  It boots with SeaBIOS: Ubuntu 24.04's Bochs BIOS (rombios32) corrupts its
+  own stack during POST and resets forever on every CPU model. The signed
+  manifest is verified and all nine VMX guest tests pass, including the
+  MMIO immediate store through real EPT-violation exits. The VMX guests run
+  in real mode, so the guest page walk is covered only on SVM. Non-blocking
+  until it has a green history.
 - Device passthrough on emulated hardware (`passthrough-vm`): a Linux VM
   with QEMU's Intel and AMD IOMMUs and an SR-IOV NIC (igb) runs the agent's
   passthrough code against real sysfs and a VFIO DMA test
