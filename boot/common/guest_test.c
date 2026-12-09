@@ -354,6 +354,69 @@ int svm_test_io_guest(void)
     return passed ? 0 : -1;
 }
 
+/* Exit-latency benchmark guest: 1000 x CPUID, then HLT. */
+static const uint8_t guest_code_exit_bench[] = {
+    0xBE, 0xE8, 0x03,                    /* MOV SI, 1000 */
+    /* loop: (offset 3) */
+    0x66, 0x31, 0xC0,                    /* XOR EAX, EAX */
+    0x0F, 0xA2,                          /* CPUID */
+    0x4E,                                /* DEC SI */
+    0x75, 0xF8,                          /* JNZ loop */
+    0xF4,                                /* HLT */
+};
+#define EXIT_BENCH_ITERATIONS 1000
+
+/**
+ * Benchmark: CPUID exit round trip (guest CPUID -> #VMEXIT -> handler ->
+ * VMRUN -> guest), averaged over 1000 exits. Real numbers only on real
+ * hardware; under an emulator they measure the emulator.
+ */
+int svm_bench_exit_latency(void)
+{
+    extern bool g_vmexit_quiet;
+    kprintf("\n========================================\n");
+    kprintf(" SVM Benchmark: CPUID exit round trip\n");
+    kprintf("========================================\n");
+
+    svm_vcpu_t *vcpu = svm_vcpu_create();
+    if (!vcpu) {
+        kprintf("FAILED: Could not create vCPU\n");
+        return -1;
+    }
+    svm_vmcb_init(vcpu);
+    load_guest_code(vcpu, guest_code_exit_bench, sizeof(guest_code_exit_bench));
+
+    g_vmexit_quiet = true;
+    uint64_t t0 = rdtsc();
+    vmexit_result_t result = run_guest_loop(vcpu, EXIT_BENCH_ITERATIONS + 10);
+    uint64_t cycles = rdtsc() - t0;
+    g_vmexit_quiet = false;
+
+    bool passed = (result == VMEXIT_HALT);
+    if (passed)
+        kprintf("[BENCH] svm_cpuid_exit_roundtrip_cycles=%llu (avg of %d exits, TSC)\n",
+                (unsigned long long)(cycles / EXIT_BENCH_ITERATIONS), EXIT_BENCH_ITERATIONS);
+    kprintf("Benchmark %s\n", passed ? "PASSED" : "FAILED: guest did not halt");
+    svm_vcpu_destroy(vcpu);
+    return passed ? 0 : -1;
+}
+
+/* 64-bit MMIO test guest (SVM test 7): load from MMIO, store an immediate
+ * to MMIO and read it back. SIB absolute addressing (mod=00 rm=100 base=101)
+ * because mod=00 rm=101 is RIP-relative in 64-bit mode. */
+static const uint8_t mmio_test_guest_code64[] = {
+    0x8B, 0x04, 0x25, 0x00, 0x00, 0xA0, 0x00,               /* mov eax, [0xA00000] */
+    0x3C, 0xBE,                                             /* cmp al, 0xBE */
+    0x75, 0x1E,                                             /* jne fail */
+    0xC7, 0x04, 0x25, 0x04, 0x00, 0xA0, 0x00,
+    0x78, 0x56, 0x34, 0x12,                                 /* mov dword [0xA00004], 0x12345678 */
+    0x8B, 0x04, 0x25, 0x04, 0x00, 0xA0, 0x00,               /* mov eax, [0xA00004] */
+    0x3D, 0x78, 0x56, 0x34, 0x12,                           /* cmp eax, 0x12345678 */
+    0x75, 0x05,                                             /* jne fail */
+    0xB0, 0x4D, 0xE6, 0xE9, 0xF4,                           /* mov al,'M'; out 0xE9,al; hlt */
+    0xB0, 0x46, 0xE6, 0xE9, 0xF4,                           /* fail: mov al,'F'; out; hlt */
+};
+
 /**
  * Test 5: Run loop guest (multiple entries/exits)
  */
@@ -458,9 +521,11 @@ int svm_test_mmio_decode(void)
     kprintf(" SVM Test 7: MMIO Decode Guest\n");
     kprintf("========================================\n");
 
-    const uint8_t *code;
-    size_t code_size;
-    device_get_mmio_test_guest(&code, &code_size);
+    const uint8_t *code16;
+    size_t code16_size;
+    device_get_mmio_test_guest(&code16, &code16_size);  /* resets the device */
+    (void)code16;
+    (void)code16_size;
 
     /* Create vCPU with NPT (8MB guest memory).
      * MMIO test address 0x00A00000 (10MB) is outside mapped range,
@@ -477,20 +542,29 @@ int svm_test_mmio_decode(void)
         return 0;  /* Not a failure — just not testable */
     }
 
-    /* Initialize VMCB for real mode */
+    /* Run the guest in 64-bit long mode with its own page tables. This
+     * exercises the guest page walk the MMIO path uses to fetch the faulting
+     * instruction, and it is needed under QEMU's emulated SVM, which does
+     * not apply NPT to a guest with paging off (so a real-mode access to
+     * 0xA00000 never faults there). The real-mode MMIO path is covered by
+     * the VMX test.
+     *
+     * Guest page tables at GPA 0x10000: PML4 -> PDPT -> PD, 2 MiB pages
+     * identity-mapping 16 MiB. NPT backs only the first 8 MiB, so 0xA00000
+     * is an NPT fault -> MMIO. */
     svm_vmcb_init(vcpu);
-
-    /* Override segment limits to 4GB ("big real mode") so the guest can
-     * address 0x00A00000 without a #GP.  NPT maps first 8MB only,
-     * so the access triggers an NPT fault → MMIO decode. */
-    vcpu->vmcb->state.ds.limit = 0xFFFFFFFF;
-    vcpu->vmcb->state.es.limit = 0xFFFFFFFF;
-    vcpu->vmcb->state.ss.limit = 0xFFFFFFFF;
-    vcpu->vmcb->state.fs.limit = 0xFFFFFFFF;
-    vcpu->vmcb->state.gs.limit = 0xFFFFFFFF;
-
-    /* Load guest code */
-    load_guest_code(vcpu, code, code_size);
+    uint8_t *gmem = (uint8_t *)(uintptr_t)vcpu->npt->guest_memory_base;
+    uint64_t *pml4 = (uint64_t *)(gmem + 0x10000);
+    uint64_t *pdpt = (uint64_t *)(gmem + 0x11000);
+    uint64_t *pd   = (uint64_t *)(gmem + 0x12000);
+    memset(pml4, 0, 3 * 4096);
+    pml4[0] = 0x11000 | 0x3;                      /* P | RW */
+    pdpt[0] = 0x12000 | 0x3;
+    for (uint64_t i = 0; i < 8; i++)
+        pd[i] = (i << 21) | 0x83;                 /* P | RW | PS (2 MiB) */
+    load_guest_code(vcpu, mmio_test_guest_code64, sizeof(mmio_test_guest_code64));
+    svm_vmcb_setup_long_mode(vcpu, GUEST_CODE_ADDR, 0x7000, 0x10000);
+    vcpu->vmcb->state.rflags = 0x2;               /* IF=0: no guest IDT */
 
     /* Run guest (allow more exits for NPT faults) */
     vmexit_result_t result = run_guest_loop(vcpu, 50);
@@ -758,6 +832,7 @@ int svm_run_guest_tests(void)
     if (svm_test_vmmcall_guest() != 0) failures++;
     if (svm_test_io_guest() != 0) failures++;
     if (svm_test_loop_guest() != 0) failures++;
+    if (svm_bench_exit_latency() != 0) failures++;
     if (svm_test_pci_discovery() != 0) failures++;
     if (svm_test_mmio_decode() != 0) failures++;
     if (svm_test_irq_injection() != 0) failures++;

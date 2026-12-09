@@ -64,9 +64,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   key, and a rolled-back security version
   (`scripts/testing/secure-boot-tests.sh`).
 - The SVM MMIO self-test (guest test 7) never exercised MMIO: its program
-  was copied to host memory instead of the guest's NPT-backed memory, and
-  the test passed on any halt. The program now runs, and the test requires
-  the device to have received the guest's immediate store.
+  was copied to host memory instead of the guest's NPT-backed memory, QEMU's
+  emulated SVM does not apply NPT to a real-mode guest anyway, and the test
+  passed on any halt. It now runs in 64-bit long mode with guest page tables
+  (so it also exercises the guest page walk) and requires the device to have
+  received the guest's immediate store. The VMX test keeps the real-mode
+  case.
+- Intel VMX + EPT is now booted in CI under Bochs, which emulates VT-x in
+  software (`vmx-bochs`, `scripts/testing/bochs-vmx-boot.sh`). QEMU's TCG
+  cannot emulate VMX and hosted runners have no nested virtualization.
+  Non-blocking until it has a green history.
+- Device passthrough on emulated hardware (`passthrough-vm`): a Linux VM
+  with QEMU's Intel and AMD IOMMUs and an SR-IOV NIC (igb) runs the agent's
+  passthrough code against real sysfs and a VFIO DMA test
+  (`tests/passthrough/vfio_dma_test.c`): active SR-IOV PFs are refused, a VF
+  moves from igbvf to vfio-pci, VFs land in IOMMU groups separate from the
+  PF and each other, DMA mapping works and overlapping maps are refused.
+  Non-blocking until it has a green history.
+- Benchmarks: the `tests/performance` programs reported fixed, made-up cycle
+  counts and were removed. `tools/pqc-bench` times the in-tree ML-KEM-768,
+  ML-DSA-65 and SHA3-512 code; the hypervisor self-tests time 1000 CPUID
+  exits (`[BENCH] svm_/vmx_cpuid_exit_roundtrip_cycles`, meaningful on bare
+  metal only); `scripts/testing/benchmark.sh` collects both and compares
+  with a baseline.
+- `docs/testing/HARDWARE_VALIDATION.md`: what CI covers, what needs real
+  hardware, procedures for bare-metal boot, exit latency, IOMMU, SR-IOV
+  tenant isolation and hypervisor comparisons, and what is not implemented
+  yet (SEV-SNP/TDX, QUAC 100, PQC live migration, kernel IOMMU/SR-IOV).
+- Agent: `--passthrough-check ADDR` and `--passthrough-bind ADDR` run the
+  passthrough assessment and vfio binding from the command line.
 
 ### Fixed
 - MMIO emulation: `MOV [mmio], imm` (opcodes C6/C7) wrote 0 instead of the

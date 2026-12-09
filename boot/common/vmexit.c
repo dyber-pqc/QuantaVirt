@@ -387,6 +387,10 @@ vmexit_result_t handle_exit_hlt(svm_vcpu_t *vcpu)
 /**
  * Handle CPUID instruction exit
  */
+/* Set while a benchmark guest runs, to keep per-exit logging out of the
+ * measurement. */
+bool g_vmexit_quiet = false;
+
 vmexit_result_t handle_exit_cpuid(svm_vcpu_t *vcpu)
 {
     vmcb_t *vmcb = vcpu->vmcb;
@@ -465,7 +469,7 @@ vmexit_result_t handle_exit_cpuid(svm_vcpu_t *vcpu)
     /* Advance past CPUID instruction (2 bytes: 0F A2) */
     vmexit_advance_rip(vcpu, 2);
 
-    if (!vcpu->linux_guest) {
+    if (!vcpu->linux_guest && !g_vmexit_quiet) {
         kprintf("  [EXIT] CPUID leaf=0x%x subleaf=0x%x -> EAX=0x%x\n",
                 leaf, subleaf, regs.eax);
     }

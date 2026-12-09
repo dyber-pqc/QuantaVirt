@@ -192,6 +192,21 @@ static const uint8_t guest_code_io[] = {
 };
 
 /* Test 5: Loop with 5 CPUID calls */
+/* Exit-latency benchmark guest: 1000 x CPUID, then HLT. */
+static const uint8_t guest_code_exit_bench[] = {
+    0xBE, 0xE8, 0x03,                    /* MOV SI, 1000 */
+    /* loop: (offset 3) */
+    0x66, 0x31, 0xC0,                    /* XOR EAX, EAX */
+    0x0F, 0xA2,                          /* CPUID */
+    0x4E,                                /* DEC SI */
+    0x75, 0xF8,                          /* JNZ loop */
+    0xF4,                                /* HLT */
+};
+#define EXIT_BENCH_ITERATIONS 1000
+
+/* Set while the benchmark guest runs, to keep per-exit logging out of it. */
+static bool g_vmx_quiet = false;
+
 static const uint8_t guest_code_loop[] = {
     0x66, 0xB9, 0x05, 0x00, 0x00, 0x00,  /* MOV ECX, 5 */
     /* loop_start: (offset 0x06) */
@@ -431,8 +446,9 @@ static int vmx_test_handle_exit(vmx_vcpu_t *vcpu)
         uint32_t leaf = (uint32_t)vcpu->rax;
         uint32_t subleaf = (uint32_t)vcpu->rcx;
 
-        kprintf("  [EXIT] CPUID leaf=0x%x subleaf=0x%x",
-                leaf, subleaf);
+        if (!g_vmx_quiet)
+            kprintf("  [EXIT] CPUID leaf=0x%x subleaf=0x%x",
+                    leaf, subleaf);
 
         cpuid_regs_t regs;
         cpuid(leaf, subleaf, &regs);
@@ -442,7 +458,8 @@ static int vmx_test_handle_exit(vmx_vcpu_t *vcpu)
         vcpu->rcx = regs.ecx;
         vcpu->rdx = regs.edx;
 
-        kprintf(" -> EAX=0x%x\n", regs.eax);
+        if (!g_vmx_quiet)
+            kprintf(" -> EAX=0x%x\n", regs.eax);
 
         vmx_skip_instruction();
         return VMX_TEST_CONTINUE;
@@ -938,6 +955,44 @@ static int vmx_test_io(void)
     return passed ? 0 : -1;
 }
 
+/* Benchmark: CPUID exit round trip, averaged over 1000 exits. Real
+ * numbers only on real hardware. */
+static int vmx_bench_exit_latency(void)
+{
+    kprintf("\n========================================\n");
+    kprintf(" VMX Benchmark: CPUID exit round trip\n");
+    kprintf("========================================\n");
+
+    vmx_vcpu_t *vcpu = vmx_vcpu_create();
+    if (!vcpu) {
+        kprintf("FAILED: Could not create vCPU\n");
+        return -1;
+    }
+    if (vmx_vmcs_init(vcpu) != 0) {
+        kprintf("FAILED: VMCS init failed\n");
+        vmx_vcpu_destroy(vcpu);
+        return -1;
+    }
+
+    uint64_t saved_cpuid = g_vmx_stats.cpuid_exits;
+    g_vmx_quiet = true;
+    uint64_t t0 = rdtsc();
+    int result = vmx_run_guest(vcpu, guest_code_exit_bench,
+                               sizeof(guest_code_exit_bench), EXIT_BENCH_ITERATIONS + 10);
+    uint64_t cycles = rdtsc() - t0;
+    g_vmx_quiet = false;
+    uint64_t exits = g_vmx_stats.cpuid_exits - saved_cpuid;
+
+    bool passed = (result == VMX_TEST_HALT) && exits == EXIT_BENCH_ITERATIONS;
+    if (passed)
+        kprintf("[BENCH] vmx_cpuid_exit_roundtrip_cycles=%llu (avg of %d exits, TSC)\n",
+                (unsigned long long)(cycles / EXIT_BENCH_ITERATIONS), EXIT_BENCH_ITERATIONS);
+    kprintf("Benchmark %s (%llu CPUID exits)\n", passed ? "PASSED" : "FAILED",
+            (unsigned long long)exits);
+    vmx_vcpu_destroy(vcpu);
+    return passed ? 0 : -1;
+}
+
 static int vmx_test_loop(void)
 {
     kprintf("\n========================================\n");
@@ -1182,6 +1237,7 @@ int vmx_run_guest_tests(void)
     if (vmx_test_vmcall() != 0) failures++;
     if (vmx_test_io() != 0) failures++;
     if (vmx_test_loop() != 0) failures++;
+    if (vmx_bench_exit_latency() != 0) failures++;
     if (vmx_test_pci_discovery() != 0) failures++;
     if (vmx_test_mmio_decode() != 0) failures++;
     if (vmx_test_irq_injection() != 0) failures++;

@@ -80,13 +80,54 @@ struct Cli {
     json: bool,
 
     /// With --hw-report: read sysfs/procfs under this root (testing).
-    #[arg(long, hide = true, requires = "hw_report")]
+    #[arg(long, hide = true)]
     hw_root: Option<PathBuf>,
+
+    /// Assess whether a PCI device (e.g. 0000:01:00.0) can be passed
+    /// through to a VM: IOMMU group, sibling functions, SR-IOV state,
+    /// driver. Prints JSON; exit code 2 if blocked.
+    #[arg(long, value_name = "PCI_ADDRESS", conflicts_with = "hw_report")]
+    passthrough_check: Option<String>,
+
+    /// Hand a PCI device and its sibling functions to vfio-pci (what VM
+    /// launch does) and print the resulting assessment as JSON.
+    #[arg(long, value_name = "PCI_ADDRESS", conflicts_with_all = ["hw_report", "passthrough_check"])]
+    passthrough_bind: Option<String>,
 }
 
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
+
+    if let Some(addr) = cli
+        .passthrough_check
+        .as_ref()
+        .or(cli.passthrough_bind.as_ref())
+    {
+        let paths = match cli.hw_root {
+            Some(ref root) => hw::HostPaths::under(root),
+            None => hw::HostPaths::system(),
+        };
+        let result = if cli.passthrough_bind.is_some() {
+            hw::passthrough::bind_to_vfio(&paths, addr)
+        } else {
+            hw::passthrough::assess(addr, &hw::pci::scan(&paths))
+        };
+        match result {
+            Ok(a) => {
+                println!("{}", serde_json::to_string_pretty(&a)?);
+                std::process::exit(if a.verdict == hw::passthrough::Verdict::Blocked {
+                    2
+                } else {
+                    0
+                });
+            }
+            Err(e) => {
+                eprintln!("error: {}", e);
+                std::process::exit(1);
+            }
+        }
+    }
 
     if cli.hw_report {
         let paths = match cli.hw_root {

@@ -49,15 +49,10 @@ foreach(test_source ${COMPLIANCE_TESTS})
 endforeach()
 
 # --- Performance Benchmarks ---
-file(GLOB BENCH_TESTS ${CMAKE_CURRENT_SOURCE_DIR}/performance/*.c)
-foreach(test_source ${BENCH_TESTS})
-    get_filename_component(test_name ${test_source} NAME_WE)
-    add_executable(${test_name} ${test_source})
-    target_include_directories(${test_name} PRIVATE ${TEST_INCLUDES})
-    target_compile_definitions(${test_name} PRIVATE ${TEST_CFLAGS})
-    add_test(NAME bench_${test_name} COMMAND ${test_name})
-    set_tests_properties(bench_${test_name} PROPERTIES LABELS "benchmark")
-endforeach()
+# Real benchmarks live in tools/pqc-bench (host PQC timing) and in the
+# hypervisor's self-tests ([BENCH] lines); scripts/testing/benchmark.sh
+# runs and collects them. The old tests/performance programs reported
+# made-up cycle counts and were removed.
 
 # --- Fuzz Tests ---
 file(GLOB FUZZ_TESTS ${CMAKE_CURRENT_SOURCE_DIR}/fuzzing/*.c)
