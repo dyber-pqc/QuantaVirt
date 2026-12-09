@@ -10,7 +10,9 @@
 #   bochs-vmx-boot.sh ISO [SERIAL_LOG] [TIMEOUT_SECONDS]
 #
 # Needs: bochs built with --enable-vmx=2 (Debian/Ubuntu's is), bochsbios,
-# vgabios. BOCHS_CPU overrides the CPU model.
+# vgabios, and a display plugin: Ubuntu's build has no "nogui", so it uses
+# the X display under xvfb-run (packages bochs-x, xvfb). BOCHS_CPU overrides
+# the CPU model, BOCHS_DISPLAY the display library.
 set -u
 
 ISO="$1"
@@ -35,7 +37,7 @@ vgaromimage: file=$VGABIOS
 ata0-master: type=cdrom, path=$ISO, status=inserted
 boot: cdrom
 com1: enabled=1, mode=file, dev=$LOG
-display_library: nogui
+display_library: ${BOCHS_DISPLAY:-x}
 clock: sync=none, time0=local
 log: $WORK/bochs.log
 panic: action=fatal
@@ -45,7 +47,11 @@ debug: action=ignore
 EOF
 
 : > "$LOG"
-bochs -q -f "$WORK/bochsrc" > "$WORK/bochs.out" 2>&1 &
+RUNNER=()
+if [ "${BOCHS_DISPLAY:-x}" = x ] && [ -z "${DISPLAY:-}" ] && command -v xvfb-run >/dev/null; then
+    RUNNER=(xvfb-run -a)
+fi
+"${RUNNER[@]}" bochs -q -f "$WORK/bochsrc" > "$WORK/bochs.out" 2>&1 &
 PID=$!
 START=$(date +%s)
 while kill -0 "$PID" 2>/dev/null; do
@@ -59,7 +65,9 @@ while kill -0 "$PID" 2>/dev/null; do
     fi
     sleep 5
 done
-kill "$PID" 2>/dev/null; wait "$PID" 2>/dev/null
+kill "$PID" 2>/dev/null
+pkill -f "bochs -q -f $WORK/bochsrc" 2>/dev/null
+wait "$PID" 2>/dev/null
 echo "Bochs ran $(( $(date +%s) - START ))s (CPU model $CPU_MODEL)"
 
 echo "----- bochs output (tail) -----"

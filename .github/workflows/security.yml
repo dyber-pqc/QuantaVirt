@@ -249,7 +249,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake nasm gcc-13 libssl-dev uuid-dev             grub-pc-bin grub-common xorriso mtools             bochs bochsbios vgabios bochs-term
+          sudo apt-get install -y cmake nasm gcc-13 libssl-dev uuid-dev             grub-pc-bin grub-common xorriso mtools             bochs bochsbios vgabios bochs-x xvfb
           bochs --help cpu 2>&1 | head -n 40 || true
 
       - name: Build signing tools and a one-off signing key
