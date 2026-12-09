@@ -56,8 +56,7 @@ fi
 # prompt before the first instruction: tell it to continue.
 # If the simulation stops (a panic), dump the CPU state and quit instead of
 # waiting at the prompt until the timeout.
-printf '%s
-' continue r sreg creg quit > "$WORK/debugger.rc"
+for cmd in continue r sreg creg quit; do echo "$cmd"; done > "$WORK/debugger.rc"
 "${RUNNER[@]}" bochs -q -f "$WORK/bochsrc" -rc "$WORK/debugger.rc" > "$WORK/bochs.out" 2>&1 < /dev/null &
 PID=$!
 START=$(date +%s)
