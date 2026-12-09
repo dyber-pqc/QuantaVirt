@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-09
+
+Correctness and validation. The in-house post-quantum code is replaced by the
+PQCA implementations of FIPS 203/204/205, secure boot is enforced, the CLI
+and agent verify QuantaCenter's certificate, and CI now boots Intel VMX under
+Bochs and tests device passthrough on emulated IOMMUs. QuantaVirt is still
+not FIPS 140-3 validated.
+
+### Upgrading
+Several changes need action; each is described under Security below.
+- **Boot:** generate a new ML-DSA-65 boot key, rebuild with it and re-sign
+  every image. Unsigned images and v1/v2 `.sig` files no longer boot, and
+  neither do images signed with the previous project key.
+- **Keys:** ML-KEM and ML-DSA keys made by earlier versions (keystore,
+  `quantavirt-keytool`, `pqc-keygen`) do not work with FIPS 203/204.
+- **TLS:** the CLI and agents now verify QuantaCenter's certificate. With a
+  self-signed QuantaCenter, set a pin (`--tls-pin` / `tls_pin`) or a CA
+  bundle (`--ca-cert` / `ca_cert`).
+- **TLS keys:** the agent and QuantaCenter keys committed before v1.3.1 are
+  refused if configured explicitly. If found in the certificate directory,
+  they are moved aside and replaced.
+- **CLI:** failed requests now exit with an error instead of showing sample
+  data. Pass `--demo` to get the sample data.
+- **QuantaCenter on PostgreSQL/FortressQL:** migration 020 widens several
+  columns to `BIGINT`. It runs on startup.
+
 ### Security
 - **Post-quantum crypto replaced with vetted implementations.** ML-KEM
   (FIPS 203), ML-DSA (FIPS 204) and SLH-DSA (FIPS 205) are now the PQCA
@@ -64,7 +90,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reserved bits, fetches page-crossing instructions page by page, and fails
   closed for paging modes it does not implement. The SVM string-I/O length
   decoder had the same unbounded read and now uses it too.
-
 - The self-signed agent and QuantaCenter TLS keys that were committed before
   v1.3.1 (still readable in the git history) are now treated as revoked: a
   configured revoked key is refused, and one found in the certificate
@@ -157,8 +182,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hardware, procedures for bare-metal boot, exit latency, IOMMU, SR-IOV
   tenant isolation and hypervisor comparisons, and what is not implemented
   yet (SEV-SNP/TDX, QUAC 100, PQC live migration, kernel IOMMU/SR-IOV).
+- Unit tests for the MMIO decoder and the guest page-table walker (including
+  hostile page tables), a new `fuzz_pt_walk` harness, and the in-guest MMIO
+  self-test now stores an immediate and the host checks the device got it.
+  CI boots with emulated nested paging (`+npt`) so that test actually runs.
+- The QuantaCenter test suite compiles again (80 errors) and all 219 tests
+  pass against a real FortressQL instance in CI; the job is now blocking.
+
+### Added
 - Agent: `--passthrough-check ADDR` and `--passthrough-bind ADDR` run the
   passthrough assessment and vfio binding from the command line.
+- `quantavirt tls fingerprint` shows the certificate fingerprint a server
+  presents, for pinning.
+
+### Changed
+- Documentation states what is implemented. The README has a status section
+  and a status for each feature, and the confidential-VM support (SEV-SNP,
+  TDX, CCA), QUAC 100, PQC live migration and kernel IOMMU/SR-IOV are marked
+  as not functional. Claims of FIPS 140-3 validation were removed, and the
+  FIPS 140-3 security policy is marked as a draft.
+- README architecture diagram converted with ascii-md (image, styled text,
+  Mermaid source) and corrected to match the code.
+- serde 1.0.230 (1.0.229 was yanked).
 
 ### Fixed
 - MMIO emulation: `MOV [mmio], imm` (opcodes C6/C7) wrote 0 instead of the
@@ -171,16 +216,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   32-bit columns holding 64-bit values, and sizes over 2 GiB could not be
   stored. Migration 020 widens byte counts and quotas to `BIGINT`.
 - Compliance scan durations are read and written as 64-bit.
-
-### Testing
-- Unit tests for the MMIO decoder and the guest page-table walker (including
-  hostile page tables), a new `fuzz_pt_walk` harness, and the in-guest MMIO
-  self-test now stores an immediate and the host checks the device got it.
-  CI boots with emulated nested paging (`+npt`) so that test actually runs.
-- The QuantaCenter test suite compiles again (80 errors) and all 219 tests
-  pass against a real FortressQL instance in CI; the job is now blocking.
-- README architecture diagram converted with ascii-md (image, styled text,
-  Mermaid source).
+- Windows host builds of the PQC tools use MinGW's C99 stdio, so `%zu` is
+  printed correctly.
 
 ## [1.4.2] - 2026-12-08
 
