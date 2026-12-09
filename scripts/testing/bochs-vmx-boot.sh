@@ -43,7 +43,7 @@ port_e9_hack: enabled=1
 log: $WORK/bochs.log
 panic: action=fatal
 error: action=report
-info: action=ignore
+info: action=report
 debug: action=ignore
 EOF
 
@@ -80,11 +80,14 @@ pkill -f "bochs -q -f $WORK/bochsrc" 2>/dev/null
 wait "$PID" 2>/dev/null
 echo "Bochs ran $(( $(date +%s) - START ))s (CPU model $CPU_MODEL)"
 
-echo "----- bochs output: resets, faults, stops -----"
-grep -niE "reset|triple|shutdown|panic|exception|interrupt|stopped|next at|>>" "$WORK/bochs.out" | head -n 40
+echo "----- bochs output (head) -----"
+head -n 70 "$WORK/bochs.out"
+echo "----- bochs log: first reset and what led to it -----"
+grep -nE "reset|RESET|triple|shutdown|PANIC|ERROR|BIOS|rombios|VMX|exception" "$WORK/bochs.log" | head -n 60
 echo "----- bochs output (tail) -----"
 tail -n 25 "$WORK/bochs.out"
-grep -iE "panic|error|vmx" "$WORK/bochs.log" | tail -n 25
+echo "----- bochs log (tail) -----"
+tail -n 40 "$WORK/bochs.log"
 echo "----- serial log (VMX section) -----"
 if grep -q "Running VMX Guest Execution Tests" "$LOG"; then
     sed -n '/Running VMX Guest Execution Tests/,$p' "$LOG" | head -n 250
