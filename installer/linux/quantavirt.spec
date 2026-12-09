@@ -5,7 +5,7 @@
 # ===========================================================================
 
 Name:           quantavirt
-Version:        1.4.2
+Version:        1.5.0
 Release:        1%{?dist}
 Summary:        Post-Quantum Secure Hypervisor Management Suite
 License:        Apache-2.0 OR GPL-2.0-only

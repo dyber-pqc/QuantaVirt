@@ -1,5 +1,5 @@
 ﻿cmake_minimum_required(VERSION 3.20)
-project(QuantaVirt VERSION 1.4.2 LANGUAGES C)
+project(QuantaVirt VERSION 1.5.0 LANGUAGES C)
 
 # ASM is only needed for the bootable kernel build
 if(BUILD_KERNEL)

@@ -5,11 +5,12 @@ The bare-metal kernel is tested under emulators; production workloads are not su
 yet. This roadmap tracks the path from that prototype to production bare-metal
 deployment. Current status of each capability: [Known Limitations](README.md#known-limitations).
 
-## Current Release: v1.4.2
+## Current Release: v1.5.0
 
-GPU passthrough (VFIO), cloud-init provisioning, VM templates, per-VM firewall/security
-groups, Ceph RBD storage, and WebSocket VNC — in the QuantaCenter management plane
-(agent-managed QEMU/KVM VMs).
+Correctness and validation: FIPS 203/204/205 post-quantum crypto from the PQCA libraries
+(checked against NIST ACVP vectors), enforced ML-DSA-65 secure boot, TLS verification
+between the CLI, agents and QuantaCenter, Intel VMX booted in CI under Bochs, and device
+passthrough tested on emulated IOMMUs. Not FIPS 140-3 validated.
 
 ---
 
@@ -25,7 +26,8 @@ These milestones are complete and released (see [CHANGELOG.md](CHANGELOG.md) for
 | v1.1.0 | liboqs integration, PQC-hybrid TLS, GUI |
 | v1.2.0 | UEFI/OVMF, vTPM, VXLAN/Geneve, iSCSI/NVMe-oF, self-test framework, packaging |
 | v1.3.x | ISO boot, VM networking, QuantaVNC + noVNC, snapshots, HA failover, backup foundation |
-| **v1.4.0** | GPU passthrough, cloud-init, templates, firewall, Ceph RBD, WebSocket VNC |
+| v1.4.x | GPU passthrough, cloud-init, templates, firewall, Ceph RBD, WebSocket VNC |
+| **v1.5.0** | FIPS 203/204/205 crypto (PQCA), enforced secure boot, TLS verification, VMX and passthrough CI |
 
 Of the original alpha-era milestones, REST/gRPC management, RBAC/MAC and the
 CLI/GUI/img/keytool toolchain landed. SEV-SNP/TDX/CCA, live migration with PQC tunnels and
@@ -47,7 +49,7 @@ attestation landed as interfaces or prototypes, not working features.
 
 ---
 
-## v1.5.0 — Hardening & Data Protection (in progress)
+## v1.5.x — Hardening & Data Protection (in progress)
 
 **Focus**: closing the gaps called out in [Known Limitations](README.md#known-limitations)
 and finishing the data-protection stack.

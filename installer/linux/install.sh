@@ -10,7 +10,7 @@
 
 set -euo pipefail
 
-QUANTAVIRT_VERSION="${QUANTAVIRT_VERSION:-1.4.2}"
+QUANTAVIRT_VERSION="${QUANTAVIRT_VERSION:-1.5.0}"
 GITHUB_REPO="dyber-pqc/quantavirt"
 INSTALL_DIR="/usr/local/bin"
 CONFIG_DIR="/etc/quantavirt"
