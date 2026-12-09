@@ -37,6 +37,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CLI commands no longer show sample data (or report writes as successful)
   when a request fails, which also hid certificate errors. They now exit with
   the error; `--demo` restores sample data for demos.
+- PQC secure boot is now enforced. Before, a missing signature only printed a
+  warning and the boot continued, a signed ISO booted its signature file as
+  the Linux guest kernel, the guest kernel, initrd, disk image and their
+  command lines were never checked, and attestation reported every boot as
+  verified. The signature is now a signed manifest (QVSH v2,
+  `boot/include/boot/qvsig.h`) covering the hypervisor, each boot module's
+  contents and command line, and a security version for rollback
+  protection. The kernel refuses to boot without a valid one unless built
+  with `-DQV_SECURE_BOOT_ENFORCE=OFF`. The trusted public key is chosen at
+  build time (`-DQV_BOOT_PUBKEY`, default `keys/boot_pk.bin`) and the
+  minimum security version with `-DQV_MIN_SVN`. **Upgrading:** v1 `.sig`
+  files are rejected; re-sign with `tools/pqc-sign/sign-kernel --elf`, or
+  pass `QV_SIGN_KEY` to `scripts/testing/create-test-iso.sh`,
+  `scripts/build-live-iso.sh` or `scripts/build-usb-image.sh`. The prebuilt
+  signer binaries are no longer committed (`make -C tools/pqc-sign`).
+  Not covered yet: the hypervisor's own command line and its `.data`
+  section, and there is no UEFI path. ML-DSA itself is still the in-house
+  implementation, which follows Dilithium round 3 rather than FIPS 204.
+
+### Testing
+- CI boots a kernel signed with a throwaway per-job key, requires the
+  manifest to verify, and boots tampered copies that must be refused: no
+  signature, a flipped signature byte, a modified hypervisor, a modified or
+  unlisted module, a changed module command line, a signature from another
+  key, and a rolled-back security version
+  (`scripts/testing/secure-boot-tests.sh`).
+- The SVM MMIO self-test (guest test 7) never exercised MMIO: its program
+  was copied to host memory instead of the guest's NPT-backed memory, and
+  the test passed on any halt. The program now runs, and the test requires
+  the device to have received the guest's immediate store.
 
 ### Fixed
 - MMIO emulation: `MOV [mmio], imm` (opcodes C6/C7) wrote 0 instead of the

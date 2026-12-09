@@ -121,7 +121,8 @@ jobs:
     name: QEMU boot + guest self-tests (SVM, ${{ matrix.build_type }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    # Blocking. Two past failures this job catches:
+    # Blocking. Also runs the PQC secure boot positive and negative tests.
+    # Two past failures this job catches:
     # - boots hung in kfree/kzalloc because a userspace test file was linked
     #   into the kernel (the link-hygiene step below guards against that);
     # - with 6 GiB, the page bitmap overwrote the Multiboot2 memory map that
@@ -139,12 +140,25 @@ jobs:
           sudo apt-get install -y cmake nasm gcc-13 libssl-dev uuid-dev \
             grub-pc-bin grub-common xorriso mtools qemu-system-x86
 
+      # PQC secure boot: the kernel is built to trust a throwaway ML-DSA-65
+      # key made for this job only, and refuses to boot without a valid
+      # signed manifest. The private key lives in $RUNNER_TEMP, is never
+      # uploaded, and is deleted at the end of the job.
+      - name: Build signing tools and a one-off signing key
+        run: |
+          make -C tools/pqc-sign CC=gcc-13
+          mkdir -p "$RUNNER_TEMP/qvkey"
+          tools/pqc-sign/pqc-keygen --output-dir "$RUNNER_TEMP/qvkey"
+
       - name: Build kernel
         run: |
           cmake -B build-kernel \
             -DCMAKE_C_COMPILER=gcc-13 \
             -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
-            -DBUILD_KERNEL=ON
+            -DBUILD_KERNEL=ON \
+            -DQV_SECURE_BOOT_ENFORCE=ON \
+            -DQV_MIN_SVN=2 \
+            -DQV_BOOT_PUBKEY="$RUNNER_TEMP/qvkey/boot_pk.bin"
           cmake --build build-kernel --parallel --target quantavirt-mb.elf
 
       - name: Kernel link hygiene (no libc / test code in the kernel)
@@ -152,8 +166,12 @@ jobs:
           ELF=$(find build-kernel -name quantavirt-mb.elf | head -n1)
           bash scripts/testing/check-kernel-link.sh "$ELF" build-kernel
 
-      - name: Create ISO
-        run: bash scripts/testing/create-test-iso.sh build-kernel
+      - name: Create signed ISO
+        run: |
+          # A small disk module, so the manifest's module checks are exercised.
+          head -c 65536 /dev/urandom > "$RUNNER_TEMP/disk.img"
+          QV_SIGN_KEY="$RUNNER_TEMP/qvkey/boot_sk.bin" QV_SVN=2 \
+            bash scripts/testing/create-test-iso.sh build-kernel "" "" "" "$RUNNER_TEMP/disk.img"
 
       # RAM coverage: the same image is booted with different amounts of guest
       # RAM. 6G puts memory above the 4 GiB PCI hole, so the page allocator's
@@ -184,7 +202,10 @@ jobs:
             echo "----- serial log, ${MEM} RAM (tail) -----"
             tail -n 80 "$LOG"
             echo "-----------------------------------------"
-            if grep -q "guest test(s) failed" "$LOG"; then
+            if ! grep -q "\[PQC\] VERIFIED" "$LOG"; then
+              echo "::error::${MEM}: signed boot manifest was not verified"
+              rc=1
+            elif grep -q "guest test(s) failed" "$LOG"; then
               echo "::error::${MEM}: hypervisor guest self-tests FAILED"
               rc=1
             elif ! grep -q "All guest execution tests passed!" "$LOG"; then
@@ -195,6 +216,15 @@ jobs:
             fi
           done
           exit $rc
+
+      - name: Secure boot refuses tampered or unsigned boots
+        run: |
+          QV_SVN=2 bash scripts/testing/secure-boot-tests.sh \
+            build-kernel "$RUNNER_TEMP/qvkey/boot_sk.bin"
+
+      - name: Delete the signing key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/qvkey"
 
       - name: Upload serial logs
         if: always()

@@ -1406,12 +1406,17 @@ void kernel_main(uint32_t magic, void *mbi)
         kprintf("\n=== PQC Secure Boot Verification ===\n");
         ret = pqc_verify_boot(info);
         if (ret == 0) {
-            kprintf("[PQC] VERIFIED — Kernel signature valid (ML-DSA-65)\n\n");
-        } else if (ret == -2) {
-            kprintf("[PQC] WARNING — No signature module present (unsigned boot)\n\n");
+            kprintf("[PQC] VERIFIED — hypervisor and boot modules match the signed manifest\n\n");
         } else {
-            kprintf("[PQC] FAILED — Kernel signature invalid! Halting.\n");
+#ifdef QV_SECURE_BOOT_ENFORCE
+            kprintf("[PQC] FAILED — %s. Secure boot is enforced; halting.\n",
+                    ret == -2 ? "no signature module" : "boot manifest invalid");
             goto halt;
+#else
+            kprintf("[PQC] WARNING — %s. UNSIGNED BOOT (built with "
+                    "QV_SECURE_BOOT_ENFORCE=OFF; development only)\n\n",
+                    ret == -2 ? "no signature module" : "boot manifest invalid");
+#endif
         }
 
         /* Initialize memory management */

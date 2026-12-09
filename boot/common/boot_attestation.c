@@ -17,6 +17,7 @@
  * ===========================================================================
  */
 
+#include <boot/pqc_boot_verify.h>
 #include <boot/boot_attestation.h>
 #include <boot/types.h>
 #include <boot/string.h>
@@ -193,7 +194,7 @@ int boot_attestation_generate(const uint8_t *kernel_hash, uint64_t total_mem)
     {
         uint8_t boot_cfg[16];
         uint32_t version = 0x01000100;  /* v1.0.1.0 */
-        uint32_t flags = kernel_hash ? 0x01 : 0x00;  /* bit 0 = PQC verified */
+        uint32_t flags = pqc_boot_signature_verified() ? 0x01 : 0x00;  /* bit 0 = PQC verified */
         memcpy(boot_cfg + 0, &version, 4);
         memcpy(boot_cfg + 4, &flags, 4);
         memset(boot_cfg + 8, 0, 8);

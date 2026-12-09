@@ -15,6 +15,7 @@
  * ===========================================================================
  */
 
+#include <boot/pqc_boot_verify.h>
 #include <boot/linux_boot.h>
 #include <boot/print.h>
 #include <boot/string.h>
@@ -34,9 +35,23 @@ typedef struct {
     int       count;
 } module_ctx_t;
 
+static bool is_disk_module(const multiboot2_tag_module_t *mod)
+{
+    const char *cl = mod->cmdline;
+    for (int i = 0; cl[i]; i++)
+        if (cl[i] == 'd' && cl[i+1] == 'i' && cl[i+2] == 's' && cl[i+3] == 'k')
+            return true;
+    return false;
+}
+
 static void module_callback(multiboot2_tag_module_t *mod, void *user_data)
 {
     module_ctx_t *ctx = (module_ctx_t *)user_data;
+
+    /* The signature manifest and the disk image are not the guest kernel or
+     * initrd. (A signed ISO used to boot its signature file as a bzImage.) */
+    if (pqc_boot_is_signature_module(mod) || is_disk_module(mod))
+        return;
 
     if (ctx->count == 0) {
         ctx->mod0_start = (uint8_t *)(uintptr_t)mod->mod_start;

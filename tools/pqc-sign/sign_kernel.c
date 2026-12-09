@@ -1,21 +1,22 @@
 /* ===========================================================================
- * QuantaVirt Hypervisor - PQC Kernel Signing Tool
+ * QuantaVirt Hypervisor - Boot Manifest Signer (QVSH v2)
  * File: tools/pqc-sign/sign_kernel.c
  * Copyright (c) 2024 Dyber, Inc.
  * SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
  * ===========================================================================
- * Host tool to sign the QuantaVirt kernel with ML-DSA-65.
+ * Usage:
+ *   sign-kernel --key boot_sk.bin --elf quantavirt-mb.elf --output quantavirt.sig
+ *               [--svn N] [--module FILE[=CMDLINE]]...
  *
- * Usage: sign-kernel --key <sk.bin> --image <kernel.bin> --output <sig.bin>
+ * Writes the signature manifest GRUB loads as a multiboot2 module (format in
+ * boot/include/boot/qvsig.h). The hypervisor hash is computed from the ELF
+ * itself: the bytes from __kernel_start to __trampoline_end and from
+ * __rodata_start to __rodata_end, exactly what the kernel re-hashes at boot.
  *
- * The --image should be a concatenation of the two immutable PT_LOAD segments:
- *   objcopy -O binary -j .multiboot -j .multiboot2 -j .text -j .trampoline ELF seg0.bin
- *   objcopy -O binary -j .rodata ELF seg1.bin
- *   cat seg0.bin seg1.bin > quantavirt-flat.bin
- * This concatenates the actually-loaded segment content, skipping the inter-
- * segment gap and excluding .data (modified by init before verification).
- *
- * Output is a QUANTAVIRT_SIGNED_HEADER followed by the ML-DSA-65 signature.
+ * Each --module is a boot module in the order grub.cfg loads it, with the
+ * command line grub.cfg gives it after the path (empty if none; the kernel
+ * ignores a leading path if GRUB passes one). Every
+ * module the kernel is booted with must be listed, or the boot is refused.
  * ===========================================================================
  */
 
@@ -23,183 +24,249 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
-#include <time.h>
 
-/* ML-DSA-65 sizes */
-#define MLDSA_65_SECRETKEYBYTES     4032
-#define MLDSA_65_SIGNATUREBYTES     3309
-#define MLDSA_SEEDBYTES             32
+#include <boot/qvsig.h>
 
-/* SHA3-512 digest size */
-#define SHA3_512_DIGEST_SIZE        64
+#define MLDSA_65_SECRETKEYBYTES 4032
 
-/* Signature header format (matches boot/uefi/pqc_verify.c) */
-#define QUANTAVIRT_SIGNED_MAGIC     0x48535651  /* 'QVSH' */
-#define QUANTAVIRT_SIGNED_VERSION   1
-
-typedef struct __attribute__((packed)) {
-    uint32_t    magic;              /* 'QVSH' = 0x48535651 */
-    uint32_t    version;            /* Header version */
-    uint32_t    header_size;        /* Size of this header */
-    uint32_t    image_size;         /* Size of the image data */
-    uint8_t     image_hash[64];     /* SHA3-512 hash of image */
-    uint32_t    signature_level;    /* 65 = ML-DSA-65 */
-    uint32_t    signature_offset;   /* Offset to signature after header */
-    uint32_t    signature_size;     /* Size of signature */
-    uint32_t    public_key_offset;  /* 0 = use embedded key */
-    uint32_t    public_key_size;    /* 0 = use embedded key */
-    uint64_t    timestamp;          /* Unix timestamp */
-    uint8_t     reserved[32];       /* Future use */
-} quantavirt_signed_header_t;
-
-/* External: ML-DSA-65 signing (from mldsa_65.c) */
 extern int mldsa_65_sign(uint8_t *sig, size_t *siglen,
                          const uint8_t *m, size_t mlen,
                          const uint8_t sk[MLDSA_65_SECRETKEYBYTES]);
 
-/* External: SHA3-512 (from sha3.c) */
-extern void sha3_512(const uint8_t *data, size_t len,
-                     uint8_t digest[SHA3_512_DIGEST_SIZE]);
+/* SHA3-512 from pqc/crypto/sha3.c */
+#include <pqc/sha3.h>
 
-static uint8_t *read_file(const char *path, size_t *out_len)
+static void die(const char *msg)
+{
+    fprintf(stderr, "sign-kernel: %s\n", msg);
+    exit(1);
+}
+
+static uint8_t *read_file(const char *path, size_t *len)
 {
     FILE *f = fopen(path, "rb");
     if (!f) {
-        perror(path);
-        return NULL;
+        fprintf(stderr, "sign-kernel: cannot open %s\n", path);
+        exit(1);
     }
-    fseek(f, 0, SEEK_END);
-    long len = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    if (len <= 0) {
-        fprintf(stderr, "Error: %s is empty\n", path);
-        fclose(f);
-        return NULL;
-    }
-    uint8_t *buf = malloc(len);
-    if (!buf) {
-        fprintf(stderr, "Error: out of memory (%ld bytes)\n", len);
-        fclose(f);
-        return NULL;
-    }
-    if (fread(buf, 1, len, f) != (size_t)len) {
-        perror("fread");
-        free(buf);
-        fclose(f);
-        return NULL;
-    }
+    if (fseek(f, 0, SEEK_END) != 0) die("seek failed");
+    long n = ftell(f);
+    if (n < 0) die("tell failed");
+    rewind(f);
+    uint8_t *buf = malloc(n ? (size_t)n : 1);
+    if (!buf) die("out of memory");
+    if (n && fread(buf, 1, (size_t)n, f) != (size_t)n) die("read failed");
     fclose(f);
-    *out_len = (size_t)len;
+    *len = (size_t)n;
     return buf;
+}
+
+/* ---------------------------------------------------------------------------
+ * Minimal ELF32/ELF64 reader (little-endian): symbols and PT_LOAD mapping
+ * ------------------------------------------------------------------------ */
+
+typedef struct {
+    const uint8_t *d;
+    size_t len;
+    int is64;
+} elf_t;
+
+static uint64_t rd(const elf_t *e, size_t off, int size)
+{
+    if (off > e->len || (size_t)size > e->len - off) die("ELF is truncated");
+    uint64_t v = 0;
+    for (int i = 0; i < size; i++)
+        v |= (uint64_t)e->d[off + i] << (8 * i);
+    return v;
+}
+
+static uint64_t elf_symbol(const elf_t *e, const char *want)
+{
+    uint64_t shoff = e->is64 ? rd(e, 0x28, 8) : rd(e, 0x20, 4);
+    unsigned shentsize = (unsigned)rd(e, e->is64 ? 0x3A : 0x2E, 2);
+    unsigned shnum = (unsigned)rd(e, e->is64 ? 0x3C : 0x30, 2);
+
+    for (unsigned i = 0; i < shnum; i++) {
+        size_t sh = (size_t)(shoff + (uint64_t)i * shentsize);
+        if (rd(e, sh + 4, 4) != 2 /* SHT_SYMTAB */)
+            continue;
+        uint64_t off = e->is64 ? rd(e, sh + 0x18, 8) : rd(e, sh + 0x10, 4);
+        uint64_t size = e->is64 ? rd(e, sh + 0x20, 8) : rd(e, sh + 0x14, 4);
+        unsigned link = (unsigned)rd(e, sh + (e->is64 ? 0x28 : 0x18), 4);
+        uint64_t entsize = e->is64 ? rd(e, sh + 0x38, 8) : rd(e, sh + 0x24, 4);
+        size_t strsh = (size_t)(shoff + (uint64_t)link * shentsize);
+        uint64_t stroff = e->is64 ? rd(e, strsh + 0x18, 8) : rd(e, strsh + 0x10, 4);
+        if (!entsize) die("bad symbol table");
+        for (uint64_t s = 0; s < size / entsize; s++) {
+            size_t sym = (size_t)(off + s * entsize);
+            uint64_t name = rd(e, sym, 4);
+            uint64_t value = e->is64 ? rd(e, sym + 8, 8) : rd(e, sym + 4, 4);
+            size_t p = (size_t)(stroff + name);
+            if (p < e->len && strncmp((const char *)e->d + p, want,
+                                      e->len - p) == 0)
+                return value;
+        }
+    }
+    fprintf(stderr, "sign-kernel: symbol %s not found (unstripped kernel ELF needed)\n", want);
+    exit(1);
+}
+
+/* File offset of [vaddr, vaddr+len), which must lie in one PT_LOAD's file
+ * bytes (not .bss), since that is what the bootloader copies into memory. */
+static size_t elf_file_offset(const elf_t *e, uint64_t vaddr, uint64_t len)
+{
+    uint64_t phoff = e->is64 ? rd(e, 0x20, 8) : rd(e, 0x1C, 4);
+    unsigned phentsize = (unsigned)rd(e, e->is64 ? 0x36 : 0x2A, 2);
+    unsigned phnum = (unsigned)rd(e, e->is64 ? 0x38 : 0x2C, 2);
+
+    for (unsigned i = 0; i < phnum; i++) {
+        size_t ph = (size_t)(phoff + (uint64_t)i * phentsize);
+        if (rd(e, ph, 4) != 1 /* PT_LOAD */)
+            continue;
+        uint64_t off, va, filesz;
+        if (e->is64) {
+            off = rd(e, ph + 0x08, 8);
+            va = rd(e, ph + 0x10, 8);
+            filesz = rd(e, ph + 0x20, 8);
+        } else {
+            off = rd(e, ph + 0x04, 4);
+            va = rd(e, ph + 0x08, 4);
+            filesz = rd(e, ph + 0x10, 4);
+        }
+        if (vaddr >= va && vaddr - va <= filesz && len <= filesz - (vaddr - va)) {
+            if (off + (vaddr - va) + len > e->len) die("PT_LOAD beyond end of file");
+            return (size_t)(off + (vaddr - va));
+        }
+    }
+    die("hypervisor range is not fully inside one loaded segment");
+    return 0;
+}
+
+static void hash_hypervisor(const char *elf_path, uint8_t out[QVSIG_HASH_BYTES])
+{
+    elf_t e;
+    e.d = read_file(elf_path, &e.len);
+    if (e.len < 0x40 || memcmp(e.d, "\x7f" "ELF", 4) != 0) die("not an ELF file");
+    if (e.d[5] != 1) die("only little-endian ELF is supported");
+    e.is64 = (e.d[4] == 2);
+
+    uint64_t ks = elf_symbol(&e, "__kernel_start");
+    uint64_t te = elf_symbol(&e, "__trampoline_end");
+    uint64_t rs = elf_symbol(&e, "__rodata_start");
+    uint64_t re = elf_symbol(&e, "__rodata_end");
+    if (te < ks || re < rs) die("bad section symbols");
+
+    size_t o0 = elf_file_offset(&e, ks, te - ks);
+    size_t o1 = elf_file_offset(&e, rs, re - rs);
+
+    sha3_ctx_t ctx;
+    sha3_512_init(&ctx);
+    sha3_update(&ctx, e.d + o0, (size_t)(te - ks));
+    sha3_update(&ctx, e.d + o1, (size_t)(re - rs));
+    sha3_final(&ctx, out);
+    printf("  Hypervisor: %llu + %llu bytes from %s\n",
+           (unsigned long long)(te - ks), (unsigned long long)(re - rs), elf_path);
+    free((void *)e.d);
+}
+
+static void sha3_512_buf(const void *d, size_t n, uint8_t out[QVSIG_HASH_BYTES])
+{
+    sha3_ctx_t ctx;
+    sha3_512_init(&ctx);
+    sha3_update(&ctx, (const uint8_t *)d, n);
+    sha3_final(&ctx, out);
+}
+
+static void usage(void)
+{
+    fprintf(stderr,
+        "usage: sign-kernel --key boot_sk.bin --elf quantavirt-mb.elf --output quantavirt.sig\n"
+        "                   [--svn N] [--module FILE[=CMDLINE]]...\n");
+    exit(2);
 }
 
 int main(int argc, char **argv)
 {
-    const char *key_path = NULL;
-    const char *image_path = NULL;
-    const char *output_path = NULL;
+    const char *key = NULL, *elf = NULL, *output = NULL;
+    const char *mods[QVSIG_MAX_MODULES];
+    unsigned n_mods = 0;
+    unsigned long svn = 1;
 
-    /* Parse arguments */
     for (int i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "--key") == 0 && i + 1 < argc) {
-            key_path = argv[++i];
-        } else if (strcmp(argv[i], "--image") == 0 && i + 1 < argc) {
-            image_path = argv[++i];
-        } else if (strcmp(argv[i], "--output") == 0 && i + 1 < argc) {
-            output_path = argv[++i];
-        } else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
-            printf("Usage: sign-kernel --key <sk.bin> --image <kernel.bin> --output <sig.bin>\n");
-            printf("  Signs a QuantaVirt kernel image with ML-DSA-65.\n\n");
-            printf("  --key     Secret key file (4032 bytes, from pqc-keygen)\n");
-            printf("  --image   Flat binary of kernel sections to hash\n");
-            printf("  --output  Output signature file (QVSH header + signature)\n");
-            return 0;
-        }
+        if (i + 1 >= argc) usage();
+        if (!strcmp(argv[i], "--key")) key = argv[++i];
+        else if (!strcmp(argv[i], "--elf")) elf = argv[++i];
+        else if (!strcmp(argv[i], "--output")) output = argv[++i];
+        else if (!strcmp(argv[i], "--svn")) svn = strtoul(argv[++i], NULL, 10);
+        else if (!strcmp(argv[i], "--module")) {
+            if (n_mods >= QVSIG_MAX_MODULES) die("too many modules");
+            mods[n_mods++] = argv[++i];
+        } else usage();
     }
+    if (!key || !elf || !output) usage();
+    if (svn == 0 || svn > 0xFFFFFFFFul) die("--svn must be 1..4294967295");
 
-    if (!key_path || !image_path || !output_path) {
-        fprintf(stderr, "Usage: sign-kernel --key <sk.bin> --image <kernel.bin> --output <sig.bin>\n");
-        return 1;
-    }
-
-    printf("QuantaVirt PQC Kernel Signer (ML-DSA-65)\n");
-    printf("========================================\n\n");
-
-    /* Read secret key */
     size_t sk_len;
-    uint8_t *sk = read_file(key_path, &sk_len);
-    if (!sk) return 1;
-    if (sk_len != MLDSA_65_SECRETKEYBYTES) {
-        fprintf(stderr, "Error: secret key is %zu bytes, expected %d\n",
-                sk_len, MLDSA_65_SECRETKEYBYTES);
-        free(sk);
-        return 1;
-    }
-    printf("  Secret key:  %s (%zu bytes)\n", key_path, sk_len);
+    uint8_t *sk = read_file(key, &sk_len);
+    if (sk_len != MLDSA_65_SECRETKEYBYTES) die("secret key must be 4032 bytes (ML-DSA-65)");
 
-    /* Read kernel image */
-    size_t image_len;
-    uint8_t *image = read_file(image_path, &image_len);
-    if (!image) { free(sk); return 1; }
-    printf("  Image:       %s (%zu bytes)\n", image_path, image_len);
+    size_t header_size = sizeof(qvsig_header_t) + n_mods * sizeof(qvsig_module_t);
+    uint8_t *manifest = calloc(1, header_size + QVSIG_MLDSA65_SIG_MAX);
+    if (!manifest) die("out of memory");
 
-    /* Hash the image with SHA3-512 */
-    uint8_t hash[SHA3_512_DIGEST_SIZE];
-    printf("  Hashing image (SHA3-512)...\n");
-    sha3_512(image, image_len, hash);
-
-    printf("  Hash:        ");
-    for (int i = 0; i < 16; i++) printf("%02x", hash[i]);
-    printf("...\n");
-
-    /* Sign the hash with ML-DSA-65 */
-    uint8_t sig[MLDSA_65_SIGNATUREBYTES];
-    size_t sig_len = 0;
-
-    printf("  Signing with ML-DSA-65...\n");
-    int ret = mldsa_65_sign(sig, &sig_len, hash, SHA3_512_DIGEST_SIZE, sk);
-    if (ret != 0) {
-        fprintf(stderr, "Error: signing failed (ret=%d)\n", ret);
-        free(sk); free(image);
-        return 1;
-    }
-    printf("  Signature:   %zu bytes\n", sig_len);
-
-    /* Build QUANTAVIRT_SIGNED_HEADER */
-    quantavirt_signed_header_t hdr;
+    qvsig_header_t hdr;
     memset(&hdr, 0, sizeof(hdr));
-    hdr.magic = QUANTAVIRT_SIGNED_MAGIC;
-    hdr.version = QUANTAVIRT_SIGNED_VERSION;
-    hdr.header_size = sizeof(hdr);
-    hdr.image_size = (uint32_t)image_len;
-    memcpy(hdr.image_hash, hash, SHA3_512_DIGEST_SIZE);
-    hdr.signature_level = 65;
-    hdr.signature_offset = sizeof(hdr);
-    hdr.signature_size = (uint32_t)sig_len;
-    hdr.public_key_offset = 0;  /* Use embedded key */
-    hdr.public_key_size = 0;
-    hdr.timestamp = (uint64_t)time(NULL);
+    hdr.magic = QVSIG_MAGIC;
+    hdr.version = QVSIG_VERSION;
+    hdr.header_size = (uint32_t)header_size;
+    hdr.signature_level = QVSIG_LEVEL_MLDSA65;
+    hdr.security_version = (uint32_t)svn;
+    hdr.n_modules = n_mods;
+    printf("Signing boot manifest (ML-DSA-65, security version %lu)\n", svn);
+    hash_hypervisor(elf, hdr.hypervisor_hash);
 
-    /* Write output file: header + signature */
-    FILE *out = fopen(output_path, "wb");
-    if (!out) {
-        perror(output_path);
-        free(sk); free(image);
-        return 1;
+    for (unsigned m = 0; m < n_mods; m++) {
+        char spec[1024];
+        snprintf(spec, sizeof(spec), "%s", mods[m]);
+        char *cmdline = strchr(spec, '=');
+        if (cmdline) *cmdline++ = '\0';
+        else cmdline = "";
+
+        qvsig_module_t ent;
+        memset(&ent, 0, sizeof(ent));
+        size_t len;
+        uint8_t *data = read_file(spec, &len);
+        ent.size = len;
+        sha3_512_buf(data, len, ent.hash);
+        sha3_512_buf(cmdline, strlen(cmdline), ent.cmdline_hash);
+        free(data);
+        memcpy(manifest + sizeof(hdr) + m * sizeof(ent), &ent, sizeof(ent));
+        printf("  Module %u: %s (%zu bytes, cmdline \"%s\")\n", m, spec, len, cmdline);
     }
-    fwrite(&hdr, 1, sizeof(hdr), out);
-    fwrite(sig, 1, sig_len, out);
-    fclose(out);
 
-    printf("  Output:      %s (%zu bytes)\n", output_path,
-           sizeof(hdr) + sig_len);
+    /* Sign everything before the signature. signature_size is part of the
+     * signed header, so fill it with the fixed maximum first and fix it up
+     * only if the implementation returns a shorter signature. */
+    size_t siglen = 0;
+    for (int attempt = 0; attempt < 2; attempt++) {
+        hdr.signature_size = attempt == 0 ? QVSIG_MLDSA65_SIG_MAX : (uint32_t)siglen;
+        memcpy(manifest, &hdr, sizeof(hdr));
+        if (mldsa_65_sign(manifest + header_size, &siglen, manifest, header_size, sk) != 0)
+            die("ML-DSA-65 signing failed");
+        if (siglen == hdr.signature_size)
+            break;
+        if (attempt == 1) die("signature length is not stable");
+    }
 
-    /* Cleanup */
-    volatile uint8_t *skp = (volatile uint8_t *)sk;
-    for (size_t i = 0; i < sk_len; i++) skp[i] = 0;
+    volatile uint8_t *v = sk;
+    for (size_t i = 0; i < sk_len; i++) v[i] = 0;
     free(sk);
-    free(image);
 
-    printf("\nKernel signed successfully (ML-DSA-65, NIST Level 3).\n");
+    FILE *f = fopen(output, "wb");
+    if (!f || fwrite(manifest, 1, header_size + siglen, f) != header_size + siglen)
+        die("cannot write output");
+    fclose(f);
+    printf("  Wrote %s (%zu-byte manifest + %zu-byte signature)\n", output, header_size, siglen);
+    free(manifest);
     return 0;
 }

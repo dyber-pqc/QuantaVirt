@@ -19,6 +19,7 @@
 #ifndef QUANTAVIRT_BOOT_PQC_BOOT_VERIFY_H
 #define QUANTAVIRT_BOOT_PQC_BOOT_VERIFY_H
 
+#include <boot/types.h>
 #include <boot/multiboot2.h>
 
 /**
@@ -35,5 +36,12 @@ int pqc_verify_boot(multiboot2_info_t *info);
  * @return  Pointer to 64-byte SHA3-512 hash, or NULL if not available
  */
 const uint8_t *pqc_boot_get_kernel_hash(void);
+
+/** True only after pqc_verify_boot() returned 0 on this boot. */
+bool pqc_boot_signature_verified(void);
+
+/** True if a boot module is the QVSH signature manifest (skip it when
+ *  looking for guest kernels, initrds or disks). */
+bool pqc_boot_is_signature_module(const multiboot2_tag_module_t *mod);
 
 #endif /* QUANTAVIRT_BOOT_PQC_BOOT_VERIFY_H */

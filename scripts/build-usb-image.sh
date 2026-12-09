@@ -204,10 +204,25 @@ sudo mkdir -p "$MNT_ROOT/var/log/quantavirt"
 sudo cp "$KERNEL_ELF" "$MNT_ROOT/boot/quantavirt-mb.elf"
 log_info "  Copied: quantavirt-mb.elf ($(du -h "$KERNEL_ELF" | cut -f1))"
 
-# PQC signature (optional)
-if [ -f "$PQC_SIG" ]; then
-    sudo cp "$PQC_SIG" "$MNT_ROOT/boot/quantavirt.sig"
-    log_info "  Copied: quantavirt.sig ($(du -h "$PQC_SIG" | cut -f1))"
+# PQC boot manifest. These images load no modules besides the signature, so
+# the manifest covers the hypervisor alone. Sign with QV_SIGN_KEY (an
+# ML-DSA-65 secret key matching the public key the kernel was built with);
+# otherwise use a prebuilt $PQC_SIG made for this exact ELF.
+SIGNED_SIG=""
+if [ -n "${QV_SIGN_KEY:-}" ]; then
+    SIGN_TOOL="${QV_SIGN_TOOL:-$ROOT_DIR/tools/pqc-sign/sign-kernel}"
+    [ -x "$SIGN_TOOL" ] || make -C "$ROOT_DIR/tools/pqc-sign" sign-kernel >/dev/null
+    SIGNED_SIG="$(mktemp)"
+    "$SIGN_TOOL" --key "$QV_SIGN_KEY" --elf "$KERNEL_ELF" --svn "${QV_SVN:-1}" --output "$SIGNED_SIG"
+elif [ -f "$PQC_SIG" ]; then
+    SIGNED_SIG="$PQC_SIG"
+    log_warn "  Using prebuilt $PQC_SIG: it must have been signed for this exact kernel ELF"
+else
+    log_warn "  No signature (set QV_SIGN_KEY): a kernel built with QV_SECURE_BOOT_ENFORCE=ON will refuse to boot"
+fi
+if [ -n "$SIGNED_SIG" ]; then
+    sudo cp "$SIGNED_SIG" "$MNT_ROOT/boot/quantavirt.sig"
+    log_info "  Copied: quantavirt.sig ($(du -h "$SIGNED_SIG" | cut -f1))"
 fi
 
 # Dyber BIOS firmware (optional)
@@ -242,7 +257,7 @@ log_info "[5/6] Installing GRUB bootloader..."
 
 # Write GRUB configuration
 SIG_MODULE=""
-if [ -f "$PQC_SIG" ]; then
+if [ -n "$SIGNED_SIG" ]; then
     SIG_MODULE="    module2 /boot/quantavirt.sig"
 fi
 

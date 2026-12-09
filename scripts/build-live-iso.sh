@@ -116,11 +116,26 @@ log_info "[2/4] Copying files..."
 cp "$KERNEL_ELF" "$ISO_STAGING/boot/quantavirt-mb.elf"
 log_info "  Copied: quantavirt-mb.elf ($(du -h "$KERNEL_ELF" | cut -f1))"
 
-# PQC signature (optional)
+# PQC boot manifest. These images load no modules besides the signature, so
+# the manifest covers the hypervisor alone. Sign with QV_SIGN_KEY (an
+# ML-DSA-65 secret key matching the public key the kernel was built with);
+# otherwise use a prebuilt $PQC_SIG made for this exact ELF.
+SIGNED_SIG=""
+if [ -n "${QV_SIGN_KEY:-}" ]; then
+    SIGN_TOOL="${QV_SIGN_TOOL:-$ROOT_DIR/tools/pqc-sign/sign-kernel}"
+    [ -x "$SIGN_TOOL" ] || make -C "$ROOT_DIR/tools/pqc-sign" sign-kernel >/dev/null
+    SIGNED_SIG="$(mktemp)"
+    "$SIGN_TOOL" --key "$QV_SIGN_KEY" --elf "$KERNEL_ELF" --svn "${QV_SVN:-1}" --output "$SIGNED_SIG"
+elif [ -f "$PQC_SIG" ]; then
+    SIGNED_SIG="$PQC_SIG"
+    log_warn "  Using prebuilt $PQC_SIG: it must have been signed for this exact kernel ELF"
+else
+    log_warn "  No signature (set QV_SIGN_KEY): a kernel built with QV_SECURE_BOOT_ENFORCE=ON will refuse to boot"
+fi
 HAS_SIG=""
-if [ -f "$PQC_SIG" ]; then
-    cp "$PQC_SIG" "$ISO_STAGING/boot/quantavirt.sig"
-    log_info "  Copied: quantavirt.sig ($(du -h "$PQC_SIG" | cut -f1))"
+if [ -n "$SIGNED_SIG" ]; then
+    cp "$SIGNED_SIG" "$ISO_STAGING/boot/quantavirt.sig"
+    log_info "  Copied: quantavirt.sig ($(du -h "$SIGNED_SIG" | cut -f1))"
     HAS_SIG="yes"
 fi
 

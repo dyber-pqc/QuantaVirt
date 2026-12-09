@@ -1,6 +1,16 @@
 #!/bin/bash
 # QuantaVirt Test ISO Creator
-# Creates a bootable GRUB2 ISO for testing the multiboot2 kernel in QEMU
+# Creates a bootable GRUB2 ISO for testing the multiboot2 kernel in QEMU.
+#
+#   create-test-iso.sh [BUILD_DIR] [VMLINUZ] [INITRD] [VMLINUX] [DISKIMG]
+#
+# Signing (PQC secure boot): set QV_SIGN_KEY to an ML-DSA-65 secret key
+# (from tools/pqc-sign/pqc-keygen) and the script signs the hypervisor and
+# every module exactly as they are placed on the ISO, in GRUB load order, and
+# adds the manifest as the last module. QV_SIGN_TOOL overrides the signer
+# (default tools/pqc-sign/sign-kernel); QV_SVN sets the security version.
+# A kernel built with QV_SECURE_BOOT_ENFORCE=ON (the default) refuses to boot
+# an unsigned ISO.
 
 set -e
 
@@ -14,7 +24,10 @@ VMLINUX="${4:-}"        # Optional: path to vmlinux.bin (pre-decompressed ELF)
 DISKIMG="${5:-}"        # Optional: path to disk image for VirtIO-blk
 KERNEL="$BUILD_DIR/kernel/quantavirt-mb.elf"
 ISO_DIR="$BUILD_DIR/iso"
-ISO_OUTPUT="$BUILD_DIR/quantavirt.iso"
+ISO_OUTPUT="${QV_ISO_OUTPUT:-$BUILD_DIR/quantavirt.iso}"
+SIGN_TOOL="${QV_SIGN_TOOL:-$ROOT_DIR/tools/pqc-sign/sign-kernel}"
+
+LINUX_CMDLINE="console=ttyS0 earlyprintk=serial,ttyS0,115200 nokaslr noapic pci=noacpi lpj=1000000 tsc=reliable clocksource=jiffies"
 
 # Colors
 RED='\033[0;31m'
@@ -26,141 +39,100 @@ echo -e "${GREEN}========================================${NC}"
 echo -e "${GREEN} QuantaVirt Test ISO Creator${NC}"
 echo -e "${GREEN}========================================${NC}"
 
-# Check for kernel
 if [ ! -f "$KERNEL" ]; then
     echo -e "${RED}Error: quantavirt-mb.elf not found at $KERNEL${NC}"
     echo "Build the kernel first: make kernel"
     exit 1
 fi
+for tool in grub-mkrescue xorriso; do
+    if ! command -v "$tool" &> /dev/null; then
+        echo -e "${RED}Error: $tool not found${NC}"
+        echo "Install required packages:"
+        echo "  sudo apt install grub-pc-bin grub-common xorriso mtools"
+        exit 1
+    fi
+done
 
-# Check for grub-mkrescue
-if ! command -v grub-mkrescue &> /dev/null; then
-    echo -e "${RED}Error: grub-mkrescue not found${NC}"
-    echo ""
-    echo "Install required packages:"
-    echo "  sudo apt install grub-pc-bin grub-common xorriso mtools"
-    exit 1
-fi
-
-# Check for xorriso
-if ! command -v xorriso &> /dev/null; then
-    echo -e "${RED}Error: xorriso not found${NC}"
-    echo ""
-    echo "Install with: sudo apt install xorriso"
-    exit 1
-fi
-
-echo -e "${GREEN}[1/4]${NC} Creating ISO directory structure..."
+echo -e "${GREEN}[1/5]${NC} Creating ISO directory structure..."
 rm -rf "$ISO_DIR"
 mkdir -p "$ISO_DIR/boot/grub"
 
-echo -e "${GREEN}[2/4]${NC} Copying kernel..."
+echo -e "${GREEN}[2/5]${NC} Copying kernel and modules..."
 cp "$KERNEL" "$ISO_DIR/boot/quantavirt.elf"
 
-# Copy PQC signature if present
-HAS_SIG=""
-SIG_FILE="$BUILD_DIR/quantavirt.sig"
-if [ -f "$SIG_FILE" ]; then
-    cp "$SIG_FILE" "$ISO_DIR/boot/quantavirt.sig"
-    SIG_SIZE=$(du -h "$SIG_FILE" | cut -f1)
-    echo -e "         PQC signature: ${YELLOW}$SIG_SIZE${NC} ($SIG_FILE)"
-    HAS_SIG="yes"
-fi
-
-# Copy optional Linux kernel and initrd
-LINUX_MODULES=""
+# Boot modules in GRUB load order: ISO path and the command line GRUB passes
+# (the text after the path on the module2 line).
+MOD_PATHS=()
+MOD_CMDS=()
+add_module() {  # src iso_name cmdline
+    cp "$1" "$ISO_DIR/boot/$2"
+    MOD_PATHS+=("$2")
+    MOD_CMDS+=("$3")
+    echo -e "         $2: ${YELLOW}$(du -h "$1" | cut -f1)${NC} ($1)"
+}
 if [ -n "$VMLINUZ" ] && [ -f "$VMLINUZ" ]; then
-    cp "$VMLINUZ" "$ISO_DIR/boot/vmlinuz"
-    VMLINUZ_SIZE=$(du -h "$VMLINUZ" | cut -f1)
-    echo -e "         Linux kernel: ${YELLOW}$VMLINUZ_SIZE${NC} ($VMLINUZ)"
-    LINUX_MODULES="yes"
+    add_module "$VMLINUZ" vmlinuz "$LINUX_CMDLINE"
+    if [ -n "$INITRD" ] && [ -f "$INITRD" ]; then
+        add_module "$INITRD" initrd.img ""
+    fi
 fi
-if [ -n "$INITRD" ] && [ -f "$INITRD" ]; then
-    cp "$INITRD" "$ISO_DIR/boot/initrd.img"
-    INITRD_SIZE=$(du -h "$INITRD" | cut -f1)
-    echo -e "         Initrd:       ${YELLOW}$INITRD_SIZE${NC} ($INITRD)"
-fi
-# Copy optional vmlinux.bin (pre-decompressed ELF for direct 64-bit boot)
-HAS_VMLINUX=""
 if [ -n "$VMLINUX" ] && [ -f "$VMLINUX" ]; then
-    cp "$VMLINUX" "$ISO_DIR/boot/vmlinux.bin"
-    VMLINUX_SIZE=$(du -h "$VMLINUX" | cut -f1)
-    echo -e "         vmlinux.bin:  ${YELLOW}$VMLINUX_SIZE${NC} ($VMLINUX)"
-    HAS_VMLINUX="yes"
+    add_module "$VMLINUX" vmlinux.bin ""
 fi
-# Copy optional disk image for VirtIO-blk
-HAS_DISKIMG=""
 if [ -n "$DISKIMG" ] && [ -f "$DISKIMG" ]; then
-    cp "$DISKIMG" "$ISO_DIR/boot/disk.img"
-    DISKIMG_SIZE=$(du -h "$DISKIMG" | cut -f1)
-    echo -e "         disk.img:    ${YELLOW}$DISKIMG_SIZE${NC} ($DISKIMG)"
-    HAS_DISKIMG="yes"
+    add_module "$DISKIMG" disk.img "disk"
 fi
 
-echo -e "${GREEN}[3/4]${NC} Creating GRUB configuration..."
-if [ -n "$LINUX_MODULES" ]; then
-    # GRUB config with Linux kernel as multiboot2 module
-    cat > "$ISO_DIR/boot/grub/grub.cfg" << 'GRUBCFG'
-# QuantaVirt GRUB2 Configuration - Linux Guest Boot
-set timeout=0
-set default=0
-
-menuentry "QuantaVirt Hypervisor + Linux Guest" {
-    multiboot2 /boot/quantavirt.elf
-    module2 /boot/vmlinuz console=ttyS0 earlyprintk=serial,ttyS0,115200 nokaslr noapic pci=noacpi lpj=1000000 tsc=reliable clocksource=jiffies
-GRUBCFG
-    if [ -f "$ISO_DIR/boot/initrd.img" ]; then
-        echo '    module2 /boot/initrd.img' >> "$ISO_DIR/boot/grub/grub.cfg"
+echo -e "${GREEN}[3/5]${NC} Signing..."
+HAS_SIG=""
+rm -f "$BUILD_DIR/quantavirt.sig"
+if [ -n "${QV_SIGN_KEY:-}" ]; then
+    if [ ! -x "$SIGN_TOOL" ]; then
+        echo -e "${RED}Error: signer not found at $SIGN_TOOL (make -C tools/pqc-sign)${NC}"
+        exit 1
     fi
-    if [ -n "$HAS_VMLINUX" ]; then
-        echo '    module2 /boot/vmlinux.bin' >> "$ISO_DIR/boot/grub/grub.cfg"
-    fi
-    if [ -n "$HAS_DISKIMG" ]; then
-        echo '    module2 /boot/disk.img disk' >> "$ISO_DIR/boot/grub/grub.cfg"
-    fi
-    if [ -n "$HAS_SIG" ]; then
-        echo '    module2 /boot/quantavirt.sig' >> "$ISO_DIR/boot/grub/grub.cfg"
-    fi
-    cat >> "$ISO_DIR/boot/grub/grub.cfg" << 'GRUBCFG'
-    boot
-}
-GRUBCFG
+    SIGN_ARGS=(--key "$QV_SIGN_KEY" --elf "$ISO_DIR/boot/quantavirt.elf"
+               --output "$ISO_DIR/boot/quantavirt.sig" --svn "${QV_SVN:-1}")
+    for i in "${!MOD_PATHS[@]}"; do
+        SIGN_ARGS+=(--module "$ISO_DIR/boot/${MOD_PATHS[$i]}=${MOD_CMDS[$i]}")
+    done
+    "$SIGN_TOOL" "${SIGN_ARGS[@]}"
+    cp "$ISO_DIR/boot/quantavirt.sig" "$BUILD_DIR/quantavirt.sig"
+    HAS_SIG="yes"
 else
-    cat > "$ISO_DIR/boot/grub/grub.cfg" << 'GRUBCFG'
-# QuantaVirt GRUB2 Configuration
-set timeout=0
-set default=0
-
-menuentry "QuantaVirt Hypervisor" {
-    multiboot2 /boot/quantavirt.elf
-GRUBCFG
-    if [ -n "$HAS_SIG" ]; then
-        echo '    module2 /boot/quantavirt.sig' >> "$ISO_DIR/boot/grub/grub.cfg"
-    fi
-    cat >> "$ISO_DIR/boot/grub/grub.cfg" << 'GRUBCFG'
-    boot
-}
-GRUBCFG
+    echo -e "         ${YELLOW}QV_SIGN_KEY not set: unsigned ISO (only boots a kernel built with QV_SECURE_BOOT_ENFORCE=OFF)${NC}"
 fi
 
-echo -e "${GREEN}[4/4]${NC} Creating bootable ISO..."
+echo -e "${GREEN}[4/5]${NC} Creating GRUB configuration..."
+TITLE="QuantaVirt Hypervisor"
+[ -n "$VMLINUZ" ] && TITLE="QuantaVirt Hypervisor + Linux Guest"
+{
+    echo "# QuantaVirt GRUB2 Configuration"
+    echo "set timeout=0"
+    echo "set default=0"
+    echo ""
+    echo "menuentry \"$TITLE\" {"
+    echo "    multiboot2 /boot/quantavirt.elf"
+    for i in "${!MOD_PATHS[@]}"; do
+        if [ -n "${MOD_CMDS[$i]}" ]; then
+            echo "    module2 /boot/${MOD_PATHS[$i]} ${MOD_CMDS[$i]}"
+        else
+            echo "    module2 /boot/${MOD_PATHS[$i]}"
+        fi
+    done
+    [ -n "$HAS_SIG" ] && echo "    module2 /boot/quantavirt.sig"
+    echo "    boot"
+    echo "}"
+} > "$ISO_DIR/boot/grub/grub.cfg"
+
+echo -e "${GREEN}[5/5]${NC} Creating bootable ISO..."
 grub-mkrescue -o "$ISO_OUTPUT" "$ISO_DIR" 2>/dev/null
 
 if [ -f "$ISO_OUTPUT" ]; then
-    ISO_SIZE=$(du -h "$ISO_OUTPUT" | cut -f1)
     echo ""
-    echo -e "${GREEN}========================================${NC}"
-    echo -e "${GREEN} ISO Created Successfully!${NC}"
-    echo -e "${GREEN}========================================${NC}"
-    echo -e " Output: ${YELLOW}$ISO_OUTPUT${NC}"
-    echo -e " Size:   ${YELLOW}$ISO_SIZE${NC}"
-    echo ""
+    echo -e "${GREEN} ISO created:${NC} ${YELLOW}$ISO_OUTPUT${NC} ($(du -h "$ISO_OUTPUT" | cut -f1))"
     echo "Test with QEMU:"
-    if [ -n "$LINUX_MODULES" ]; then
-        echo "  qemu-system-x86_64 -cdrom $ISO_OUTPUT -m 1024M -serial stdio -display none -no-reboot"
-    else
-        echo "  qemu-system-x86_64 -cdrom $ISO_OUTPUT -m 128M -serial stdio -display none"
-    fi
+    echo "  qemu-system-x86_64 -cdrom $ISO_OUTPUT -m 1024M -serial stdio -display none -no-reboot"
 else
     echo -e "${RED}Error: Failed to create ISO${NC}"
     exit 1

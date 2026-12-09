@@ -226,13 +226,25 @@ absent.
 
 ### Secure Boot
 
-The boot chain verifies kernel integrity using ML-DSA-65:
+The Multiboot2 boot path checks a signed boot manifest (QVSH v2, format in
+`boot/include/boot/qvsig.h`) before memory init:
 
-1. `pqc-keygen` generates ML-DSA-65 keypair
-2. `pqc-sign` signs the kernel ELF (SHA3-512 hash of PT_LOAD segments)
-3. Public key is embedded in the kernel image
-4. At boot, `pqc_boot_verify` checks the signature before memory init
-5. Verification failure halts the boot process
+1. `tools/pqc-sign/pqc-keygen` makes an ML-DSA-65 key pair. The kernel build
+   embeds the public key given by `-DQV_BOOT_PUBKEY`.
+2. `tools/pqc-sign/sign-kernel --elf` writes the manifest: SHA3-512 of the
+   hypervisor's loaded code and read-only data, each GRUB boot module's size,
+   SHA3-512 and command-line hash in load order, and a security version. The
+   manifest is signed with ML-DSA-65 and loaded as the last `module2`.
+3. At boot, `pqc_boot_verify` checks the signature, the hypervisor hash, the
+   security version (`>= QV_MIN_SVN`), and every other module. A missing or
+   unlisted module, or any mismatch, halts the boot
+   (`QV_SECURE_BOOT_ENFORCE`, on by default).
+
+Not covered: the hypervisor's own command line, its `.data` section (written
+before verification runs), and UEFI boot. The ML-DSA implementation is the
+in-house one, which follows the Dilithium round-3 encoding rather than
+FIPS 204; it is to be replaced with a vetted implementation, which will
+change the key and signature formats.
 
 ### Keystore
 
