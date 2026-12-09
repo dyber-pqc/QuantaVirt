@@ -53,8 +53,7 @@ if [ "${BOCHS_DISPLAY:-x}" = x ] && [ -z "${DISPLAY:-}" ] && command -v xvfb-run
 fi
 # Ubuntu's bochs is built with the internal debugger, which stops at a
 # prompt before the first instruction: tell it to continue.
-printf 'continue
-' > "$WORK/debugger.rc"
+echo continue > "$WORK/debugger.rc"
 "${RUNNER[@]}" bochs -q -f "$WORK/bochsrc" -rc "$WORK/debugger.rc" > "$WORK/bochs.out" 2>&1 < /dev/null &
 PID=$!
 START=$(date +%s)
