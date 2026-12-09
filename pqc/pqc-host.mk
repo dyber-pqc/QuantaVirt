@@ -15,6 +15,9 @@ PQC_HOST_CFLAGS ?= -O2 -std=gnu11 -Wall -Wno-unused-parameter -Wno-sign-compare
 # Link with this after $(PQC_HOST_LIB) (the RNG uses BCryptGenRandom on Windows).
 ifeq ($(OS),Windows_NT)
 PQC_HOST_LDLIBS := -lbcrypt
+# MinGW's printf defaults to the old Microsoft runtime, which has no %zu;
+# use MinGW's own C99 stdio so the tools' size_t formats work.
+CFLAGS += -D__USE_MINGW_ANSI_STDIO=1
 else
 PQC_HOST_LDLIBS :=
 endif
