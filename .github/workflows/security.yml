@@ -242,7 +242,6 @@ jobs:
     # QEMU's TCG cannot emulate VT-x and hosted runners have no nested
     # virtualization, so the Intel path runs under Bochs, which emulates VMX
     # with EPT and unrestricted guest in software (slow, but complete).
-    continue-on-error: true   # new; made blocking once it has a green history
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
@@ -288,7 +287,6 @@ jobs:
     # passthrough code runs inside it against real sysfs, and a VFIO program
     # checks DMA mapping and group isolation. Emulated hardware only: see
     # docs/testing/HARDWARE_VALIDATION.md for the physical-hardware runs.
-    continue-on-error: true   # new; made blocking once it has a green history
     strategy:
       fail-fast: false
       matrix:

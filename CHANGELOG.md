@@ -137,15 +137,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   own stack during POST and resets forever on every CPU model. The signed
   manifest is verified and all nine VMX guest tests pass, including the
   MMIO immediate store through real EPT-violation exits. The VMX guests run
-  in real mode, so the guest page walk is covered only on SVM. Non-blocking
-  until it has a green history.
+  in real mode, so the guest page walk is covered only on SVM. Blocking.
 - Device passthrough on emulated hardware (`passthrough-vm`): a Linux VM
   with QEMU's Intel and AMD IOMMUs and an SR-IOV NIC (igb) runs the agent's
   passthrough code against real sysfs and a VFIO DMA test
   (`tests/passthrough/vfio_dma_test.c`): active SR-IOV PFs are refused, a VF
   moves from igbvf to vfio-pci, VFs land in IOMMU groups separate from the
   PF and each other, DMA mapping works and overlapping maps are refused.
-  Non-blocking until it has a green history.
+  Blocking, for both the Intel and AMD IOMMU.
 - Benchmarks: the `tests/performance` programs reported fixed, made-up cycle
   counts and were removed. `tools/pqc-bench` times the ML-KEM-768,
   ML-DSA-65 and SHA3-512 code the kernel runs; the hypervisor self-tests time 1000 CPUID
