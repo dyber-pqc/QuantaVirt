@@ -220,9 +220,9 @@ The QUAC100 is a PCIe card providing:
 - Tamper-resistant key storage
 - Attestation support
 
-When present, the PQC subsystem offloads cryptographic operations to the
-QUAC100 via the QuantaCore SDK. Software fallback is used when the card is
-absent.
+Planned: the PQC subsystem is meant to offload to the QUAC100 via the
+QuantaCore SDK. The driver is not functional yet (it does not build), so all
+cryptography runs in software today.
 
 ### Secure Boot
 

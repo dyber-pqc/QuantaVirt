@@ -325,10 +325,11 @@ jobs:
             ```
 
             ### PQC Features
-            - ML-KEM-768/1024 (FIPS 203) key encapsulation
-            - ML-DSA-65/87 (FIPS 204) digital signatures
+            - ML-KEM-768/1024 and ML-DSA-65/87 (in-tree implementations of the
+              round-3 Kyber/Dilithium encodings; not yet FIPS 203/204 conformant)
+            - Signed, enforced boot manifest (ML-DSA-65)
             - X25519+ML-KEM-768 hybrid TLS
-            - FIPS 140-3 validated cryptographic module
+            - Experimental: not FIPS 140-3 validated, not for production use
             - [QuantaVNC](https://github.com/dyber-pqc/QuantaVNC) PQC-secured remote console
 
             See [CHANGELOG.md](https://github.com/dyber-pqc/quantavirt/blob/main/CHANGELOG.md) for details.

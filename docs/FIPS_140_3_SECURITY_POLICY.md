@@ -1,4 +1,12 @@
-# FIPS 140-3 Security Policy
+# FIPS 140-3 Security Policy (draft)
+
+> **Draft, not a validation.** QuantaVirt is not a FIPS 140-3 validated
+> module and has not been submitted to the CMVP. This document is a draft
+> for a possible future submission. The in-tree ML-KEM and ML-DSA follow the
+> Kyber/Dilithium round-3 encodings rather than FIPS 203/204, and the
+> self-test known-answer vectors are placeholders, so the module as built
+> today could not be validated. Do not cite this document as evidence of
+> FIPS compliance.
 
 ## QuantaVirt PQC Cryptographic Module
 

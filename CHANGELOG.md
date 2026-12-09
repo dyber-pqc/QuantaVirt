@@ -309,7 +309,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Target discovery and authentication
 
 #### Security & Compliance
-- FIPS 140-3 cryptographic module with power-on KATs
+- FIPS 140-3-style self-test framework with power-on KATs (not a validated module)
 - HMAC-SHA3-256 module integrity verification
 - Secure zeroization with volatile writes and read-back verification
 - AMD SEV-SNP PSP mailbox interface

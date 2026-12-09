@@ -1,6 +1,6 @@
 # QuantaVirt Hypervisor
 
-**A Type 1 (bare-metal) hypervisor with integrated Post-Quantum Cryptographic acceleration**
+**An experimental Type 1 (bare-metal) hypervisor built around post-quantum cryptography**
 
 [![Build](https://github.com/dyber-pqc/quantavirt/actions/workflows/build.yml/badge.svg)](https://github.com/dyber-pqc/quantavirt/actions/workflows/build.yml)
 [![Tests](https://github.com/dyber-pqc/quantavirt/actions/workflows/test.yml/badge.svg)](https://github.com/dyber-pqc/quantavirt/actions/workflows/test.yml)
@@ -14,9 +14,27 @@
 
 ## Overview
 
-QuantaVirt is a quantum-resistant hypervisor designed for the post-quantum era. It runs directly on bare metal (Type 1) with no host OS, providing hardware-level isolation for virtual machines while integrating NIST-standardized post-quantum cryptographic algorithms throughout the entire stack -- from secure boot to live VM migration.
+QuantaVirt is a hypervisor designed for the post-quantum era. Its kernel runs directly on bare metal (Type 1) with no host OS, and the project uses post-quantum algorithms (ML-KEM, ML-DSA) starting with a signed, enforced boot chain. A management plane (QuantaCenter, the host agent, CLI and GUI) runs VMs across a cluster.
 
-QuantaVirt works as a **standalone PQC hypervisor** using software implementations of ML-KEM and ML-DSA. When paired with the optional **QUAC100 PCIe accelerator**, PQC operations are hardware-accelerated with true quantum random number generation.
+> **Status: experimental.** QuantaVirt is a research hypervisor, not production
+> infrastructure, and nothing in it is FIPS 140-3 validated. Today:
+>
+> - The bare-metal kernel boots on Intel VT-x and AMD-V, verifies its signed
+>   boot manifest, runs its self-tests and one Linux guest from a RAM disk. CI
+>   boots it under emulators (QEMU for SVM, Bochs for VMX); bare-metal results
+>   are tracked in [docs/testing/HARDWARE_VALIDATION.md](docs/testing/HARDWARE_VALIDATION.md).
+> - VMs managed through QuantaCenter and the host agent run on QEMU/KVM on a
+>   Linux host.
+> - The in-tree ML-KEM and ML-DSA follow the Kyber/Dilithium round-3
+>   encodings, not FIPS 203/204, and are being replaced with vetted
+>   implementations.
+> - Confidential computing (SEV-SNP, TDX, CCA), the QUAC 100 accelerator
+>   driver, PQC live migration, and IOMMU/SR-IOV in the bare-metal kernel are
+>   not functional yet.
+>
+> [Known Limitations](#known-limitations) has the full list.
+
+PQC runs in software. Support for Dyber's QUAC 100 PCIe accelerator is planned; its driver is not functional yet.
 
 ![QuantaVirt architecture: QuantaCenter manages the bare-metal hypervisor (post-quantum crypto, device emulation, hypervisor core), which the PQC-verified boot chain starts](docs/diagrams/diagram-1.png)
 
@@ -38,7 +56,7 @@ QuantaVirt works as a **standalone PQC hypervisor** using software implementatio
 ║  │ ML-KEM (FIPS 203)        │  │ PCI/PCIe  IDE/ATAPI  NVMe │  ║
 ║  │ ML-DSA (FIPS 204)        │  │ VirtIO  AHCI  Network     │  ║
 ║  │ liboqs / QUAC100         │  │ Serial  pflash  vTPM 2.0  │  ║
-║  │ FIPS 140-3 Module        │  │ ACPI  UEFI/OVMF  VGA      │  ║
+║  │ Self-tests (KAT)         │  │ ACPI  UEFI/OVMF  VGA      │  ║
 ║  ╰──────────────────────────╯  ╰───────────────────────────╯  ║
 ║                                                               ║
 ║  ╭─────────────────────────────────────────────────────────╮  ║
@@ -75,7 +93,7 @@ flowchart TB
   n0("🚀 <b>QuantaCenter Management</b><br/>GUI (Svelte/Tauri) / REST API / CLI / QuantaVNC / Metrics")
   subgraph n1["<b>QuantaVirt Hypervisor (bare metal, Type 1)</b>"]
     direction LR
-    n2("🔐 <b>Post-Quantum Crypto</b><br/>ML-KEM (FIPS 203)<br/>ML-DSA (FIPS 204)<br/>liboqs / QUAC100<br/>FIPS 140-3 Module")
+    n2("🔐 <b>Post-Quantum Crypto</b><br/>ML-KEM (FIPS 203)<br/>ML-DSA (FIPS 204)<br/>liboqs / QUAC100<br/>Self-tests (not FIPS validated)")
     n3("🌐 <b>Device Emulation</b><br/>PCI/PCIe IDE/ATAPI NVMe<br/>VirtIO AHCI Network<br/>Serial pflash vTPM 2.0<br/>ACPI UEFI/OVMF VGA")
     n4("🔐 <b>Hypervisor Core</b><br/>VMX/SVM Scheduling Memory Mgmt IOMMU Interrupts<br/>x86_64 (Intel/AMD) ARM64 (AArch64)<br/>Security: SEV-SNP | TDX | CCA | vTPM | Attestation<br/>Networking: VXLAN | Geneve | VirtIO-net | SDN Overlay<br/>Storage: iSCSI | NVMe-oF | VirtIO-blk | QCOW2<br/>Migration: Precopy/Postcopy + PQC-Encrypted Tunnels")
   end
@@ -112,18 +130,18 @@ flowchart TB
 ## What QuantaVirt Can Do
 
 ### Boot and Run VMs
-- **Linux guests**: Boots Linux 6.x kernel to userspace on both Intel VMX and AMD SVM
-- **Windows guests**: UEFI/OVMF firmware support with vTPM 2.0 for Windows 11
+- **Linux guests**: The bare-metal kernel boots one Linux 6.x guest to userspace (RAM disk) on Intel VMX and AMD SVM
+- **Windows guests**: As agent-managed QEMU/KVM VMs with OVMF
 - **ISO boot**: Dyber BIOS with ATAPI CD-ROM reads ISOs via El Torito
-- **Multi-vCPU**: Cooperative SMP scheduling with INIT/SIPI for guest AP boot
+- **Multi-vCPU**: Guest AP boot via INIT/SIPI; vCPUs are scheduled cooperatively on one physical CPU
 
 ### PQC-Secured Everything
-- **Secure Boot**: ML-DSA-65 signature verification of kernel at every boot
-- **Encrypted Migration**: ML-KEM-768 key exchange + AES-256-GCM for live migration
+- **Secure Boot**: An ML-DSA-65 signed boot manifest covers the hypervisor and every boot module (contents and command line) and is enforced at boot, with rollback protection (Multiboot2 path)
+- **Encrypted Migration**: *Not functional yet.* The kernel's ML-KEM-768 + AES-256-GCM migration is a self-test; agent-managed migrations use QEMU migration over TCP
 - **VNC Console**: [QuantaVNC](https://github.com/dyber-pqc/QuantaVNC) — PQC-secured remote desktop (ML-KEM + ML-DSA hybrid)
-- **Attestation**: ML-DSA-65 signed attestation reports with PCR measurements
-- **PQC Tunnels**: ML-KEM-1024 encrypted overlay networking
-- **FIPS 140-3**: KATs for all PQC algorithms, integrity checks, secure zeroization
+- **Attestation**: *Prototype.* ML-DSA-65 signed boot reports, with an ephemeral key that is not hardware-rooted
+- **PQC Tunnels**: ML-KEM-1024 encrypted overlay networking (*prototype*)
+- **Self-tests**: Power-on self-test and zeroization code. This is *not* a FIPS 140-3 validated module, and its known-answer vectors are being replaced with ACVP vectors
 
 ### Enterprise Management (QuantaCenter)
 - **REST API**: Full VM lifecycle over HTTPS (JWT auth, RBAC, audit logging)
@@ -149,8 +167,8 @@ flowchart TB
 - **Snapshots**: VM snapshot creation, revert, and deletion
 
 ### Security
-- **Confidential Computing**: AMD SEV-SNP, Intel TDX, ARM CCA with real SMC/SEAMCALL interfaces
-- **vTPM 2.0**: 24 SHA-256 PCR banks, CRB interface, GetRandom from QRNG
+- **Confidential Computing**: *Not functional.* SEV-SNP is simulated, TDX is never initialized, ARM CCA is a stub
+- **vTPM 2.0**: 24 SHA-256 PCR banks, CRB interface (*not yet attached to guests*)
 - **Side-channel Mitigations**: Spectre v2, MDS/TAA, L1TF protections
 - **VM Introspection**: EPT violation hooks for memory monitoring
 - **Secrets Vault**: Encrypted key-value store with passphrase sealing
@@ -176,7 +194,7 @@ Custom 256KB BIOS ROM with Dyber branding. 8 assembly modules (~6,500 lines):
 ### UEFI/OVMF (Modern)
 - OVMF firmware loader for Windows and modern Linux guests
 - CFI pflash emulation (Intel 28F008) for UEFI variable store
-- vTPM 2.0 with CRB interface for Secure Boot and BitLocker
+- vTPM 2.0 emulation with CRB interface (not yet attached to guests)
 
 ---
 
@@ -344,27 +362,36 @@ QuantaCenter is the management platform. Full API documentation: [docs/API_REFER
 
 ### Algorithms
 
-| Algorithm | Standard | Use Case | Status |
-|-----------|----------|----------|--------|
-| ML-KEM-768 | FIPS 203 | VM migration key exchange | Verified |
-| ML-KEM-1024 | FIPS 203 | PQC tunnel handshake | Verified |
-| ML-DSA-65 | FIPS 204 | Secure boot, attestation | Verified |
-| ML-DSA-87 | FIPS 204 | High-security signatures | Verified |
-| SHA3-256/512 | FIPS 202 | Hashing, key derivation | Verified |
-| SHAKE256 | FIPS 202 | Extensible output | Verified |
-| AES-256-GCM | FIPS 197 | Data encryption | Verified |
-| X25519+ML-KEM | Hybrid | TLS key exchange | Available |
+| Algorithm | Specified in | Use case | In-tree implementation |
+|-----------|--------------|----------|------------------------|
+| ML-KEM-768 | FIPS 203 | VM migration key exchange | Kyber round-3 encoding; not FIPS 203 conformant |
+| ML-KEM-1024 | FIPS 203 | PQC tunnel handshake | Kyber round-3 encoding; not FIPS 203 conformant |
+| ML-DSA-65 | FIPS 204 | Secure boot, attestation | Dilithium round-3 encoding (3293-byte signatures); not FIPS 204 conformant |
+| ML-DSA-87 | FIPS 204 | High-security signatures | Dilithium round-3 encoding; not FIPS 204 conformant |
+| SHA3-256/512 | FIPS 202 | Hashing, key derivation | Implemented |
+| SHAKE256 | FIPS 202 | Extensible output | Implemented |
+| AES-256-GCM | FIPS 197 / SP 800-38D | Data encryption | Implemented; not constant-time |
+| X25519+ML-KEM | Hybrid | TLS key exchange | Through the TLS library in the Rust tools |
+
+The in-tree ML-KEM and ML-DSA are to be replaced by vetted implementations
+(PQCA mlkem-native and mldsa-native). Until then they do not interoperate with
+FIPS 203/204 implementations, and keys and signatures will change format when
+they are replaced.
 
 ### liboqs Integration
 
 QuantaVirt includes an OQS adapter (`pqc/oqs/`) that uses [liboqs](https://github.com/open-quantum-safe/liboqs) reference implementations when available, falling back to built-in implementations when not installed.
 
-### FIPS 140-3
+### Self-tests and FIPS 140-3
 
-- Power-on Known Answer Tests for all approved algorithms
-- HMAC-SHA3-256 module integrity verification
-- Secure zeroization with volatile writes and read-back verification
-- Security policy: [docs/FIPS_140_3_SECURITY_POLICY.md](docs/FIPS_140_3_SECURITY_POLICY.md)
+QuantaVirt is **not** a FIPS 140-3 validated cryptographic module and has not
+been submitted to the CMVP. Do not describe any build as FIPS validated or
+FIPS compliant.
+
+- Power-on self-test, integrity-check and zeroization code exists; its
+  known-answer vectors are placeholders being replaced with ACVP vectors.
+- [docs/FIPS_140_3_SECURITY_POLICY.md](docs/FIPS_140_3_SECURITY_POLICY.md) is
+  a draft for a possible future submission, not a validation.
 
 ---
 
@@ -426,16 +453,16 @@ QuantaVirt includes an OQS adapter (`pqc/oqs/`) that uses [liboqs](https://githu
 | v1.0.2.0 | Complete | QuantaCenter: auth, RBAC, pagination, Prometheus, Grafana |
 | v1.0.2.3 | Complete | Dyber BIOS, IDE ATAPI, QuantaCenter host integration |
 | v1.1.0 | Complete | liboqs integration, PQC-hybrid TLS, GUI polish |
-| v1.2.0 | Complete | UEFI/OVMF, vTPM, VXLAN/Geneve, iSCSI/NVMe-oF, FIPS 140-3, packaging |
+| v1.2.0 | Complete | UEFI/OVMF, vTPM, VXLAN/Geneve, iSCSI/NVMe-oF, self-test framework, packaging |
 | v1.3.1 | Complete | ISO boot, VM networking, QuantaVNC, noVNC, snapshots, HA failover, backup |
 | **v1.4.0** | **Current** | **GPU passthrough, cloud-init, templates, firewall, Ceph, WebSocket VNC** |
-| v2.0.0 | Planned | Production bare-metal deployment, QUAC100 silicon support |
+| v2.0.0 | Planned | Vetted FIPS 203/204 implementations, bare-metal hardware validation, QUAC 100 driver; then production bare-metal deployment |
 
 ---
 
 ## CI/CD
 
-5 GitHub Actions workflows, all green:
+Six GitHub Actions workflows:
 
 | Workflow | What it checks |
 |----------|---------------|
@@ -443,30 +470,40 @@ QuantaVirt includes an OQS adapter (`pqc/oqs/`) that uses [liboqs](https://githu
 | **Tests** | CTest (unit/integration/compliance) + Cargo tests |
 | **Lint** | cargo fmt, cargo clippy, clang-format, shellcheck |
 | **QuantaCenter CI** | FortressQL integration, quantacenter lint + build |
+| **Security** | Fuzzing, ASan/UBSan, CodeQL, RustSec audit; boots under QEMU (AMD SVM) and Bochs (Intel VMX) with signed-boot negative tests; passthrough on emulated IOMMU and SR-IOV |
 | **Release** | Tarball + .deb package on tag push |
 
 ---
 
 ## Known Limitations
 
-QuantaVirt is feature-rich, but a few capabilities are intentionally limited or not
-yet complete. We list them here so expectations are clear:
+These capabilities are missing, partial, or not yet validated:
+
+- **Hardware validation.** CI boots the kernel under emulators only (QEMU
+  for AMD SVM, Bochs for Intel VMX). Bare-metal results, and what still needs
+  physical hardware, are in
+  [docs/testing/HARDWARE_VALIDATION.md](docs/testing/HARDWARE_VALIDATION.md).
+- **The bare-metal kernel runs one guest.** It boots a single Linux guest
+  from a RAM disk; there is no persistent disk, IOMMU or SR-IOV support in
+  the kernel. Multi-VM workloads, storage and device passthrough run through
+  the agent on QEMU/KVM.
+- **PQC conformance.** The in-tree ML-KEM and ML-DSA use the Kyber/Dilithium
+  round-3 encodings, not FIPS 203/204, and SLH-DSA (FIPS 205) is not
+  implemented. Nothing is FIPS 140-3 validated.
+- **Live migration** of agent-managed VMs uses QEMU migration over TCP
+  without PQC protection; the kernel's PQC migration is a self-test.
 
 - **Nested virtualization (nested VMX) is not implemented.** The VMX instruction
   intercepts (`VMXON`/`VMLAUNCH`/`VMREAD`/…) are present as a scaffold but disabled by
   default; running a hypervisor *inside* a QuantaVirt guest is not yet supported.
-- **SLH-DSA is not wired through the keystore.** ML-KEM-768/1024 (FIPS 203) and
-  ML-DSA-65/87 (FIPS 204) are fully integrated for KEM and signatures. The keystore's
-  SLH-DSA (FIPS 205) sign/verify paths are not yet connected and **fail closed** rather
-  than returning unverified results; use ML-DSA for signing in the meantime.
-- **The QUAC100 accelerator is optional.** Without the QUAC100 PCIe card, all
-  post-quantum crypto, AEAD, and random-number generation run in software and are fully
-  functional (the RNG falls back to RDRAND/RDSEED/CSPRNG). Hardware acceleration is
-  engaged only when the device is present.
+- **SLH-DSA is not wired through the keystore.** Its sign/verify paths
+  **fail closed** rather than returning unverified results.
+- **QUAC 100 support is not functional.** The driver does not build, so all
+  post-quantum crypto, AEAD and random-number generation run in software.
 - **x86_64 is the primary target.** AMD SVM and Intel VMX are the most thoroughly
   tested paths; ARM64 (aarch64) support exists but is less extensively exercised.
-- **Confidential-computing backends are interface-level.** SEV-SNP, TDX, and ARM CCA
-  integration points exist but have not been validated end-to-end on production silicon.
+- **Confidential computing is not functional.** SEV-SNP is simulated, TDX
+  initialization never runs, and ARM CCA is a stub.
 
 See [ROADMAP.md](ROADMAP.md) for where these are headed.
 

@@ -1,14 +1,15 @@
 # QuantaVirt Roadmap
 
-QuantaVirt is a Type-1 post-quantum hypervisor with a full management plane. The early
-stabilization, security, migration, and tooling milestones are **shipped**; this roadmap
-now tracks ongoing hardening and the path to production bare-metal deployment.
+QuantaVirt is an experimental Type-1 post-quantum hypervisor with a management plane.
+The bare-metal kernel is tested under emulators; production workloads are not supported
+yet. This roadmap tracks the path from that prototype to production bare-metal
+deployment. Current status of each capability: [Known Limitations](README.md#known-limitations).
 
 ## Current Release: v1.4.2
 
 GPU passthrough (VFIO), cloud-init provisioning, VM templates, per-VM firewall/security
-groups, Ceph RBD storage, and WebSocket VNC — on top of the full PQC hypervisor and the
-QuantaCenter management plane.
+groups, Ceph RBD storage, and WebSocket VNC — in the QuantaCenter management plane
+(agent-managed QEMU/KVM VMs).
 
 ---
 
@@ -18,17 +19,31 @@ These milestones are complete and released (see [CHANGELOG.md](CHANGELOG.md) for
 
 | Version | Highlights |
 |---------|-----------|
-| v1.0.0 | Core hypervisor (Intel VMX + AMD SVM), PQC crypto suite, CLI, KAT-validated tests |
+| v1.0.0 | Core hypervisor (Intel VMX + AMD SVM), PQC crypto suite, CLI, self-tests |
 | v1.0.1 | Linux guest boot, VirtIO (blk/net), multi-vCPU scheduling |
 | v1.0.2 | QuantaCenter: auth, RBAC, pagination, Prometheus/Grafana, Dyber BIOS host integration |
 | v1.1.0 | liboqs integration, PQC-hybrid TLS, GUI |
-| v1.2.0 | UEFI/OVMF, vTPM, VXLAN/Geneve, iSCSI/NVMe-oF, FIPS 140-3 module, packaging |
+| v1.2.0 | UEFI/OVMF, vTPM, VXLAN/Geneve, iSCSI/NVMe-oF, self-test framework, packaging |
 | v1.3.x | ISO boot, VM networking, QuantaVNC + noVNC, snapshots, HA failover, backup foundation |
 | **v1.4.0** | GPU passthrough, cloud-init, templates, firewall, Ceph RBD, WebSocket VNC |
 
-The original alpha-era milestones (REST/gRPC management, SEV-SNP/TDX/CCA interfaces,
-RBAC/MAC, live migration with PQC tunnels, the CLI/GUI/img/keytool toolchain) all landed
-across these releases.
+Of the original alpha-era milestones, REST/gRPC management, RBAC/MAC and the
+CLI/GUI/img/keytool toolchain landed. SEV-SNP/TDX/CCA, live migration with PQC tunnels and
+attestation landed as interfaces or prototypes, not working features.
+
+---
+
+## v1.5.x — Correctness and validation (in progress)
+
+- [x] Signed, enforced boot manifest covering the hypervisor and every boot module
+- [x] Intel VMX + EPT boot in CI (Bochs); AMD SVM + NPT boot in CI (QEMU)
+- [x] Device passthrough on emulated IOMMU (Intel, AMD) and SR-IOV in CI
+- [x] Measured benchmarks replacing simulated ones
+- [ ] Replace the in-tree ML-KEM / ML-DSA with vetted FIPS 203 / 204 implementations, with
+      a blocking ACVP known-answer test harness
+- [ ] Bare-metal validation runs ([docs/testing/HARDWARE_VALIDATION.md](docs/testing/HARDWARE_VALIDATION.md))
+- [ ] PQC-protected migration for agent-managed VMs
+- [ ] Signed boot on the UEFI path
 
 ---
 
@@ -38,7 +53,7 @@ across these releases.
 and finishing the data-protection stack.
 
 - [x] Version/build metadata consistency across CMake, Cargo, packaging
-- [x] PQC keystore wired to real ML-KEM / ML-DSA / AEAD primitives (no placeholder crypto)
+- [ ] PQC keystore wired to real ML-KEM / ML-DSA / AEAD primitives (an audit found placeholder key material; in progress)
 - [x] Authenticated at-rest key storage (AES-256-GCM) replacing XOR
 - [x] QuantaProtect backup/restore: full + incremental, encrypted, with integration tests
 - [x] Verified software-only operation (no QUAC100 accelerator required)
@@ -64,7 +79,7 @@ and finishing the data-protection stack.
 - [ ] QUAC100 silicon support (hardware PQC acceleration in the field)
 - [ ] Confidential computing validated end-to-end (SEV-SNP, TDX, ARM CCA)
 - [ ] Multi-node cluster, HA, and live-migration at scale
-- [ ] Third-party security audit and certification
+- [ ] Independent security assessment; FIPS 140-3 (CMVP) submission only after the vetted implementations are in
 - [ ] Complete documentation suite
 
 ---
