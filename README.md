@@ -36,7 +36,7 @@ QuantaVirt is a hypervisor designed for the post-quantum era. Its kernel runs di
 
 PQC runs in software. Support for Dyber's QUAC 100 PCIe accelerator is planned; its driver is not functional yet.
 
-![QuantaVirt architecture: QuantaCenter manages the bare-metal hypervisor (post-quantum crypto, device emulation, hypervisor core), which the PQC-verified boot chain starts](docs/diagrams/diagram-1.png)
+![QuantaVirt architecture: QuantaCenter manages the bare-metal hypervisor (post-quantum crypto, device emulation, hypervisor core), which GRUB starts after verifying its ML-DSA-65 signed boot manifest](docs/diagrams/diagram-1.png)
 
 <details>
 <summary>📟 Plain-text version</summary>
@@ -55,8 +55,10 @@ PQC runs in software. Support for Dyber's QUAC 100 PCIe accelerator is planned; 
 ║  │ Post-Quantum Crypto      │  │ Device Emulation          │  ║
 ║  │ ML-KEM (FIPS 203)        │  │ PCI/PCIe  IDE/ATAPI  NVMe │  ║
 ║  │ ML-DSA (FIPS 204)        │  │ VirtIO  AHCI  Network     │  ║
-║  │ liboqs / QUAC100         │  │ Serial  pflash  vTPM 2.0  │  ║
-║  │ Self-tests (KAT)         │  │ ACPI  UEFI/OVMF  VGA      │  ║
+║  │ SLH-DSA (FIPS 205)       │  │ Serial  pflash  vTPM 2.0  │  ║
+║  │ PQCA (liboqs optional)   │  │ ACPI  VGA                 │  ║
+║  │ Self-tests (KAT);        │  │ Guest firmware:           │  ║
+║  │ not FIPS 140-3 validated │  │ Dyber BIOS, UEFI/OVMF     │  ║
 ║  ╰──────────────────────────╯  ╰───────────────────────────╯  ║
 ║                                                               ║
 ║  ╭─────────────────────────────────────────────────────────╮  ║
@@ -64,7 +66,8 @@ PQC runs in software. Support for Dyber's QUAC 100 PCIe accelerator is planned; 
 ║  │ VMX/SVM  Scheduling  Memory Mgmt  IOMMU  Interrupts     │  ║
 ║  │ x86_64 (Intel/AMD)  ARM64 (AArch64)                     │  ║
 ║  ├─────────────────────────────────────────────────────────┤  ║
-║  │ Security: SEV-SNP | TDX | CCA | vTPM | Attestation      │  ║
+║  │ Security: vTPM | Attestation                            │  ║
+║  │ Confidential VMs (SEV-SNP, TDX, CCA): not functional    │  ║
 ║  ├─────────────────────────────────────────────────────────┤  ║
 ║  │ Networking: VXLAN | Geneve | VirtIO-net | SDN Overlay   │  ║
 ║  ├─────────────────────────────────────────────────────────┤  ║
@@ -77,8 +80,8 @@ PQC runs in software. Support for Dyber's QUAC 100 PCIe accelerator is planned; 
                                 ▲
                                 ┃  boots, verifies
 ╔═══════════════════════════════════════════════════════════════╗
-║ Boot: Dyber BIOS (legacy) | UEFI/OVMF | Multiboot2            ║
-║ Secure Boot: ML-DSA-65 Signature Verification                 ║
+║ Boot: GRUB / Multiboot2                                       ║
+║ Secure Boot: ML-DSA-65 signed boot manifest (enforced)        ║
 ╚═══════════════════════════════════════════════════════════════╝
 ```
 
@@ -93,11 +96,11 @@ flowchart TB
   n0("🚀 <b>QuantaCenter Management</b><br/>GUI (Svelte/Tauri) / REST API / CLI / QuantaVNC / Metrics")
   subgraph n1["<b>QuantaVirt Hypervisor (bare metal, Type 1)</b>"]
     direction LR
-    n2("🔐 <b>Post-Quantum Crypto</b><br/>ML-KEM (FIPS 203)<br/>ML-DSA (FIPS 204)<br/>liboqs / QUAC100<br/>Self-tests (not FIPS validated)")
-    n3("🌐 <b>Device Emulation</b><br/>PCI/PCIe IDE/ATAPI NVMe<br/>VirtIO AHCI Network<br/>Serial pflash vTPM 2.0<br/>ACPI UEFI/OVMF VGA")
-    n4("🔐 <b>Hypervisor Core</b><br/>VMX/SVM Scheduling Memory Mgmt IOMMU Interrupts<br/>x86_64 (Intel/AMD) ARM64 (AArch64)<br/>Security: SEV-SNP | TDX | CCA | vTPM | Attestation<br/>Networking: VXLAN | Geneve | VirtIO-net | SDN Overlay<br/>Storage: iSCSI | NVMe-oF | VirtIO-blk | QCOW2<br/>Migration: Precopy/Postcopy + PQC-Encrypted Tunnels")
+    n2("🔐 <b>Post-Quantum Crypto</b><br/>ML-KEM (FIPS 203)<br/>ML-DSA (FIPS 204)<br/>SLH-DSA (FIPS 205)<br/>PQCA libraries (liboqs optional)<br/>Self-tests (KAT); not FIPS 140-3 validated")
+    n3("🌐 <b>Device Emulation</b><br/>PCI/PCIe IDE/ATAPI NVMe<br/>VirtIO AHCI Network<br/>Serial pflash vTPM 2.0<br/>ACPI VGA<br/>Guest firmware: Dyber BIOS, UEFI/OVMF")
+    n4("🔐 <b>Hypervisor Core</b><br/>VMX/SVM Scheduling Memory Mgmt IOMMU Interrupts<br/>x86_64 (Intel/AMD) ARM64 (AArch64)<br/>Security: vTPM | Attestation<br/>Confidential VMs (SEV-SNP, TDX, CCA): not functional<br/>Networking: VXLAN | Geneve | VirtIO-net | SDN Overlay<br/>Storage: iSCSI | NVMe-oF | VirtIO-blk | QCOW2<br/>Migration: Precopy/Postcopy + PQC-Encrypted Tunnels")
   end
-  n5("🔐 <b>Boot: Dyber BIOS (legacy) | UEFI/OVMF | Multiboot2</b><br/>Secure Boot: ML-DSA-65 Signature Verification")
+  n5("🔐 <b>Boot: GRUB / Multiboot2</b><br/>Secure Boot: ML-DSA-65 signed boot manifest (enforced)")
   n0 -->|"manages"| n1
   n5 -->|"boots, verifies"| n1
   classDef leaf fill:#2e1065,stroke:#f0abfc,color:#fdf4ff,stroke-width:2px
