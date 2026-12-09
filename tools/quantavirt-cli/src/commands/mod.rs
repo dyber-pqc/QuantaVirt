@@ -42,6 +42,16 @@ pub struct ApiResponse<T> {
     pub error: Option<String>,
 }
 
+/// QuantaCenter base URL: the --api-url, or the local default when that is a
+/// Unix socket.
+pub fn center_url(ctx: &CliContext) -> String {
+    if ctx.api_url.starts_with("unix://") {
+        "https://localhost:8443".to_string()
+    } else {
+        ctx.api_url.clone()
+    }
+}
+
 /// API client that communicates with the QuantaVirt management daemon.
 pub struct ApiClient {
     base_url: String,
@@ -50,10 +60,7 @@ pub struct ApiClient {
 
 impl ApiClient {
     pub fn new(api_url: &str) -> Self {
-        let http = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(30))
-            .build()
-            .unwrap_or_default();
+        let http = crate::tls::client(std::time::Duration::from_secs(30));
 
         Self {
             base_url: api_url.to_string(),
@@ -109,14 +116,64 @@ impl ApiClient {
 }
 
 /// Print a warning banner when using demo/mock data.
+static DEMO_MODE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Allow commands to show sample data when the API cannot be used (--demo).
+pub fn set_demo_mode(on: bool) {
+    DEMO_MODE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Called where a command would fall back to sample data because the API
+/// could not be reached or returned an error. Sample data must never be
+/// mistaken for the real system, so without --demo this stops the command
+/// with an error. Commands used to print sample data (and "success" for
+/// writes) whenever a request failed, which also hid TLS certificate
+/// rejections.
 pub fn print_demo_warning() {
+    api_fallback(None);
+}
+
+/// Like [`print_demo_warning`], with the request error that caused it.
+pub fn print_demo_warning_for(err: &reqwest::Error) {
+    api_fallback(Some(err));
+}
+
+fn api_fallback(err: Option<&reqwest::Error>) {
+    if DEMO_MODE.load(std::sync::atomic::Ordering::Relaxed) {
+        eprintln!(
+            "{}",
+            "WARNING: Management API is unreachable. Displaying demo data."
+                .yellow()
+                .bold()
+        );
+        eprintln!();
+        return;
+    }
     eprintln!(
-        "{}",
-        "WARNING: Management API is unreachable. Displaying demo data."
-            .yellow()
-            .bold()
+        "{} could not get a valid response from the QuantaVirt management API.",
+        "error:".red().bold()
     );
-    eprintln!();
+    match err {
+        Some(e) => {
+            eprintln!("  {e}");
+            let mut text = format!("{e} {e:?}");
+            let mut source = std::error::Error::source(e);
+            while let Some(s) = source {
+                eprintln!("  caused by: {s}");
+                text.push_str(&format!(" {s}"));
+                source = s.source();
+            }
+            if crate::tls::looks_like_certificate_error(&text) {
+                eprintln!("{}", crate::tls::CERTIFICATE_HINT);
+            }
+        }
+        None => eprintln!(
+            "  Check --api-url. If the server uses a self-signed certificate, see \
+             `quantavirt tls fingerprint` and --tls-pin."
+        ),
+    }
+    eprintln!("  (--demo shows sample data instead)");
+    std::process::exit(1);
 }
 
 /// Print a success message.

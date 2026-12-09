@@ -5,7 +5,7 @@ use clap::Subcommand;
 use colored::Colorize;
 use serde::{Deserialize, Serialize};
 
-use super::{print_demo_warning, print_error, print_success, CliContext};
+use super::{print_demo_warning_for, print_error, print_success, CliContext};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct CbtStatus {
@@ -59,12 +59,9 @@ pub async fn handle(cmd: BackupCommands, ctx: &CliContext) -> Result<()> {
     }
 }
 
+/// HTTP client for QuantaCenter, using the global TLS flags.
 fn http_client() -> reqwest::Client {
-    reqwest::Client::builder()
-        .danger_accept_invalid_certs(true)
-        .timeout(std::time::Duration::from_secs(30))
-        .build()
-        .unwrap_or_default()
+    crate::tls::client(std::time::Duration::from_secs(30))
 }
 
 fn center_url(ctx: &CliContext) -> String {
@@ -86,8 +83,8 @@ async fn cbt_enable(ctx: &CliContext, vm_id: &str) -> Result<()> {
         Ok(resp) => {
             print_error(&format!("Failed to enable CBT: {}", resp.status()));
         }
-        Err(_) => {
-            print_demo_warning();
+        Err(e) => {
+            print_demo_warning_for(&e);
             print_success(&format!("CBT enabled on VM {} (demo)", vm_id));
         }
     }
@@ -105,8 +102,8 @@ async fn cbt_disable(ctx: &CliContext, vm_id: &str) -> Result<()> {
         Ok(resp) => {
             print_error(&format!("Failed to disable CBT: {}", resp.status()));
         }
-        Err(_) => {
-            print_demo_warning();
+        Err(e) => {
+            print_demo_warning_for(&e);
             print_success(&format!("CBT disabled on VM {} (demo)", vm_id));
         }
     }
@@ -119,8 +116,8 @@ async fn cbt_status(ctx: &CliContext, vm_id: &str) -> Result<()> {
 
     let status: CbtStatus = match http_client().get(&url).send().await {
         Ok(resp) => resp.json().await.context("parse CBT status")?,
-        Err(_) => {
-            print_demo_warning();
+        Err(e) => {
+            print_demo_warning_for(&e);
             CbtStatus {
                 vm_id: vm_id.to_string(),
                 enabled: true,
@@ -168,8 +165,8 @@ async fn create_snapshot(ctx: &CliContext, vm_id: &str) -> Result<()> {
         Ok(resp) => {
             print_error(&format!("Failed to create snapshot: {}", resp.status()));
         }
-        Err(_) => {
-            print_demo_warning();
+        Err(e) => {
+            print_demo_warning_for(&e);
             print_success(&format!("Snapshot created for VM {} (demo)", vm_id));
         }
     }

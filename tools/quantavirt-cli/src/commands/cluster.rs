@@ -9,7 +9,7 @@ use colored::Colorize;
 use serde::{Deserialize, Serialize};
 use tabled::{Table, Tabled};
 
-use super::{print_demo_warning, CliContext, OutputFormat};
+use super::{print_demo_warning_for, CliContext, OutputFormat};
 
 // ---------------------------------------------------------------------------
 // Data models
@@ -103,13 +103,9 @@ pub async fn handle(cmd: ClusterCommands, ctx: &CliContext) -> Result<()> {
 // Subcommand implementations
 // ---------------------------------------------------------------------------
 
-/// Build a reqwest client that accepts self-signed certs (QuantaCenter uses PQC-TLS).
+/// HTTP client for QuantaCenter, using the global TLS flags.
 fn http_client() -> reqwest::Client {
-    reqwest::Client::builder()
-        .danger_accept_invalid_certs(true)
-        .timeout(std::time::Duration::from_secs(10))
-        .build()
-        .unwrap_or_default()
+    crate::tls::client(std::time::Duration::from_secs(10))
 }
 
 /// Resolve the QuantaCenter base URL from the CLI context.
@@ -131,8 +127,8 @@ async fn handle_status(ctx: &CliContext) -> Result<()> {
             .json()
             .await
             .context("Failed to parse cluster status")?,
-        Err(_) => {
-            print_demo_warning();
+        Err(e) => {
+            print_demo_warning_for(&e);
             demo_cluster_status()
         }
     };
@@ -185,8 +181,8 @@ async fn handle_hosts(ctx: &CliContext) -> Result<()> {
 
     let hosts: Vec<Host> = match http_client().get(&url).send().await {
         Ok(resp) => resp.json().await.context("Failed to parse host list")?,
-        Err(_) => {
-            print_demo_warning();
+        Err(e) => {
+            print_demo_warning_for(&e);
             demo_hosts()
         }
     };
@@ -248,8 +244,8 @@ async fn handle_health(ctx: &CliContext) -> Result<()> {
             .json()
             .await
             .context("Failed to parse cluster health")?,
-        Err(_) => {
-            print_demo_warning();
+        Err(e) => {
+            print_demo_warning_for(&e);
             demo_cluster_health()
         }
     };

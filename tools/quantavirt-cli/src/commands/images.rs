@@ -5,7 +5,7 @@ use clap::Subcommand;
 use serde::{Deserialize, Serialize};
 use tabled::{Table, Tabled};
 
-use super::{print_demo_warning, CliContext, OutputFormat};
+use super::{print_demo_warning, print_demo_warning_for, CliContext, OutputFormat};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Image {
@@ -90,12 +90,9 @@ pub async fn handle(cmd: ImageCommands, ctx: &CliContext) -> Result<()> {
     }
 }
 
+/// HTTP client for QuantaCenter, using the global TLS flags.
 fn http_client() -> reqwest::Client {
-    reqwest::Client::builder()
-        .danger_accept_invalid_certs(true)
-        .timeout(std::time::Duration::from_secs(10))
-        .build()
-        .unwrap_or_default()
+    crate::tls::client(std::time::Duration::from_secs(10))
 }
 
 fn center_url(ctx: &CliContext) -> String {
@@ -124,8 +121,8 @@ async fn handle_list(ctx: &CliContext) -> Result<()> {
 
     let images: Vec<Image> = match http_client().get(&url).send().await {
         Ok(resp) => resp.json().await.context("Failed to parse images")?,
-        Err(_) => {
-            print_demo_warning();
+        Err(e) => {
+            print_demo_warning_for(&e);
             vec![Image {
                 id: "img-001".into(),
                 name: "ubuntu-24.04".into(),
@@ -193,8 +190,8 @@ async fn handle_register(
             let body = resp.text().await.unwrap_or_default();
             super::print_error(&format!("Failed to register image: {}", body));
         }
-        Err(_) => {
-            print_demo_warning();
+        Err(e) => {
+            print_demo_warning_for(&e);
             super::print_success(&format!("Image '{}' registered (demo)", name));
         }
     }

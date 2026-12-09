@@ -15,7 +15,33 @@ or Unix socket.
 | `--socket`          | `-s`  | `/var/run/quantavirt/qv.sock`     | Unix socket path        |
 | `--output`          | `-o`  | `table`                           | Output format (table, json, yaml)|
 | `--verbose`         | `-v`  | false                             | Verbose output          |
-| `--no-tls-verify`   |       | false                             | Skip TLS verification   |
+| `--tls-pin`         |       | `$QUANTAVIRT_TLS_PIN`             | Trust the server certificate with this SHA-256 fingerprint (repeat or comma-separate) |
+| `--ca-cert`         |       | `$QUANTAVIRT_CA_CERT`             | PEM file of CA certificates to trust, in addition to the system roots |
+| `--insecure`        |       | false (`$QUANTAVIRT_INSECURE`)    | Do not verify the server certificate (testing only) |
+| `--demo`            |       | false (`$QUANTAVIRT_DEMO`)        | Show sample data when the API cannot be reached, instead of failing |
+
+### Trusting QuantaCenter's certificate
+
+The CLI verifies the server's TLS certificate. QuantaCenter generates a
+self-signed certificate by default, which normal verification rejects; pin it
+instead of turning verification off:
+
+```bash
+# 1. See the certificate the server presents
+quantavirt --api-url https://center.example:8443 tls fingerprint
+# 2. Compare it with the line QuantaCenter logs at startup:
+#    "TLS certificate SHA-256 fingerprint: AB:CD:..."
+# 3. Pin it
+export QUANTAVIRT_TLS_PIN=AB:CD:...
+```
+
+If QuantaCenter uses a certificate from your own CA, pass that CA with
+`--ca-cert` instead. Host agents take the same settings in the `[center]`
+section of `quantavirt-agent.toml` (`tls_pin`, `ca_cert`).
+
+When a request fails, commands exit with an error. Earlier versions printed
+sample data (and reported writes as successful) whenever the API could not be
+reached; that now needs `--demo`.
 
 ## quantavirt vm
 

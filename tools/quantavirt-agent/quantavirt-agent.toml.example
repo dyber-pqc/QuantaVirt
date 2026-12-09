@@ -17,6 +17,17 @@ url = "https://localhost:8443"
 heartbeat_interval_secs = 30
 # node_name auto-detected from hostname if omitted
 # node_name = "node-01"
+#
+# QuantaCenter's certificate is verified. Its default certificate is
+# self-signed, so pin it: QuantaCenter logs
+# "TLS certificate SHA-256 fingerprint: ..." at startup, and
+# `quantavirt tls fingerprint --api-url https://center:8443` shows what the
+# server presents. Compare the two, then:
+# tls_pin = ["AB:CD:...:EF"]
+# Or, for a certificate issued by your own CA:
+# ca_cert = "/etc/quantavirt/center-ca.pem"
+# Testing only (sends this host's token to anyone who answers):
+# insecure_skip_verify = false
 
 [system]
 # Paths for metric collection (Linux procfs)

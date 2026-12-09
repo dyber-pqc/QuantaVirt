@@ -43,11 +43,14 @@ pub fn start_heartbeat(
         // Skip the initial immediate tick — give the server time to start
         ticker.tick().await;
 
-        let client = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(10))
-            .danger_accept_invalid_certs(true) // QuantaCenter uses self-signed cert
-            .build()
-            .unwrap_or_default();
+        let client = match center_client(&state.config.center) {
+            Ok(client) => client,
+            Err(e) => {
+                // Fail closed: never fall back to an unverified client.
+                tracing::error!("Heartbeat disabled: invalid [center] TLS settings: {e}");
+                return;
+            }
+        };
 
         loop {
             tokio::select! {
@@ -61,6 +64,42 @@ pub fn start_heartbeat(
             }
         }
     })
+}
+
+/// HTTPS client for QuantaCenter. Verifies the certificate against the
+/// configured pins, else the configured CA bundle plus system roots.
+pub fn center_client(cfg: &crate::config::CenterConfig) -> Result<reqwest::Client, String> {
+    let builder = reqwest::Client::builder().timeout(std::time::Duration::from_secs(10));
+    let builder = if cfg.insecure_skip_verify {
+        tracing::warn!(
+            "[center] insecure_skip_verify is set: QuantaCenter's certificate is NOT verified"
+        );
+        builder.danger_accept_invalid_certs(true)
+    } else if !cfg.tls_pin.is_empty() {
+        let pins = cfg
+            .tls_pin
+            .iter()
+            .map(|p| quantavirt_tls::parse_fingerprint(p))
+            .collect::<Result<Vec<_>, _>>()?;
+        builder.use_preconfigured_tls(quantavirt_tls::pinned_client_config(pins)?)
+    } else if let Some(path) = &cfg.ca_cert {
+        let pem = std::fs::read(path)
+            .map_err(|e| format!("cannot read ca_cert {}: {e}", path.display()))?;
+        let certs = reqwest::Certificate::from_pem_bundle(&pem)
+            .map_err(|e| format!("ca_cert {} is not a PEM bundle: {e}", path.display()))?;
+        if certs.is_empty() {
+            return Err(format!(
+                "ca_cert {} contains no certificates",
+                path.display()
+            ));
+        }
+        certs
+            .into_iter()
+            .fold(builder, |b, c| b.add_root_certificate(c))
+    } else {
+        builder
+    };
+    builder.build().map_err(|e| e.to_string())
 }
 
 /// Send a single heartbeat to QuantaCenter.
@@ -99,7 +138,14 @@ async fn send_heartbeat(state: &AgentState, client: &reqwest::Client) {
             );
         }
         Err(e) => {
-            tracing::warn!("Failed to send heartbeat to QuantaCenter: {}", e);
+            let detail = format!("{e:?}");
+            if detail.contains("invalid peer certificate") || detail.contains("UnknownIssuer") {
+                tracing::warn!(
+                    "Failed to send heartbeat: QuantaCenter's TLS certificate is not trusted                      ({e:?}). Set [center] tls_pin to the fingerprint QuantaCenter logs at                      startup, or ca_cert to its CA."
+                );
+            } else {
+                tracing::warn!("Failed to send heartbeat to QuantaCenter: {}", e);
+            }
         }
     }
 }
@@ -170,6 +216,9 @@ mod tests {
                 url: "https://localhost:8443".to_string(),
                 heartbeat_interval_secs: 30,
                 node_name: None,
+                tls_pin: Vec::new(),
+                ca_cert: None,
+                insecure_skip_verify: false,
             },
             system: crate::config::SystemConfig::default(),
             logging: crate::config::LoggingConfig::default(),
@@ -197,6 +246,9 @@ mod tests {
                 url: "https://center:8443".to_string(),
                 heartbeat_interval_secs: 30,
                 node_name: None,
+                tls_pin: Vec::new(),
+                ca_cert: None,
+                insecure_skip_verify: false,
             },
             system: crate::config::SystemConfig::default(),
             logging: crate::config::LoggingConfig::default(),
@@ -204,5 +256,32 @@ mod tests {
         };
         let addr = build_self_address(&config);
         assert_eq!(addr, "http://192.168.1.10:9090");
+    }
+
+    fn center(pins: Vec<String>, ca: Option<&str>) -> crate::config::CenterConfig {
+        crate::config::CenterConfig {
+            url: "https://center:8443".to_string(),
+            heartbeat_interval_secs: 30,
+            node_name: None,
+            tls_pin: pins,
+            ca_cert: ca.map(std::path::PathBuf::from),
+            insecure_skip_verify: false,
+        }
+    }
+
+    #[test]
+    fn center_client_rejects_bad_settings() {
+        assert!(center_client(&center(vec![], None)).is_ok());
+        assert!(center_client(&center(vec![format!("sha256:{}", "ab".repeat(32))], None)).is_ok());
+        assert!(center_client(&center(vec!["not-a-fingerprint".into()], None)).is_err());
+        assert!(center_client(&center(vec![], Some("/nonexistent/ca.pem"))).is_err());
+    }
+
+    #[test]
+    fn center_tls_settings_default_to_verified() {
+        let cfg: crate::config::CenterConfig = toml::from_str("url = \"https://c:8443\"").unwrap();
+        assert!(cfg.tls_pin.is_empty());
+        assert!(cfg.ca_cert.is_none());
+        assert!(!cfg.insecure_skip_verify);
     }
 }

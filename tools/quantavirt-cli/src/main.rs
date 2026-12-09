@@ -5,6 +5,7 @@
 //! QuantaVirt management API.
 
 mod commands;
+mod tls;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand, ValueEnum};
@@ -44,6 +45,31 @@ pub struct Cli {
     /// Enable verbose output
     #[arg(short, long, global = true, default_value_t = false)]
     verbose: bool,
+
+    /// Trust the server certificate with this SHA-256 fingerprint (for
+    /// QuantaCenter's self-signed certificate; see `quantavirt tls fingerprint`).
+    /// Repeat or comma-separate to allow several.
+    #[arg(
+        long = "tls-pin",
+        global = true,
+        env = "QUANTAVIRT_TLS_PIN",
+        value_delimiter = ',',
+        value_name = "SHA256"
+    )]
+    tls_pin: Vec<String>,
+
+    /// PEM file of CA certificates to trust in addition to the system roots
+    #[arg(long, global = true, env = "QUANTAVIRT_CA_CERT", value_name = "FILE")]
+    ca_cert: Option<std::path::PathBuf>,
+
+    /// Do not verify the server's TLS certificate (insecure; for testing only)
+    #[arg(long, global = true, env = "QUANTAVIRT_INSECURE")]
+    insecure: bool,
+
+    /// Show sample data when the management API cannot be reached, instead
+    /// of failing (for demos and documentation only)
+    #[arg(long, global = true, env = "QUANTAVIRT_DEMO")]
+    demo: bool,
 }
 
 #[derive(Subcommand)]
@@ -128,11 +154,28 @@ enum Commands {
         #[command(subcommand)]
         action: commands::protect::ProtectCommands,
     },
+    /// TLS certificate tools (fingerprints for --tls-pin)
+    Tls {
+        #[command(subcommand)]
+        action: TlsCommands,
+    },
+}
+
+#[derive(Subcommand)]
+enum TlsCommands {
+    /// Show the SHA-256 fingerprint of the certificate a server presents.
+    /// Compare it with the one QuantaCenter logs at startup before pinning it.
+    Fingerprint {
+        /// Server URL (default: the QuantaCenter URL from --api-url)
+        url: Option<String>,
+    },
 }
 
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
+    tls::init(cli.ca_cert.clone(), &cli.tls_pin, cli.insecure)?;
+    commands::set_demo_mode(cli.demo);
 
     if cli.verbose {
         tracing_subscriber::fmt()
@@ -150,22 +193,44 @@ async fn main() -> Result<()> {
         verbose: cli.verbose,
     };
 
-    match cli.command {
-        Commands::Vm { action } => commands::vm::handle(action, &ctx).await,
-        Commands::Crypto { action } => commands::crypto::handle(action, &ctx).await,
-        Commands::Storage { action } => commands::storage::handle(action, &ctx).await,
-        Commands::Network { action } => commands::network::handle(action, &ctx).await,
-        Commands::System { action } => commands::system::handle(action, &ctx).await,
-        Commands::Cluster { action } => commands::cluster::handle(action, &ctx).await,
-        Commands::Ha { action } => commands::ha::handle(action, &ctx).await,
-        Commands::Drs { action } => commands::drs::handle(action, &ctx).await,
-        Commands::Image { action } => commands::images::handle(action, &ctx).await,
-        Commands::Stack { action } => commands::stack::handle(action, &ctx).await,
-        Commands::Dr { action } => commands::dr::handle(action, &ctx).await,
-        Commands::San { action } => commands::san::handle(action, &ctx).await,
-        Commands::Net { action } => commands::net::handle(action, &ctx).await,
-        Commands::Guest { action } => commands::guest::handle(action, &ctx).await,
-        Commands::Backup { action } => commands::backup::handle(action, &ctx).await,
-        Commands::Protect { action } => commands::protect::handle(action, &ctx).await,
+    let result = run(cli.command, &ctx).await;
+    if let Err(e) = &result {
+        if tls::is_certificate_error(e) {
+            eprintln!("{}", tls::CERTIFICATE_HINT);
+        }
+    }
+    result
+}
+
+async fn run(command: Commands, ctx: &commands::CliContext) -> Result<()> {
+    match command {
+        Commands::Vm { action } => commands::vm::handle(action, ctx).await,
+        Commands::Crypto { action } => commands::crypto::handle(action, ctx).await,
+        Commands::Storage { action } => commands::storage::handle(action, ctx).await,
+        Commands::Network { action } => commands::network::handle(action, ctx).await,
+        Commands::System { action } => commands::system::handle(action, ctx).await,
+        Commands::Cluster { action } => commands::cluster::handle(action, ctx).await,
+        Commands::Ha { action } => commands::ha::handle(action, ctx).await,
+        Commands::Drs { action } => commands::drs::handle(action, ctx).await,
+        Commands::Image { action } => commands::images::handle(action, ctx).await,
+        Commands::Stack { action } => commands::stack::handle(action, ctx).await,
+        Commands::Dr { action } => commands::dr::handle(action, ctx).await,
+        Commands::San { action } => commands::san::handle(action, ctx).await,
+        Commands::Net { action } => commands::net::handle(action, ctx).await,
+        Commands::Guest { action } => commands::guest::handle(action, ctx).await,
+        Commands::Backup { action } => commands::backup::handle(action, ctx).await,
+        Commands::Protect { action } => commands::protect::handle(action, ctx).await,
+        Commands::Tls { action } => match action {
+            TlsCommands::Fingerprint { url } => {
+                let url = url.unwrap_or_else(|| commands::center_url(ctx));
+                let fp = tls::fetch_fingerprint(&url).await?;
+                println!("{}", quantavirt_tls::format_fingerprint(&fp));
+                eprintln!(
+                    "Check this against the fingerprint QuantaCenter logs at startup, then \
+                     pass it with --tls-pin or QUANTAVIRT_TLS_PIN."
+                );
+                Ok(())
+            }
+        },
     }
 }

@@ -14,6 +14,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   directory is moved aside (`*.revoked`) and replaced. Matching is by private
   key, so a new certificate made from a leaked key is caught too.
 - Generated TLS private keys are written owner-only (0600) on Unix.
+- The CLI and the host agent's heartbeat now verify QuantaCenter's TLS
+  certificate. Both previously accepted any certificate, so anyone on the
+  network could impersonate QuantaCenter and collect API tokens. For
+  QuantaCenter's self-signed certificate, pin its SHA-256 fingerprint
+  (`--tls-pin` / `QUANTAVIRT_TLS_PIN`, or `tls_pin` under `[center]` in the
+  agent config); QuantaCenter and the agent log their fingerprint at startup,
+  and `quantavirt tls fingerprint` shows what a server presents. A CA bundle
+  can be given with `--ca-cert` / `ca_cert`. Turning verification off now
+  takes an explicit `--insecure` / `insecure_skip_verify`. **Upgrading:** CLI
+  users and agents talking to a self-signed QuantaCenter must add a pin.
+- CLI commands no longer show sample data (or report writes as successful)
+  when a request fails, which also hid certificate errors. They now exit with
+  the error; `--demo` restores sample data for demos.
 
 ### Fixed
 - QuantaCenter against PostgreSQL/FortressQL: OIDC login, device login, API

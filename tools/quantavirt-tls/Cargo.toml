@@ -1,0 +1,16 @@
+[package]
+name = "quantavirt-tls"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "TLS certificate pinning shared by the QuantaVirt CLI, host agent and QuantaCenter"
+
+[dependencies]
+# aws-lc-rs provider: same as the agent and QuantaCenter servers, and it
+# includes the X25519MLKEM768 hybrid post-quantum key exchange.
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "aws_lc_rs"] }
+rustls-pemfile = "2"
+sha2 = "0.10"
+
+[dev-dependencies]
+rcgen = "0.13"

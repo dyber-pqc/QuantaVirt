@@ -6,7 +6,7 @@ use colored::Colorize;
 use serde::{Deserialize, Serialize};
 use tabled::{Table, Tabled};
 
-use super::{print_demo_warning, CliContext, OutputFormat};
+use super::{print_demo_warning_for, CliContext, OutputFormat};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct HaStatus {
@@ -52,12 +52,9 @@ pub async fn handle(cmd: HaCommands, ctx: &CliContext) -> Result<()> {
     }
 }
 
+/// HTTP client for QuantaCenter, using the global TLS flags.
 fn http_client() -> reqwest::Client {
-    reqwest::Client::builder()
-        .danger_accept_invalid_certs(true)
-        .timeout(std::time::Duration::from_secs(10))
-        .build()
-        .unwrap_or_default()
+    crate::tls::client(std::time::Duration::from_secs(10))
 }
 
 fn center_url(ctx: &CliContext) -> String {
@@ -74,8 +71,8 @@ async fn handle_status(ctx: &CliContext) -> Result<()> {
 
     let status: HaStatus = match http_client().get(&url).send().await {
         Ok(resp) => resp.json().await.context("Failed to parse HA status")?,
-        Err(_) => {
-            print_demo_warning();
+        Err(e) => {
+            print_demo_warning_for(&e);
             HaStatus {
                 enabled: true,
                 hosts_protected: 3,
@@ -119,8 +116,8 @@ async fn handle_events(ctx: &CliContext) -> Result<()> {
 
     let events: Vec<HaEvent> = match http_client().get(&url).send().await {
         Ok(resp) => resp.json().await.context("Failed to parse HA events")?,
-        Err(_) => {
-            print_demo_warning();
+        Err(e) => {
+            print_demo_warning_for(&e);
             vec![HaEvent {
                 id: 1,
                 timestamp: "2026-03-11T10:00:00Z".into(),

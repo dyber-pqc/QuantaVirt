@@ -7,7 +7,7 @@ use clap::Subcommand;
 use colored::Colorize;
 use serde::{Deserialize, Serialize};
 
-use super::{print_demo_warning, CliContext, OutputFormat};
+use super::{print_demo_warning, print_demo_warning_for, CliContext, OutputFormat};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct SanStatus {
@@ -105,12 +105,9 @@ pub async fn handle(cmd: SanCommands, ctx: &CliContext) -> Result<()> {
     }
 }
 
+/// HTTP client for QuantaCenter, using the global TLS flags.
 fn http_client() -> reqwest::Client {
-    reqwest::Client::builder()
-        .danger_accept_invalid_certs(true)
-        .timeout(std::time::Duration::from_secs(10))
-        .build()
-        .unwrap_or_default()
+    crate::tls::client(std::time::Duration::from_secs(10))
 }
 
 fn center_url(ctx: &CliContext) -> String {
@@ -155,8 +152,8 @@ async fn handle_status(ctx: &CliContext) -> Result<()> {
 
     let status: SanStatus = match http_client().get(&url).send().await {
         Ok(resp) => resp.json().await.context("Failed to parse SAN status")?,
-        Err(_) => {
-            print_demo_warning();
+        Err(e) => {
+            print_demo_warning_for(&e);
             SanStatus {
                 pools_total: 2,
                 pools_active: 2,
@@ -197,8 +194,8 @@ async fn handle_pools(ctx: &CliContext) -> Result<()> {
 
     let pools: Vec<SanPool> = match http_client().get(&url).send().await {
         Ok(resp) => resp.json().await.context("Failed to parse pools")?,
-        Err(_) => {
-            print_demo_warning();
+        Err(e) => {
+            print_demo_warning_for(&e);
             vec![]
         }
     };
@@ -258,8 +255,8 @@ async fn handle_volumes(ctx: &CliContext) -> Result<()> {
 
     let volumes: Vec<SanVolume> = match http_client().get(&url).send().await {
         Ok(resp) => resp.json().await.context("Failed to parse volumes")?,
-        Err(_) => {
-            print_demo_warning();
+        Err(e) => {
+            print_demo_warning_for(&e);
             vec![]
         }
     };

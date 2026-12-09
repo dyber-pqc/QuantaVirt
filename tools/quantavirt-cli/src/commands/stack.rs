@@ -6,7 +6,7 @@ use colored::Colorize;
 use serde::{Deserialize, Serialize};
 use tabled::{Table, Tabled};
 
-use super::{print_demo_warning, CliContext, OutputFormat};
+use super::{print_demo_warning, print_demo_warning_for, CliContext, OutputFormat};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Stack {
@@ -76,12 +76,9 @@ pub async fn handle(cmd: StackCommands, ctx: &CliContext) -> Result<()> {
     }
 }
 
+/// HTTP client for QuantaCenter, using the global TLS flags.
 fn http_client() -> reqwest::Client {
-    reqwest::Client::builder()
-        .danger_accept_invalid_certs(true)
-        .timeout(std::time::Duration::from_secs(30))
-        .build()
-        .unwrap_or_default()
+    crate::tls::client(std::time::Duration::from_secs(30))
 }
 
 fn center_url(ctx: &CliContext) -> String {
@@ -129,8 +126,8 @@ async fn handle_apply(ctx: &CliContext, file: &str) -> Result<()> {
             let body = resp.text().await.unwrap_or_default();
             super::print_error(&format!("Failed to apply stack: {}", body));
         }
-        Err(_) => {
-            print_demo_warning();
+        Err(e) => {
+            print_demo_warning_for(&e);
             super::print_success("Stack applied (demo)");
         }
     }
@@ -184,8 +181,8 @@ async fn handle_list(ctx: &CliContext) -> Result<()> {
 
     let stacks: Vec<Stack> = match http_client().get(&url).send().await {
         Ok(resp) => resp.json().await.context("Failed to parse stacks")?,
-        Err(_) => {
-            print_demo_warning();
+        Err(e) => {
+            print_demo_warning_for(&e);
             vec![]
         }
     };

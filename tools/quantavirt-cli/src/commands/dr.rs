@@ -5,7 +5,7 @@ use clap::Subcommand;
 use colored::Colorize;
 use serde::{Deserialize, Serialize};
 
-use super::{print_demo_warning, CliContext, OutputFormat};
+use super::{print_demo_warning, print_demo_warning_for, CliContext, OutputFormat};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct DrStatus {
@@ -61,12 +61,9 @@ pub async fn handle(cmd: DrCommands, ctx: &CliContext) -> Result<()> {
     }
 }
 
+/// HTTP client for QuantaCenter, using the global TLS flags.
 fn http_client() -> reqwest::Client {
-    reqwest::Client::builder()
-        .danger_accept_invalid_certs(true)
-        .timeout(std::time::Duration::from_secs(10))
-        .build()
-        .unwrap_or_default()
+    crate::tls::client(std::time::Duration::from_secs(10))
 }
 
 fn center_url(ctx: &CliContext) -> String {
@@ -83,8 +80,8 @@ async fn handle_status(ctx: &CliContext) -> Result<()> {
 
     let status: DrStatus = match http_client().get(&url).send().await {
         Ok(resp) => resp.json().await.context("Failed to parse DR status")?,
-        Err(_) => {
-            print_demo_warning();
+        Err(e) => {
+            print_demo_warning_for(&e);
             DrStatus {
                 pairs_total: 1,
                 pairs_active: 1,
@@ -114,8 +111,8 @@ async fn handle_pairs(ctx: &CliContext) -> Result<()> {
 
     let pairs: Vec<DrPair> = match http_client().get(&url).send().await {
         Ok(resp) => resp.json().await.context("Failed to parse DR pairs")?,
-        Err(_) => {
-            print_demo_warning();
+        Err(e) => {
+            print_demo_warning_for(&e);
             vec![]
         }
     };

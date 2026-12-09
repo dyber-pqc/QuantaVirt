@@ -7,7 +7,7 @@ use clap::Subcommand;
 use colored::Colorize;
 use serde::{Deserialize, Serialize};
 
-use super::{print_demo_warning, CliContext, OutputFormat};
+use super::{print_demo_warning, print_demo_warning_for, CliContext, OutputFormat};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct SdnStatus {
@@ -146,12 +146,9 @@ pub async fn handle(cmd: NetCommands, ctx: &CliContext) -> Result<()> {
     }
 }
 
+/// HTTP client for QuantaCenter, using the global TLS flags.
 fn http_client() -> reqwest::Client {
-    reqwest::Client::builder()
-        .danger_accept_invalid_certs(true)
-        .timeout(std::time::Duration::from_secs(10))
-        .build()
-        .unwrap_or_default()
+    crate::tls::client(std::time::Duration::from_secs(10))
 }
 
 fn center_url(ctx: &CliContext) -> String {
@@ -168,8 +165,8 @@ async fn handle_status(ctx: &CliContext) -> Result<()> {
 
     let status: SdnStatus = match http_client().get(&url).send().await {
         Ok(resp) => resp.json().await.context("Failed to parse SDN status")?,
-        Err(_) => {
-            print_demo_warning();
+        Err(e) => {
+            print_demo_warning_for(&e);
             SdnStatus {
                 networks_total: 3,
                 networks_active: 3,
@@ -203,8 +200,8 @@ async fn handle_list(ctx: &CliContext) -> Result<()> {
 
     let networks: Vec<SdnNetwork> = match http_client().get(&url).send().await {
         Ok(resp) => resp.json().await.context("Failed to parse networks")?,
-        Err(_) => {
-            print_demo_warning();
+        Err(e) => {
+            print_demo_warning_for(&e);
             vec![]
         }
     };
@@ -328,8 +325,8 @@ async fn handle_sg_list(ctx: &CliContext) -> Result<()> {
             .json()
             .await
             .context("Failed to parse security groups")?,
-        Err(_) => {
-            print_demo_warning();
+        Err(e) => {
+            print_demo_warning_for(&e);
             vec![]
         }
     };

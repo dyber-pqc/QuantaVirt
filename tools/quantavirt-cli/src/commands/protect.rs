@@ -6,7 +6,7 @@ use colored::Colorize;
 use serde::{Deserialize, Serialize};
 use tabled::{Table, Tabled};
 
-use super::{print_demo_warning, print_error, print_success, CliContext};
+use super::{print_demo_warning_for, print_error, print_success, CliContext};
 
 #[derive(Debug, Serialize, Deserialize)]
 struct BackupTarget {
@@ -162,12 +162,9 @@ pub async fn handle(cmd: ProtectCommands, ctx: &CliContext) -> Result<()> {
     }
 }
 
+/// HTTP client for QuantaCenter, using the global TLS flags.
 fn http_client() -> reqwest::Client {
-    reqwest::Client::builder()
-        .danger_accept_invalid_certs(true)
-        .timeout(std::time::Duration::from_secs(60))
-        .build()
-        .unwrap_or_default()
+    crate::tls::client(std::time::Duration::from_secs(60))
 }
 
 fn center_url(ctx: &CliContext) -> String {
@@ -193,8 +190,8 @@ async fn target_add(ctx: &CliContext, name: &str, target_type: &str, config: &st
             print_success(&format!("Backup target '{}' created", name));
         }
         Ok(resp) => print_error(&format!("Failed: {}", resp.status())),
-        Err(_) => {
-            print_demo_warning();
+        Err(e) => {
+            print_demo_warning_for(&e);
             print_success(&format!("Backup target '{}' created (demo)", name));
         }
     }
@@ -207,8 +204,8 @@ async fn target_list(ctx: &CliContext) -> Result<()> {
 
     let targets: Vec<BackupTarget> = match http_client().get(&url).send().await {
         Ok(resp) => resp.json().await.unwrap_or_default(),
-        Err(_) => {
-            print_demo_warning();
+        Err(e) => {
+            print_demo_warning_for(&e);
             vec![
                 BackupTarget {
                     id: "tgt-001".into(),
@@ -266,8 +263,8 @@ async fn policy_create(
             print_success(&format!("Protection policy '{}' created", name));
         }
         Ok(resp) => print_error(&format!("Failed: {}", resp.status())),
-        Err(_) => {
-            print_demo_warning();
+        Err(e) => {
+            print_demo_warning_for(&e);
             print_success(&format!("Protection policy '{}' created (demo)", name));
         }
     }
@@ -280,8 +277,8 @@ async fn policy_list(ctx: &CliContext) -> Result<()> {
 
     let policies: Vec<ProtectionPolicy> = match http_client().get(&url).send().await {
         Ok(resp) => resp.json().await.unwrap_or_default(),
-        Err(_) => {
-            print_demo_warning();
+        Err(e) => {
+            print_demo_warning_for(&e);
             vec![ProtectionPolicy {
                 id: "pol-001".into(),
                 name: "daily-30d".into(),
@@ -323,8 +320,8 @@ async fn run_backup(ctx: &CliContext, vm_id: &str, target: Option<&str>) -> Resu
             print_success(&format!("Backup job queued for VM {}", vm_id));
         }
         Ok(resp) => print_error(&format!("Failed: {}", resp.status())),
-        Err(_) => {
-            print_demo_warning();
+        Err(e) => {
+            print_demo_warning_for(&e);
             print_success(&format!("Backup job queued for VM {} (demo)", vm_id));
         }
     }
@@ -337,8 +334,8 @@ async fn list_backups(ctx: &CliContext, vm_id: &str) -> Result<()> {
 
     let backups: Vec<BackupRecord> = match http_client().get(&url).send().await {
         Ok(resp) => resp.json().await.unwrap_or_default(),
-        Err(_) => {
-            print_demo_warning();
+        Err(e) => {
+            print_demo_warning_for(&e);
             vec![
                 BackupRecord {
                     id: "bk-001".into(),
@@ -391,8 +388,8 @@ async fn restore(ctx: &CliContext, backup_id: &str, target_vm: Option<&str>) -> 
             print_success(&format!("Restore job queued from backup {}", backup_id));
         }
         Ok(resp) => print_error(&format!("Failed: {}", resp.status())),
-        Err(_) => {
-            print_demo_warning();
+        Err(e) => {
+            print_demo_warning_for(&e);
             print_success(&format!(
                 "Restore job queued from backup {} (demo)",
                 backup_id
@@ -411,8 +408,8 @@ async fn verify(ctx: &CliContext, backup_id: &str) -> Result<()> {
             print_success(&format!("Backup {} verified — integrity OK", backup_id));
         }
         Ok(resp) => print_error(&format!("Verification failed: {}", resp.status())),
-        Err(_) => {
-            print_demo_warning();
+        Err(e) => {
+            print_demo_warning_for(&e);
             print_success(&format!(
                 "Backup {} verified — integrity OK (demo)",
                 backup_id

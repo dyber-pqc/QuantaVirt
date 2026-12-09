@@ -3670,6 +3670,7 @@ dependencies = [
  "hex",
  "jsonwebtoken",
  "postgres-types",
+ "quantavirt-tls",
  "rand 0.8.8",
  "rcgen",
  "reqwest",
@@ -3723,6 +3724,7 @@ dependencies = [
  "axum-server",
  "chrono",
  "clap",
+ "quantavirt-tls",
  "rcgen",
  "reqwest",
  "rustls",
@@ -3749,6 +3751,7 @@ dependencies = [
  "anyhow",
  "clap",
  "colored",
+ "quantavirt-tls",
  "reqwest",
  "serde",
  "serde_json",
@@ -3825,6 +3828,16 @@ dependencies = [
  "cc",
  "libc",
  "thiserror 1.0.69",
+]
+
+[[package]]
+name = "quantavirt-tls"
+version = "1.4.2"
+dependencies = [
+ "rcgen",
+ "rustls",
+ "rustls-pemfile",
+ "sha2 0.10.9",
 ]
 
 [[package]]

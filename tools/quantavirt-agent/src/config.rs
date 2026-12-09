@@ -70,6 +70,19 @@ pub struct CenterConfig {
     #[serde(default = "default_heartbeat_interval")]
     pub heartbeat_interval_secs: u64,
     pub node_name: Option<String>,
+    /// SHA-256 fingerprints of QuantaCenter's TLS certificate to accept
+    /// (QuantaCenter logs its fingerprint at startup). Use this for its
+    /// default self-signed certificate.
+    #[serde(default)]
+    pub tls_pin: Vec<String>,
+    /// PEM file of CA certificates to trust for QuantaCenter, in addition to
+    /// the system roots.
+    #[serde(default)]
+    pub ca_cert: Option<std::path::PathBuf>,
+    /// Skip certificate verification. Insecure: anyone on the network can
+    /// impersonate QuantaCenter and receive this host's bearer token.
+    #[serde(default)]
+    pub insecure_skip_verify: bool,
 }
 
 /// Authentication for the agent's own HTTP API. The token is a shared secret
@@ -134,6 +147,9 @@ fn default_center() -> CenterConfig {
         url: default_center_url(),
         heartbeat_interval_secs: default_heartbeat_interval(),
         node_name: None,
+        tls_pin: Vec::new(),
+        ca_cert: None,
+        insecure_skip_verify: false,
     }
 }
 

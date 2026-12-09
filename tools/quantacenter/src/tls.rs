@@ -89,6 +89,13 @@ pub fn pqc_tls_info(info: &PqcTlsInfo) -> String {
 /// (ML-KEM-768 hybrid with X25519) for TLS 1.3.
 pub fn build_server_config(config: &TlsConfig) -> Result<Arc<rustls::ServerConfig>> {
     let (cert_pem, key_pem) = load_or_generate_certs(config)?;
+    if let Some(fp) = quantavirt_tls::fingerprint_pem(&cert_pem) {
+        // Clients pin this (--tls-pin / tls_pin) to trust a self-signed cert.
+        tracing::info!(
+            "TLS certificate SHA-256 fingerprint: {}",
+            quantavirt_tls::format_fingerprint(&fp)
+        );
+    }
 
     let certs = rustls_pemfile::certs(&mut cert_pem.as_bytes())
         .collect::<Result<Vec<_>, _>>()

@@ -6,7 +6,7 @@ use colored::Colorize;
 use serde::{Deserialize, Serialize};
 use tabled::{Table, Tabled};
 
-use super::{print_demo_warning, CliContext, OutputFormat};
+use super::{print_demo_warning_for, CliContext, OutputFormat};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct DrsConfig {
@@ -62,12 +62,9 @@ pub async fn handle(cmd: DrsCommands, ctx: &CliContext) -> Result<()> {
     }
 }
 
+/// HTTP client for QuantaCenter, using the global TLS flags.
 fn http_client() -> reqwest::Client {
-    reqwest::Client::builder()
-        .danger_accept_invalid_certs(true)
-        .timeout(std::time::Duration::from_secs(10))
-        .build()
-        .unwrap_or_default()
+    crate::tls::client(std::time::Duration::from_secs(10))
 }
 
 fn center_url(ctx: &CliContext) -> String {
@@ -84,8 +81,8 @@ async fn handle_status(ctx: &CliContext) -> Result<()> {
 
     let config: DrsConfig = match http_client().get(&url).send().await {
         Ok(resp) => resp.json().await.context("Failed to parse DRS status")?,
-        Err(_) => {
-            print_demo_warning();
+        Err(e) => {
+            print_demo_warning_for(&e);
             DrsConfig {
                 mode: "manual".into(),
                 threshold: 1.0,
@@ -130,8 +127,8 @@ async fn handle_recs(ctx: &CliContext) -> Result<()> {
             .json()
             .await
             .context("Failed to parse recommendations")?,
-        Err(_) => {
-            print_demo_warning();
+        Err(e) => {
+            print_demo_warning_for(&e);
             vec![]
         }
     };
@@ -180,8 +177,8 @@ async fn handle_run(ctx: &CliContext) -> Result<()> {
                 }
             }
         }
-        Err(_) => {
-            print_demo_warning();
+        Err(e) => {
+            print_demo_warning_for(&e);
             println!("{}", "DRS evaluation completed (demo).".green());
         }
     }

@@ -22,6 +22,7 @@ tokio-rustls = "0.26"
 rustls-pemfile = "2"
 rcgen = "0.13"
 sha2 = "0.10"
+quantavirt-tls = { path = "../quantavirt-tls" }
 
 # Async runtime
 tokio = { version = "1.35", features = ["full"] }
