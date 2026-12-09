@@ -314,7 +314,6 @@ jobs:
             | Platform | Package | Description |
             |----------|---------|-------------|
             | Linux x86_64 | `.tar.gz` | Full hypervisor + management tools |
-            | Linux x86_64 | `.deb` | Debian/Ubuntu package |
             | Linux ARM64 | `.tar.gz` | ARM server build (Graviton, Ampere) |
             | Windows x86_64 | `.zip` | Management tools (QuantaCenter, CLI, Agent) |
             | Docker | `.tar.gz` | QuantaCenter container image |
@@ -325,8 +324,9 @@ jobs:
             ```
 
             ### PQC Features
-            - ML-KEM-768/1024 and ML-DSA-65/87 (in-tree implementations of the
-              round-3 Kyber/Dilithium encodings; not yet FIPS 203/204 conformant)
+            - ML-KEM (FIPS 203), ML-DSA (FIPS 204) and SLH-DSA (FIPS 205) from the
+              PQCA libraries (mlkem-native, mldsa-native, slhdsa-c), checked
+              against NIST ACVP vectors in CI
             - Signed, enforced boot manifest (ML-DSA-65)
             - X25519+ML-KEM-768 hybrid TLS
             - Experimental: not FIPS 140-3 validated, not for production use
