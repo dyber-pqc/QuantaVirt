@@ -31,7 +31,7 @@ done
 
 cat > "$WORK/bochsrc" <<EOF
 megs: 512
-cpu: model=$CPU_MODEL, count=1, ips=200000000, reset_on_triple_fault=0
+cpu: model=$CPU_MODEL, count=1, ips=200000000
 romimage: file=$BIOS
 vgaromimage: file=$VGABIOS
 ata0-master: type=cdrom, path=$ISO, status=inserted
@@ -39,6 +39,7 @@ boot: cdrom
 com1: enabled=1, mode=file, dev=$LOG
 display_library: ${BOCHS_DISPLAY:-x}
 clock: sync=none, time0=local
+port_e9_hack: enabled=1
 log: $WORK/bochs.log
 panic: action=fatal
 error: action=report
@@ -53,7 +54,10 @@ if [ "${BOCHS_DISPLAY:-x}" = x ] && [ -z "${DISPLAY:-}" ] && command -v xvfb-run
 fi
 # Ubuntu's bochs is built with the internal debugger, which stops at a
 # prompt before the first instruction: tell it to continue.
-echo continue > "$WORK/debugger.rc"
+# If the simulation stops (a panic), dump the CPU state and quit instead of
+# waiting at the prompt until the timeout.
+printf '%s
+' continue r sreg creg quit > "$WORK/debugger.rc"
 "${RUNNER[@]}" bochs -q -f "$WORK/bochsrc" -rc "$WORK/debugger.rc" > "$WORK/bochs.out" 2>&1 < /dev/null &
 PID=$!
 START=$(date +%s)
