@@ -12,6 +12,7 @@
  */
 
 #include <boot/types.h>
+#include <boot/npt.h>
 #include <boot/svm.h>
 #include <boot/vmexit.h>
 #include <boot/print.h>
@@ -151,8 +152,16 @@ static void load_guest_code(svm_vcpu_t *vcpu, const uint8_t *code, size_t size)
      * We need to ensure this memory is available and writable.
      */
     
-    /* Copy guest code to physical address */
+    /* Copy guest code to guest physical GUEST_CODE_ADDR. Without NPT that
+     * is host physical memory; with NPT the guest has its own backing
+     * memory (the MMIO test's code used to land in host memory instead, so
+     * the guest ran whatever its NPT memory held). */
     uint8_t *dest = (uint8_t *)GUEST_CODE_ADDR;
+    if (vcpu->npt && vcpu->use_npt) {
+        if (vcpu->npt->guest_memory_size < GUEST_CODE_ADDR + size)
+            return;
+        dest = (uint8_t *)(uintptr_t)(vcpu->npt->guest_memory_base + GUEST_CODE_ADDR);
+    }
     memcpy(dest, code, size);
     
     /* Set guest RIP to start of code */
