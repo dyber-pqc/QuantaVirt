@@ -235,9 +235,9 @@ mod tests {
         let sid = fabric.connect("host-2", "10.0.0.2");
         fabric.handshake_complete(&sid).unwrap();
 
-        assert_eq!(fabric.record_packet(&sid, 100).unwrap(), false);
-        assert_eq!(fabric.record_packet(&sid, 100).unwrap(), false);
-        assert_eq!(fabric.record_packet(&sid, 100).unwrap(), true); // Triggers rekey
+        assert!(!fabric.record_packet(&sid, 100).unwrap());
+        assert!(!fabric.record_packet(&sid, 100).unwrap());
+        assert!(fabric.record_packet(&sid, 100).unwrap()); // Triggers rekey
 
         let session = fabric.get_session(&sid).unwrap();
         assert_eq!(session.state, TunnelState::Rekeying);

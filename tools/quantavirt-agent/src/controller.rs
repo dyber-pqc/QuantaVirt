@@ -177,6 +177,15 @@ impl VmController {
         }
     }
 
+    /// A controller whose VMs live under `base_dir` (tests).
+    #[cfg(test)]
+    pub fn new_with_dir(base_dir: std::path::PathBuf) -> Self {
+        Self {
+            vms: Mutex::new(HashMap::new()),
+            vm_manager: VmManager::new_with_dir(base_dir),
+        }
+    }
+
     /// Register a VM with the controller (called by QuantaCenter).
     /// Creates the VM in VmManager and tracks it in the local inventory.
     pub fn register_vm(&self, req: &RegisterVmRequest) -> Result<VmRecord, String> {
@@ -423,6 +432,10 @@ impl VmController {
             }
         }
 
+        // The disk content is about to jump back in time behind QEMU's
+        // back; the dirty bitmaps cannot see that. Fail closed if CBT
+        // cannot be invalidated (see backup::cbt::mark_invalid).
+        crate::backup::cbt::mark_invalid(&self.vm_manager.vm_dir(id)?)?;
         self.vm_manager.restore_vm(id, backup_path)?;
 
         // Refresh state after restore
@@ -552,6 +565,9 @@ impl VmController {
                 return Err(format!("VM {} not found", id));
             }
         }
+        // loadvm rolls the disk back to the internal snapshot: invalidate
+        // changed-block tracking first (fail closed).
+        crate::backup::cbt::mark_invalid(&self.vm_manager.vm_dir(id)?)?;
         self.vm_manager.restore_snapshot(id, name)
     }
 
@@ -578,6 +594,12 @@ impl VmController {
         } else {
             Err(format!("VM {} not found", id))
         }
+    }
+
+    /// Disk location and QEMU access of a registered VM (backup endpoints).
+    pub fn disk_info(&self, id: &str) -> Result<crate::vm_launcher::VmDiskInfo, String> {
+        self.ensure_registered(id)?;
+        self.vm_manager.disk_info(id)
     }
 
     /// Runtime directory of a registered VM.
@@ -746,6 +768,26 @@ mod tests {
             .unwrap();
         let err = ctrl.stop_vm("vm-1").await.unwrap_err();
         assert!(err.contains("already stopped"));
+    }
+
+    #[tokio::test]
+    async fn test_rollbacks_invalidate_cbt_first() {
+        let ctrl = make_controller();
+        ctrl.register_vm(&make_vm_req("vm-1", "test", 1, 1024))
+            .unwrap();
+        let dir = ctrl.vm_dir("vm-1").unwrap();
+        let marker = crate::backup::cbt::invalid_marker(&dir);
+        // The restore itself fails (no backup file), but only after CBT
+        // was marked invalid: a partial restore must not keep a bitmap.
+        assert!(ctrl
+            .restore_vm("vm-1", "/nonexistent/backup.qcow2")
+            .await
+            .is_err());
+        assert!(marker.exists());
+        std::fs::remove_file(&marker).unwrap();
+        // loadvm needs a running QEMU; the marker comes first regardless.
+        assert!(ctrl.restore_snapshot("vm-1", "snap").is_err());
+        assert!(marker.exists());
     }
 
     #[test]

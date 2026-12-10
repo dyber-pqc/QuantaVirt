@@ -34,6 +34,8 @@ pub struct AgentState {
     /// during live migration (the same pair that serves its API). `None`
     /// when no certificate could be loaded; migration is then refused.
     pub migration_identity: Option<Arc<quantavirt_tls::hybrid::Identity>>,
+    /// Open backup checkpoints (disk read / CBT endpoints).
+    pub backups: crate::backup::BackupManager,
 }
 
 impl AgentState {
@@ -58,6 +60,7 @@ impl AgentState {
             guest_bridge: Arc::new(GuestBridge::new()),
             token,
             migration_identity: None,
+            backups: crate::backup::BackupManager::new(),
         }
     }
 }

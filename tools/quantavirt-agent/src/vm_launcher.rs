@@ -243,6 +243,62 @@ fn validate_path_field(field: &str, path: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// File name of the disk the agent creates in the VM directory when a VM is
+/// registered with `disk_size_gb` and no `disk_path`.
+pub const AUTO_DISK_FILE: &str = "disk0.qcow2";
+
+/// QEMU image format of a disk path, as the VM is started with it.
+pub fn disk_format(path: &str) -> &'static str {
+    if path.ends_with(".qcow2") {
+        "qcow2"
+    } else {
+        "raw"
+    }
+}
+
+/// The local disk image a VM runs on: its `disk_path`, else the
+/// auto-created disk in its directory when `disk_size_gb` asks for one.
+/// `None` for a diskless VM. The file may not exist yet.
+pub fn resolve_local_disk(config: &VmConfig, vm_dir: &Path) -> Option<PathBuf> {
+    match &config.disk_path {
+        Some(p) => Some(PathBuf::from(p)),
+        None if config.disk_size_gb > 0 => Some(vm_dir.join(AUTO_DISK_FILE)),
+        None => None,
+    }
+}
+
+/// An incoming live migration needs the VM's disk to be on this host
+/// already (shared storage at the same path); refuse instead of starting
+/// the destination on a missing disk.
+pub fn check_incoming_disk(config: &VmConfig, vm_dir: &Path) -> Result<(), String> {
+    if config.storage_backend != StorageBackend::Local {
+        return Ok(());
+    }
+    match resolve_local_disk(config, vm_dir) {
+        Some(disk) if !disk.is_file() => Err(format!(
+            "refusing incoming migration of VM {}: its disk {} does not exist on this host. \
+             Live migration moves memory and device state only; the disk must be on shared \
+             storage at the same path (an empty disk is never created for an incoming VM)",
+            config.uuid,
+            disk.display()
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// Where a VM's disk is and how to reach the QEMU that has it open.
+#[derive(Debug, Clone)]
+pub struct VmDiskInfo {
+    /// Local disk image (`None`: diskless, or Ceph).
+    pub path: Option<PathBuf>,
+    pub ceph: bool,
+    /// QMP socket of the VM's QEMU while it runs.
+    pub running_qmp: Option<PathBuf>,
+    pub vm_dir: PathBuf,
+    pub qemu_binary: String,
+    pub qemu_img: String,
+}
+
 impl VmConfig {
     /// Reject any configuration that could inject QEMU options or escape the
     /// agent's directories. Called when a VM is created and again right before
@@ -485,6 +541,43 @@ impl VmManager {
         "qemu-system-x86_64".to_string()
     }
 
+    /// qemu-img next to the QEMU binary, else from PATH.
+    pub fn qemu_img_binary(&self) -> String {
+        let name = if cfg!(target_os = "windows") {
+            "qemu-img.exe"
+        } else {
+            "qemu-img"
+        };
+        Path::new(&self.qemu_binary)
+            .parent()
+            .map(|dir| dir.join(name))
+            .filter(|p| p.exists())
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|| "qemu-img".to_string())
+    }
+
+    /// Disk location and QEMU access for the backup endpoints.
+    pub fn disk_info(&self, id: &str) -> Result<VmDiskInfo, String> {
+        let mut vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
+        let vm = vms
+            .get_mut(id)
+            .ok_or_else(|| format!("VM {} not found", id))?;
+        Self::refresh_process_state(vm);
+        let ceph = matches!(vm.config.storage_backend, StorageBackend::Ceph { .. });
+        Ok(VmDiskInfo {
+            path: if ceph {
+                None
+            } else {
+                resolve_local_disk(&vm.config, &vm.vm_dir)
+            },
+            ceph,
+            running_qmp: (vm.state == VmProcessState::Running).then(|| vm.monitor_socket.clone()),
+            vm_dir: vm.vm_dir.clone(),
+            qemu_binary: self.qemu_binary.clone(),
+            qemu_img: self.qemu_img_binary(),
+        })
+    }
+
     /// Create a VM (register config, allocate VNC port, prepare directories).
     /// Does NOT start the VM — call `start_vm` afterwards.
     pub fn create_vm(&self, mut config: VmConfig) -> Result<String, String> {
@@ -607,9 +700,10 @@ impl VmManager {
         // Disk drive — Ceph RBD or local QCOW2
         match &vm.config.storage_backend {
             StorageBackend::Ceph { pool, monitors } => {
-                // Create RBD image if disk_size_gb > 0
+                // Create RBD image if disk_size_gb > 0 — never for an
+                // incoming migration, which must use the existing image.
                 let rbd_image = format!("{}/{}-disk0", pool, vm.config.uuid);
-                if vm.config.disk_size_gb > 0 {
+                if vm.config.disk_size_gb > 0 && incoming.is_none() {
                     let size_arg = format!("{}G", vm.config.disk_size_gb);
                     let status = Command::new("rbd")
                         .args(["create", &rbd_image, "--size", &size_arg])
@@ -645,31 +739,33 @@ impl VmManager {
                     "file=rbd:{rbd_image}:mon_host={mon_host},format=raw,if=virtio"
                 ));
             }
+            StorageBackend::Local if incoming.is_some() => {
+                // SECURITY/DATA: the destination of a live migration must
+                // run on the VM's existing disk (shared storage at the same
+                // path). Never auto-create one here: the guest would resume
+                // on an empty disk and the source copy is removed once the
+                // migration completes.
+                if let Err(e) = check_incoming_disk(&vm.config, &vm.vm_dir) {
+                    vm.state = VmProcessState::Error;
+                    vm.error = Some(e.clone());
+                    return Err(e);
+                }
+                if let Some(disk) = resolve_local_disk(&vm.config, &vm.vm_dir) {
+                    let disk = disk.display().to_string();
+                    cmd.arg("-drive").arg(format!(
+                        "file={},format={},if=virtio",
+                        qemu_opt_escape(&disk),
+                        disk_format(&disk)
+                    ));
+                    vm.config.disk_path = Some(disk);
+                }
+            }
             StorageBackend::Local => {
                 // Auto-create QCOW2 if no disk_path but disk_size_gb > 0
                 if vm.config.disk_path.is_none() && vm.config.disk_size_gb > 0 {
-                    let auto_disk = vm.vm_dir.join("disk0.qcow2");
+                    let auto_disk = vm.vm_dir.join(AUTO_DISK_FILE);
                     if !auto_disk.exists() {
-                        // Derive qemu-img path from the QEMU binary path
-                        let qemu_img = {
-                            let qemu_dir = std::path::Path::new(&self.qemu_binary)
-                                .parent()
-                                .map(|p| p.to_path_buf());
-                            if let Some(dir) = qemu_dir {
-                                let img_path = dir.join(if cfg!(target_os = "windows") {
-                                    "qemu-img.exe"
-                                } else {
-                                    "qemu-img"
-                                });
-                                if img_path.exists() {
-                                    img_path.display().to_string()
-                                } else {
-                                    "qemu-img".to_string()
-                                }
-                            } else {
-                                "qemu-img".to_string()
-                            }
-                        };
+                        let qemu_img = self.qemu_img_binary();
                         let size_arg = format!("{}G", vm.config.disk_size_gb);
                         let status = Command::new(qemu_img)
                             .args(["create", "-f", "qcow2"])
@@ -703,16 +799,10 @@ impl VmManager {
                 }
 
                 if let Some(ref disk) = vm.config.disk_path {
-                    // Detect format from extension
-                    let format = if disk.ends_with(".qcow2") {
-                        "qcow2"
-                    } else {
-                        "raw"
-                    };
                     cmd.arg("-drive").arg(format!(
                         "file={},format={},if=virtio",
                         qemu_opt_escape(disk),
-                        format
+                        disk_format(disk)
                     ));
                 }
             }
@@ -2020,6 +2110,72 @@ b",
             .start_vm_with_incoming("any", Some("tcp:0:4444"))
             .unwrap_err();
         assert!(err.contains("refusing"), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_incoming_migration_never_creates_a_disk() {
+        let dir = std::env::temp_dir().join(format!("qv-incoming-disk-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mgr = VmManager::new_with_dir(dir.clone());
+        let auto = VmConfig {
+            name: "dst".to_string(),
+            uuid: "mig-auto".to_string(),
+            disk_size_gb: 1,
+            ..VmConfig::default()
+        };
+        let id = mgr.create_vm(auto).unwrap();
+        let err = mgr
+            .start_vm_with_incoming(&id, Some("unix:/run/qv/migrate-in.sock"))
+            .unwrap_err();
+        assert!(err.contains("does not exist on this host"), "{err}");
+        assert!(
+            !dir.join(&id).join(AUTO_DISK_FILE).exists(),
+            "no empty disk may be created for an incoming VM"
+        );
+        assert_eq!(mgr.get_vm_status(&id).unwrap().state, VmProcessState::Error);
+
+        let explicit = VmConfig {
+            name: "dst".to_string(),
+            uuid: "mig-explicit".to_string(),
+            disk_path: Some(dir.join("elsewhere.qcow2").display().to_string()),
+            ..VmConfig::default()
+        };
+        let id = mgr.create_vm(explicit).unwrap();
+        let err = mgr
+            .start_vm_with_incoming(&id, Some("unix:/run/qv/migrate-in.sock"))
+            .unwrap_err();
+        assert!(err.contains("elsewhere.qcow2"), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_check_incoming_disk_rules() {
+        let dir = std::env::temp_dir().join(format!("qv-incoming-rules-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut cfg = VmConfig::default();
+        // Diskless VM: nothing to check.
+        assert!(check_incoming_disk(&cfg, &dir).is_ok());
+        // Auto disk present (shared storage): fine.
+        cfg.disk_size_gb = 1;
+        assert!(check_incoming_disk(&cfg, &dir).is_err());
+        std::fs::write(dir.join(AUTO_DISK_FILE), b"x").unwrap();
+        assert!(check_incoming_disk(&cfg, &dir).is_ok());
+        assert_eq!(
+            resolve_local_disk(&cfg, &dir),
+            Some(dir.join(AUTO_DISK_FILE))
+        );
+        // A directory is not a disk.
+        cfg.disk_path = Some(dir.display().to_string());
+        assert!(check_incoming_disk(&cfg, &dir).is_err());
+        // Ceph images are not local files.
+        cfg.storage_backend = StorageBackend::Ceph {
+            pool: "rbd".to_string(),
+            monitors: vec!["10.0.0.1".to_string()],
+        };
+        assert!(check_incoming_disk(&cfg, &dir).is_ok());
+        assert_eq!(disk_format("/a/b.qcow2"), "qcow2");
+        assert_eq!(disk_format("/a/b.img"), "raw");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

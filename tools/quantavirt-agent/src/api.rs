@@ -13,6 +13,9 @@
 //   GET /api/v1/migration/identity — certificate fingerprint peers pin for migration
 //   POST /api/v1/vms/:id/migrate/incoming, POST /api/v1/vms/:id/migrate
 //                                  — live migration over hybrid PQC TLS (migration.rs)
+//   GET /api/v1/vms/:id/cbt/bitmap, GET /api/v1/vms/:id/disks[/:disk/read|/:disk/cbt/bitmap]
+//                                  — point-in-time disk reads and changed-block
+//                                    tracking for backups (backup/mod.rs)
 
 use axum::{
     extract::{Path, Request, State},
@@ -77,7 +80,12 @@ async fn start_vm(
     Path(id): Path<String>,
 ) -> Result<Json<VmRecord>, (StatusCode, Json<ErrorResponse>)> {
     match state.vm_controller.start_vm(&id).await {
-        Ok(vm) => Ok(Json(vm)),
+        Ok(vm) => {
+            // Changed-block tracking: give the disk its persistent dirty
+            // bitmap if it has none (in the background; best effort).
+            tokio::spawn(crate::backup::ensure_tracking(state.clone(), id.clone()));
+            Ok(Json(vm))
+        }
         Err(e) => {
             tracing::error!("Failed to start VM {}: {}", id, e);
             Err((
@@ -417,7 +425,15 @@ pub fn router(state: Arc<AgentState>) -> Router {
         .route("/:id/snapshot/:name", delete(delete_snapshot))
         .route("/:id/migrate", post(migrate_vm))
         .route("/:id/migrate/incoming", post(migrate_incoming))
-        .route("/:id/migrate/status", get(migrate_status));
+        .route("/:id/migrate/status", get(migrate_status))
+        // Backup data access (QuantaCenter backup scheduler / Track A).
+        .route("/:id/cbt/bitmap", get(crate::backup::vm_cbt_bitmap))
+        .route("/:id/disks", get(crate::backup::list_disks))
+        .route("/:id/disks/:disk/read", get(crate::backup::disk_read))
+        .route(
+            "/:id/disks/:disk/cbt/bitmap",
+            get(crate::backup::disk_cbt_bitmap),
+        );
 
     // Guest agent routes use their own state (Arc<GuestBridge>)
     let guest_routes = crate::guest::api::routes().with_state(state.guest_bridge.clone());

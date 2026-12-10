@@ -17,6 +17,7 @@
 #![allow(dead_code)]
 
 mod api;
+mod backup;
 mod config;
 mod controller;
 mod guest;
