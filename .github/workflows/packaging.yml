@@ -62,24 +62,24 @@ jobs:
       - name: Smoke-test the .rpm (install in a Fedora container)
         run: bash packaging/linux/smoke-test-rpm.sh dist/packages/quantavirt-*.x86_64.rpm
 
-      # The oldest distros the packages claim to support (glibc 2.28 / 2.31):
-      # the binaries must load and run there.
+      # Older distros than the runner (glibc 2.28 / 2.35): the binaries must
+      # load and run there.
       - name: Smoke-test the .rpm on AlmaLinux 8
         env:
           QV_RPM_TEST_IMAGE: almalinux@sha256:768bedc30fe0a536adb0a65d2eddb7caad364e514fbddd0ae9e026975f590342 # 8.10
         run: bash packaging/linux/smoke-test-rpm.sh dist/packages/quantavirt-*.x86_64.rpm
 
-      - name: Install and run the .deb on Debian 11
+      - name: Install and run the .deb on Ubuntu 22.04
         run: |
           deb="$(ls dist/packages/quantavirt_*_amd64.deb)"
-          docker run --rm -v "$PWD/$deb:/tmp/quantavirt.deb:ro" debian:11 bash -euo pipefail -c '
+          docker run --rm -v "$PWD/$deb:/tmp/quantavirt.deb:ro" ubuntu:22.04 bash -euo pipefail -c '
             apt-get update -qq
-            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq /tmp/quantavirt.deb >/dev/null
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends /tmp/quantavirt.deb >/dev/null
             quantacenterd --version
             quantavirt-agent --version
             quantavirt --version
             getent passwd quantavirt >/dev/null
-            echo "ok - .deb installs and runs on Debian 11"
+            echo "ok - .deb installs and runs on Ubuntu 22.04"
           '
 
       - name: Upload packages

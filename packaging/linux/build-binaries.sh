@@ -29,12 +29,10 @@ command -v docker >/dev/null 2>&1 || { echo "::error::docker is required" >&2; e
 # Toolchain, registry and build output stay under target/el8, so a cache of
 # target/ covers them and the host's own target/release is not mixed in.
 docker run --rm -v "$ROOT:/src" -w /src \
-    -e HOME=/src/target/el8/home \
     -e CARGO_HOME=/src/target/el8/cargo \
     -e RUSTUP_HOME=/src/target/el8/rustup \
     -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
     "$IMAGE" bash -euo pipefail -c '
-        mkdir -p "$HOME"
         dnf -y -q install gcc gcc-c++ make cmake perl-core >/dev/null
         if [ ! -x "$CARGO_HOME/bin/rustup" ]; then
             curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs \
