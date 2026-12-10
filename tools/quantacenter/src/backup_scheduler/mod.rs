@@ -85,6 +85,14 @@ pub struct AgentDiskSource {
     read_timeout: Duration,
 }
 
+/// One entry of the agent's `GET /api/v1/vms/:id/disks`.
+#[derive(serde::Deserialize)]
+struct AgentDisk {
+    name: String,
+    #[serde(default)]
+    exists: bool,
+}
+
 impl AgentDiskSource {
     pub fn new(db: Database, http: AgentHttp, read_timeout: Duration) -> Self {
         Self {
@@ -128,18 +136,36 @@ impl DiskSource for AgentDiskSource {
             .context("VM is not placed on a host")?;
         let host = self.db.get_host(host_id).await.context("load VM host")?;
         let base = host.address.trim_end_matches('/').to_string();
-        let disks = self.db.list_vm_disk_ids(&vm.id).await?;
-        let disk_id = disks.first().context("VM has no attached disk")?;
+
+        // The agent names a VM's disks itself (`disk0`, ...); QuantaCenter's
+        // `disks` table ids are not known to it.
+        let list_url = format!("{}/api/v1/vms/{}/disks", base, vm.id);
+        let resp = self
+            .http
+            .get(&list_url)
+            .send()
+            .await
+            .with_context(|| format!("list disks on host agent at {}", base))?;
+        if !resp.status().is_success() {
+            bail!("GET {} returned {}", list_url, resp.status());
+        }
+        let disks: Vec<AgentDisk> = resp.json().await.context("parse agent disk list")?;
+        let disk = disks
+            .iter()
+            .find(|d| d.exists)
+            .context("the host agent reports no disk image for this VM")?;
         if disks.len() > 1 {
             tracing::warn!(
                 vm_id = vm.id.as_str(),
-                "VM has {} disks; only the first ({}) is backed up",
+                "VM has {} disks; only {} is backed up",
                 disks.len(),
-                disk_id
+                disk.name
             );
         }
 
-        let cbt = match self.fetch_cbt(&base, &vm.id).await {
+        // The bitmap call opens a checkpoint on the agent; the whole-disk read
+        // that follows streams that same checkpoint.
+        let mut cbt = match self.fetch_cbt(&base, &vm.id).await {
             Ok(b) => Some(b),
             Err(e) => {
                 tracing::info!(
@@ -151,7 +177,7 @@ impl DiskSource for AgentDiskSource {
             }
         };
 
-        let url = format!("{}/api/v1/vms/{}/disks/{}/read", base, vm.id, disk_id);
+        let url = format!("{}/api/v1/vms/{}/disks/{}/read", base, vm.id, disk.name);
         let resp = self
             .http
             .get(&url)
@@ -168,6 +194,24 @@ impl DiskSource for AgentDiskSource {
         }
         if !resp.status().is_success() {
             bail!("GET {} returned {}", url, resp.status());
+        }
+        // Use the bitmap only if the data came from the same checkpoint (it
+        // can expire between the two calls); otherwise take a full backup.
+        let served_generation = resp
+            .headers()
+            .get("x-quantavirt-cbt-generation")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse::<u64>().ok());
+        if let Some(bm) = &cbt {
+            if served_generation != Some(bm.generation) {
+                tracing::info!(
+                    vm_id = vm.id.as_str(),
+                    "disk read was not from CBT checkpoint {} (got {:?}); full backup",
+                    bm.generation,
+                    served_generation
+                );
+                cbt = None;
+            }
         }
         let data = resp.bytes().await.context("read disk data")?.to_vec();
         Ok(DiskCapture { data, cbt })

@@ -90,6 +90,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     random.
 
 ### Added
+- **Scheduled backups.** QuantaCenter runs protection policies on their
+  cron schedules (`[backup]` in `quantacenter.toml`). Each VM gets one
+  backup at a time, and it is incremental when the chain allows it.
+  Retention runs after each successful backup and never deletes a backup
+  that a kept incremental depends on. Assign VMs with
+  `POST /api/v1/protect/policies/:id/vms` (`GET` lists them,
+  `DELETE .../vms/:vm_id` removes one).
+- **Agent disk reads and changed-block tracking.** The agent serves a
+  point-in-time copy of a VM's disk, streamed:
+  `GET /api/v1/vms/:id/disks`, `/disks/:disk/read` and `/cbt/bitmap`.
+  - A running VM is read through QEMU image fleecing, so guest writes made
+    during the backup do not appear in it.
+  - Changed blocks are tracked with persistent qcow2 dirty bitmaps, rotated
+    at each backup. A lost bitmap or a disk rollback forces the next backup
+    to be full.
+  - CI tests this against a real QEMU.
+- S3 targets now check every response's HTTP status (403, 404 and 5xx were
+  treated as success), upload large objects in parts, follow list
+  pagination, and create us-east-1 buckets correctly. CI runs backup, list,
+  restore and retention against a real S3 server.
 - Linux packages: a `.deb` and an `.rpm` (x86_64) built with nFPM from
   `packaging/linux`. They install `quantacenterd`, `quantavirt-agent` and
   the `quantavirt` CLI in `/usr/bin`, the systemd units, and

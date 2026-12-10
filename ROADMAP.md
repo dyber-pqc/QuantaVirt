@@ -60,7 +60,7 @@ and finishing the data-protection stack.
 - [x] QuantaProtect backup/restore: full + incremental, encrypted, with integration tests
 - [x] Verified software-only operation (no QUAC100 accelerator required)
 - [x] SLH-DSA (FIPS 205) sign/verify exposed through the keystore
-- [ ] Backup scheduling, retention enforcement, and S3 target end-to-end coverage
+- [x] Backup scheduling, retention enforcement, and S3 target end-to-end coverage
 - [ ] Expanded aarch64 test coverage to parity with x86_64
 
 ## v1.6.0 — Nested Virtualization
