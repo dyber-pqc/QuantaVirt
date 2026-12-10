@@ -5,7 +5,6 @@ file(GLOB_RECURSE BOOT_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/common/*.c
     ${CMAKE_CURRENT_SOURCE_DIR}/bios/*.c
     ${CMAKE_CURRENT_SOURCE_DIR}/multiboot/*.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/uefi/*.c
     ${CMAKE_CURRENT_SOURCE_DIR}/firmware/*.c
 )
 

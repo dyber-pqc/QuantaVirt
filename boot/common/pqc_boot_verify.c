@@ -213,6 +213,29 @@ bool pqc_boot_signature_verified(void)
     return g_boot_verified;
 }
 
+/* The signed layout (which loaders such as boot/efi rely on) must be this
+ * kernel's own: the addresses it was linked at. */
+static int check_layout(const qvsig_header_t *hdr)
+{
+    extern char __kernel_start[];
+    extern char __trampoline_end[];
+    extern char __rodata_start[];
+    extern char __rodata_end[];
+    extern char __data_start[];
+    extern char __data_end[];
+    extern char _start[];
+    uint64_t want[QVSIG_LAYOUT_WORDS] = {
+        [QVSIG_LAYOUT_KERNEL_START]   = (uint64_t)(uintptr_t)__kernel_start,
+        [QVSIG_LAYOUT_TRAMPOLINE_END] = (uint64_t)(uintptr_t)__trampoline_end,
+        [QVSIG_LAYOUT_RODATA_START]   = (uint64_t)(uintptr_t)__rodata_start,
+        [QVSIG_LAYOUT_RODATA_END]     = (uint64_t)(uintptr_t)__rodata_end,
+        [QVSIG_LAYOUT_DATA_START]     = (uint64_t)(uintptr_t)__data_start,
+        [QVSIG_LAYOUT_DATA_END]       = (uint64_t)(uintptr_t)__data_end,
+        [QVSIG_LAYOUT_ENTRY]          = (uint64_t)(uintptr_t)_start,
+    };
+    return memcmp(hdr->hv_layout, want, sizeof(want)) == 0 ? 0 : -1;
+}
+
 /* The hypervisor's own command line must be one the manifest lists. */
 static int check_hypervisor_cmdline(multiboot2_info_t *info,
                                     const qvsig_cmdline_t *allowed, uint32_t n)
@@ -291,6 +314,10 @@ int pqc_verify_boot(multiboot2_info_t *info)
     }
     if (memcmp(hdr.hypervisor_hash, hash, QVSIG_HASH_BYTES) != 0) {
         kprintf("[PQC]   ERROR: hypervisor image does not match the signed manifest\n");
+        return -1;
+    }
+    if (check_layout(&hdr) != 0) {
+        kprintf("[PQC]   ERROR: hypervisor layout does not match the signed manifest\n");
         return -1;
     }
     if (hdr.security_version < QV_MIN_SVN) {

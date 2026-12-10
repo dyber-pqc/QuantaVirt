@@ -17,6 +17,9 @@
  *   - the SHA3-512 of the hypervisor image as loaded: .multiboot through
  *     .trampoline, then .rodata, then .data. The kernel hashes it from its
  *     entry code, before anything writes .data,
+ *   - where those ranges are and the entry point (hv_layout), so a loader
+ *     that reads the ELF (boot/efi) does not have to trust the ELF's own
+ *     unsigned symbol table and program headers,
  *   - the hypervisor command lines it may be booted with (SHA3-512 of each;
  *     one per GRUB menu entry, e.g. "" and "debug"),
  *   - every other boot module in load order: its size, the SHA3-512 of its
@@ -36,6 +39,7 @@
 /* 4: adds the hypervisor command lines and .data to what is signed.
  * 3: FIPS 204 ML-DSA-65 (PQCA mldsa-native).
  * 2: the former in-house round-3 Dilithium, which FIPS 204 rejects.
+ *    Also adds the hypervisor's layout (hv_layout).
  * Only the current version is accepted: an older manifest would let the
  * command line or .data be changed without breaking its signature. */
 #define QVSIG_VERSION           4u
@@ -45,6 +49,16 @@
 #define QVSIG_HASH_BYTES        64u             /* SHA3-512 */
 #define QVSIG_MLDSA65_PK_BYTES  1952u
 #define QVSIG_MLDSA65_SIG_MAX   3309u
+
+/* hv_layout[]: physical addresses from the kernel's linker script. */
+#define QVSIG_LAYOUT_KERNEL_START   0   /* __kernel_start   */
+#define QVSIG_LAYOUT_TRAMPOLINE_END 1   /* __trampoline_end */
+#define QVSIG_LAYOUT_RODATA_START   2   /* __rodata_start   */
+#define QVSIG_LAYOUT_RODATA_END     3   /* __rodata_end     */
+#define QVSIG_LAYOUT_DATA_START     4   /* __data_start     */
+#define QVSIG_LAYOUT_DATA_END       5   /* __data_end       */
+#define QVSIG_LAYOUT_ENTRY          6   /* ELF entry point (_start) */
+#define QVSIG_LAYOUT_WORDS          8   /* [7] is reserved, 0 */
 
 typedef struct __attribute__((packed)) qvsig_header {
     uint32_t magic;             /* QVSIG_MAGIC */
@@ -59,6 +73,7 @@ typedef struct __attribute__((packed)) qvsig_header {
     uint32_t n_cmdlines;        /* allowed hypervisor command lines, 1..QVSIG_MAX_CMDLINES */
     uint32_t reserved;          /* 0 */
     uint8_t  hypervisor_hash[QVSIG_HASH_BYTES];
+    uint64_t hv_layout[QVSIG_LAYOUT_WORDS];
 } qvsig_header_t;
 
 typedef struct __attribute__((packed)) qvsig_module {

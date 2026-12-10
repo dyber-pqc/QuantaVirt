@@ -23,7 +23,6 @@ PROJECT_VERSION := 1.0.0
 TOP_DIR         := $(shell cd .. && pwd)
 BOOT_DIR        := $(CURDIR)
 BIOS_DIR        := $(BOOT_DIR)/bios
-UEFI_DIR        := $(BOOT_DIR)/uefi
 MULTIBOOT_DIR   := $(BOOT_DIR)/multiboot
 COMMON_DIR      := $(BOOT_DIR)/common
 BUILD_DIR       := $(TOP_DIR)/build/boot
@@ -35,7 +34,6 @@ BIOS_STAGE1     := $(BIN_DIR)/stage1.bin
 BIOS_STAGE2     := $(BIN_DIR)/stage2.bin
 BIOS_BOOTLOADER := $(BIN_DIR)/bootloader.bin
 MULTIBOOT_BIN   := $(BIN_DIR)/quantavirt-mb.elf
-UEFI_APP        := $(BIN_DIR)/quantavirt.efi
 
 # Tools
 NASM            := nasm
@@ -106,9 +104,6 @@ MULTIBOOT_ASM_OBJS := $(patsubst $(MULTIBOOT_DIR)/%.asm,$(OBJ_DIR)/multiboot/%.o
 MULTIBOOT_C_OBJS   := $(patsubst $(MULTIBOOT_DIR)/%.c,$(OBJ_DIR)/multiboot/%.o,$(MULTIBOOT_C_SRCS))
 MULTIBOOT_OBJS     := $(MULTIBOOT_ASM_OBJS) $(MULTIBOOT_C_OBJS) $(COMMON_C_OBJS) $(COMMON_ASM_OBJS)
 
-# UEFI sources (handled separately by EDK2)
-UEFI_SRCS       := $(wildcard $(UEFI_DIR)/*.c)
-
 # ===========================================================================
 # Targets
 # ===========================================================================
@@ -124,8 +119,7 @@ all: directories bios multiboot
 	@echo " BIOS Bootloader: $(BIOS_BOOTLOADER)"
 	@echo " Multiboot ELF:   $(MULTIBOOT_BIN)"
 	@echo ""
-	@echo " Note: UEFI bootloader requires EDK2."
-	@echo " Run 'make uefi' after setting up EDK2."
+	@echo " UEFI loader: make uefi (boot/efi)"
 	@echo "=========================================="
 
 # Create output directories
@@ -133,7 +127,6 @@ directories:
 	@mkdir -p $(OBJ_DIR)/bios
 	@mkdir -p $(OBJ_DIR)/common
 	@mkdir -p $(OBJ_DIR)/multiboot
-	@mkdir -p $(OBJ_DIR)/uefi
 	@mkdir -p $(BIN_DIR)
 
 # ===========================================================================
@@ -212,42 +205,12 @@ $(MULTIBOOT_BIN): $(MULTIBOOT_OBJS) $(MULTIBOOT_DIR)/linker.ld
 	fi
 
 # ===========================================================================
-# UEFI Bootloader (requires EDK2)
+# UEFI loader: qvboot.efi verifies the signed boot manifest before the
+# hypervisor runs (boot/efi/Makefile, MinGW-w64 GCC; no EDK2 needed)
 # ===========================================================================
 
-# EDK2 workspace (set this to your EDK2 installation)
-EDK2_WORKSPACE  ?= $(HOME)/edk2
-EDK2_PLATFORM   := QuantaVirtPkg/QuantaVirtPkg.dsc
-EDK2_TARGET     ?= DEBUG
-EDK2_TOOLCHAIN  ?= GCC5
-EDK2_ARCH       ?= X64
-
-uefi: directories
-	@echo "[UEFI] Building UEFI bootloader with EDK2..."
-	@if [ ! -d "$(EDK2_WORKSPACE)" ]; then \
-		echo "Error: EDK2 not found at $(EDK2_WORKSPACE)"; \
-		echo "Set EDK2_WORKSPACE to your EDK2 installation path"; \
-		echo ""; \
-		echo "To setup EDK2:"; \
-		echo "  git clone https://github.com/tianocore/edk2.git"; \
-		echo "  cd edk2 && git submodule update --init"; \
-		echo "  make -C BaseTools"; \
-		echo "  source edksetup.sh"; \
-		exit 1; \
-	fi
-	@echo "[UEFI] Copying sources to EDK2 workspace..."
-	@mkdir -p $(EDK2_WORKSPACE)/QuantaVirtPkg/Application/Loader
-	@cp -r $(UEFI_DIR)/* $(EDK2_WORKSPACE)/QuantaVirtPkg/Application/Loader/
-	@echo "[UEFI] Building with EDK2..."
-	@cd $(EDK2_WORKSPACE) && \
-		source edksetup.sh && \
-		build -a $(EDK2_ARCH) -t $(EDK2_TOOLCHAIN) -b $(EDK2_TARGET) \
-		      -p $(EDK2_PLATFORM)
-	@echo "[UEFI] Copying output..."
-	@cp $(EDK2_WORKSPACE)/Build/QuantaVirtPkg/$(EDK2_TARGET)_$(EDK2_TOOLCHAIN)/$(EDK2_ARCH)/QuantaVirtLoader.efi \
-		$(UEFI_APP) 2>/dev/null || \
-		echo "Note: Copy UEFI binary manually from EDK2 build output"
-	@echo "[UEFI] UEFI bootloader: $(UEFI_APP)"
+uefi:
+	$(MAKE) -C $(BOOT_DIR)/efi
 
 # ===========================================================================
 # Disk Image Creation
@@ -263,23 +226,6 @@ disk-image: bios
 	@echo "[IMAGE] Writing bootloader..."
 	@dd if=$(BIOS_BOOTLOADER) of=$(DISK_IMAGE) conv=notrunc 2>/dev/null
 	@echo "[IMAGE] Created: $(DISK_IMAGE) ($(DISK_SIZE_MB) MB)"
-
-# Create UEFI bootable disk image
-UEFI_DISK_IMAGE := $(BIN_DIR)/quantavirt-uefi.img
-
-uefi-disk-image: uefi
-	@echo "[IMAGE] Creating UEFI bootable disk image..."
-	@echo "Note: This requires root privileges for loopback mounting"
-	@echo "Use 'sudo make uefi-disk-image' if needed"
-	@# Create empty image
-	@dd if=/dev/zero of=$(UEFI_DISK_IMAGE) bs=1M count=$(DISK_SIZE_MB) 2>/dev/null
-	@# Create GPT partition table and ESP
-	@echo "Creating GPT partition table..."
-	@parted -s $(UEFI_DISK_IMAGE) mklabel gpt
-	@parted -s $(UEFI_DISK_IMAGE) mkpart ESP fat32 1MiB 100%
-	@parted -s $(UEFI_DISK_IMAGE) set 1 esp on
-	@echo "[IMAGE] Created: $(UEFI_DISK_IMAGE)"
-	@echo "Note: Manually format ESP and copy $(UEFI_APP) to /EFI/quantavirt/"
 
 # ===========================================================================
 # Testing with QEMU
@@ -309,25 +255,7 @@ test-multiboot: multiboot
 		-m $(QEMU_MEMORY) -smp $(QEMU_CPUS) \
 		-serial stdio -display none
 
-# Test UEFI bootloader in QEMU
-OVMF_CODE       ?= /usr/share/OVMF/OVMF_CODE.fd
-OVMF_VARS       ?= /usr/share/OVMF/OVMF_VARS.fd
-
-test-uefi: uefi
-	@echo "[QEMU] Testing UEFI bootloader..."
-	@if [ ! -f "$(OVMF_CODE)" ]; then \
-		echo "Error: OVMF not found at $(OVMF_CODE)"; \
-		echo "Install with: sudo apt install ovmf"; \
-		exit 1; \
-	fi
-	@# Create temporary ESP directory
-	@mkdir -p $(BUILD_DIR)/esp/EFI/BOOT
-	@cp $(UEFI_APP) $(BUILD_DIR)/esp/EFI/BOOT/BOOTX64.EFI
-	$(QEMU) -drive if=pflash,format=raw,readonly=on,file=$(OVMF_CODE) \
-		-drive if=pflash,format=raw,file=$(BUILD_DIR)/ovmf_vars.fd \
-		-drive format=raw,file=fat:rw:$(BUILD_DIR)/esp \
-		-m $(QEMU_MEMORY) -smp $(QEMU_CPUS) \
-		-serial stdio
+# UEFI (Secure Boot, signing, the ESP layout): scripts/testing/uefi-boot-tests.sh
 
 # Debug with GDB
 test-debug: disk-image
@@ -369,7 +297,7 @@ clean:
 	@rm -rf $(OBJ_DIR)
 	@rm -f $(BIOS_STAGE1) $(BIOS_STAGE2) $(BIOS_BOOTLOADER)
 	@rm -f $(MULTIBOOT_BIN)
-	@rm -f $(DISK_IMAGE) $(UEFI_DISK_IMAGE)
+	@rm -f $(DISK_IMAGE)
 	@echo "[CLEAN] Done"
 
 distclean: clean
@@ -390,17 +318,15 @@ help:
 	@echo "  all            - Build BIOS and Multiboot loaders (default)"
 	@echo "  bios           - Build BIOS bootloader only"
 	@echo "  multiboot      - Build Multiboot-compliant ELF"
-	@echo "  uefi           - Build UEFI application (requires EDK2)"
+	@echo "  uefi           - Build the UEFI loader (boot/efi/build/qvboot.efi)"
 	@echo ""
 	@echo "Disk Images:"
 	@echo "  disk-image     - Create BIOS bootable disk image"
-	@echo "  uefi-disk-image - Create UEFI bootable disk image"
 	@echo ""
 	@echo "Testing:"
 	@echo "  test-bios      - Test BIOS loader in QEMU (serial)"
 	@echo "  test-bios-gui  - Test BIOS loader in QEMU (GUI)"
 	@echo "  test-multiboot - Test Multiboot loader in QEMU"
-	@echo "  test-uefi      - Test UEFI loader in QEMU"
 	@echo "  test-debug     - Start QEMU with GDB server"
 	@echo ""
 	@echo "Analysis:"
@@ -416,7 +342,6 @@ help:
 	@echo "  DEBUG=1        - Build with debug symbols"
 	@echo "  WITH_QUAC100=1 - Enable QUAC100 accelerator support"
 	@echo "  CROSS_COMPILE= - Set cross-compiler prefix"
-	@echo "  EDK2_WORKSPACE= - Set EDK2 installation path"
 	@echo ""
 	@echo "Examples:"
 	@echo "  make                      # Build all"

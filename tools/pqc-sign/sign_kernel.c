@@ -147,7 +147,8 @@ static size_t elf_file_offset(const elf_t *e, uint64_t vaddr, uint64_t len)
     return 0;
 }
 
-static void hash_hypervisor(const char *elf_path, uint8_t out[QVSIG_HASH_BYTES])
+static void hash_hypervisor(const char *elf_path, uint8_t out[QVSIG_HASH_BYTES],
+                            uint64_t layout[QVSIG_LAYOUT_WORDS])
 {
     elf_t e;
     e.d = read_file(elf_path, &e.len);
@@ -162,6 +163,17 @@ static void hash_hypervisor(const char *elf_path, uint8_t out[QVSIG_HASH_BYTES])
     uint64_t ds = elf_symbol(&e, "__data_start");
     uint64_t de = elf_symbol(&e, "__data_end");
     if (te < ks || re < rs || de < ds) die("bad section symbols");
+
+    memset(layout, 0, QVSIG_LAYOUT_WORDS * sizeof(uint64_t));
+    layout[QVSIG_LAYOUT_KERNEL_START] = ks;
+    layout[QVSIG_LAYOUT_TRAMPOLINE_END] = te;
+    layout[QVSIG_LAYOUT_RODATA_START] = rs;
+    layout[QVSIG_LAYOUT_RODATA_END] = re;
+    layout[QVSIG_LAYOUT_DATA_START] = ds;
+    layout[QVSIG_LAYOUT_DATA_END] = de;
+    layout[QVSIG_LAYOUT_ENTRY] = e.is64 ? rd(&e, 0x18, 8) : rd(&e, 0x18, 4);
+    if (layout[QVSIG_LAYOUT_ENTRY] < ks || layout[QVSIG_LAYOUT_ENTRY] >= te)
+        die("ELF entry point is not in the signed code range");
 
     size_t o0 = elf_file_offset(&e, ks, te - ks);
     size_t o1 = elf_file_offset(&e, rs, re - rs);
@@ -243,7 +255,11 @@ int main(int argc, char **argv)
     hdr.n_modules = n_mods;
     hdr.n_cmdlines = n_cmdlines;
     printf("Signing boot manifest (ML-DSA-65, security version %lu)\n", svn);
-    hash_hypervisor(elf, hdr.hypervisor_hash);
+    {
+        uint64_t layout[QVSIG_LAYOUT_WORDS];
+        hash_hypervisor(elf, hdr.hypervisor_hash, layout);
+        memcpy(hdr.hv_layout, layout, sizeof(layout));
+    }
 
     uint8_t *cmd_list = manifest + sizeof(hdr) + n_mods * sizeof(qvsig_module_t);
     for (unsigned c = 0; c < n_cmdlines; c++) {

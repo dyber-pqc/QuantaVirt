@@ -279,6 +279,68 @@ jobs:
           retention-days: 14
 
   # ---------------------------------------------------------------------------
+  uefi-secure-boot:
+    name: UEFI Secure Boot + qvboot loader (OVMF, SVM)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    # The verifier that runs before the hypervisor: OVMF with UEFI Secure
+    # Boot on and a throwaway key enrolled checks qvboot.efi, which checks
+    # the ML-DSA-65 boot manifest and starts the hypervisor (boot/efi).
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake nasm gcc-13 libssl-dev uuid-dev \
+            gcc-mingw-w64-x86-64 ovmf qemu-system-x86 sbsigntool mtools fdisk openssl
+          if ! sudo apt-get install -y python3-virt-firmware; then
+            python3 -m venv "$RUNNER_TEMP/venv"
+            "$RUNNER_TEMP/venv/bin/pip" install virt-firmware
+            echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+          fi
+          ls /usr/share/OVMF/
+
+      - name: Build signing tools and a one-off signing key
+        run: |
+          make -C tools/pqc-sign CC=gcc-13
+          mkdir -p "$RUNNER_TEMP/qvkey"
+          tools/pqc-sign/pqc-keygen --output-dir "$RUNNER_TEMP/qvkey"
+
+      - name: Build kernel
+        run: |
+          cmake -B build-kernel \
+            -DCMAKE_C_COMPILER=gcc-13 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_KERNEL=ON \
+            -DQV_MIN_SVN=2 \
+            -DQV_BOOT_PUBKEY="$RUNNER_TEMP/qvkey/boot_pk.bin"
+          cmake --build build-kernel --parallel --target quantavirt-mb.elf
+
+      - name: Build qvboot.efi
+        run: |
+          make -C boot/efi CC=x86_64-w64-mingw32-gcc \
+            QV_BOOT_PUBKEY="$RUNNER_TEMP/qvkey/boot_pk.bin" QV_MIN_SVN=2
+          x86_64-w64-mingw32-objdump -p boot/efi/build/qvboot.efi | grep -E 'Subsystem|ImageBase'
+
+      - name: UEFI Secure Boot, loader and tamper tests
+        run: |
+          QV_SVN=2 bash scripts/testing/uefi-boot-tests.sh \
+            build-kernel "$RUNNER_TEMP/qvkey/boot_sk.bin" boot/efi/build/qvboot.efi
+
+      - name: Delete the signing key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/qvkey"
+
+      - name: Upload serial log
+        if: always()
+        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
+        with:
+          name: boot-serial-log-uefi
+          path: serial-uefi-*.log
+          retention-days: 14
+
+  # ---------------------------------------------------------------------------
   passthrough-vm:
     name: Passthrough on emulated IOMMU + SR-IOV (${{ matrix.iommu }})
     runs-on: ubuntu-24.04
