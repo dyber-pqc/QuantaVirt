@@ -53,6 +53,12 @@ jobs:
           sudo mkdir -p /opt/quantavirt/qemu
           sudo tar -xJf "$RUNNER_TEMP/$QEMU_TARBALL" --strip-components=1 \
             -C /opt/quantavirt/qemu
+          # The distro libraries it links against, as its manifest lists them.
+          pkgs=$(sed -n '/^runtime-packages:/,/^[^ ]/s/^  //p' \
+            /opt/quantavirt/qemu/share/quantavirt/BUILD-MANIFEST)
+          echo "runtime packages: $pkgs"
+          # shellcheck disable=SC2086
+          sudo apt-get install -y --no-install-recommends $pkgs
           /opt/quantavirt/qemu/bin/qemu-system-x86_64 -version
 
       - name: Install Rust toolchain

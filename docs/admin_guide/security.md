@@ -317,10 +317,24 @@ built without seccomp support. QEMU still runs as root (no `-runas`).
 **QuantaVirt QEMU build (`[qemu] binary`, `[qemu] require_quantavirt_build`).**
 QuantaVirt ships its own QEMU ([dyber-pqc/qemu](https://github.com/dyber-pqc/qemu)):
 QEMU 11.1 with post-quantum TLS enforced by QEMU itself, verified boot images,
-and a hardened, reproducible build bundling GnuTLS with ML-KEM. Unpack its
-release tarball so the binaries are in `/opt/quantavirt/qemu/bin`; the agent
-then uses it instead of the distribution's QEMU (set `binary` to use another
-path) and takes `qemu-img` from the same directory. At start-up the agent asks
+and a hardened, reproducible build bundling GnuTLS with ML-KEM. The release
+tarball is built for Ubuntu 24.04 and links against a few distribution
+libraries, listed under `runtime-packages:` in its manifest. Check its SHA-256
+against the release, unpack it and install those packages:
+
+```sh
+sha256sum -c quantavirt-qemu-*.tar.xz.sha256
+sudo mkdir -p /opt/quantavirt/qemu
+sudo tar -xJf quantavirt-qemu-*.tar.xz --strip-components=1 -C /opt/quantavirt/qemu
+sudo apt-get install --no-install-recommends $(sed -n \
+    '/^runtime-packages:/,/^[^ ]/s/^  //p' \
+    /opt/quantavirt/qemu/share/quantavirt/BUILD-MANIFEST)
+```
+
+The agent then uses it instead of the distribution's QEMU (set `binary` to use
+another path) and takes `qemu-img` from the same directory. CI boots VMs
+through the agent with the current release, with SeaBIOS and with OVMF
+(`.github/workflows/agent-qemu-e2e.yml`). At start-up the agent asks
 the binary what it supports and logs it; `GET /api/v1/system/health` reports it
 under `qemu`.
 
