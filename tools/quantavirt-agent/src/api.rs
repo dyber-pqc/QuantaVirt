@@ -10,6 +10,9 @@
 //   GET /health                    — liveness probe
 //   GET /api/v1/system/health      — resource report (consumed by QuantaCenter poller)
 //   GET /api/v1/metrics            — detailed metrics snapshot (for 3B.4 observability)
+//   GET /api/v1/migration/identity — certificate fingerprint peers pin for migration
+//   POST /api/v1/vms/:id/migrate/incoming, POST /api/v1/vms/:id/migrate
+//                                  — live migration over hybrid PQC TLS (migration.rs)
 
 use axum::{
     extract::{Path, Request, State},
@@ -208,10 +211,40 @@ async fn delete_snapshot(
 // Live migration (Feature 3)
 // ---------------------------------------------------------------------------
 
-/// Request body for live migration.
+/// Request body for live migration (source agent). The destination must
+/// have been prepared with POST /vms/:id/migrate/incoming, which returns
+/// `dest_port` and `dest_cert_sha256`.
 #[derive(Deserialize)]
 struct MigrateRequest {
-    dest_uri: String,
+    /// Destination agent's host name or IP address.
+    #[serde(default)]
+    dest_host: Option<String>,
+    /// Port returned by the destination's migrate/incoming call.
+    #[serde(default)]
+    dest_port: Option<u16>,
+    /// Destination agent's certificate SHA-256 fingerprint (pinned).
+    #[serde(default)]
+    dest_cert_sha256: Option<String>,
+    /// Former plaintext QEMU URI (e.g. `tcp:host:port`). Refused.
+    #[serde(default)]
+    dest_uri: Option<String>,
+}
+
+/// Validate a source-side migration request: returns (host, port, pin).
+fn outgoing_target(req: &MigrateRequest) -> Result<(&str, u16, &str), String> {
+    if let Some(uri) = &req.dest_uri {
+        return Err(format!(
+            "dest_uri ({:?}) is no longer accepted: it would send guest memory over the \
+             network unencrypted and unauthenticated. Prepare the destination with \
+             POST /api/v1/vms/:id/migrate/incoming and pass dest_host, dest_port and \
+             dest_cert_sha256; the stream then travels over hybrid post-quantum TLS",
+            uri
+        ));
+    }
+    match (&req.dest_host, req.dest_port, &req.dest_cert_sha256) {
+        (Some(h), Some(p), Some(fp)) => Ok((h.as_str(), p, fp.as_str())),
+        _ => Err("dest_host, dest_port and dest_cert_sha256 are required".to_string()),
+    }
 }
 
 /// Response for migration operations.
@@ -220,21 +253,85 @@ struct MigrateResponse {
     message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     status: Option<String>,
+    /// Key exchange of the migration channel (X25519MLKEM768).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kex_group: Option<String>,
 }
 
-/// POST /api/v1/vms/:id/migrate — Start live migration.
+/// POST /api/v1/vms/:id/migrate — Start live migration to a prepared
+/// destination over the hybrid PQC tunnel.
 async fn migrate_vm(
     State(state): State<Arc<AgentState>>,
     Path(id): Path<String>,
     Json(req): Json<MigrateRequest>,
 ) -> Result<Json<MigrateResponse>, (StatusCode, Json<ErrorResponse>)> {
-    match state.vm_controller.migrate_vm(&id, &req.dest_uri) {
-        Ok(()) => Ok(Json(MigrateResponse {
-            message: format!("Migration initiated for VM {} to {}", id, req.dest_uri),
+    let (host, port, pin) = outgoing_target(&req)
+        .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+    match crate::migration::start_outgoing(state.clone(), &id, host, port, pin).await {
+        Ok(started) => Ok(Json(MigrateResponse {
+            message: format!(
+                "Migration initiated for VM {} to {} (TLS 1.3, {})",
+                id, started.dest, started.kex_group
+            ),
             status: Some("active".to_string()),
+            kex_group: Some(started.kex_group.to_string()),
         })),
-        Err(e) => Err((StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e }))),
+        Err(e) => {
+            tracing::error!("Migration of VM {} not started: {}", id, e);
+            Err((StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))
+        }
     }
+}
+
+/// Request body for preparing an incoming migration (destination agent).
+#[derive(Deserialize)]
+struct IncomingMigrationRequest {
+    /// Source agent's certificate SHA-256 fingerprint (from its
+    /// GET /api/v1/migration/identity). Only that agent may connect.
+    source_cert_sha256: String,
+}
+
+/// POST /api/v1/vms/:id/migrate/incoming — Start the (registered, stopped)
+/// VM's QEMU waiting for a migration and open a one-shot hybrid PQC TLS
+/// listener for the source agent.
+async fn migrate_incoming(
+    State(state): State<Arc<AgentState>>,
+    Path(id): Path<String>,
+    Json(req): Json<IncomingMigrationRequest>,
+) -> Result<Json<crate::migration::IncomingPrepared>, (StatusCode, Json<ErrorResponse>)> {
+    crate::migration::prepare_incoming(state.clone(), &id, &req.source_cert_sha256)
+        .await
+        .map(Json)
+        .map_err(|e| {
+            tracing::error!("Incoming migration for VM {} not prepared: {}", id, e);
+            (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e }))
+        })
+}
+
+#[derive(Serialize)]
+struct MigrationIdentity {
+    cert_sha256: String,
+    kex_group: &'static str,
+}
+
+/// GET /api/v1/migration/identity — this agent's certificate fingerprint,
+/// which the peer agent pins for migration.
+async fn migration_identity(
+    State(state): State<Arc<AgentState>>,
+) -> Result<Json<MigrationIdentity>, (StatusCode, Json<ErrorResponse>)> {
+    crate::migration::local_fingerprint(&state)
+        .map(|cert_sha256| {
+            Json(MigrationIdentity {
+                cert_sha256,
+                kex_group: quantavirt_tls::hybrid::REQUIRED_GROUP_NAME,
+            })
+        })
+        .map_err(|e| {
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(ErrorResponse { error: e }),
+            )
+        })
 }
 
 /// GET /api/v1/vms/:id/migrate/status — Query migration status.
@@ -246,6 +343,7 @@ async fn migrate_status(
         Ok(status) => Ok(Json(MigrateResponse {
             message: format!("Migration status for VM {}", id),
             status: Some(status),
+            kex_group: None,
         })),
         Err(e) => Err((StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e }))),
     }
@@ -318,6 +416,7 @@ pub fn router(state: Arc<AgentState>) -> Router {
         .route("/:id/snapshot/restore", post(restore_snapshot))
         .route("/:id/snapshot/:name", delete(delete_snapshot))
         .route("/:id/migrate", post(migrate_vm))
+        .route("/:id/migrate/incoming", post(migrate_incoming))
         .route("/:id/migrate/status", get(migrate_status));
 
     // Guest agent routes use their own state (Arc<GuestBridge>)
@@ -327,6 +426,7 @@ pub fn router(state: Arc<AgentState>) -> Router {
         .route("/system/health", get(health::system_health))
         .route("/system/hardware", get(hardware_report))
         .route("/metrics", get(metrics_endpoint))
+        .route("/migration/identity", get(migration_identity))
         .nest("/vms", vm_routes)
         .nest("/guest", guest_routes)
         // SECURITY: every /api/v1 route (VM control, guest exec, metrics) now
@@ -360,5 +460,37 @@ mod tests {
         ));
         let _router = router(state);
         // If it doesn't panic, the router is valid
+    }
+
+    fn migrate_req(json: &str) -> MigrateRequest {
+        serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn plaintext_migration_uri_is_refused() {
+        for uri in [
+            "tcp:10.0.0.2:4444",
+            "tcp:0:4444",
+            "unix:/tmp/x",
+            "exec:nc h 1",
+        ] {
+            let req = migrate_req(&format!(r#"{{"dest_uri":"{}"}}"#, uri));
+            let err = outgoing_target(&req).unwrap_err();
+            assert!(err.contains("no longer accepted"), "{err}");
+        }
+        // Even alongside valid fields.
+        let req = migrate_req(
+            r#"{"dest_uri":"tcp:h:1","dest_host":"h","dest_port":1,"dest_cert_sha256":"x"}"#,
+        );
+        assert!(outgoing_target(&req).is_err());
+    }
+
+    #[test]
+    fn migrate_request_requires_tunnel_fields() {
+        assert!(outgoing_target(&migrate_req("{}")).is_err());
+        assert!(outgoing_target(&migrate_req(r#"{"dest_host":"h","dest_port":1}"#)).is_err());
+        let req =
+            migrate_req(r#"{"dest_host":"10.0.0.2","dest_port":49152,"dest_cert_sha256":"AB:CD"}"#);
+        assert_eq!(outgoing_target(&req).unwrap(), ("10.0.0.2", 49152, "AB:CD"));
     }
 }

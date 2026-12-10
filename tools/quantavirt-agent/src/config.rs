@@ -22,6 +22,72 @@ pub struct Config {
     pub system: SystemConfig,
     #[serde(default)]
     pub logging: LoggingConfig,
+    #[serde(default)]
+    pub migration: MigrationConfig,
+}
+
+/// Live migration transport. Migration streams travel between agents over
+/// mutually authenticated TLS 1.3 restricted to the hybrid X25519MLKEM768
+/// key exchange; there is no plaintext mode.
+#[derive(Debug, Deserialize, Clone)]
+pub struct MigrationConfig {
+    /// Address the destination agent listens on for an incoming migration.
+    #[serde(default = "default_migration_host")]
+    pub listen_host: String,
+    /// First port of the range incoming-migration listeners bind in (one
+    /// port per in-flight incoming migration). Open these in the firewall
+    /// between hosts.
+    #[serde(default = "default_migration_port_min")]
+    pub port_min: u16,
+    /// Last port of the range (inclusive).
+    #[serde(default = "default_migration_port_max")]
+    pub port_max: u16,
+    /// How long a prepared destination waits for the source to connect
+    /// before it gives up and stops the waiting QEMU.
+    #[serde(default = "default_incoming_timeout")]
+    pub incoming_timeout_secs: u64,
+    /// Timeout for the source's TCP connect and TLS handshake.
+    #[serde(default = "default_connect_timeout")]
+    pub connect_timeout_secs: u64,
+    /// Optional allow-list of peer agent certificate SHA-256 fingerprints.
+    /// When non-empty, a migration request naming any other peer
+    /// fingerprint is refused, even if the API caller asks for it.
+    #[serde(default)]
+    pub trusted_peers: Vec<String>,
+}
+
+impl Default for MigrationConfig {
+    fn default() -> Self {
+        MigrationConfig {
+            listen_host: default_migration_host(),
+            port_min: default_migration_port_min(),
+            port_max: default_migration_port_max(),
+            incoming_timeout_secs: default_incoming_timeout(),
+            connect_timeout_secs: default_connect_timeout(),
+            trusted_peers: Vec::new(),
+        }
+    }
+}
+
+fn default_migration_host() -> String {
+    "0.0.0.0".to_string()
+}
+
+// Same range libvirt uses for its migration ports.
+fn default_migration_port_min() -> u16 {
+    49152
+}
+
+fn default_migration_port_max() -> u16 {
+    49215
+}
+
+fn default_incoming_timeout() -> u64 {
+    120
+}
+
+fn default_connect_timeout() -> u64 {
+    15
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -184,6 +250,7 @@ impl Config {
             auth: AuthConfig::default(),
             system: SystemConfig::default(),
             logging: LoggingConfig::default(),
+            migration: MigrationConfig::default(),
         }
     }
 }
@@ -220,5 +287,26 @@ node_name = "node-03"
         assert_eq!(cfg.center.url, "https://center.prod:8443");
         assert_eq!(cfg.center.heartbeat_interval_secs, 15);
         assert_eq!(cfg.center.node_name.unwrap(), "node-03");
+        assert_eq!(cfg.migration.port_min, 49152);
+        assert_eq!(cfg.migration.port_max, 49215);
+    }
+
+    #[test]
+    fn test_migration_toml_parse() {
+        let cfg: Config = toml::from_str(
+            r#"
+[migration]
+listen_host = "10.0.2.5"
+port_min = 50000
+port_max = 50010
+trusted_peers = ["AB:CD"]
+"#,
+        )
+        .unwrap();
+        assert_eq!(cfg.migration.listen_host, "10.0.2.5");
+        assert_eq!(cfg.migration.port_min, 50000);
+        assert_eq!(cfg.migration.port_max, 50010);
+        assert_eq!(cfg.migration.trusted_peers, vec!["AB:CD".to_string()]);
+        assert_eq!(cfg.migration.incoming_timeout_secs, 120);
     }
 }

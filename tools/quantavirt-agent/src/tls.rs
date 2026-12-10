@@ -69,7 +69,30 @@ pub fn configure_pqc_client() -> PqcTlsInfo {
 /// Build a rustls ServerConfig with post-quantum key exchange enabled.
 pub fn build_server_config(config: &TlsConfig) -> Result<Arc<rustls::ServerConfig>> {
     let (cert_pem, key_pem) = load_or_generate_certs(config)?;
-    if let Some(fp) = quantavirt_tls::fingerprint_pem(&cert_pem) {
+    build_server_config_from_pem(&cert_pem, &key_pem)
+}
+
+/// Load (or, if allowed, generate) the agent's certificate and key as PEM.
+/// The same pair serves the API and authenticates the agent to its peers
+/// for live migration (`migration_identity`).
+pub fn load_cert_and_key(config: &TlsConfig) -> Result<(String, String)> {
+    load_or_generate_certs(config)
+}
+
+/// The agent's identity for agent-to-agent (migration) TLS.
+pub fn migration_identity(
+    cert_pem: &str,
+    key_pem: &str,
+) -> Result<quantavirt_tls::hybrid::Identity> {
+    quantavirt_tls::hybrid::Identity::from_pem(cert_pem, key_pem).map_err(anyhow::Error::msg)
+}
+
+/// Build the API server config from an already-loaded certificate and key.
+pub fn build_server_config_from_pem(
+    cert_pem: &str,
+    key_pem: &str,
+) -> Result<Arc<rustls::ServerConfig>> {
+    if let Some(fp) = quantavirt_tls::fingerprint_pem(cert_pem) {
         // Clients pin this (--tls-pin / tls_pin) to trust a self-signed cert.
         tracing::info!(
             "TLS certificate SHA-256 fingerprint: {}",

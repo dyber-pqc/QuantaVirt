@@ -220,6 +220,22 @@ pub fn validate_ceph_monitor(mon: &str) -> Result<(), String> {
     }
 }
 
+/// True for the only migration URIs QEMU is given: a Unix socket, or a TCP
+/// port on the IPv4 loopback address. Both are endpoints of the agent's own
+/// TLS tunnel; anything else would put the stream on the network in clear.
+pub fn is_local_migration_uri(uri: &str) -> bool {
+    if has_control_chars(uri) || uri.len() > MAX_PATH_LEN {
+        return false;
+    }
+    if let Some(path) = uri.strip_prefix("unix:") {
+        return path.starts_with('/') || Path::new(path).is_absolute();
+    }
+    if let Some(port) = uri.strip_prefix("tcp:127.0.0.1:") {
+        return port.parse::<u16>().is_ok_and(|p| p != 0);
+    }
+    false
+}
+
 fn validate_path_field(field: &str, path: &str) -> Result<(), String> {
     if path.is_empty() || path.len() > MAX_PATH_LEN || has_control_chars(path) {
         return Err(format!("invalid {}", field));
@@ -508,6 +524,30 @@ impl VmManager {
 
     /// Start a VM by spawning a QEMU process.
     pub fn start_vm(&self, id: &str) -> Result<(), String> {
+        self.start_vm_with_incoming(id, None)
+    }
+
+    /// Runtime directory of a VM (holds its QMP and migration sockets).
+    pub fn vm_dir(&self, id: &str) -> Result<PathBuf, String> {
+        let vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
+        vms.get(id)
+            .map(|vm| vm.vm_dir.clone())
+            .ok_or_else(|| format!("VM {} not found", id))
+    }
+
+    /// Start a VM. With `incoming`, QEMU starts paused waiting for a
+    /// migration stream on that local URI (`-incoming`); it only ever comes
+    /// from this agent's migration tunnel, so it must be local (see
+    /// `is_local_migration_uri`).
+    pub fn start_vm_with_incoming(&self, id: &str, incoming: Option<&str>) -> Result<(), String> {
+        if let Some(uri) = incoming {
+            if !is_local_migration_uri(uri) {
+                return Err(format!(
+                    "refusing incoming migration URI {:?}: only the agent's local                      migration-tunnel socket is allowed",
+                    uri
+                ));
+            }
+        }
         let mut vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
         let vm = vms
             .get_mut(id)
@@ -710,6 +750,12 @@ impl VmManager {
         // PID file
         let pid_path = vm.pid_file.display().to_string();
         cmd.arg("-pidfile").arg(&pid_path);
+
+        // Incoming live migration: wait for the stream on the local tunnel
+        // endpoint instead of booting.
+        if let Some(uri) = incoming {
+            cmd.arg("-incoming").arg(uri);
+        }
 
         // Daemonize on Linux only — Windows doesn't support it
         #[cfg(not(windows))]
@@ -1705,11 +1751,20 @@ impl VmManager {
     // Live migration via QMP
     // -----------------------------------------------------------------------
 
-    /// Start live migration of a VM to a destination host.
+    /// Start live migration of a VM into the agent's local migration tunnel.
     ///
-    /// The `dest_uri` should be of the form `tcp:HOST:PORT`, where the
-    /// destination QEMU is listening with `-incoming tcp:0:PORT`.
+    /// `dest_uri` must be the local endpoint the agent listens on
+    /// (`unix:<path>`, or `tcp:127.0.0.1:<port>` on hosts without Unix
+    /// sockets); the agent carries the stream to the destination over
+    /// hybrid post-quantum TLS (see `migration.rs`). Remote URIs such as
+    /// `tcp:HOST:PORT` would send guest memory in plaintext and are refused.
     pub fn migrate_vm(&self, id: &str, dest_uri: &str) -> Result<(), String> {
+        if !is_local_migration_uri(dest_uri) {
+            return Err(format!(
+                "refusing migration URI {:?}: QEMU may only migrate into the agent's                  local tunnel endpoint",
+                dest_uri
+            ));
+        }
         tracing::info!("Starting migration of VM {} to {}", id, dest_uri);
         let cmd = serde_json::json!({
             "execute": "migrate",
@@ -1928,6 +1983,43 @@ mod tests {
         cfg.uuid = "../escape".to_string();
         assert!(mgr.create_vm(cfg).is_err());
         assert!(!dir.parent().unwrap().join("escape").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_only_local_migration_uris_allowed() {
+        assert!(is_local_migration_uri(
+            "unix:/var/lib/quantavirt/vms/a/migrate-out.sock"
+        ));
+        assert!(is_local_migration_uri("tcp:127.0.0.1:49152"));
+        for bad in [
+            "tcp:10.0.0.2:4444",
+            "tcp:0:4444",
+            "tcp:127.0.0.1:0",
+            "tcp:127.0.0.1:4444,x",
+            "tcp:localhost:4444",
+            "rdma:10.0.0.2:4444",
+            "exec:cat > /tmp/x",
+            "fd:3",
+            "unix:relative.sock",
+            "unix:/tmp/a
+b",
+            "",
+        ] {
+            assert!(!is_local_migration_uri(bad), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn test_migrate_and_incoming_refuse_remote_uris() {
+        let dir = std::env::temp_dir().join(format!("qv-miguri-{}", std::process::id()));
+        let mgr = VmManager::new_with_dir(dir.clone());
+        let err = mgr.migrate_vm("any", "tcp:10.0.0.2:4444").unwrap_err();
+        assert!(err.contains("refusing"), "{err}");
+        let err = mgr
+            .start_vm_with_incoming("any", Some("tcp:0:4444"))
+            .unwrap_err();
+        assert!(err.contains("refusing"), "{err}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

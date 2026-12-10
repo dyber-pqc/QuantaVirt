@@ -213,6 +213,65 @@ initial state, then fetches pages on demand as the guest accesses them.
 | Source crash during stop-copy | Destination discards state; VM lost   |
 | Integrity check failure       | Abort, re-initiate from scratch       |
 
+## Host-Agent (QEMU) Migration Transport
+
+VMs run by the host agent (`tools/quantavirt-agent`) under the system QEMU
+use QEMU's own migration stream, carried between agents by a post-quantum
+TLS tunnel (`tools/quantavirt-agent/src/migration.rs`). QEMU never migrates
+over the network directly:
+
+```
+source host                                        destination host
+QEMU --migrate unix:<vm_dir>/migrate-out.sock--> agent
+          agent ==TLS 1.3, X25519MLKEM768, mutual cert pinning==> agent
+                     agent --> unix:<vm_dir>/migrate-in.sock QEMU (-incoming)
+```
+
+- **Key exchange**: only the hybrid `X25519MLKEM768` group (ML-KEM-768 +
+  X25519) is offered and accepted, over TLS 1.3 only. A peer that cannot do
+  it fails the handshake; there is no classical fallback. Both agents check
+  the negotiated group again after the handshake and log it.
+- **Authentication**: both agents present their agent certificate (the one
+  that serves the agent API, `[tls]`), and each pins the other's SHA-256
+  fingerprint. `[migration] trusted_peers` optionally restricts which
+  fingerprints an agent will accept at all.
+- **No plaintext path**: the former `dest_uri` field (`tcp:host:port`) is
+  refused, and the agent only gives QEMU local migration URIs
+  (`unix:` sockets; on hosts without Unix sockets, `tcp:127.0.0.1:<port>`).
+
+Sequence (driven by QuantaCenter):
+
+1. `GET  /api/v1/migration/identity` on the source agent returns its
+   `cert_sha256`.
+2. Register the VM on the destination agent (`POST /api/v1/vms`, same
+   configuration, shared storage), then
+   `POST /api/v1/vms/:id/migrate/incoming {"source_cert_sha256": ...}`.
+   The destination starts QEMU with `-incoming`, listens on a port from
+   `[migration] port_min..=port_max` (default 49152-49215), and returns
+   `{"port", "cert_sha256", "kex_group", "expires_in_secs"}`. If no
+   authenticated source connects within `incoming_timeout_secs` (default
+   120), it stops the waiting QEMU.
+3. `POST /api/v1/vms/:id/migrate {"dest_host", "dest_port",
+   "dest_cert_sha256"}` on the source agent. The source completes the
+   handshake and waits for the destination's confirmation (sent only after
+   it has verified the source certificate and attached its QEMU) before it
+   issues QMP `migrate` to its local socket. Connections that fail
+   authentication do not cancel the destination's wait.
+4. Poll `GET /api/v1/vms/:id/migrate/status` on the source until
+   `completed`, then stop the source VM.
+
+Agent configuration:
+
+```toml
+[migration]
+listen_host = "0.0.0.0"       # destination listener address
+port_min = 49152              # open this range between hosts
+port_max = 49215
+incoming_timeout_secs = 120
+connect_timeout_secs = 15
+trusted_peers = []            # optional allow-list of peer agent fingerprints
+```
+
 ## Further Reading
 
 - [PQC Architecture](../architecture/pqc.md)

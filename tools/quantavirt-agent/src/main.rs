@@ -24,6 +24,7 @@ mod health;
 mod heartbeat;
 mod hw;
 mod metrics;
+mod migration;
 mod san;
 mod sdn;
 mod state;
@@ -221,8 +222,33 @@ async fn main() -> Result<()> {
         tracing::info!("PQC-hybrid TLS: not available (standard TLS for QuantaCenter connections)");
     }
 
+    // The agent certificate serves the API and also authenticates this agent
+    // to its peers for live migration, so load it once for both.
+    let cert_and_key = match tls::load_cert_and_key(&cfg.tls) {
+        Ok(pair) => Some(pair),
+        Err(e) if !cfg.tls.enabled => {
+            tracing::warn!("No agent certificate ({:#}); live migration is disabled", e);
+            None
+        }
+        Err(e) => return Err(e),
+    };
+
     // Build app state
-    let agent_state = Arc::new(state::AgentState::new(cfg.clone(), node_name, self_address));
+    let mut agent_state = state::AgentState::new(cfg.clone(), node_name, self_address);
+    if let Some((cert_pem, key_pem)) = &cert_and_key {
+        match tls::migration_identity(cert_pem, key_pem) {
+            Ok(identity) => {
+                tracing::info!(
+                    "Live migration: hybrid PQC mutual TLS ({}), agent certificate {}",
+                    quantavirt_tls::hybrid::REQUIRED_GROUP_NAME,
+                    quantavirt_tls::format_fingerprint(&identity.fingerprint())
+                );
+                agent_state.migration_identity = Some(Arc::new(identity));
+            }
+            Err(e) => tracing::warn!("Live migration disabled: {:#}", e),
+        }
+    }
+    let agent_state = Arc::new(agent_state);
 
     // Build router with request tracing and unique request IDs
     let x_request_id = axum::http::HeaderName::from_static("x-request-id");
@@ -256,7 +282,10 @@ async fn main() -> Result<()> {
     };
 
     if cfg.tls.enabled {
-        let tls_config = tls::build_server_config(&cfg.tls)?;
+        let (cert_pem, key_pem) = cert_and_key
+            .as_ref()
+            .expect("certificate is loaded when TLS is enabled");
+        let tls_config = tls::build_server_config_from_pem(cert_pem, key_pem)?;
 
         tracing::info!(
             "QuantaVirt Agent listening on https://{} (PQC-TLS 1.3, ML-KEM-768)",

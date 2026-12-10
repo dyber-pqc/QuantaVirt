@@ -286,6 +286,16 @@ impl VmController {
 
     /// Start a VM by spawning a real QEMU process.
     pub async fn start_vm(&self, id: &str) -> Result<VmRecord, String> {
+        self.start_vm_inner(id, None)
+    }
+
+    /// Start a VM's QEMU paused, waiting for an incoming live migration on
+    /// the agent's local tunnel endpoint `incoming_uri`.
+    pub fn start_vm_incoming(&self, id: &str, incoming_uri: &str) -> Result<VmRecord, String> {
+        self.start_vm_inner(id, Some(incoming_uri))
+    }
+
+    fn start_vm_inner(&self, id: &str, incoming: Option<&str>) -> Result<VmRecord, String> {
         // Update state to Starting
         {
             let mut vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
@@ -300,7 +310,7 @@ impl VmController {
         }
 
         // Spawn QEMU via VmManager (blocking, but daemonize is fast)
-        match self.vm_manager.start_vm(id) {
+        match self.vm_manager.start_vm_with_incoming(id, incoming) {
             Ok(()) => {
                 // Get updated status from VmManager
                 let status = self
@@ -560,15 +570,28 @@ impl VmController {
     // Live migration (delegates to VmManager QMP commands)
     // -----------------------------------------------------------------------
 
-    /// Start live migration of a VM to a destination URI.
-    pub fn migrate_vm(&self, id: &str, dest_uri: &str) -> Result<(), String> {
-        {
-            let vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
-            if !vms.contains_key(id) {
-                return Err(format!("VM {} not found", id));
-            }
+    /// Error unless `id` is registered with this controller.
+    pub fn ensure_registered(&self, id: &str) -> Result<(), String> {
+        let vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
+        if vms.contains_key(id) {
+            Ok(())
+        } else {
+            Err(format!("VM {} not found", id))
         }
-        self.vm_manager.migrate_vm(id, dest_uri)
+    }
+
+    /// Runtime directory of a registered VM.
+    pub fn vm_dir(&self, id: &str) -> Result<std::path::PathBuf, String> {
+        self.ensure_registered(id)?;
+        self.vm_manager.vm_dir(id)
+    }
+
+    /// Tell QEMU to migrate a VM into the agent's local tunnel endpoint
+    /// (`migration::start_outgoing` carries it to the destination). Remote
+    /// URIs are refused by `VmManager::migrate_vm`.
+    pub fn migrate_vm_local(&self, id: &str, local_uri: &str) -> Result<(), String> {
+        self.ensure_registered(id)?;
+        self.vm_manager.migrate_vm(id, local_uri)
     }
 
     /// Query migration status for a VM.

@@ -30,6 +30,10 @@ pub struct AgentState {
     /// Shared bearer token that QuantaCenter must present to call the API.
     /// `None` means unconfigured — the API then fails closed.
     pub token: Option<String>,
+    /// Certificate and key this agent authenticates with to peer agents
+    /// during live migration (the same pair that serves its API). `None`
+    /// when no certificate could be loaded; migration is then refused.
+    pub migration_identity: Option<Arc<quantavirt_tls::hybrid::Identity>>,
 }
 
 impl AgentState {
@@ -53,6 +57,7 @@ impl AgentState {
             vm_controller: VmController::new(hypervisor_url),
             guest_bridge: Arc::new(GuestBridge::new()),
             token,
+            migration_identity: None,
         }
     }
 }

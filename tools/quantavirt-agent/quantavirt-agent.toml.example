@@ -33,3 +33,18 @@ heartbeat_interval_secs = 30
 # Paths for metric collection (Linux procfs)
 proc_path = "/proc"
 sys_path = "/sys"
+
+[migration]
+# Live migration streams travel agent-to-agent over TLS 1.3 restricted to the
+# hybrid X25519MLKEM768 key exchange, both agents authenticating with the
+# [tls] certificate above and pinning each other's fingerprint. There is no
+# plaintext mode. The destination listens on one port from this range per
+# incoming migration; allow it between hosts.
+listen_host = "0.0.0.0"
+port_min = 49152
+port_max = 49215
+incoming_timeout_secs = 120
+connect_timeout_secs = 15
+# Optional: only ever migrate to/from these agent certificates (each agent
+# logs its fingerprint at startup and serves it at GET /api/v1/migration/identity).
+# trusted_peers = ["AB:CD:...:EF"]

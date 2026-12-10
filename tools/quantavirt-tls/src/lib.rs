@@ -14,6 +14,8 @@
 // The TLS handshake signature is still verified, so only a holder of the
 // pinned certificate's private key can complete it.
 
+pub mod hybrid;
+
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::{verify_tls12_signature, verify_tls13_signature, CryptoProvider};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
