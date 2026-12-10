@@ -28,6 +28,9 @@ command -v docker >/dev/null 2>&1 || { echo "::error::docker is required" >&2; e
 
 # Toolchain, registry and build output stay under target/el8, so a cache of
 # target/ covers them and the host's own target/release is not mixed in.
+# Create the directories as this user first: on a cold cache Docker would
+# create target/ as root and the copy below could not write to it.
+mkdir -p target/el8 target/release
 docker run --rm -v "$ROOT:/src" -w /src \
     -e CARGO_HOME=/src/target/el8/cargo \
     -e RUSTUP_HOME=/src/target/el8/rustup \
