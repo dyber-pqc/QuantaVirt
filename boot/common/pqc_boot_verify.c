@@ -4,22 +4,26 @@
  * Copyright (c) 2024 Dyber, Inc.
  * SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
  * ===========================================================================
- * Verifies the QVSH v2 boot manifest (boot/include/boot/qvsig.h), loaded by
+ * Verifies the QVSH v4 boot manifest (boot/include/boot/qvsig.h), loaded by
  * GRUB as a multiboot2 module and produced by tools/pqc-sign/sign-kernel:
  *
- * 1. Hash the hypervisor image as loaded (.multiboot .. .trampoline, then
- *    .rodata) with SHA3-512.
- * 2. Find the signature module, check the manifest's ML-DSA-65 signature
- *    with the public key compiled in at build time (QV_BOOT_PUBKEY).
- * 3. Check the hypervisor hash, the security version (rollback), and every
- *    other boot module (guest kernel, initrd, disk image) against the
- *    manifest: same order, size, contents and command line.
+ * 1. pqc_boot_measure_image(), called from the entry code before any other
+ *    C code, hashes the hypervisor image as loaded (.multiboot ..
+ *    .trampoline, .rodata, .data) with SHA3-512. It has to run that early:
+ *    .data is written as soon as the kernel starts, so it can only be
+ *    hashed as GRUB loaded it before then. The entry code keeps the
+ *    multiboot values out of .data and the boot GDT's accessed bits are
+ *    preset, so nothing writes .data before this.
+ * 2. pqc_verify_boot() finds the signature module and checks the manifest's
+ *    ML-DSA-65 signature with the public key compiled in at build time
+ *    (QV_BOOT_PUBKEY).
+ * 3. It checks the hypervisor hash, the security version (rollback), the
+ *    hypervisor's command line (one of the signed ones), and every other
+ *    boot module (guest kernel, initrd, disk image) against the manifest:
+ *    same order, size, contents and command line.
  *
  * Whether a missing or invalid manifest stops the boot is decided by
  * kernel_main (QV_SECURE_BOOT_ENFORCE).
- *
- * Limitation: .data is not covered. The entry code and early console write
- * to it before this runs, so its loaded contents cannot be re-hashed here.
  * ===========================================================================
  */
 
@@ -161,9 +165,43 @@ static void check_module(multiboot2_tag_module_t *mod, void *user_data)
  * ===========================================================================
  */
 
+/* Zero-initialized, so in .bss: writing them does not change .data. */
 static uint8_t g_boot_kernel_hash[QVSIG_HASH_BYTES];
-static int     g_boot_kernel_hash_valid = 0;
-static bool    g_boot_verified = false;
+static int     g_boot_kernel_hash_valid;
+static bool    g_boot_verified;
+
+/* A .data array that nothing reads. scripts/testing/secure-boot-tests.sh
+ * flips a byte of it to check that a changed .data is refused, without
+ * corrupting state the kernel uses before it gets to the check. */
+static volatile uint8_t pqc_boot_data_marker[16] __attribute__((used)) = {
+    'Q', 'V', 'S', 'H', ' ', '.', 'd', 'a', 't', 'a', ' ', 't', 'e', 's', 't', 0
+};
+
+void pqc_boot_measure_image(void)
+{
+    /* The hypervisor bytes GRUB loaded from the ELF: .multiboot through
+     * .trampoline, .rodata and .data (the gaps between them are alignment
+     * padding). tools/pqc-sign reads the same ranges from the ELF file.
+     * Called from entry.asm before any other C code, so .data is still as
+     * loaded; SHA3 itself only writes the stack. */
+    extern char __kernel_start[];
+    extern char __trampoline_end[];
+    extern char __rodata_start[];
+    extern char __rodata_end[];
+    extern char __data_start[];
+    extern char __data_end[];
+
+    sha3_ctx_t ctx;
+    sha3_512_init(&ctx);
+    sha3_update(&ctx, (const uint8_t *)__kernel_start,
+                (size_t)(__trampoline_end - __kernel_start));
+    sha3_update(&ctx, (const uint8_t *)__rodata_start,
+                (size_t)(__rodata_end - __rodata_start));
+    sha3_update(&ctx, (const uint8_t *)__data_start,
+                (size_t)(__data_end - __data_start));
+    sha3_final(&ctx, g_boot_kernel_hash);
+    g_boot_kernel_hash_valid = 1;
+}
 
 const uint8_t *pqc_boot_get_kernel_hash(void)
 {
@@ -175,31 +213,39 @@ bool pqc_boot_signature_verified(void)
     return g_boot_verified;
 }
 
+/* The hypervisor's own command line must be one the manifest lists. */
+static int check_hypervisor_cmdline(multiboot2_info_t *info,
+                                    const qvsig_cmdline_t *allowed, uint32_t n)
+{
+    const char *cl = multiboot2_get_cmdline(info);
+    if (!cl)
+        cl = "";
+    size_t len = cmdline_len(cl);
+    if (cl[len] != '\0') {
+        kprintf("[PQC]   ERROR: hypervisor command line is too long\n");
+        return -1;
+    }
+    uint8_t h[QVSIG_HASH_BYTES];
+    sha3_512_buf(cl, len, h);
+    for (uint32_t i = 0; i < n; i++) {
+        if (memcmp(h, allowed[i].hash, QVSIG_HASH_BYTES) == 0) {
+            kprintf("[PQC]   Hypervisor command line \"%s\" verified\n", cl);
+            return 0;
+        }
+    }
+    kprintf("[PQC]   ERROR: hypervisor command line \"%s\" is not in the signed manifest\n", cl);
+    return -1;
+}
+
 int pqc_verify_boot(multiboot2_info_t *info)
 {
-    /* The hypervisor bytes GRUB loaded from the ELF and nothing has written
-     * yet: .multiboot through .trampoline, then .rodata (the gap between them
-     * is not loaded). tools/pqc-sign reads the same ranges from the ELF. */
-    extern char __kernel_start[];
-    extern char __trampoline_end[];
-    extern char __rodata_start[];
-    extern char __rodata_end[];
-
-    size_t seg0_size = (size_t)(__trampoline_end - __kernel_start);
-    size_t seg1_size = (size_t)(__rodata_end - __rodata_start);
-    uint8_t hash[QVSIG_HASH_BYTES];
-
     g_boot_verified = false;
     kprintf("[PQC] Verifying boot manifest (ML-DSA-65)\n");
-    {
-        sha3_ctx_t ctx;
-        sha3_512_init(&ctx);
-        sha3_update(&ctx, (const uint8_t *)__kernel_start, seg0_size);
-        sha3_update(&ctx, (const uint8_t *)__rodata_start, seg1_size);
-        sha3_final(&ctx, hash);
+    if (!g_boot_kernel_hash_valid) {
+        kprintf("[PQC]   ERROR: the hypervisor image was not measured at entry\n");
+        return -1;
     }
-    memcpy(g_boot_kernel_hash, hash, QVSIG_HASH_BYTES);
-    g_boot_kernel_hash_valid = 1;
+    const uint8_t *hash = g_boot_kernel_hash;
     kprintf("[PQC]   Hypervisor SHA3-512: %02x%02x%02x%02x%02x%02x%02x%02x...\n",
             hash[0], hash[1], hash[2], hash[3], hash[4], hash[5], hash[6], hash[7]);
 
@@ -224,16 +270,19 @@ int pqc_verify_boot(multiboot2_info_t *info)
         return -1;
     }
     if (hdr.signature_level != QVSIG_LEVEL_MLDSA65 || hdr.flags != 0 ||
+        hdr.reserved != 0 ||
         hdr.n_modules > QVSIG_MAX_MODULES ||
+        hdr.n_cmdlines == 0 || hdr.n_cmdlines > QVSIG_MAX_CMDLINES ||
         hdr.header_size != sizeof(qvsig_header_t) +
-                           hdr.n_modules * sizeof(qvsig_module_t) ||
+                           hdr.n_modules * sizeof(qvsig_module_t) +
+                           hdr.n_cmdlines * sizeof(qvsig_cmdline_t) ||
         hdr.signature_size == 0 || hdr.signature_size > QVSIG_MLDSA65_SIG_MAX ||
         (uint64_t)hdr.header_size + hdr.signature_size > s.sig_size) {
         kprintf("[PQC]   ERROR: malformed boot manifest\n");
         return -1;
     }
 
-    /* The signature covers the header and module list. Nothing in them is
+    /* The signature covers the header and both lists. Nothing in them is
      * trusted until it verifies. */
     if (mldsa_65_verify(s.sig_data + hdr.header_size, hdr.signature_size,
                         s.sig_data, hdr.header_size, g_boot_public_key) != 0) {
@@ -249,6 +298,10 @@ int pqc_verify_boot(multiboot2_info_t *info)
                 hdr.security_version, (unsigned)QV_MIN_SVN);
         return -1;
     }
+    const qvsig_cmdline_t *cmdlines = (const qvsig_cmdline_t *)
+        (s.sig_data + sizeof(qvsig_header_t) + hdr.n_modules * sizeof(qvsig_module_t));
+    if (check_hypervisor_cmdline(info, cmdlines, hdr.n_cmdlines) != 0)
+        return -1;
 
     module_check_ctx_t m;
     m.entries = (const qvsig_module_t *)(s.sig_data + sizeof(qvsig_header_t));

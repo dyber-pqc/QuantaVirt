@@ -7,7 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- The signed boot manifest now also covers the hypervisor's own command line
+  and its `.data` section, the two gaps left in 1.5.0. Before, the command
+  line in `grub.cfg` could be changed freely (nothing reads it yet, but
+  anything that did would have trusted it), and `.data` could be changed in
+  the kernel ELF without failing the check. The manifest lists the allowed
+  command lines (`sign-kernel --cmdline`, one per GRUB menu entry; only the
+  empty command line by default), and the hypervisor hash now includes
+  `.data`. Because `.data` is written as soon as the kernel starts, the
+  entry code hashes the image before any C code runs: it keeps the
+  multiboot values out of `.data`, and the boot GDT has its accessed bits
+  preset so the CPU does not write them. The manifest format is now QVSH
+  v4. **Upgrading:** v3 signatures are refused; re-sign every image with
+  the new `sign-kernel`, passing `--cmdline` for each hypervisor command
+  line your GRUB menu uses (the live ISO and USB scripts sign "", "debug"
+  and "console=ttyS0,115200"). Keys do not change.
+
 ### Testing
+- Two more secure boot negative tests: a changed hypervisor command line and
+  a changed `.data` byte must both be refused.
 - Intel VMX: a new guest self-test (test 10) runs the MMIO guest in 64-bit
   long mode with its own 4-level page tables, so the guest page walk that
   fetches the instruction behind an MMIO exit is now tested on VMX as well as

@@ -10,7 +10,7 @@ datasheet should point to a row here.
 |---|---|---|---|
 | AMD SVM + NPT | `boot-smoke` (QEMU TCG) | Hypervisor boots, guest self-tests pass, 256M/1G/6G RAM layouts | Real SVM silicon, timing, errata |
 | Intel VMX + EPT | `vmx-bochs` (Bochs, SeaBIOS) | VMCS setup, EPT, EPT-violation MMIO path in real mode and in a 64-bit paged guest (the guest page walk) | Real VT-x silicon, timing, errata |
-| PQC secure boot | `boot-smoke` | Signed manifest verifies; unsigned, tampered, unlisted-module, wrong-key and rollback boots are refused | Firmware (UEFI) secure boot, TPM measurement |
+| PQC secure boot | `boot-smoke` | Signed manifest verifies; unsigned, tampered (code, `.data`, modules, module or hypervisor command line), unlisted-module, wrong-key and rollback boots are refused | Firmware (UEFI) secure boot, TPM measurement |
 | IOMMU + SR-IOV passthrough | `passthrough-vm` (QEMU intel-iommu / amd-iommu, igb) | Agent's passthrough checks and vfio binding on real sysfs; VF IOMMU-group isolation; VFIO DMA mapping | Physical IOMMU, real NICs/GPUs, booting a guest with the device |
 | Instruction decoder, page walk, virtio | `fuzz` (libFuzzer) | No crashes or out-of-bounds on arbitrary input | - |
 

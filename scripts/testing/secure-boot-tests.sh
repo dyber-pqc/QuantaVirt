@@ -69,6 +69,29 @@ else:
 PY
 }
 
+symbol_offset() {  # ELF symbol -> file offset of its first byte
+    python3 - "$1" "$2" <<'PY'
+import sys, struct
+d = open(sys.argv[1], 'rb').read()
+want = sys.argv[2].encode()
+if d[4] != 2:
+    sys.exit('64-bit ELF expected')
+shoff, = struct.unpack_from('<Q', d, 0x28); shentsize, shnum = struct.unpack_from('<HH', d, 0x3A)
+secs = [struct.unpack_from('<IIQQQQIIQQ', d, shoff + i * shentsize) for i in range(shnum)]
+for s in secs:
+    if s[1] != 2:            # SHT_SYMTAB
+        continue
+    strtab = secs[s[6]]
+    for k in range(s[5] // 24):
+        name, info, other, shndx, value, size = struct.unpack_from('<IBBHQQ', d, s[4] + k * 24)
+        p = strtab[4] + name
+        if d[p:d.index(b'\0', p)] == want:
+            sec = secs[shndx]   # sh_addr, sh_offset of the section holding it
+            print(sec[4] + (value - sec[3])); sys.exit(0)
+sys.exit('symbol not found: ' + sys.argv[2])
+PY
+}
+
 # Boot an ISO tree; pass if the manifest check halts the boot.
 FAILS=0
 expect_refused() {  # name tree
@@ -142,5 +165,18 @@ if [ "$SVN" -gt 1 ]; then
     resign "$T" "$KEY" $((SVN - 1))
     expect_refused rollback "$T"
 fi
+
+# 9. Hypervisor command line altered (the manifest signs only "").
+T=$(copy_tree tampered-hv-cmdline)
+sed -i 's|^\(    multiboot2 /boot/quantavirt.elf\)$|\1 qv.debug=1|' "$T/boot/grub/grub.cfg"
+grep -q 'quantavirt.elf qv.debug=1' "$T/boot/grub/grub.cfg" || { echo "::error::could not edit the multiboot2 line"; exit 1; }
+expect_refused tampered-hv-cmdline "$T"
+
+# 10. Hypervisor .data altered after signing. Flips a byte of a .data array
+# nothing reads (pqc_boot_data_marker), so the kernel still reaches the check.
+T=$(copy_tree tampered-data)
+OFF=$(symbol_offset "$T/boot/quantavirt.elf" pqc_boot_data_marker) || { echo "::error::no pqc_boot_data_marker in the kernel ELF"; exit 1; }
+flip_byte "$T/boot/quantavirt.elf" "$OFF"
+expect_refused tampered-data "$T"
 
 [ "$FAILS" -eq 0 ] && echo "All secure boot negative tests passed." || exit 1

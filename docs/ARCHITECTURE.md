@@ -226,24 +226,32 @@ cryptography runs in software today.
 
 ### Secure Boot
 
-The Multiboot2 boot path checks a signed boot manifest (QVSH v2, format in
+The Multiboot2 boot path checks a signed boot manifest (QVSH v4, format in
 `boot/include/boot/qvsig.h`) before memory init:
 
 1. `tools/pqc-sign/pqc-keygen` makes an ML-DSA-65 key pair. The kernel build
    embeds the public key given by `-DQV_BOOT_PUBKEY`.
 2. `tools/pqc-sign/sign-kernel --elf` writes the manifest: SHA3-512 of the
-   hypervisor's loaded code and read-only data, each GRUB boot module's size,
-   SHA3-512 and command-line hash in load order, and a security version. The
+   hypervisor's loaded code, read-only data and `.data`; the hypervisor
+   command lines it may boot with (`--cmdline`, one per GRUB menu entry;
+   only the empty one by default); each GRUB boot module's size, SHA3-512
+   and command-line hash in load order; and a security version. The
    manifest is signed with ML-DSA-65 and loaded as the last `module2`.
-3. At boot, `pqc_boot_verify` checks the signature, the hypervisor hash, the
-   security version (`>= QV_MIN_SVN`), and every other module. A missing or
-   unlisted module, or any mismatch, halts the boot
-   (`QV_SECURE_BOOT_ENFORCE`, on by default).
+3. The entry code hashes the hypervisor image before any C code runs, while
+   `.data` is still as loaded (`pqc_boot_measure_image`). Then
+   `pqc_verify_boot` checks the signature, that hash, the security version
+   (`>= QV_MIN_SVN`), the hypervisor's command line, and every other
+   module. A missing or unlisted module, an unlisted command line, or any
+   mismatch halts the boot (`QV_SECURE_BOOT_ENFORCE`, on by default).
 
-Not covered: the hypervisor's own command line, its `.data` section (written
-before verification runs), and UEFI boot. ML-DSA is PQCA mldsa-native
-(FIPS 204, `third_party/pqca`); signatures are 3309 bytes and keys made by
-the earlier in-house implementation are not valid with it.
+The check runs in the hypervisor itself. It stops changed boot modules,
+command lines and `.data` (as long as the hypervisor's code is the signed
+code), but it cannot stop a hypervisor binary that was modified to skip the
+check: that needs a verifier that runs before the hypervisor, such as UEFI
+Secure Boot or GRUB's own signature checking. UEFI boot is not covered yet.
+ML-DSA is PQCA mldsa-native (FIPS 204, `third_party/pqca`); signatures are
+3309 bytes and keys made by the earlier in-house implementation are not
+valid with it.
 
 ### Keystore
 

@@ -1,17 +1,22 @@
 /* ===========================================================================
- * QuantaVirt Hypervisor - Boot Manifest Signer (QVSH v2)
+ * QuantaVirt Hypervisor - Boot Manifest Signer (QVSH v4)
  * File: tools/pqc-sign/sign_kernel.c
  * Copyright (c) 2024 Dyber, Inc.
  * SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
  * ===========================================================================
  * Usage:
  *   sign-kernel --key boot_sk.bin --elf quantavirt-mb.elf --output quantavirt.sig
- *               [--svn N] [--module FILE[=CMDLINE]]...
+ *               [--svn N] [--cmdline ARGS]... [--module FILE[=CMDLINE]]...
  *
  * Writes the signature manifest GRUB loads as a multiboot2 module (format in
  * boot/include/boot/qvsig.h). The hypervisor hash is computed from the ELF
- * itself: the bytes from __kernel_start to __trampoline_end and from
- * __rodata_start to __rodata_end, exactly what the kernel re-hashes at boot.
+ * itself: the bytes from __kernel_start to __trampoline_end, __rodata_start
+ * to __rodata_end and __data_start to __data_end, exactly what the kernel
+ * hashes at entry.
+ *
+ * Each --cmdline is a hypervisor command line the kernel may be booted with:
+ * the text after the path on a grub.cfg "multiboot2" line. Give one per menu
+ * entry. Without --cmdline, only the empty command line is allowed.
  *
  * Each --module is a boot module in the order grub.cfg loads it, with the
  * command line grub.cfg gives it after the path (empty if none; the kernel
@@ -154,18 +159,23 @@ static void hash_hypervisor(const char *elf_path, uint8_t out[QVSIG_HASH_BYTES])
     uint64_t te = elf_symbol(&e, "__trampoline_end");
     uint64_t rs = elf_symbol(&e, "__rodata_start");
     uint64_t re = elf_symbol(&e, "__rodata_end");
-    if (te < ks || re < rs) die("bad section symbols");
+    uint64_t ds = elf_symbol(&e, "__data_start");
+    uint64_t de = elf_symbol(&e, "__data_end");
+    if (te < ks || re < rs || de < ds) die("bad section symbols");
 
     size_t o0 = elf_file_offset(&e, ks, te - ks);
     size_t o1 = elf_file_offset(&e, rs, re - rs);
+    size_t o2 = elf_file_offset(&e, ds, de - ds);
 
     sha3_ctx_t ctx;
     sha3_512_init(&ctx);
     sha3_update(&ctx, e.d + o0, (size_t)(te - ks));
     sha3_update(&ctx, e.d + o1, (size_t)(re - rs));
+    sha3_update(&ctx, e.d + o2, (size_t)(de - ds));
     sha3_final(&ctx, out);
-    printf("  Hypervisor: %llu + %llu bytes from %s\n",
-           (unsigned long long)(te - ks), (unsigned long long)(re - rs), elf_path);
+    printf("  Hypervisor: %llu + %llu + %llu bytes (code, .rodata, .data) from %s\n",
+           (unsigned long long)(te - ks), (unsigned long long)(re - rs),
+           (unsigned long long)(de - ds), elf_path);
     free((void *)e.d);
 }
 
@@ -181,7 +191,7 @@ static void usage(void)
 {
     fprintf(stderr,
         "usage: sign-kernel --key boot_sk.bin --elf quantavirt-mb.elf --output quantavirt.sig\n"
-        "                   [--svn N] [--module FILE[=CMDLINE]]...\n");
+        "                   [--svn N] [--cmdline ARGS]... [--module FILE[=CMDLINE]]...\n");
     exit(2);
 }
 
@@ -189,7 +199,8 @@ int main(int argc, char **argv)
 {
     const char *key = NULL, *elf = NULL, *output = NULL;
     const char *mods[QVSIG_MAX_MODULES];
-    unsigned n_mods = 0;
+    const char *cmdlines[QVSIG_MAX_CMDLINES];
+    unsigned n_mods = 0, n_cmdlines = 0;
     unsigned long svn = 1;
 
     for (int i = 1; i < argc; i++) {
@@ -198,19 +209,27 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--elf")) elf = argv[++i];
         else if (!strcmp(argv[i], "--output")) output = argv[++i];
         else if (!strcmp(argv[i], "--svn")) svn = strtoul(argv[++i], NULL, 10);
-        else if (!strcmp(argv[i], "--module")) {
+        else if (!strcmp(argv[i], "--cmdline")) {
+            if (n_cmdlines >= QVSIG_MAX_CMDLINES) die("too many --cmdline");
+            cmdlines[n_cmdlines++] = argv[++i];
+        } else if (!strcmp(argv[i], "--module")) {
             if (n_mods >= QVSIG_MAX_MODULES) die("too many modules");
             mods[n_mods++] = argv[++i];
         } else usage();
     }
     if (!key || !elf || !output) usage();
     if (svn == 0 || svn > 0xFFFFFFFFul) die("--svn must be 1..4294967295");
+    if (n_cmdlines == 0)
+        cmdlines[n_cmdlines++] = "";    /* default: the empty command line only */
+    for (unsigned c = 0; c < n_cmdlines; c++)
+        if (strlen(cmdlines[c]) > 4096) die("--cmdline longer than 4096 characters");
 
     size_t sk_len;
     uint8_t *sk = read_file(key, &sk_len);
     if (sk_len != MLDSA_65_SECRETKEYBYTES) die("secret key must be 4032 bytes (ML-DSA-65)");
 
-    size_t header_size = sizeof(qvsig_header_t) + n_mods * sizeof(qvsig_module_t);
+    size_t header_size = sizeof(qvsig_header_t) + n_mods * sizeof(qvsig_module_t) +
+                         n_cmdlines * sizeof(qvsig_cmdline_t);
     uint8_t *manifest = calloc(1, header_size + QVSIG_MLDSA65_SIG_MAX);
     if (!manifest) die("out of memory");
 
@@ -222,8 +241,17 @@ int main(int argc, char **argv)
     hdr.signature_level = QVSIG_LEVEL_MLDSA65;
     hdr.security_version = (uint32_t)svn;
     hdr.n_modules = n_mods;
+    hdr.n_cmdlines = n_cmdlines;
     printf("Signing boot manifest (ML-DSA-65, security version %lu)\n", svn);
     hash_hypervisor(elf, hdr.hypervisor_hash);
+
+    uint8_t *cmd_list = manifest + sizeof(hdr) + n_mods * sizeof(qvsig_module_t);
+    for (unsigned c = 0; c < n_cmdlines; c++) {
+        qvsig_cmdline_t ent;
+        sha3_512_buf(cmdlines[c], strlen(cmdlines[c]), ent.hash);
+        memcpy(cmd_list + c * sizeof(ent), &ent, sizeof(ent));
+        printf("  Hypervisor command line %u: \"%s\"\n", c, cmdlines[c]);
+    }
 
     for (unsigned m = 0; m < n_mods; m++) {
         char spec[1024];

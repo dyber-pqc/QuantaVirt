@@ -23,6 +23,13 @@
 #include <boot/multiboot2.h>
 
 /**
+ * Hash the hypervisor image as loaded (.multiboot .. .trampoline, .rodata,
+ * .data). Called once from entry.asm, before any other C code writes .data;
+ * pqc_verify_boot() checks this hash against the manifest.
+ */
+void pqc_boot_measure_image(void);
+
+/**
  * Verify PQC secure boot signature
  *
  * @param info  Multiboot2 info structure (to find signature module)

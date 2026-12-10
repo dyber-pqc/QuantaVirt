@@ -213,7 +213,10 @@ if [ -n "${QV_SIGN_KEY:-}" ]; then
     SIGN_TOOL="${QV_SIGN_TOOL:-$ROOT_DIR/tools/pqc-sign/sign-kernel}"
     [ -x "$SIGN_TOOL" ] || make -C "$ROOT_DIR/tools/pqc-sign" sign-kernel >/dev/null
     SIGNED_SIG="$(mktemp)"
-    "$SIGN_TOOL" --key "$QV_SIGN_KEY" --elf "$KERNEL_ELF" --svn "${QV_SVN:-1}" --output "$SIGNED_SIG"
+    # Sign each hypervisor command line the GRUB menu below uses, plus the
+    # serial-console one install-to-disk.sh writes (it copies this signature).
+    "$SIGN_TOOL" --key "$QV_SIGN_KEY" --elf "$KERNEL_ELF" --svn "${QV_SVN:-1}" --output "$SIGNED_SIG" \
+        --cmdline "" --cmdline "debug" --cmdline "console=ttyS0,115200"
 elif [ -f "$PQC_SIG" ]; then
     SIGNED_SIG="$PQC_SIG"
     log_warn "  Using prebuilt $PQC_SIG: it must have been signed for this exact kernel ELF"

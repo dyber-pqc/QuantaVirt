@@ -21,6 +21,7 @@
 ; ============================================================================
 extern parse_multiboot2_info        ; From info_parser.c
 extern kernel_main                  ; From kernel
+extern pqc_boot_measure_image       ; From pqc_boot_verify.c
 
 ; Linker-provided symbols
 extern __bss_start
@@ -73,11 +74,12 @@ _start:
 multiboot2_entry:
     ; Disable interrupts (should already be disabled)
     cli
-    
-    ; Save Multiboot2 information immediately
-    mov     [mb_magic_temp], eax
-    mov     [mb_info_temp], ebx
-    
+
+    ; Keep the Multiboot magic (EBP) and info pointer (EBX) in registers
+    ; until BSS is cleared. Nothing here may write .data: secure boot hashes
+    ; .data as loaded, from pqc_boot_measure_image() below.
+    mov     ebp, eax
+
     ; Setup a known good stack in high memory (above 1MB)
     mov     esp, stack32_top
     
@@ -110,11 +112,9 @@ multiboot2_entry:
     shr     ecx, 2                  ; Divide by 4 (clear dwords)
     rep     stosd
     
-    ; Copy saved multiboot info to final location
-    mov     eax, [mb_magic_temp]
-    mov     [multiboot2_magic], eax
-    mov     eax, [mb_info_temp]
-    mov     [multiboot2_info], eax
+    ; Store the multiboot magic and info pointer (in .bss)
+    mov     [multiboot2_magic], ebp
+    mov     [multiboot2_info], ebx
     
     ; Check for long mode support
     call    check_long_mode
@@ -365,6 +365,11 @@ long_mode_start:
     jmp     .print64_2
 .print64_2_done:
 
+    ; Secure boot: hash the hypervisor image (code, .rodata, .data) while
+    ; .data is still exactly as the bootloader loaded it. Must be the first
+    ; C call. pqc_verify_boot() checks this hash against the signed manifest.
+    call    pqc_boot_measure_image
+
     ; Only parse multiboot2 info if booted via MB2
     mov     edi, [rel multiboot2_magic]
     cmp     edi, MULTIBOOT2_BOOTLOADER_MAGIC
@@ -398,30 +403,26 @@ long_mode_start:
 
 section .data
 
-; Temporary storage for multiboot info (used before BSS is cleared)
-mb_magic_temp:  dd 0
-mb_info_temp:   dd 0
-
-; Final storage for multiboot info
-multiboot2_magic:   dd 0
-multiboot2_info:    dd 0
+; Nothing in .data may be written before pqc_boot_measure_image() runs (see
+; _start): the multiboot values live in .bss, and the GDT below has its
+; accessed bits preset so the CPU does not set them when loading segments.
 
 ; 64-bit GDT
 align 16
 gdt64:
     ; Null descriptor (0x00)
     dq 0x0000000000000000
-    
+
     ; 64-bit Code segment (0x08)
     ; Base=0, Limit=0 (ignored in 64-bit)
-    ; Access: Present, Ring 0, Code, Exec/Read
+    ; Access: Present, Ring 0, Code, Exec/Read, Accessed
     ; Flags: Long mode (L=1, D=0)
-    dq 0x00209A0000000000
-    
+    dq 0x00209B0000000000
+
     ; 64-bit Data segment (0x10)
     ; Base=0, Limit=0
-    ; Access: Present, Ring 0, Data, Read/Write
-    dq 0x0000920000000000
+    ; Access: Present, Ring 0, Data, Read/Write, Accessed
+    dq 0x0000930000000000
 gdt64_end:
 
 ; GDT pointer (works in both 32 and 64-bit mode)
@@ -474,6 +475,11 @@ pd_table2:
 align 4096
 pd_table3:
     resb 4096                       ; Page Directory (fourth 1GB: 3-4GB, APIC MMIO)
+
+; Multiboot magic and info pointer, stored after BSS is cleared (kept out of
+; .data, which must stay as loaded until pqc_boot_measure_image() runs)
+multiboot2_magic:   resd 1
+multiboot2_info:    resd 1
 
 ; ============================================================================
 ; Note Section - Prevent executable stack warning
