@@ -1,8 +1,8 @@
 name: S3 Integration
 
 # End-to-end test of the QuantaProtect S3 backup target against a real S3
-# API (MinIO): backup -> paginated list -> restore -> byte-for-byte verify
-# -> chain-safe retention delete. See tools/quantaprotect/tests/s3_minio.rs.
+# API (Versity Gateway): backup -> paginated list -> restore -> byte-for-byte verify
+# -> chain-safe retention delete. See tools/quantaprotect/tests/s3_integration.rs.
 
 on:
   push:
@@ -16,13 +16,15 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  # Pinned MinIO server release. MinIO no longer publishes minio/minio on
-  # Docker Hub; its images are on quay.io.
-  MINIO_IMAGE: quay.io/minio/minio:RELEASE.2025-04-22T22-12-26Z
+  # S3 server for the test: Versity Gateway (Apache-2.0), pinned by version
+  # and SHA-256. MinIO's community server is archived and its images and
+  # binaries are no longer published.
+  VGW_VERSION: v1.11.0
+  VGW_SHA256: 1f075c9dc92fef232f5b3c7465711ddc5e1b062b2b6df4a3bd246a4be5b35b52
 
 jobs:
   quantaprotect-s3:
-    name: QuantaProtect S3 (MinIO)
+    name: QuantaProtect S3 (Versity Gateway)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -48,39 +50,36 @@ jobs:
             target
           key: ${{ runner.os }}-cargo-s3-${{ hashFiles('**/Cargo.lock') }}
 
-      # MinIO runs as a background container started here rather than under
-      # `services:`: the MinIO image needs the `server /data` arguments, and
-      # GitHub service containers cannot be given a command.
-      - name: Start MinIO
+      - name: Start S3 server (Versity Gateway)
         run: |
-          docker run -d --name minio -p 9000:9000 \
-            -e MINIO_ROOT_USER="$QP_S3_ACCESS_KEY" \
-            -e MINIO_ROOT_PASSWORD="$QP_S3_SECRET_KEY" \
-            "$MINIO_IMAGE" server /data
+          tarball="versitygw_${VGW_VERSION}_Linux_x86_64.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$tarball"             "https://github.com/versity/versitygw/releases/download/${VGW_VERSION}/${tarball}"
+          echo "${VGW_SHA256}  $RUNNER_TEMP/$tarball" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP"
+          mkdir -p "$RUNNER_TEMP/s3data" "$RUNNER_TEMP/s3iam"
+          ROOT_ACCESS_KEY="$QP_S3_ACCESS_KEY" ROOT_SECRET_KEY="$QP_S3_SECRET_KEY"             nohup "$RUNNER_TEMP/versitygw_${VGW_VERSION}_Linux_x86_64/versitygw"               --port 127.0.0.1:9000 --iam-dir "$RUNNER_TEMP/s3iam"               posix "$RUNNER_TEMP/s3data" > "$RUNNER_TEMP/versitygw.log" 2>&1 &
           for i in $(seq 1 60); do
-            if curl -fsS "$QP_S3_ENDPOINT/minio/health/live" >/dev/null; then
-              echo "MinIO is ready"
+            # Any HTTP answer (an S3 error for the anonymous request) means it is up.
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$QP_S3_ENDPOINT/" || true)
+            if [ "$code" != "000" ]; then
+              echo "S3 server is ready (HTTP $code)"
               exit 0
             fi
             sleep 1
           done
-          echo "MinIO did not become ready" >&2
-          docker logs minio
+          echo "S3 server did not become ready" >&2
+          cat "$RUNNER_TEMP/versitygw.log"
           exit 1
 
       - name: Build QuantaProtect (S3 feature)
         run: cargo build -p quantaprotect --features s3 --tests --locked
 
-      - name: S3 end-to-end test against MinIO
-        run: cargo test -p quantaprotect --features s3 --locked --test s3_minio -- --nocapture
+      - name: S3 end-to-end test
+        run: cargo test -p quantaprotect --features s3 --locked --test s3_integration -- --nocapture
 
       - name: All QuantaProtect tests (S3 feature)
         run: cargo test -p quantaprotect --features s3 --locked
 
-      - name: MinIO logs on failure
+      - name: S3 server log on failure
         if: failure()
-        run: docker logs minio || true
-
-      - name: Stop MinIO
-        if: always()
-        run: docker rm -f minio || true
+        run: cat "$RUNNER_TEMP/versitygw.log" || true

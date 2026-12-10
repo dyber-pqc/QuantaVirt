@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
 // Copyright (c) 2024 Dyber, Inc.
 //
-// End-to-end test of the S3 target against a real S3 API (MinIO in CI):
+// End-to-end test of the S3 target against a real S3 API (Versity Gateway in CI; any S3 server works):
 // backup -> list (paginated) -> restore -> verify bytes -> retention delete.
 //
 // Needs the `s3` feature and a reachable endpoint; skipped otherwise:
 //
 //   QP_S3_ENDPOINT=http://127.0.0.1:9000 \
 //   QP_S3_ACCESS_KEY=minioadmin QP_S3_SECRET_KEY=minioadmin \
-//   cargo test -p quantaprotect --features s3 --test s3_minio -- --nocapture
+//   cargo test -p quantaprotect --features s3 --test s3_integration -- --nocapture
 //
 // Optional: QP_S3_BUCKET (default "quantaprotect-it"), QP_S3_REGION
 // (default "us-east-1"). Set QP_S3_REQUIRED=1 to fail instead of skipping
