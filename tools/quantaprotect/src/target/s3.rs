@@ -133,6 +133,16 @@ impl S3Target {
         match resp.status_code() {
             200..=299 => Ok(()),
             409 if text.contains("BucketAlreadyOwnedByYou") => Ok(()),
+            // Some servers (Versity Gateway, Ceph RGW, and any server when two
+            // creates race) answer BucketAlreadyExists even for our own
+            // bucket. It is ours if it is in our own bucket list.
+            409 if text.contains("BucketAlreadyExists") => {
+                if self.bucket.exists().await.context("list S3 buckets")? {
+                    Ok(())
+                } else {
+                    bail!("S3 bucket {:?} exists and belongs to another account", name)
+                }
+            }
             code => bail!(
                 "S3 create bucket {:?} failed with HTTP {}: {}",
                 name,
