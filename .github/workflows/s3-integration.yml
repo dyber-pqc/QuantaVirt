@@ -16,8 +16,9 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  # Pinned MinIO server release.
-  MINIO_IMAGE: minio/minio:RELEASE.2025-04-22T22-12-26Z
+  # Pinned MinIO server release. MinIO no longer publishes minio/minio on
+  # Docker Hub; its images are on quay.io.
+  MINIO_IMAGE: quay.io/minio/minio:RELEASE.2025-04-22T22-12-26Z
 
 jobs:
   quantaprotect-s3:
