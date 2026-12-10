@@ -140,7 +140,7 @@ flowchart TB
 
 ### PQC-Secured Everything
 - **Secure Boot**: An ML-DSA-65 signed boot manifest covers the hypervisor (code, data, layout and command line) and every boot module (contents and command line), with rollback protection. On UEFI, firmware Secure Boot checks the `qvboot.efi` loader, which verifies the manifest before the hypervisor runs; the hypervisor then verifies it again (on the GRUB/BIOS path only the hypervisor checks it)
-- **Encrypted Migration**: *Not functional yet.* The kernel's ML-KEM-768 + AES-256-GCM migration is a self-test; agent-managed migrations use QEMU migration over TCP
+- **Encrypted Migration**: Live migration between agents runs over TLS 1.3 using only the hybrid X25519 + ML-KEM-768 key exchange, with each agent pinning the other's certificate; QEMU never listens on the network. Disks must be on shared storage. (The bare-metal kernel's ML-KEM-768 + AES-256-GCM migration is still a self-test.)
 - **VNC Console**: [QuantaVNC](https://github.com/dyber-pqc/QuantaVNC) — PQC-secured remote desktop (ML-KEM + ML-DSA hybrid)
 - **Attestation**: *Prototype.* ML-DSA-65 signed boot reports, with an ephemeral key that is not hardware-rooted
 - **PQC Tunnels**: ML-KEM-1024 encrypted overlay networking (*prototype*)
@@ -495,8 +495,9 @@ These capabilities are missing, partial, or not yet validated:
 - **PQC conformance.** ML-KEM, ML-DSA and SLH-DSA pass NIST ACVP vectors,
   but nothing is FIPS 140-3 validated, and the hardware RNG behind key
   generation has not been assessed as an entropy source (SP 800-90B).
-- **Live migration** of agent-managed VMs uses QEMU migration over TCP
-  without PQC protection; the kernel's PQC migration is a self-test.
+- **Live migration** of agent-managed VMs copies memory and device state
+  only: disks must be on shared storage (Ceph RBD, or the same path on a
+  shared filesystem). The kernel's own PQC migration is a self-test.
 
 - **Nested virtualization (nested VMX) is not implemented.** The VMX instruction
   intercepts (`VMXON`/`VMLAUNCH`/`VMREAD`/…) are present as a scaffold but disabled by

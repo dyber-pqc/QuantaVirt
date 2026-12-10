@@ -44,7 +44,7 @@ attestation landed as interfaces or prototypes, not working features.
 - [x] Replace the in-tree ML-KEM / ML-DSA with vetted FIPS 203 / 204 implementations (PQCA
       mlkem-native, mldsa-native; SLH-DSA from slhdsa-c), with a blocking ACVP known-answer test
 - [ ] Bare-metal validation runs ([docs/testing/HARDWARE_VALIDATION.md](docs/testing/HARDWARE_VALIDATION.md))
-- [ ] PQC-protected migration for agent-managed VMs
+- [x] PQC-protected migration for agent-managed VMs (hybrid X25519MLKEM768 TLS tunnel between agents, pinned certificates)
 - [x] Signed boot on the UEFI path (`qvboot.efi` verifies the manifest before the hypervisor; UEFI Secure Boot verifies `qvboot`)
 
 ---

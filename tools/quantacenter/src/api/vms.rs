@@ -129,6 +129,27 @@ async fn get_vm(
     }
 }
 
+/// Body for registering a VM with a host agent (`POST /api/v1/vms`), used
+/// when starting a VM and when preparing a migration destination.
+pub(crate) fn agent_register_body(id: &str, vm: &crate::db::vms::Vm) -> serde_json::Value {
+    // Default boot order: cdrom first if ISO attached, else disk first.
+    // boot_order is not persisted on the VM, so infer from iso_path.
+    let boot_order_str = if vm.iso_path.is_some() { "dcn" } else { "cdn" };
+    serde_json::json!({
+        "id": id,
+        "name": vm.name,
+        "vcpus": vm.vcpus,
+        "memory_mb": vm.memory_mb,
+        "pqc_enabled": vm.pqc_enabled,
+        "cdrom_path": vm.iso_path,
+        "disk_size_gb": vm.disk_size_gb,
+        "boot_order": boot_order_str,
+        "gpu_passthrough": vm.gpu_device,
+        "cloud_init_hostname": vm.cloud_init_hostname,
+        "cloud_init_ssh_keys": vm.cloud_init_ssh_keys,
+    })
+}
+
 async fn start_vm(
     State(state): State<Arc<AppState>>,
     Extension(claims): Extension<Claims>,
@@ -190,22 +211,7 @@ async fn start_vm(
 
             // Step 1: Register the VM with the agent (so it knows about it)
             let register_url = format!("{}/api/v1/vms", host.address);
-            // Default boot order: cdrom first if ISO attached, else disk first.
-            // boot_order is not persisted on the VM, so infer from iso_path.
-            let boot_order_str = if vm.iso_path.is_some() { "dcn" } else { "cdn" };
-            let register_body = serde_json::json!({
-                "id": id,
-                "name": vm.name,
-                "vcpus": vm.vcpus,
-                "memory_mb": vm.memory_mb,
-                "pqc_enabled": vm.pqc_enabled,
-                "cdrom_path": vm.iso_path,
-                "disk_size_gb": vm.disk_size_gb,
-                "boot_order": boot_order_str,
-                "gpu_passthrough": vm.gpu_device,
-                "cloud_init_hostname": vm.cloud_init_hostname,
-                "cloud_init_ssh_keys": vm.cloud_init_ssh_keys,
-            });
+            let register_body = agent_register_body(&id, &vm);
             match client.post(&register_url).json(&register_body).send().await {
                 Ok(resp) if resp.status().is_success() || resp.status() == 409 => {
                     tracing::info!("VM {} registered with host {}", id, host.name);

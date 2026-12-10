@@ -41,8 +41,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   trusts the kernel ELF's own unsigned symbol table or program headers. The
   hypervisor checks that the layout matches its own. This is part of
   manifest v4, so it needs no extra re-signing beyond the one above.
+- **Live migration between agents is encrypted and authenticated.** Before,
+  the source QEMU sent the guest's memory to the destination in the clear
+  over TCP, and the agent passed any migration URI to QEMU (including
+  `exec:`, which runs a command). Now each QEMU only talks to a local
+  socket, and the two agents carry the stream over TLS 1.3 that offers only
+  the hybrid X25519MLKEM768 key exchange. Each agent pins the other's
+  certificate fingerprint, which QuantaCenter passes between them for that
+  one migration; a destination listener accepts one connection and expires
+  after `incoming_timeout_secs` (default 120). Plain `tcp:` and other URIs
+  are refused. **Upgrading:** open TCP 49152-49215 between agents (or set
+  `[migration] port_min`/`port_max`); optionally restrict peers with
+  `[migration] trusted_peers`. Both agents must be upgraded.
 
 ### Changed
+- QuantaCenter's `POST /api/v1/migrations/trigger` now really migrates. It
+  sent the agent a request the agent did not understand, then marked the
+  migration completed and moved the VM to the new host whatever happened.
+  It now registers the VM on the destination, has the two agents set up
+  the encrypted channel, follows QEMU's progress, and only moves the VM
+  when QEMU reports the migration completed; then it stops and removes the
+  paused copy on the source. It returns 202 at once; the outcome is in
+  `GET /api/v1/migrations`. Disks are not copied: VMs must be on shared
+  storage.
 - GitHub release notes describe the crypto as FIPS 203/204/205 from the PQCA
   libraries (they still described the former round-3 code) and no longer
   list a `.deb` package, which is not built. The published v1.5.0 notes were
