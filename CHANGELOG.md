@@ -61,9 +61,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `/etc/quantavirt/quantacenter.toml` and `agent.toml` (kept on upgrade).
   They create the `quantavirt` service account and directories, and leave
   the services disabled until configured; removing them keeps
-  `/var/lib/quantavirt`. CI builds both on every push and installs them (the
-  `.deb` on Ubuntu, where it starts the agent and checks `/health`; the
-  `.rpm` in Fedora). Releases attach them. The old `packaging/debian`,
+  `/var/lib/quantavirt`. The binaries are built in AlmaLinux 8 against
+  glibc 2.28, so the packages install on RHEL/Rocky/Alma 8+, Debian 10+ and
+  Ubuntu 20.04+ (the release tarball's `quantacenterd`, agent and CLI too).
+  CI builds both on every push and installs them: the `.deb` on Ubuntu,
+  where it starts the agent and checks `/health`, and on Debian 11; the
+  `.rpm` on Fedora and AlmaLinux 8. Releases attach them. The old `packaging/debian`,
   `packaging/rpm`, `installer/linux/quantavirt.spec` and CPack setup, which
   pointed at files that do not exist, are removed.
 - An SBOM (CycloneDX 1.5) with each release: every Rust dependency of the
@@ -71,6 +74,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `third_party/pqca/VENDOR.md`.
 
 ### Changed
+- `quantavirt --version` reports the release version (it printed 0.1.0).
 - QuantaCenter's `POST /api/v1/migrations/trigger` now really migrates. It
   sent the agent a request the agent did not understand, then marked the
   migration completed and moved the VM to the new host whatever happened.
