@@ -99,7 +99,10 @@ fn api_routes(state: Arc<AppState>) -> Router<Arc<AppState>> {
         // Phase 7B: OIDC SSO public endpoints (no auth required)
         .nest("/auth/oidc", oidc::public_routes())
         // Host agent heartbeat — no auth (machine-to-machine)
-        .route("/hosts/heartbeat", post(hosts::receive_heartbeat_public));
+        .route("/hosts/heartbeat", post(hosts::receive_heartbeat_public))
+        // Browser console WebSocket: authenticated by a single-use console
+        // ticket (browsers cannot send an Authorization header here)
+        .route("/vms/:id/console/ws", get(console::vm_console_ws));
 
     // -----------------------------------------------------------------------
     // RBAC Group 1: Per-handler checks (users already enforce admin/self)
@@ -129,6 +132,10 @@ fn api_routes(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .nest("/vms", vms::routes())
         // VNC WebSocket console proxy
         .route("/vms/:id/console", get(console::vm_console))
+        .route(
+            "/vms/:id/console/ticket",
+            post(console::create_console_ticket),
+        )
         // Phase 6A: VM-scoped snapshot routes
         .nest("/vms/:vm_id/snapshots", snapshots::vm_routes())
         .nest("/snapshots", snapshots::routes())

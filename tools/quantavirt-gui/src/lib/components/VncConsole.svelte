@@ -10,7 +10,7 @@
 
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { getVmConsoleInfo } from '$lib/api/client';
+  import { getVmConsoleInfo, createConsoleTicket } from '$lib/api/client';
   import type { VmConsoleInfo } from '$lib/api/client';
 
   export let vmId: string;
@@ -36,18 +36,27 @@
     }
   }
 
-  function openNoVncWindow() {
+  async function openNoVncWindow() {
     if (!info) return;
-    // Construct a noVNC URL pointing to the QuantaCenter WebSocket proxy.
-    // noVNC expects: vnc.html?host=HOST&port=PORT&path=PATH
-    const loc = window.location;
-    const wsPath = `api/v1/vms/${vmId}/console`;
-    const token = typeof localStorage !== 'undefined'
-      ? localStorage.getItem('quantavirt_token') || ''
-      : '';
-    // If noVNC is deployed at /novnc/, use that; otherwise open VNC details.
-    const noVncUrl = `/novnc/vnc.html?autoconnect=true&resize=scale&path=${encodeURIComponent(wsPath + (token ? '?token=' + token : ''))}`;
-    window.open(noVncUrl, `vnc-${vmId}`, 'width=1280,height=800,menubar=no,toolbar=no');
+    // Open the window now, while the click still counts as a user gesture
+    // (popup blockers), then point it at noVNC once the ticket arrives.
+    const win = window.open('about:blank', `vnc-${vmId}`, 'width=1280,height=800,menubar=no,toolbar=no');
+    try {
+      // Browsers cannot send an Authorization header on a WebSocket: the
+      // console WebSocket is authenticated by a single-use ticket valid for
+      // 30 seconds, never by the login token.
+      const t = await createConsoleTicket(vmId);
+      const wsPath = t.websocket_path.replace(/^\//, '');
+      const noVncUrl = `/novnc/vnc.html?autoconnect=true&resize=scale&path=${encodeURIComponent(wsPath)}`;
+      if (win) {
+        win.location.href = noVncUrl;
+      } else {
+        window.open(noVncUrl, `vnc-${vmId}`, 'width=1280,height=800,menubar=no,toolbar=no');
+      }
+    } catch (e: any) {
+      win?.close();
+      error = e.message || 'Failed to open the console';
+    }
   }
 
   export let onClose: (() => void) | undefined = undefined;

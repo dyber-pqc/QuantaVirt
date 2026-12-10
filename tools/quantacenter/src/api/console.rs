@@ -25,17 +25,31 @@
 //
 // Authentication is enforced by the auth middleware layer applied to the
 // operator routes group in mod.rs, plus the per-VM operator check below.
+//
+// Browsers cannot set an Authorization header on a WebSocket, so the browser
+// console uses a console ticket instead:
+//
+//   POST /api/v1/vms/:id/console/ticket   (authenticated, operator on the VM)
+//     -> {"ticket": "...", "expires_in": 30, "websocket_path": "..."}
+//   GET  /api/v1/vms/:id/console/ws?ticket=...   (WebSocket, no header)
+//
+// A ticket is random (244 bits), valid for 30 seconds, bound to the user and
+// the VM, and usable once; only its SHA-256 is kept. The user's role on the
+// VM is checked again when the ticket is redeemed.
 
 use super::AppState;
 use crate::api::auth::Claims;
 use crate::api::hosts::ErrorResponse;
 use axum::{
-    extract::{ws, Path, State, WebSocketUpgrade},
+    extract::{ws, Path, Query, State, WebSocketUpgrade},
     http::StatusCode,
     response::IntoResponse,
     Extension, Json,
 };
-use std::sync::Arc;
+use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 
@@ -77,7 +91,149 @@ pub async fn vm_console(
     Extension(claims): Extension<Claims>,
     Path(id): Path<String>,
     ws: Option<WebSocketUpgrade>,
-) -> Result<impl IntoResponse, (StatusCode, Json<ErrorResponse>)> {
+) -> Result<axum::response::Response, (StatusCode, Json<ErrorResponse>)> {
+    open_console(state, claims, id, ws).await
+}
+
+// -----------------------------------------------------------------------
+// Console tickets (browser WebSocket authentication)
+// -----------------------------------------------------------------------
+
+/// How long a console ticket can be redeemed.
+const TICKET_TTL: Duration = Duration::from_secs(30);
+/// Outstanding tickets kept at most (expired ones are dropped first).
+const MAX_TICKETS: usize = 10_000;
+
+struct Ticket {
+    claims: Claims,
+    vm_id: String,
+    expires: Instant,
+}
+
+/// Outstanding tickets by SHA-256 of the ticket.
+struct TicketStore {
+    tickets: Mutex<HashMap<String, Ticket>>,
+}
+
+static TICKETS: LazyLock<TicketStore> = LazyLock::new(TicketStore::new);
+
+fn ticket_hash(ticket: &str) -> String {
+    hex::encode(Sha256::digest(ticket.as_bytes()))
+}
+
+impl TicketStore {
+    fn new() -> Self {
+        Self {
+            tickets: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// Issue a ticket for `claims` on `vm_id`; `None` if too many are
+    /// outstanding.
+    fn issue(&self, claims: Claims, vm_id: &str, now: Instant) -> Option<String> {
+        let ticket = format!(
+            "{}{}",
+            uuid::Uuid::new_v4().simple(),
+            uuid::Uuid::new_v4().simple()
+        );
+        let mut map = self.tickets.lock().unwrap_or_else(|e| e.into_inner());
+        if map.len() >= MAX_TICKETS {
+            map.retain(|_, t| t.expires > now);
+            if map.len() >= MAX_TICKETS {
+                return None;
+            }
+        }
+        map.insert(
+            ticket_hash(&ticket),
+            Ticket {
+                claims,
+                vm_id: vm_id.to_string(),
+                expires: now + TICKET_TTL,
+            },
+        );
+        Some(ticket)
+    }
+
+    /// Redeem a ticket for `vm_id`: it is removed whether or not it is valid.
+    fn redeem(&self, ticket: &str, vm_id: &str, now: Instant) -> Option<Claims> {
+        let mut map = self.tickets.lock().unwrap_or_else(|e| e.into_inner());
+        let t = map.remove(&ticket_hash(ticket))?;
+        (t.vm_id == vm_id && t.expires > now).then_some(t.claims)
+    }
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct ConsoleTicket {
+    pub ticket: String,
+    pub expires_in: u64,
+    pub websocket_path: String,
+}
+
+/// `POST /api/v1/vms/:id/console/ticket`: a single-use ticket for the
+/// browser console WebSocket.
+pub async fn create_console_ticket(
+    State(state): State<Arc<AppState>>,
+    Extension(claims): Extension<Claims>,
+    Path(id): Path<String>,
+) -> Result<Json<ConsoleTicket>, (StatusCode, Json<ErrorResponse>)> {
+    if let Err((sc, _)) =
+        crate::api::authz::require_vm_role(&state.db, &claims, &id, "operator").await
+    {
+        return Err((
+            sc,
+            Json(ErrorResponse {
+                error: "not authorized for this VM".to_string(),
+            }),
+        ));
+    }
+    let ticket = TICKETS.issue(claims, &id, Instant::now()).ok_or_else(|| {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(ErrorResponse {
+                error: "too many console tickets outstanding; try again shortly".to_string(),
+            }),
+        )
+    })?;
+    Ok(Json(ConsoleTicket {
+        websocket_path: format!("/api/v1/vms/{}/console/ws?ticket={}", id, ticket),
+        ticket,
+        expires_in: TICKET_TTL.as_secs(),
+    }))
+}
+
+#[derive(Debug, serde::Deserialize)]
+pub struct TicketQuery {
+    ticket: String,
+}
+
+/// `GET /api/v1/vms/:id/console/ws?ticket=...`: the console WebSocket for
+/// browsers (no Authorization header; the ticket authenticates).
+pub async fn vm_console_ws(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Query(q): Query<TicketQuery>,
+    ws: WebSocketUpgrade,
+) -> Result<axum::response::Response, (StatusCode, Json<ErrorResponse>)> {
+    let claims = TICKETS
+        .redeem(&q.ticket, &id, Instant::now())
+        .ok_or_else(|| {
+            (
+                StatusCode::UNAUTHORIZED,
+                Json(ErrorResponse {
+                    error: "invalid, expired or already used console ticket".to_string(),
+                }),
+            )
+        })?;
+    open_console(state, claims, id, Some(ws)).await
+}
+
+/// Console info (plain GET) or the proxied console (WebSocket) for `claims`.
+async fn open_console(
+    state: Arc<AppState>,
+    claims: Claims,
+    id: String,
+    ws: Option<WebSocketUpgrade>,
+) -> Result<axum::response::Response, (StatusCode, Json<ErrorResponse>)> {
     tracing::debug!("Console request for VM {}: ws_upgrade={}", id, ws.is_some());
 
     // SECURITY: an interactive console is full control of the VM. Require the
@@ -172,7 +328,7 @@ pub async fn vm_console(
             vm_name: vm.name.clone(),
             host: host_ip.clone(),
             vnc_port,
-            websocket_url: format!("/api/v1/vms/{}/console", id),
+            websocket_url: format!("/api/v1/vms/{}/console/ws", id),
         };
         return Ok(Json(info).into_response());
     }
@@ -217,7 +373,8 @@ pub async fn vm_console(
 
     Ok(ws
         .unwrap()
-        .on_upgrade(move |socket| proxy_loop(socket, upstream, id)))
+        .on_upgrade(move |socket| proxy_loop(socket, upstream, id))
+        .into_response())
 }
 
 // -----------------------------------------------------------------------
@@ -594,6 +751,73 @@ fn extract_host(address: &str) -> String {
         host
     };
     host.to_string()
+}
+
+#[cfg(test)]
+mod ticket_tests {
+    use super::*;
+
+    fn claims(user: &str) -> Claims {
+        Claims {
+            sub: user.to_string(),
+            username: user.to_string(),
+            role: "operator".to_string(),
+            exp: usize::MAX,
+            iat: 0,
+        }
+    }
+
+    #[test]
+    fn ticket_is_single_use_and_bound_to_its_vm() {
+        let store = TicketStore::new();
+        let now = Instant::now();
+        let t = store.issue(claims("alice"), "vm-1", now).unwrap();
+        assert!(t.len() >= 64);
+        // Wrong VM: refused, and the ticket is gone.
+        assert!(store.redeem(&t, "vm-2", now).is_none());
+        assert!(store.redeem(&t, "vm-1", now).is_none());
+
+        let t = store.issue(claims("alice"), "vm-1", now).unwrap();
+        assert_eq!(store.redeem(&t, "vm-1", now).unwrap().sub, "alice");
+        assert!(store.redeem(&t, "vm-1", now).is_none(), "second use");
+        assert!(store.redeem("not-a-ticket", "vm-1", now).is_none());
+    }
+
+    #[test]
+    fn ticket_expires() {
+        let store = TicketStore::new();
+        let now = Instant::now();
+        let t = store.issue(claims("bob"), "vm-1", now).unwrap();
+        assert!(store.redeem(&t, "vm-1", now + TICKET_TTL).is_none());
+        let t = store.issue(claims("bob"), "vm-1", now).unwrap();
+        assert!(store
+            .redeem(&t, "vm-1", now + TICKET_TTL - Duration::from_secs(1))
+            .is_some());
+    }
+
+    #[test]
+    fn tickets_are_distinct_and_only_hashes_are_stored() {
+        let store = TicketStore::new();
+        let now = Instant::now();
+        let a = store.issue(claims("c"), "vm", now).unwrap();
+        let b = store.issue(claims("c"), "vm", now).unwrap();
+        assert_ne!(a, b);
+        let map = store.tickets.lock().unwrap();
+        assert!(!map.contains_key(&a));
+        assert!(map.contains_key(&ticket_hash(&a)));
+    }
+
+    #[test]
+    fn store_is_bounded_and_drops_expired_tickets_first() {
+        let store = TicketStore::new();
+        let now = Instant::now();
+        for _ in 0..MAX_TICKETS {
+            store.issue(claims("d"), "vm", now).unwrap();
+        }
+        assert!(store.issue(claims("d"), "vm", now).is_none());
+        // Once they have expired there is room again.
+        assert!(store.issue(claims("d"), "vm", now + TICKET_TTL).is_some());
+    }
 }
 
 #[cfg(test)]

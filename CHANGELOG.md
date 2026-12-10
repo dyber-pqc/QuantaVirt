@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **Browser console: single-use console tickets.**
+  - The GUI used to put the login token in the noVNC URL. That exposed the
+    token to browser history and proxy logs, and it did not work anyway:
+    QuantaCenter only reads the `Authorization` header, which browsers
+    cannot send on a WebSocket.
+  - The GUI now gets a ticket from `POST /api/v1/vms/:id/console/ticket`,
+    which requires the operator role on the VM. The ticket is random, valid
+    for 30 seconds, bound to the user and VM, and usable once.
+  - noVNC redeems the ticket at `GET /api/v1/vms/:id/console/ws?ticket=...`.
 - **TLS 1.3 only, with post-quantum key exchange required.**
   - QuantaCenter, the host agent and the CLI accept only TLS 1.3 with the
     hybrid X25519MLKEM768 group.

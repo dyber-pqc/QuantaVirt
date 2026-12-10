@@ -327,6 +327,16 @@ export interface VmConsoleInfo {
 export const getVmConsoleInfo = (id: string): Promise<VmConsoleInfo> =>
   apiGet(`/api/v1/vms/${id}/console`);
 
+/** Single-use, 30-second ticket for the browser console WebSocket. */
+export interface ConsoleTicket {
+  ticket: string;
+  expires_in: number;
+  websocket_path: string;
+}
+
+export const createConsoleTicket = (id: string): Promise<ConsoleTicket> =>
+  apiPost(`/api/v1/vms/${id}/console/ticket`);
+
 // --- Storage ---
 
 export interface StoragePoolInfo {
