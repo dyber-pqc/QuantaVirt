@@ -54,6 +54,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `[migration] port_min`/`port_max`); optionally restrict peers with
   `[migration] trusted_peers`. Both agents must be upgraded.
 
+### Added
+- Linux packages: a `.deb` and an `.rpm` (x86_64) built with nFPM from
+  `packaging/linux`. They install `quantacenterd`, `quantavirt-agent` and
+  the `quantavirt` CLI in `/usr/bin`, the systemd units, and
+  `/etc/quantavirt/quantacenter.toml` and `agent.toml` (kept on upgrade).
+  They create the `quantavirt` service account and directories, and leave
+  the services disabled until configured; removing them keeps
+  `/var/lib/quantavirt`. CI builds both on every push and installs them (the
+  `.deb` on Ubuntu, where it starts the agent and checks `/health`; the
+  `.rpm` in Fedora). Releases attach them. The old `packaging/debian`,
+  `packaging/rpm`, `installer/linux/quantavirt.spec` and CPack setup, which
+  pointed at files that do not exist, are removed.
+- An SBOM (CycloneDX 1.5) with each release: every Rust dependency of the
+  shipped crates plus the vendored PQCA C libraries, checked against
+  `third_party/pqca/VENDOR.md`.
+
 ### Changed
 - QuantaCenter's `POST /api/v1/migrations/trigger` now really migrates. It
   sent the agent a request the agent did not understand, then marked the

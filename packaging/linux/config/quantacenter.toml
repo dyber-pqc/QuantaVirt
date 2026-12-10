@@ -1,0 +1,50 @@
+# QuantaCenter configuration, installed by the quantavirt package as
+# /etc/quantavirt/quantacenter.toml (a config file: upgrades keep your edits).
+#
+# Based on the repository templates quantacenter.toml and
+# tools/quantacenter/quantacenter.toml.example, with paths for a packaged
+# install. Every key is optional; unset keys use the defaults in
+# tools/quantacenter/src/config.rs. The file is root:quantavirt 0640 because
+# it may hold the database password and the agent token.
+#
+# Secrets are intentionally absent:
+#   - jwt_secret: leave unset to have quantacenterd generate a random signing
+#     secret at start-up (sessions then end when the service restarts). If you
+#     set one, use `openssl rand -hex 32`, never a shared or example value.
+#   - the database password and agent token below are left for you to set.
+
+[server]
+host = "0.0.0.0"
+port = 8443
+
+[tls]
+# TLS is required. With auto_generate, a self-signed certificate is created in
+# cert_dir on first start (quantacenter.crt / quantacenter.key). Replace it
+# with a CA-issued certificate, or set cert_path / key_path.
+enabled = true
+auto_generate = true
+cert_dir = "/etc/quantavirt/tls"
+# cert_path = "/etc/quantavirt/tls/server.crt"
+# key_path  = "/etc/quantavirt/tls/server.key"
+
+[database]
+# PostgreSQL-compatible database (PostgreSQL 14+ or FortressQL).
+host = "localhost"
+port = 5432
+dbname = "quantacenter"
+user = "quantacenter"
+# password = ""
+
+[auth]
+token_expiry_hours = 24
+
+[agent]
+# Bearer token presented to host agents; must match [auth] token in each
+# agent's /etc/quantavirt/agent.toml. Can also come from the
+# QUANTAVIRT_AGENT_TOKEN environment variable.
+# token = ""
+# CA (or self-signed agent certificate) used to verify agents' TLS:
+# ca_cert = "/etc/quantavirt/agent-ca.pem"
+
+[logging]
+format = "json"

@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+# ===========================================================================
+# Smoke-test the quantavirt .deb on a systemd host (the CI runner).
+# Copyright (c) 2024 Dyber, Inc.
+# SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
+#
+# Usage: sudo bash packaging/linux/smoke-test-deb.sh dist/packages/quantavirt_<ver>-1_amd64.deb
+#
+# Installs the package (it modifies the machine: run it on a throwaway CI
+# runner or VM), checks files, config handling, the service account,
+# directories, unit files and --version, starts the agent through systemd
+# and probes /health, then removes and purges the package.
+# ===========================================================================
+set -euo pipefail
+
+DEB="$(realpath "${1:?usage: smoke-test-deb.sh PACKAGE.deb}")"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+VERSION="$(tr -d ' \t\r\n' < "$ROOT/VERSION")"
+[ "$(id -u)" -eq 0 ] || { echo "run as root" >&2; exit 1; }
+
+fail() { echo "::error::smoke test: $*" >&2; exit 1; }
+pass() { echo "ok - $*"; }
+
+export DEBIAN_FRONTEND=noninteractive
+dpkg -s quantavirt >/dev/null 2>&1 && fail "quantavirt is already installed on this machine"
+
+# --- install ----------------------------------------------------------------
+apt-get update -qq
+apt-get install -y --no-install-recommends "$DEB"
+[ "$(dpkg-query -W -f='${Status}' quantavirt)" = "install ok installed" ] || fail "package not installed"
+pkgver="$(dpkg-query -W -f='${Version}' quantavirt)"
+[ "$pkgver" = "${VERSION/-/\~}-1" ] || fail "package version $pkgver, expected ${VERSION}-1"
+pass "installed quantavirt $pkgver"
+
+# --- files ------------------------------------------------------------------
+for f in /usr/bin/quantacenterd /usr/bin/quantavirt-agent /usr/bin/quantavirt; do
+    [ -x "$f" ] || fail "$f missing or not executable"
+done
+for u in quantacenterd quantavirt-agent; do
+    f="/usr/lib/systemd/system/$u.service"
+    [ -f "$f" ] || fail "$f missing"
+    grep -q "^ExecStart=/usr/bin/$u " "$f" || fail "$f does not start /usr/bin/$u"
+done
+pass "binaries and unit files present"
+
+conffiles="$(dpkg-query -W -f='${Conffiles}' quantavirt)"
+for f in /etc/quantavirt/quantacenter.toml /etc/quantavirt/agent.toml; do
+    [ -f "$f" ] || fail "$f missing"
+    grep -q " $f " <<<"$conffiles" || fail "$f is not a conffile"
+done
+pass "config files present and marked as conffiles"
+
+# --- service account and directories (same as installer/linux/install.sh) ---
+getent passwd quantavirt >/dev/null || fail "user quantavirt missing"
+getent group quantavirt >/dev/null || fail "group quantavirt missing"
+check_stat() {  # path expected "%U:%G %a"
+    local got; got="$(stat -c '%U:%G %a' "$1")" || fail "$1 missing"
+    [ "$got" = "$2" ] || fail "$1 is $got, expected $2"
+}
+check_stat /etc/quantavirt                   "root:quantavirt 750"
+check_stat /etc/quantavirt/tls               "quantavirt:quantavirt 700"
+check_stat /etc/quantavirt/quantacenter.toml "root:quantavirt 640"
+check_stat /etc/quantavirt/agent.toml        "root:root 600"
+check_stat /var/lib/quantavirt               "quantavirt:quantavirt 750"
+check_stat /var/lib/quantavirt/disks         "quantavirt:quantavirt 750"
+check_stat /var/lib/quantavirt/images        "quantavirt:quantavirt 750"
+check_stat /var/log/quantavirt               "quantavirt:quantavirt 750"
+pass "service account and directories"
+
+# --- versions ---------------------------------------------------------------
+for b in quantacenterd quantavirt-agent; do
+    got="$("$b" --version)"
+    [ "$got" = "$b $VERSION" ] || fail "'$b --version' printed '$got', expected '$b $VERSION'"
+done
+pass "quantacenterd and quantavirt-agent report $VERSION"
+got="$(quantavirt --version)"
+if [ "$got" = "quantavirt $VERSION" ]; then
+    pass "quantavirt CLI reports $VERSION"
+else
+    # tools/quantavirt-cli/src/main.rs hard-codes #[command(version = "0.1.0")].
+    # Make this a failure once the CLI uses the crate version.
+    echo "::warning::'quantavirt --version' printed '$got', expected 'quantavirt $VERSION' (CLI version string is hard-coded)"
+fi
+
+# --- systemd ----------------------------------------------------------------
+if [ -d /run/systemd/system ]; then
+    systemd-analyze verify /usr/lib/systemd/system/quantacenterd.service \
+        /usr/lib/systemd/system/quantavirt-agent.service || fail "systemd-analyze verify failed"
+    for u in quantacenterd quantavirt-agent; do
+        systemctl cat "$u.service" >/dev/null || fail "systemd does not know $u.service"
+        [ "$(systemctl is-enabled "$u.service" || true)" = "disabled" ] || fail "$u.service should not be enabled by the package"
+    done
+    pass "units load and are not auto-enabled"
+
+    # The agent needs no database: start it with the packaged config and
+    # check its unauthenticated liveness probe over TLS.
+    systemctl start quantavirt-agent.service
+    ok=""
+    for _ in $(seq 1 30); do
+        if curl -fsk --max-time 2 https://127.0.0.1:8080/health >/dev/null; then ok=1; break; fi
+        sleep 1
+    done
+    if [ -z "$ok" ]; then
+        systemctl status --no-pager quantavirt-agent.service || true
+        journalctl -u quantavirt-agent.service --no-pager | tail -n 50 || true
+        fail "quantavirt-agent did not answer https://127.0.0.1:8080/health"
+    fi
+    [ -f /etc/quantavirt/tls/quantavirt-agent.crt ] || fail "agent did not write its certificate to /etc/quantavirt/tls"
+    # The packaged config sets no token, so the API must fail closed.
+    code="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 5 https://127.0.0.1:8080/api/v1/system/health || true)"
+    case "$code" in
+        2??) fail "agent API answered $code without a token" ;;
+    esac
+    systemctl stop quantavirt-agent.service
+    pass "quantavirt-agent starts under systemd, serves /health over TLS, API refuses unauthenticated calls ($code)"
+else
+    echo "::warning::systemd is not running; unit start test skipped"
+fi
+
+# --- upgrade-in-place keeps edited config -----------------------------------
+echo "# local edit" >> /etc/quantavirt/agent.toml
+apt-get install -y --no-install-recommends --reinstall "$DEB"
+grep -q '^# local edit$' /etc/quantavirt/agent.toml || fail "reinstall overwrote an edited config file"
+pass "reinstall keeps edited config"
+
+# --- remove and purge -------------------------------------------------------
+apt-get remove -y quantavirt
+[ ! -e /usr/bin/quantacenterd ] || fail "binary left after remove"
+[ ! -e /usr/lib/systemd/system/quantacenterd.service ] || fail "unit left after remove"
+[ -f /etc/quantavirt/agent.toml ] || fail "config removed by 'remove' (only purge should)"
+apt-get purge -y quantavirt
+[ ! -e /etc/quantavirt/agent.toml ] || fail "config left after purge"
+[ -d /var/lib/quantavirt ] || fail "/var/lib/quantavirt deleted (VM data must survive removal)"
+pass "remove/purge"
+
+echo "deb smoke test passed: $DEB"

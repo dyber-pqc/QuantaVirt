@@ -1,0 +1,59 @@
+{
+  "_comment": "Hand-maintained CycloneDX components for C code vendored under third_party/. Merged into the release SBOM by packaging/sbom/merge_sbom.py, which fails if a commit here disagrees with third_party/pqca/VENDOR.md. Update both together (scripts/crypto/vendor-pqca.sh).",
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "vendored:third_party/pqca/mlkem-native",
+      "supplier": { "name": "Post-Quantum Cryptography Alliance (pq-code-package)", "url": ["https://pqca.org/"] },
+      "name": "mlkem-native",
+      "version": "v2.1.0",
+      "description": "ML-KEM (FIPS 203). Vendored unmodified subset: monobuild unit, default config and portable C sources (no native/assembly backends, tests or proofs). Compiled into the QuantaVirt hypervisor kernel and C host tools; not linked into the Rust daemons.",
+      "licenses": [ { "expression": "Apache-2.0 OR ISC OR MIT" } ],
+      "purl": "pkg:github/pq-code-package/mlkem-native@4d69d6b0358e678e3a694ea1bb8404a41770f68e",
+      "externalReferences": [
+        { "type": "vcs", "url": "https://github.com/pq-code-package/mlkem-native" }
+      ],
+      "properties": [
+        { "name": "quantavirt:vendored-path", "value": "third_party/pqca/mlkem-native" },
+        { "name": "quantavirt:upstream-commit", "value": "4d69d6b0358e678e3a694ea1bb8404a41770f68e" },
+        { "name": "quantavirt:modified", "value": "false" }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "vendored:third_party/pqca/mldsa-native",
+      "supplier": { "name": "Post-Quantum Cryptography Alliance (pq-code-package)", "url": ["https://pqca.org/"] },
+      "name": "mldsa-native",
+      "version": "v2.1.0",
+      "description": "ML-DSA (FIPS 204). Vendored unmodified subset: monobuild unit, default config and portable C sources (no native/assembly backends, tests or proofs). Compiled into the QuantaVirt hypervisor kernel (boot-manifest verification) and C host tools; not linked into the Rust daemons.",
+      "licenses": [ { "expression": "Apache-2.0 OR ISC OR MIT" } ],
+      "purl": "pkg:github/pq-code-package/mldsa-native@c9999d77599a9f0f0281ad745ad59a83f177b22c",
+      "externalReferences": [
+        { "type": "vcs", "url": "https://github.com/pq-code-package/mldsa-native" }
+      ],
+      "properties": [
+        { "name": "quantavirt:vendored-path", "value": "third_party/pqca/mldsa-native" },
+        { "name": "quantavirt:upstream-commit", "value": "c9999d77599a9f0f0281ad745ad59a83f177b22c" },
+        { "name": "quantavirt:modified", "value": "false" }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "vendored:third_party/pqca/slhdsa-c",
+      "supplier": { "name": "Post-Quantum Cryptography Alliance (pq-code-package)", "url": ["https://pqca.org/"] },
+      "name": "slhdsa-c",
+      "version": "0.0.0-git.20261206.4d41884",
+      "description": "SLH-DSA (FIPS 205). Upstream has no release yet; vendored from main as of 2026-12-06. Unmodified library .c/.h files except slh_prehash (HashSLH-DSA), tests, proofs and tooling. Compiled into the QuantaVirt hypervisor kernel and C host tools; not linked into the Rust daemons.",
+      "licenses": [ { "expression": "Apache-2.0 OR ISC OR MIT" } ],
+      "purl": "pkg:github/pq-code-package/slhdsa-c@4d41884ab277ad7511fdc54123744a565b79b9a1",
+      "externalReferences": [
+        { "type": "vcs", "url": "https://github.com/pq-code-package/slhdsa-c" }
+      ],
+      "properties": [
+        { "name": "quantavirt:vendored-path", "value": "third_party/pqca/slhdsa-c" },
+        { "name": "quantavirt:upstream-commit", "value": "4d41884ab277ad7511fdc54123744a565b79b9a1" },
+        { "name": "quantavirt:modified", "value": "false" }
+      ]
+    }
+  ]
+}

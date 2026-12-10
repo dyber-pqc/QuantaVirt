@@ -428,9 +428,9 @@ FIPS compliant.
 |--------|----------|-------------|
 | Linux installer | `installer/linux/install.sh` | Universal installer (Debian/RHEL/SUSE) |
 | systemd units | `installer/linux/*.service` | quantacenterd + quantavirt-agent |
-| RPM spec | `installer/linux/quantavirt.spec` | Fedora/RHEL packages |
+| .deb / .rpm | `packaging/linux/` (nFPM) | quantacenterd, agent, CLI, systemd units and configs; built and install-tested in CI |
 | Windows MSI | `installer/windows/quantavirt.wxs` | WiX installer definition |
-| Debian package | CMake CPack | `cpack -G DEB` from build directory |
+| SBOM | `packaging/sbom/` | CycloneDX: Rust dependencies and vendored PQCA C libraries |
 
 ---
 
@@ -476,7 +476,9 @@ Six GitHub Actions workflows:
 | **Lint** | cargo fmt, cargo clippy, clang-format, shellcheck |
 | **QuantaCenter CI** | FortressQL integration, quantacenter lint + build |
 | **Security** | Fuzzing, ASan/UBSan, CodeQL, RustSec audit; boots under QEMU (AMD SVM) and Bochs (Intel VMX) with signed-boot negative tests; passthrough on emulated IOMMU and SR-IOV |
-| **Release** | Tarball + .deb package on tag push |
+| **Packaging** | Builds the .deb and .rpm, installs them (Ubuntu runner, Fedora container) and starts the agent; builds the SBOM |
+| **S3 Integration** | QuantaProtect backup, list, restore and retention against a real S3 server |
+| **Release** | Tarball, .deb, .rpm and SBOM on tag push, with signed SHA256SUMS |
 
 ---
 

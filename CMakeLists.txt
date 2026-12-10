@@ -84,13 +84,6 @@ if(ENABLE_TESTS AND NOT BUILD_KERNEL)
     add_subdirectory(tests)
 endif()
 
-# CPack configuration for Debian package generation
-set(CPACK_PACKAGE_NAME "quantavirt")
-set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
-set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "QuantaVirt Post-Quantum Cryptographic Hypervisor")
-set(CPACK_PACKAGE_VENDOR "Dyber, Inc.")
-set(CPACK_PACKAGE_CONTACT "dev@dyber.org")
-set(CPACK_DEBIAN_PACKAGE_MAINTAINER "Dyber, Inc. <dev@dyber.org>")
-set(CPACK_DEBIAN_PACKAGE_SECTION "admin")
-set(CPACK_DEBIAN_PACKAGE_DEPENDS "libc6 (>= 2.17)")
-include(CPack)
+# Linux packages (.deb/.rpm) are not built with CPack: the CMake tree has no
+# install() rules for what a host needs, so CPack produced an empty package.
+# They are built from the Rust binaries by packaging/linux/build-packages.sh.

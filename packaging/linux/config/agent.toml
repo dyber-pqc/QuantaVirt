@@ -1,0 +1,44 @@
+# QuantaVirt host agent configuration, installed by the quantavirt package as
+# /etc/quantavirt/agent.toml (a config file: upgrades keep your edits).
+#
+# Based on the repository templates quantavirt-agent.toml and
+# tools/quantavirt-agent/quantavirt-agent.toml.example, with paths for a
+# packaged install. Every key is optional; unset keys use the defaults in
+# tools/quantavirt-agent/src/config.rs. The agent runs as root and this file
+# holds its API token, so it is root:root 0600.
+
+[server]
+host = "0.0.0.0"
+port = 8080
+
+[tls]
+# A self-signed certificate is created in cert_dir on first start
+# (quantavirt-agent.crt / quantavirt-agent.key) unless cert_path / key_path
+# are set.
+enabled = true
+auto_generate = true
+cert_dir = "/etc/quantavirt/tls"
+# cert_path = "/etc/quantavirt/tls/agent.crt"
+# key_path  = "/etc/quantavirt/tls/agent.key"
+
+[auth]
+# Shared bearer token QuantaCenter must present on every /api/v1 request.
+# Until it is set (here or in QUANTAVIRT_AGENT_TOKEN), the agent API refuses
+# all requests. Generate one with `openssl rand -hex 32` and set the same
+# value as [agent] token in quantacenter.toml.
+# token = ""
+
+[center]
+url = "https://localhost:8443"
+heartbeat_interval_secs = 30
+# node_name = "node-01"   # defaults to the hostname
+#
+# QuantaCenter's certificate is verified. Its default certificate is
+# self-signed, so pin it: QuantaCenter logs
+# "TLS certificate SHA-256 fingerprint: ..." at start-up.
+# tls_pin = ["AB:CD:...:EF"]
+# Or, for a certificate issued by your own CA:
+# ca_cert = "/etc/quantavirt/center-ca.pem"
+
+[logging]
+format = "json"

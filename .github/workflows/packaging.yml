@@ -1,0 +1,85 @@
+name: Packaging
+
+# Builds and smoke-tests the Linux packages and the SBOM on every PR and push
+# to main, with the same scripts the Release workflow uses, so a packaging
+# break is caught before a tag is pushed.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# Least privilege: these jobs only read the repo.
+permissions:
+  contents: read
+
+concurrency:
+  group: packaging-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux-packages:
+    name: .deb/.rpm build and smoke test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+
+      - name: Install rpm (for package inspection)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rpm
+
+      - name: Cache cargo
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-pkg-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Build the packaged binaries
+        run: cargo build --release --locked -p quantacenter -p quantavirt-agent -p quantavirt-cli
+
+      - name: Build .deb and .rpm
+        run: bash packaging/linux/build-packages.sh dist/packages
+
+      - name: Smoke-test the .deb (install on this runner)
+        run: sudo bash packaging/linux/smoke-test-deb.sh dist/packages/quantavirt_*_amd64.deb
+
+      - name: Smoke-test the .rpm (install in a Fedora container)
+        run: bash packaging/linux/smoke-test-rpm.sh dist/packages/quantavirt-*.x86_64.rpm
+
+      - name: Upload packages
+        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
+        with:
+          name: linux-packages
+          path: dist/packages/
+          retention-days: 7
+
+  sbom:
+    name: SBOM (CycloneDX)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+
+      - name: Generate SBOM
+        run: bash packaging/sbom/build-sbom.sh dist/sbom
+
+      - name: Upload SBOM
+        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
+        with:
+          name: sbom
+          path: dist/sbom/
+          retention-days: 7

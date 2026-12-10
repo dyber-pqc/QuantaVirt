@@ -96,8 +96,9 @@ pipeline {
                 branch 'main'
             }
             steps {
-                sh 'cd build && cpack -G DEB'
-                archiveArtifacts artifacts: 'build/*.deb', fingerprint: true
+                sh 'cargo build --release --locked -p quantacenter -p quantavirt-agent -p quantavirt-cli'
+                sh 'bash packaging/linux/build-packages.sh dist/packages'
+                archiveArtifacts artifacts: 'dist/packages/*.deb, dist/packages/*.rpm', fingerprint: true
             }
         }
     }
