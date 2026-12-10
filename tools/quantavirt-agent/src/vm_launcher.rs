@@ -692,7 +692,11 @@ impl VmManager {
                 "[qemu] require_quantavirt_build = true, but {} ({}) is not the QuantaVirt \
                  QEMU build: VMs will not start. Install it in {}",
                 qemu_binary,
-                if qemu_caps.version.is_empty() { "cannot run" } else { &qemu_caps.version },
+                if qemu_caps.version.is_empty() {
+                    "cannot run"
+                } else {
+                    &qemu_caps.version
+                },
                 qemu_build::QUANTAVIRT_QEMU_BIN_DIR
             );
         } else {
@@ -1459,8 +1463,7 @@ impl VmManager {
                 // the agent sealed, and nothing from anywhere else.
                 #[cfg(target_os = "linux")]
                 if sealed {
-                    if let Err(e) = Self::verify_boot_images(&vm.monitor_socket, &expected_images)
-                    {
+                    if let Err(e) = Self::verify_boot_images(&vm.monitor_socket, &expected_images) {
                         if let Some(mut child) = vm.child.take() {
                             let _ = child.kill();
                             let _ = child.wait();
@@ -1527,7 +1530,11 @@ impl VmManager {
                 img.path,
                 img.size,
                 img.sha256,
-                if img.sealed { "sealed" } else { "from QEMU's firmware directory" }
+                if img.sealed {
+                    "sealed"
+                } else {
+                    "from QEMU's firmware directory"
+                }
             );
         }
         Ok(())

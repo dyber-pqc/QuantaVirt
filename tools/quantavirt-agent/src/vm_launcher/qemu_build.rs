@@ -253,7 +253,12 @@ pub fn check_boot_images(
         .ok_or_else(|| format!("unexpected query-boot-images reply: {}", reply))?;
     let mut loaded = Vec::new();
     for item in list {
-        let s = |k: &str| item.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+        let s = |k: &str| {
+            item.get(k)
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string()
+        };
         let b = |k: &str| item.get(k).and_then(Value::as_bool).unwrap_or(false);
         loaded.push(LoadedImage {
             path: s("path"),
@@ -307,7 +312,10 @@ mod tests {
             TLS_HELP,
             MACHINE_HELP,
         );
-        assert_eq!(caps.version, "QEMU emulator version 11.1.4 (quantavirt-6fb3bc3a1b2c)");
+        assert_eq!(
+            caps.version,
+            "QEMU emulator version 11.1.4 (quantavirt-6fb3bc3a1b2c)"
+        );
         assert!(caps.pq_tls && caps.sealed_boot_images && caps.is_quantavirt_build());
     }
 
@@ -380,8 +388,9 @@ mod tests {
         assert!(check_boot_images(&reply(json!([sealed, stray])), &[])
             .unwrap_err()
             .contains("neither sealed"));
-        assert!(check_boot_images(&json!({ "error": { "class": "CommandNotFound" } }), &[])
-            .is_err());
+        assert!(
+            check_boot_images(&json!({ "error": { "class": "CommandNotFound" } }), &[]).is_err()
+        );
     }
 
     #[cfg(target_os = "linux")]
