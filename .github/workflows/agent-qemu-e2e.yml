@@ -1,0 +1,77 @@
+name: Agent + QuantaVirt QEMU
+
+# End to end: the agent, built from this commit, boots a VM with the released
+# QuantaVirt QEMU build (github.com/dyber-pqc/qemu), once with SeaBIOS and
+# once with OVMF. The agent must pick the build in /opt/quantavirt/qemu,
+# report it in /api/v1/system/health, start QEMU sandboxed with
+# sealed-boot-images=on, hand OVMF over in a sealed memfd whose SHA-256 QEMU
+# reports back, and the guest must boot and answer through its port forward.
+# See scripts/testing/agent-qemu-e2e.sh.
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # The QuantaVirt QEMU release under test. The tarball's SHA-256 is pinned
+  # here, not read from the release, so a replaced asset fails the job.
+  QEMU_TAG: quantavirt-v11.1.4-1
+  QEMU_TARBALL: quantavirt-qemu-11.1.4-d4c2a6cfd49e-ubuntu24.04-x86_64.tar.xz
+  QEMU_SHA256: bffafd7d6df113b6f4fb5df4e5c5aaa82bb1512615f2b7c89cc593edbbd19a68
+
+jobs:
+  boot:
+    name: Agent boots a VM (${{ matrix.firmware }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        firmware: [bios, uefi]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends linux-image-generic \
+            busybox-static grub-pc-bin grub-efi-amd64-bin grub-common \
+            xorriso mtools zstd cpio jq ovmf
+          ls -l /dev/kvm /usr/share/OVMF/ /usr/share/qemu/ 2>&1 || true
+
+      - name: Install the QuantaVirt QEMU release
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$QEMU_TARBALL" \
+            "https://github.com/dyber-pqc/qemu/releases/download/$QEMU_TAG/$QEMU_TARBALL"
+          echo "$QEMU_SHA256  $RUNNER_TEMP/$QEMU_TARBALL" | sha256sum -c -
+          sudo mkdir -p /opt/quantavirt/qemu
+          sudo tar -xJf "$RUNNER_TEMP/$QEMU_TARBALL" --strip-components=1 \
+            -C /opt/quantavirt/qemu
+          /opt/quantavirt/qemu/bin/qemu-system-x86_64 -version
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+
+      - name: Build the agent
+        run: cargo build --release --locked -p quantavirt-agent
+
+      - name: Boot a VM through the agent
+        run: |
+          sudo QV_E2E_LOG_DIR="$PWD/e2e-logs-${{ matrix.firmware }}" \
+            bash scripts/testing/agent-qemu-e2e.sh \
+            target/release/quantavirt-agent ${{ matrix.firmware }}
+
+      - name: Upload agent log
+        if: always()
+        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
+        with:
+          name: agent-qemu-e2e-${{ matrix.firmware }}
+          path: e2e-logs-${{ matrix.firmware }}/
+          retention-days: 14
+          if-no-files-found: ignore
