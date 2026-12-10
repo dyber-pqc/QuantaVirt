@@ -171,6 +171,8 @@ async fn chain_selection_restore_and_chain_safe_retention() -> Result<()> {
 
 #[tokio::test]
 async fn forced_full_and_no_cbt_take_full_backups() -> Result<()> {
+    // Same key as the other test: they run in parallel (see backup_restore.rs).
+    std::env::set_var("QUANTAPROTECT_BACKUP_KEY", "integration-test-backup-key");
     let target = LocalTarget::new(scratch("forced"));
     let mut vm = FakeVm::new();
     let o = RunOptions {

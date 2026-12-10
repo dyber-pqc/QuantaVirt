@@ -77,17 +77,10 @@ impl RestoreEngine {
         let total_blocks = manifest.blocks.total_blocks;
         let disk_size = manifest.disk_size_bytes as usize;
 
+        // Authenticate the manifest (and get its DEK) before trusting any of
+        // it; fails closed on a bad or missing MAC or a wrong key.
+        let mut dec = crate::crypto::open_manifest(manifest)?.map(DecryptStream::new);
         let mut disk = vec![0u8; disk_size];
-        let mut dec = match manifest.encryption.as_ref() {
-            Some(enc) => {
-                // Unwrap the DEK under the configured backup KEK; fails closed
-                // if the key is missing/wrong or the wrapped blob was tampered.
-                let dek = crate::crypto::unwrap_dek(&enc.encapsulated_key)
-                    .context("unwrap backup data key")?;
-                Some(DecryptStream::new(dek))
-            }
-            None => None,
-        };
 
         let mut offset = 0;
         // Hash the stored ciphertext blocks to verify integrity against the
@@ -133,16 +126,14 @@ impl RestoreEngine {
 
         // SECURITY: fail closed if the stored data does not match the manifest's
         // recorded SHA3-256 — detects corruption or tampering of the backup.
-        if !manifest.checksums.data.is_empty() {
-            let actual = hex::encode(data_hasher.finalize());
-            if actual != manifest.checksums.data {
-                bail!(
-                    "backup data checksum mismatch (manifest {}, computed {}) — \
-                     refusing to restore corrupted/tampered data",
-                    manifest.checksums.data,
-                    actual
-                );
-            }
+        let actual = hex::encode(data_hasher.finalize());
+        if actual != manifest.checksums.data {
+            bail!(
+                "backup data checksum mismatch (manifest {:?}, computed {}) — \
+                 refusing to restore corrupted/tampered data",
+                manifest.checksums.data,
+                actual
+            );
         }
 
         Ok(disk)
@@ -154,9 +145,19 @@ impl RestoreEngine {
         target: &dyn BackupTarget,
         disk: &mut [u8],
     ) -> Result<()> {
+        let mut dec = crate::crypto::open_manifest(manifest)?.map(DecryptStream::new);
         let backup_id = manifest.backup_id.to_string();
         let data = target.read_data(&backup_id).await?;
         let bitmap_bytes = target.read_bitmap(&backup_id).await?;
+        // Manifests from version 2 on record the bitmap's hash.
+        if let Some(expected) = &manifest.checksums.bitmap {
+            let actual = hex::encode(Sha3_256::digest(&bitmap_bytes));
+            if &actual != expected {
+                bail!(
+                    "incremental bitmap checksum mismatch — refusing to apply tampered increment"
+                );
+            }
+        }
 
         let bitmap = BlockBitmap::from_bytes(
             &bitmap_bytes,
@@ -167,16 +168,6 @@ impl RestoreEngine {
 
         let block_size = manifest.blocks.block_size as usize;
         let decompress = self.decompresses(manifest);
-        let mut dec = match manifest.encryption.as_ref() {
-            Some(enc) => {
-                // Unwrap the DEK under the configured backup KEK; fails closed
-                // if the key is missing/wrong or the wrapped blob was tampered.
-                let dek = crate::crypto::unwrap_dek(&enc.encapsulated_key)
-                    .context("unwrap backup data key")?;
-                Some(DecryptStream::new(dek))
-            }
-            None => None,
-        };
 
         let mut data_offset = 0;
         let mut data_hasher = Sha3_256::new();
@@ -219,16 +210,14 @@ impl RestoreEngine {
         }
 
         // SECURITY: verify the incremental's stored data against its manifest.
-        if !manifest.checksums.data.is_empty() {
-            let actual = hex::encode(data_hasher.finalize());
-            if actual != manifest.checksums.data {
-                bail!(
-                    "incremental data checksum mismatch (manifest {}, computed {}) — \
-                     refusing to apply corrupted/tampered increment",
-                    manifest.checksums.data,
-                    actual
-                );
-            }
+        let actual = hex::encode(data_hasher.finalize());
+        if actual != manifest.checksums.data {
+            bail!(
+                "incremental data checksum mismatch (manifest {:?}, computed {}) — \
+                 refusing to apply corrupted/tampered increment",
+                manifest.checksums.data,
+                actual
+            );
         }
 
         Ok(())

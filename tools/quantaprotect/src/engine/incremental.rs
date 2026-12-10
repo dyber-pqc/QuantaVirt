@@ -38,6 +38,7 @@ impl IncrementalBackupEngine {
         let mut manifest =
             Manifest::new_incremental(vm_id, vm_name, parent, bitmap.generation, dirty_count);
         manifest.compression = if self.compress { "lz4" } else { "none" }.into();
+        let keys = crate::crypto::begin_backup(&mut manifest, self.encrypt)?;
 
         job.start();
         job.blocks_total = dirty_count;
@@ -84,17 +85,21 @@ impl IncrementalBackupEngine {
         manifest.checksums.data = hex::encode(data_hasher.finalize());
 
         if let Some(ref enc) = enc_stream {
+            let keys = keys
+                .as_ref()
+                .context("encrypted backup without a backup key")?;
             manifest.encryption = Some(crate::manifest::EncryptionInfo {
                 algorithm: "AES-256-GCM/KEK-wrap".into(),
-                // Store the DEK wrapped under the configured backup KEK, never
-                // in plaintext. Fails closed if no backup key is configured.
-                encapsulated_key: crate::crypto::wrap_dek(enc.dek())
-                    .context("wrap backup data key")?,
+                encapsulated_key: keys.wrap_dek(enc.dek()).context("wrap backup data key")?,
                 key_id: crate::crypto::BACKUP_KEY_ENV.into(),
             });
         }
 
+        // The bitmap places each stored block on the disk, so it is hashed
+        // into the (MACed) manifest too.
         let bitmap_bytes = bitmap.to_bytes();
+        manifest.checksums.bitmap = Some(hex::encode(Sha3_256::digest(&bitmap_bytes)));
+        crate::crypto::seal_manifest(&mut manifest, keys.as_ref())?;
         let backup_id = manifest.backup_id.to_string();
 
         target

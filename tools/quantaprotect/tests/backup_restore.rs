@@ -27,6 +27,13 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
+/// Every test sets the same backup key: tests run in parallel, and a backup
+/// written without a key but restored after another test set one would be
+/// refused as unauthenticated.
+fn set_backup_key() {
+    std::env::set_var("QUANTAPROTECT_BACKUP_KEY", "integration-test-backup-key");
+}
+
 /// A deterministic test disk filled with a recognizable pattern.
 fn make_disk(size: usize) -> Vec<u8> {
     (0..size).map(|i| (i % 251) as u8).collect()
@@ -34,6 +41,7 @@ fn make_disk(size: usize) -> Vec<u8> {
 
 #[tokio::test]
 async fn full_backup_restore_plain() -> Result<()> {
+    set_backup_key();
     let dir = scratch("full_plain");
     let target = LocalTarget::new(&dir);
     let disk = make_disk(1024 * 1024); // 1 MiB
@@ -67,7 +75,7 @@ async fn full_backup_restore_plain() -> Result<()> {
 async fn full_backup_restore_encrypted_compressed() -> Result<()> {
     // A backup key must be configured for encrypted backups (the DEK is
     // wrapped under it rather than stored in plaintext).
-    std::env::set_var("QUANTAPROTECT_BACKUP_KEY", "integration-test-backup-key");
+    set_backup_key();
 
     let dir = scratch("full_enc_comp");
     let target = LocalTarget::new(&dir);
@@ -107,6 +115,7 @@ async fn full_backup_restore_encrypted_compressed() -> Result<()> {
 
 #[tokio::test]
 async fn incremental_backup_restore_chain() -> Result<()> {
+    set_backup_key();
     let dir = scratch("incremental");
     let target = LocalTarget::new(&dir);
     let mut disk = make_disk(1024 * 1024); // 1 MiB
@@ -149,6 +158,92 @@ async fn incremental_backup_restore_chain() -> Result<()> {
     let restore = RestoreEngine::new(false, false);
     let restored = restore.restore_chain(&[&full, &inc], &target).await?;
     assert_eq!(restored, disk, "restored chain must match the mutated disk");
+    Ok(())
+}
+
+#[tokio::test]
+async fn altered_manifest_is_refused() -> Result<()> {
+    set_backup_key();
+    let dir = scratch("tamper_manifest");
+    let target = LocalTarget::new(&dir);
+    let disk = make_disk(256 * 1024);
+    let mut job = BackupJob::new("vm-4", "TamperVM", "local-1");
+    let manifest = FullBackupEngine::new(BLOCK_SIZE, true, true)
+        .run(&disk, "vm-4", "TamperVM", &target, &mut job)
+        .await?;
+    assert!(manifest.kdf.is_some() && manifest.mac.is_some());
+    let restore = RestoreEngine::new(true, true);
+
+    // Any change to a MACed field is refused, before any data is used.
+    let mut forged = manifest.clone();
+    forged.vm_id = "vm-other".into();
+    let err = restore
+        .restore_chain(&[&forged], &target)
+        .await
+        .unwrap_err();
+    assert!(
+        format!("{err:#}").contains("failed authentication"),
+        "{err:#}"
+    );
+
+    // Replacing the data and its hash together does not help either.
+    let mut forged = manifest.clone();
+    forged.checksums.data = "00".repeat(32);
+    assert!(restore.restore_chain(&[&forged], &target).await.is_err());
+
+    // Nor does removing the authentication (a downgrade to the old format).
+    let mut stripped = manifest.clone();
+    stripped.kdf = None;
+    stripped.mac = None;
+    let err = restore
+        .restore_chain(&[&stripped], &target)
+        .await
+        .unwrap_err();
+    assert!(format!("{err:#}").contains("not authenticated"), "{err:#}");
+
+    // The genuine manifest still restores.
+    assert_eq!(restore.restore_chain(&[&manifest], &target).await?, disk);
+    Ok(())
+}
+
+#[tokio::test]
+async fn altered_incremental_bitmap_is_refused() -> Result<()> {
+    use quantaprotect::target::BackupTarget;
+    set_backup_key();
+    let dir = scratch("tamper_bitmap");
+    let target = LocalTarget::new(&dir);
+    let mut disk = make_disk(256 * 1024);
+    let mut job = BackupJob::new("vm-5", "BitmapVM", "local-1");
+    let full = FullBackupEngine::new(BLOCK_SIZE, false, false)
+        .run(&disk, "vm-5", "BitmapVM", &target, &mut job)
+        .await?;
+
+    disk[3 * BLOCK_SIZE as usize] = 0xAB;
+    let mut bitmap = BlockBitmap::new(disk.len() as u64, BLOCK_SIZE);
+    bitmap.generation = 1;
+    bitmap.set(3);
+    let mut job = BackupJob::new("vm-5", "BitmapVM", "local-1");
+    let inc = IncrementalBackupEngine::new(false, false)
+        .run(&disk, &bitmap, &full, "vm-5", "BitmapVM", &target, &mut job)
+        .await?;
+    assert!(inc.checksums.bitmap.is_some());
+
+    // Point the stored block at block 0 instead of block 3.
+    let mut moved = BlockBitmap::new(disk.len() as u64, BLOCK_SIZE);
+    moved.generation = 1;
+    moved.set(0);
+    target
+        .write_bitmap(&inc.backup_id.to_string(), &moved.to_bytes())
+        .await?;
+    let restore = RestoreEngine::new(false, false);
+    let err = restore
+        .restore_chain(&[&full, &inc], &target)
+        .await
+        .unwrap_err();
+    assert!(
+        format!("{err:#}").contains("bitmap checksum mismatch"),
+        "{err:#}"
+    );
     Ok(())
 }
 

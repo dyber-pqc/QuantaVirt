@@ -53,6 +53,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are refused. **Upgrading:** open TCP 49152-49215 between agents (or set
   `[migration] port_min`/`port_max`); optionally restrict peers with
   `[migration] trusted_peers`. Both agents must be upgraded.
+- **Backups are authenticated, and the backup key is hardened.**
+  - The key that wraps each backup's data key was an unsalted SHA3-256 of
+    `QUANTAPROTECT_BACKUP_KEY`, so a weak passphrase could be guessed
+    offline from any backup. It is now derived with Argon2id (64 MiB, 3
+    passes) and a random salt per backup.
+  - The manifest is now authenticated (a keyed SHA3-256 MAC), including
+    the data hash, the chain links and the wrapped key. Before, whoever
+    could write to the backup store could change what a restore puts back.
+    This applies whenever a backup key is set, even for unencrypted
+    backups.
+  - An incremental's block bitmap, which says where each block goes on the
+    disk, was covered by no hash. Its hash is now in the manifest.
+  - Restore no longer skips the data hash check when the hash is empty.
+  - **Upgrading:** backups written by 1.5.0 have no MAC. While a backup key
+    is set, restoring one is refused unless
+    `QUANTAPROTECT_ALLOW_UNAUTHENTICATED_MANIFESTS=1` is set. The manifest
+    format is now version 2.
 - **QuantaCenter login and sessions.**
   - Password logins are rate-limited: after five failures a username is
     locked for 30 seconds, doubling up to 15 minutes, and one client address
