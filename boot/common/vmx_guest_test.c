@@ -12,8 +12,14 @@
  *   Test 3: VMCALL (hypercall) guest
  *   Test 4: I/O port guest
  *   Test 5: Loop guest (5 CPUID calls)
+ *   Test 6: PCI discovery guest
+ *   Test 7: MMIO decode guest (real mode)
+ *   Test 8: Interrupt injection
+ *   Test 9: VirtIO init
+ *   Test 10: MMIO decode guest (64-bit long mode, guest page tables)
  *
- * Guest code runs in real mode with unrestricted guest + EPT.
+ * Guest code runs in real mode with unrestricted guest + EPT, except
+ * test 10, which runs in long mode with its own page tables.
  * ===========================================================================
  */
 
@@ -564,8 +570,9 @@ static int vmx_test_handle_exit(vmx_vcpu_t *vcpu)
  * all GPRs contain guest values, but g_current_gprs is accessible
  * via RIP-relative addressing since HOST_RIP points to our code.
  */
-static int vmx_run_guest(vmx_vcpu_t *vcpu, const uint8_t *code,
-                          size_t code_size, int max_exits)
+static int vmx_run_guest_at(vmx_vcpu_t *vcpu, const uint8_t *code,
+                            size_t code_size, uint64_t entry_rip,
+                            int max_exits)
 {
     int result;
     int exit_count = 0;
@@ -585,12 +592,13 @@ static int vmx_run_guest(vmx_vcpu_t *vcpu, const uint8_t *code,
     /* Copy guest code to physical 0x7C00 */
     memcpy((void *)GUEST_CODE_ADDR, code, code_size);
 
-    /* Set guest entry point */
-    vmwrite(VMCS_GUEST_RIP, GUEST_CODE_ADDR);
+    /* Set guest entry point (a paged guest may map 0x7C00 elsewhere) */
+    vmwrite(VMCS_GUEST_RIP, entry_rip);
     vmwrite(VMCS_GUEST_RSP, GUEST_STACK_ADDR);
 
     kprintf("\n--- Starting Guest Execution ---\n");
-    kprintf("Initial RIP: 0x%x, RSP: 0x%x\n", GUEST_CODE_ADDR, GUEST_STACK_ADDR);
+    kprintf("Initial RIP: 0x%llx, RSP: 0x%x\n",
+            (unsigned long long)entry_rip, GUEST_STACK_ADDR);
 
     /* Set up gprs pointer in static variable for use after VM exit */
     uint64_t *gprs = (uint64_t *)&vcpu->rax;
@@ -824,6 +832,12 @@ static int vmx_run_guest(vmx_vcpu_t *vcpu, const uint8_t *code,
             exit_count);
 
     return result;
+}
+
+static int vmx_run_guest(vmx_vcpu_t *vcpu, const uint8_t *code,
+                          size_t code_size, int max_exits)
+{
+    return vmx_run_guest_at(vcpu, code, code_size, GUEST_CODE_ADDR, max_exits);
 }
 
 /* ===========================================================================
@@ -1183,6 +1197,118 @@ static int vmx_test_virtio_init(void)
 }
 
 /* ===========================================================================
+ * Test 10: MMIO Decode Guest in 64-bit long mode
+ * ===========================================================================
+ * Test 7 runs in real mode, where the instruction behind an MMIO exit is
+ * fetched without paging. This runs the 64-bit MMIO guest with its own
+ * 4-level page tables, so every EPT-violation MMIO exit fetches the
+ * faulting instruction through the guest page walk (guest_fetch).
+ *
+ * The code is copied to 0x7C00 but runs at virtual 0x40007C00 (PDPT[1]
+ * aliases the first GiB), so the fetch succeeds only if the walk translates
+ * RIP; an identity shortcut would read outside the guest window and fail.
+ * Page tables live at 0x10000-0x12FFF, inside the 1 MiB self-test window
+ * and below the page allocator's range. EPT maps only 0-8 MiB, so the
+ * guest's accesses to 0xA00000 are EPT violations -> MMIO.
+ */
+#define LM_TEST_PML4        0x10000ULL
+#define LM_TEST_PDPT        0x11000ULL
+#define LM_TEST_PD          0x12000ULL
+#define LM_TEST_CODE_VA     (0x40000000ULL + GUEST_CODE_ADDR)
+
+static int vmx_test_mmio_decode_long_mode(void)
+{
+    kprintf("\n========================================\n");
+    kprintf(" VMX Test 10: MMIO Decode Guest (64-bit, paged)\n");
+    kprintf("========================================\n");
+
+    const uint8_t *code;
+    size_t code_size;
+    device_get_mmio_test_guest64(&code, &code_size);  /* resets the device */
+
+    /* Guest page tables: PML4 -> PDPT -> PD with 2 MiB pages mapping
+     * 0-16 MiB; PDPT[0] maps it at VA 0 and PDPT[1] again at VA 1 GiB. */
+    uint64_t *pml4 = (uint64_t *)(uintptr_t)LM_TEST_PML4;
+    uint64_t *pdpt = (uint64_t *)(uintptr_t)LM_TEST_PDPT;
+    uint64_t *pd   = (uint64_t *)(uintptr_t)LM_TEST_PD;
+    memset(pml4, 0, 3 * 4096);
+    pml4[0] = LM_TEST_PDPT | 0x3;                 /* P | RW */
+    pdpt[0] = LM_TEST_PD | 0x3;
+    pdpt[1] = LM_TEST_PD | 0x3;
+    for (uint64_t i = 0; i < 8; i++)
+        pd[i] = (i << 21) | 0x83;                 /* P | RW | PS (2 MiB) */
+
+    vmx_vcpu_t *vcpu = vmx_vcpu_create();
+    if (!vcpu) {
+        kprintf("FAILED: Could not create vCPU\n");
+        return -1;
+    }
+
+    if (vmx_vmcs_init(vcpu) != 0) {
+        kprintf("FAILED: VMCS init failed\n");
+        vmx_vcpu_destroy(vcpu);
+        return -1;
+    }
+
+    const vmx_caps_t *caps = vmx_get_caps();
+
+    /* Paging on, PAE, EFER.LME|LMA, IA-32e mode guest entry control. */
+    uint64_t cr0 = ((CR0_PE | CR0_PG | CR0_NE | CR0_ET) | caps->cr0_fixed0)
+                   & caps->cr0_fixed1;
+    vmwrite(VMCS_GUEST_CR0, cr0);
+    vmwrite(VMCS_CR0_READ_SHADOW, CR0_PE | CR0_PG | CR0_NE | CR0_ET);
+    vmwrite(VMCS_GUEST_CR3, LM_TEST_PML4);
+    vmwrite(VMCS_GUEST_CR4, (CR4_PAE | caps->cr4_fixed0) & caps->cr4_fixed1);
+    vmwrite(VMCS_CR4_READ_SHADOW, CR4_PAE);
+    vmwrite(VMCS_GUEST_EFER, EFER_LME | EFER_LMA);
+
+    uint32_t entry_ctls = (uint32_t)vmread(VMCS_ENTRY_CTLS) | VMX_ENTRY_IA32E_MODE;
+    entry_ctls = vmx_adjust_controls(entry_ctls, caps->entry_ctls_0,
+                                     caps->entry_ctls_1);
+    vmwrite(VMCS_ENTRY_CTLS, entry_ctls);
+
+    /* Flat 64-bit segments. The guest never reloads a selector, so no GDT
+     * is needed. CS: L=1, D=0. TR must be a busy 64-bit TSS (type 11). */
+    vmwrite(VMCS_GUEST_CS_SELECTOR, 0x08);
+    vmwrite(VMCS_GUEST_CS_BASE, 0);
+    vmwrite(VMCS_GUEST_CS_LIMIT, 0xFFFFFFFF);
+    vmwrite(VMCS_GUEST_CS_ACCESS_RIGHTS, 0xA09B);  /* G, L, P, S, type 0xB */
+    vmwrite(VMCS_GUEST_SS_SELECTOR, 0x10);
+    vmwrite(VMCS_GUEST_SS_BASE, 0);
+    vmwrite(VMCS_GUEST_SS_LIMIT, 0xFFFFFFFF);
+    vmwrite(VMCS_GUEST_SS_ACCESS_RIGHTS, 0xC093);  /* G, B, P, S, type 3 */
+    vmwrite(VMCS_GUEST_DS_SELECTOR, 0x10);
+    vmwrite(VMCS_GUEST_DS_BASE, 0);
+    vmwrite(VMCS_GUEST_DS_LIMIT, 0xFFFFFFFF);
+    vmwrite(VMCS_GUEST_DS_ACCESS_RIGHTS, 0xC093);
+    vmwrite(VMCS_GUEST_ES_SELECTOR, 0x10);
+    vmwrite(VMCS_GUEST_ES_BASE, 0);
+    vmwrite(VMCS_GUEST_ES_LIMIT, 0xFFFFFFFF);
+    vmwrite(VMCS_GUEST_ES_ACCESS_RIGHTS, 0xC093);
+    vmwrite(VMCS_GUEST_FS_SELECTOR, 0x10);
+    vmwrite(VMCS_GUEST_FS_BASE, 0);
+    vmwrite(VMCS_GUEST_FS_LIMIT, 0xFFFFFFFF);
+    vmwrite(VMCS_GUEST_FS_ACCESS_RIGHTS, 0xC093);
+    vmwrite(VMCS_GUEST_GS_SELECTOR, 0x10);
+    vmwrite(VMCS_GUEST_GS_BASE, 0);
+    vmwrite(VMCS_GUEST_GS_LIMIT, 0xFFFFFFFF);
+    vmwrite(VMCS_GUEST_GS_ACCESS_RIGHTS, 0xC093);
+    vmwrite(VMCS_GUEST_TR_ACCESS_RIGHTS, 0x8B);    /* P, busy 64-bit TSS */
+    vmwrite(VMCS_GUEST_RFLAGS, 0x2);               /* IF=0: no guest IDT */
+
+    int result = vmx_run_guest_at(vcpu, code, code_size, LM_TEST_CODE_VA, 50);
+
+    uint32_t stored = device_mmio_test_scratch();
+    bool passed = (result == VMX_TEST_HALT) && stored == 0x12345678;
+    kprintf("Test 10 %s: 64-bit MMIO decode guest %s (immediate store 0x%x)\n",
+            passed ? "PASSED" : "FAILED",
+            passed ? "completed" : "failed", stored);
+
+    vmx_vcpu_destroy(vcpu);
+    return passed ? 0 : -1;
+}
+
+/* ===========================================================================
  * Public API
  * ===========================================================================
  */
@@ -1242,6 +1368,7 @@ int vmx_run_guest_tests(void)
     if (vmx_test_mmio_decode() != 0) failures++;
     if (vmx_test_irq_injection() != 0) failures++;
     if (vmx_test_virtio_init() != 0) failures++;
+    if (vmx_test_mmio_decode_long_mode() != 0) failures++;
 
     guest_mem_window_release(0);
 

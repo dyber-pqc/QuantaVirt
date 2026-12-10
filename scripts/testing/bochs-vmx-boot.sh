@@ -117,7 +117,7 @@ grep -E "^[0-9]+[epf]\[" "$WORK/bochs.log" | tail -n 25
 tail -n 30 "$WORK/bochs.log"
 echo "----- serial log (VMX section) -----"
 if grep -q "Running VMX Guest Execution Tests" "$LOG"; then
-    sed -n '/Running VMX Guest Execution Tests/,$p' "$LOG" | head -n 250
+    sed -n '/Running VMX Guest Execution Tests/,$p' "$LOG" | head -n 400
 else
     tail -n 80 "$LOG"
 fi
@@ -136,4 +136,12 @@ if grep -q "guest test(s) failed" "$LOG" || ! grep -q "All guest execution tests
     echo "::error::VMX guest self-tests did not all pass"
     exit 1
 fi
+# The MMIO tests must have run, not just been absent: test 7 in real mode,
+# test 10 in 64-bit long mode through the guest page walk.
+for t in "Test 7 PASSED" "Test 10 PASSED"; do
+    if ! grep -q "$t" "$LOG"; then
+        echo "::error::VMX MMIO self-test missing from the log: $t"
+        exit 1
+    fi
+done
 echo "VMX guest self-tests passed under Bochs ($CPU_MODEL)."

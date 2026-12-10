@@ -401,22 +401,6 @@ int svm_bench_exit_latency(void)
     return passed ? 0 : -1;
 }
 
-/* 64-bit MMIO test guest (SVM test 7): load from MMIO, store an immediate
- * to MMIO and read it back. SIB absolute addressing (mod=00 rm=100 base=101)
- * because mod=00 rm=101 is RIP-relative in 64-bit mode. */
-static const uint8_t mmio_test_guest_code64[] = {
-    0x8B, 0x04, 0x25, 0x00, 0x00, 0xA0, 0x00,               /* mov eax, [0xA00000] */
-    0x3C, 0xBE,                                             /* cmp al, 0xBE */
-    0x75, 0x1E,                                             /* jne fail */
-    0xC7, 0x04, 0x25, 0x04, 0x00, 0xA0, 0x00,
-    0x78, 0x56, 0x34, 0x12,                                 /* mov dword [0xA00004], 0x12345678 */
-    0x8B, 0x04, 0x25, 0x04, 0x00, 0xA0, 0x00,               /* mov eax, [0xA00004] */
-    0x3D, 0x78, 0x56, 0x34, 0x12,                           /* cmp eax, 0x12345678 */
-    0x75, 0x05,                                             /* jne fail */
-    0xB0, 0x4D, 0xE6, 0xE9, 0xF4,                           /* mov al,'M'; out 0xE9,al; hlt */
-    0xB0, 0x46, 0xE6, 0xE9, 0xF4,                           /* fail: mov al,'F'; out; hlt */
-};
-
 /**
  * Test 5: Run loop guest (multiple entries/exits)
  */
@@ -521,11 +505,9 @@ int svm_test_mmio_decode(void)
     kprintf(" SVM Test 7: MMIO Decode Guest\n");
     kprintf("========================================\n");
 
-    const uint8_t *code16;
-    size_t code16_size;
-    device_get_mmio_test_guest(&code16, &code16_size);  /* resets the device */
-    (void)code16;
-    (void)code16_size;
+    const uint8_t *code;
+    size_t code_size;
+    device_get_mmio_test_guest64(&code, &code_size);  /* resets the device */
 
     /* Create vCPU with NPT (8MB guest memory).
      * MMIO test address 0x00A00000 (10MB) is outside mapped range,
@@ -544,7 +526,8 @@ int svm_test_mmio_decode(void)
 
     /* Run the guest in 64-bit long mode with its own page tables, so the
      * MMIO path's guest page walk (used to fetch the faulting instruction)
-     * is exercised. The real-mode MMIO path is covered by the VMX test.
+     * is exercised. VMX test 7 covers the real-mode MMIO path and VMX
+     * test 10 the long-mode one.
      *
      * Guest page tables at GPA 0x10000: PML4 -> PDPT -> PD, 2 MiB pages
      * identity-mapping 16 MiB. NPT backs only the first 8 MiB, so 0xA00000
@@ -559,7 +542,7 @@ int svm_test_mmio_decode(void)
     pdpt[0] = 0x12000 | 0x3;
     for (uint64_t i = 0; i < 8; i++)
         pd[i] = (i << 21) | 0x83;                 /* P | RW | PS (2 MiB) */
-    load_guest_code(vcpu, mmio_test_guest_code64, sizeof(mmio_test_guest_code64));
+    load_guest_code(vcpu, code, code_size);
     svm_vmcb_setup_long_mode(vcpu, GUEST_CODE_ADDR, 0x7000, 0x10000);
     vcpu->vmcb->state.rflags = 0x2;               /* IF=0: no guest IDT */
 

@@ -1163,6 +1163,30 @@ void device_get_mmio_test_guest(const uint8_t **code_out, size_t *size_out)
     *size_out = sizeof(mmio_test_guest_code);
 }
 
+/* 64-bit version of the MMIO test guest, for long-mode guests with their own
+ * page tables (SVM test 7, VMX test 10): the same load, immediate store and
+ * read-back. SIB absolute addressing (mod=00 rm=100 base=101) because
+ * mod=00 rm=101 is RIP-relative in 64-bit mode. Position-independent. */
+static const uint8_t mmio_test_guest_code64[] = {
+    0x8B, 0x04, 0x25, 0x00, 0x00, 0xA0, 0x00,               /* mov eax, [0xA00000] */
+    0x3C, 0xBE,                                             /* cmp al, 0xBE */
+    0x75, 0x1E,                                             /* jne fail */
+    0xC7, 0x04, 0x25, 0x04, 0x00, 0xA0, 0x00,
+    0x78, 0x56, 0x34, 0x12,                                 /* mov dword [0xA00004], 0x12345678 */
+    0x8B, 0x04, 0x25, 0x04, 0x00, 0xA0, 0x00,               /* mov eax, [0xA00004] */
+    0x3D, 0x78, 0x56, 0x34, 0x12,                           /* cmp eax, 0x12345678 */
+    0x75, 0x05,                                             /* jne fail */
+    0xB0, 0x4D, 0xE6, 0xE9, 0xF4,                           /* mov al,'M'; out 0xE9,al; hlt */
+    0xB0, 0x46, 0xE6, 0xE9, 0xF4,                           /* fail: mov al,'F'; out; hlt */
+};
+
+void device_get_mmio_test_guest64(const uint8_t **code_out, size_t *size_out)
+{
+    mmio_test_scratch = 0;
+    *code_out = mmio_test_guest_code64;
+    *size_out = sizeof(mmio_test_guest_code64);
+}
+
 /* ===========================================================================
  * Interrupt Injection Test Guest Bytecode
  * ===========================================================================

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Testing
+- Intel VMX: a new guest self-test (test 10) runs the MMIO guest in 64-bit
+  long mode with its own 4-level page tables, so the guest page walk that
+  fetches the instruction behind an MMIO exit is now tested on VMX as well as
+  SVM. The guest's code runs at a different virtual address from its
+  physical one, so the test passes only if the walk translates RIP. The
+  Bochs CI job requires tests 7 and 10 to pass by name.
+
 ## [1.5.0] - 2026-12-09
 
 Correctness and validation. The in-house post-quantum code is replaced by the

@@ -55,6 +55,10 @@ void device_get_pci_test_guest(const uint8_t **code_out, size_t *size_out);
  */
 void device_get_mmio_test_guest(const uint8_t **code_out, size_t *size_out);
 
+/* 64-bit long-mode version of the same guest (position-independent; the
+ * guest needs page tables mapping 0xA00000). Also resets the device. */
+void device_get_mmio_test_guest64(const uint8_t **code_out, size_t *size_out);
+
 /* Last value the MMIO self-test guest stored at offset 4 (expect 0x12345678). */
 uint32_t device_mmio_test_scratch(void);
 
