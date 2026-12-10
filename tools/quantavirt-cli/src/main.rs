@@ -22,7 +22,7 @@ pub enum OutputFormat {
 #[derive(Parser)]
 #[command(name = "quantavirt")]
 #[command(author = "Dyber, Inc.")]
-#[command(version = "0.1.0")]
+#[command(version)]
 #[command(about = "QuantaVirt Hypervisor Management CLI", long_about = None)]
 #[command(propagate_version = true)]
 pub struct Cli {

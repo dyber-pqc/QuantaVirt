@@ -5,7 +5,7 @@
 # SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
 #
 # Usage (from anywhere; works on the repository root):
-#   cargo build --release --locked -p quantacenter -p quantavirt-agent -p quantavirt-cli
+#   bash packaging/linux/build-binaries.sh      # AlmaLinux 8 build (glibc 2.28)
 #   bash packaging/linux/build-packages.sh [OUTPUT_DIR]     # default: dist/packages
 #
 # Linux x86_64 only. The package version comes from the VERSION file; the
@@ -55,6 +55,13 @@ QV_GLIBC_MIN="$(for b in "${BINS[@]}"; do
 done | sed 's/^GLIBC_//' | sort -u -V | tail -n1)"
 [ -n "$QV_GLIBC_MIN" ] || die "could not determine the glibc version the binaries need"
 echo "Minimum glibc: $QV_GLIBC_MIN"
+# QV_GLIBC_MAX (CI sets 2.28): refuse binaries that need a newer glibc, e.g.
+# ones built on the host instead of by build-binaries.sh.
+if [ -n "${QV_GLIBC_MAX:-}" ] && [ "$(printf '%s
+%s
+' "$QV_GLIBC_MAX" "$QV_GLIBC_MIN" | sort -V | tail -n1)" != "$QV_GLIBC_MAX" ]; then
+    die "binaries need glibc $QV_GLIBC_MIN, newer than QV_GLIBC_MAX=$QV_GLIBC_MAX: build them with packaging/linux/build-binaries.sh"
+fi
 
 # --- systemd units ----------------------------------------------------------
 # installer/linux/*.service point at /usr/local/bin (where install.sh puts the

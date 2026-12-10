@@ -48,6 +48,12 @@ jobs:
             truncate -s 262144 bios.bin || true
           fi
 
+      # quantacenterd, quantavirt-agent and the CLI again, in AlmaLinux 8
+      # (glibc 2.28): they replace the host builds in target/release, so the
+      # tarball and the .deb/.rpm run on RHEL 8+, Debian 10+, Ubuntu 20.04+.
+      - name: Build portable binaries (AlmaLinux 8)
+        run: bash packaging/linux/build-binaries.sh
+
       - name: Create tarball
         run: |
           VERSION=${GITHUB_REF_NAME#v}
@@ -86,6 +92,8 @@ jobs:
           fi
 
       - name: Build .deb and .rpm
+        env:
+          QV_GLIBC_MAX: "2.28"
         run: bash packaging/linux/build-packages.sh dist/packages
 
       - name: Smoke-test the .deb (install on this runner)
@@ -360,8 +368,9 @@ jobs:
             | Docker | `.tar.gz` | QuantaCenter container image |
             | SBOM | `.cdx.json` | CycloneDX 1.5: Rust dependencies and vendored PQCA C libraries |
 
-            The `.deb`/`.rpm` are built on Ubuntu 24.04 and declare the minimum
-            glibc their binaries need; the services are installed but not enabled.
+            The `.deb`/`.rpm` binaries are built against glibc 2.28 (AlmaLinux 8),
+            so they install on RHEL/Rocky/Alma 8+, Debian 10+ and Ubuntu 20.04+;
+            the services are installed but not enabled.
             All files are listed in `SHA256SUMS`, signed with Sigstore
             (`SHA256SUMS.sig`, `SHA256SUMS.pem`).
 

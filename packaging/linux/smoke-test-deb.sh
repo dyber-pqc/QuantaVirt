@@ -77,9 +77,7 @@ got="$(quantavirt --version)"
 if [ "$got" = "quantavirt $VERSION" ]; then
     pass "quantavirt CLI reports $VERSION"
 else
-    # tools/quantavirt-cli/src/main.rs hard-codes #[command(version = "0.1.0")].
-    # Make this a failure once the CLI uses the crate version.
-    echo "::warning::'quantavirt --version' printed '$got', expected 'quantavirt $VERSION' (CLI version string is hard-coded)"
+    fail "'quantavirt --version' printed '$got', expected 'quantavirt $VERSION'"
 fi
 
 # --- systemd ----------------------------------------------------------------

@@ -46,10 +46,14 @@ jobs:
             target
           key: ${{ runner.os }}-cargo-pkg-${{ hashFiles('**/Cargo.lock') }}
 
-      - name: Build the packaged binaries
-        run: cargo build --release --locked -p quantacenter -p quantavirt-agent -p quantavirt-cli
+      # In AlmaLinux 8 (glibc 2.28), so the packages install on RHEL 8+,
+      # Debian 10+ and Ubuntu 20.04+, not only on distros as new as the runner.
+      - name: Build the packaged binaries (AlmaLinux 8)
+        run: bash packaging/linux/build-binaries.sh
 
       - name: Build .deb and .rpm
+        env:
+          QV_GLIBC_MAX: "2.28"
         run: bash packaging/linux/build-packages.sh dist/packages
 
       - name: Smoke-test the .deb (install on this runner)
@@ -57,6 +61,26 @@ jobs:
 
       - name: Smoke-test the .rpm (install in a Fedora container)
         run: bash packaging/linux/smoke-test-rpm.sh dist/packages/quantavirt-*.x86_64.rpm
+
+      # The oldest distros the packages claim to support (glibc 2.28 / 2.31):
+      # the binaries must load and run there.
+      - name: Smoke-test the .rpm on AlmaLinux 8
+        env:
+          QV_RPM_TEST_IMAGE: almalinux@sha256:768bedc30fe0a536adb0a65d2eddb7caad364e514fbddd0ae9e026975f590342 # 8.10
+        run: bash packaging/linux/smoke-test-rpm.sh dist/packages/quantavirt-*.x86_64.rpm
+
+      - name: Install and run the .deb on Debian 11
+        run: |
+          deb="$(ls dist/packages/quantavirt_*_amd64.deb)"
+          docker run --rm -v "$PWD/$deb:/tmp/quantavirt.deb:ro" debian:11 bash -euo pipefail -c '
+            apt-get update -qq
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq /tmp/quantavirt.deb >/dev/null
+            quantacenterd --version
+            quantavirt-agent --version
+            quantavirt --version
+            getent passwd quantavirt >/dev/null
+            echo "ok - .deb installs and runs on Debian 11"
+          '
 
       - name: Upload packages
         uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3

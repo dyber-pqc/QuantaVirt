@@ -16,7 +16,7 @@ set -euo pipefail
 RPM="$(realpath "${1:?usage: smoke-test-rpm.sh PACKAGE.rpm}")"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 VERSION="$(tr -d ' \t\r\n' < "$ROOT/VERSION")"
-# Must ship a glibc at least as new as the build host's (ubuntu-24.04: 2.39).
+# Any current Fedora works: the binaries need glibc 2.28 or newer.
 IMAGE="${QV_RPM_TEST_IMAGE:-fedora:43}"
 
 docker run --rm \
@@ -63,7 +63,8 @@ for b in quantacenterd quantavirt-agent; do
 done
 pass "quantacenterd and quantavirt-agent report $VERSION"
 got="$(quantavirt --version)"
-[ "$got" = "quantavirt $VERSION" ] || echo "::warning::\"quantavirt --version\" printed \"$got\" (CLI version string is hard-coded)"
+[ "$got" = "quantavirt $VERSION" ] || fail "\"quantavirt --version\" printed \"$got\", expected \"quantavirt $VERSION\""
+pass "quantavirt CLI reports $VERSION"
 
 dnf remove -y -q quantavirt
 [ ! -e /usr/bin/quantacenterd ] || fail "binary left after remove"
