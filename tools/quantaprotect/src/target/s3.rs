@@ -26,7 +26,6 @@ const BITMAP: &str = "blocks.bitmap";
 pub struct S3Target {
     bucket: Box<Bucket>,
     prefix: String,
-    path_style: bool,
     list_page_size: Option<usize>,
 }
 
@@ -42,6 +41,21 @@ fn check(status: u16, what: &str, key: &str, body: &[u8]) -> Result<()> {
         status,
         snippet
     )
+}
+
+/// The LocationConstraint to create a bucket with: none for us-east-1 (S3
+/// requires it to be absent there) or an unnamed region, else the region.
+fn location_constraint(region: &Region) -> Option<Region> {
+    let name = match region {
+        Region::Custom { region, .. } => region.as_str(),
+        Region::UsEast1 => return None,
+        other => return Some(other.clone()),
+    };
+    if name.is_empty() || name == "us-east-1" {
+        None
+    } else {
+        Some(region.clone())
+    }
 }
 
 impl S3Target {
@@ -75,7 +89,6 @@ impl S3Target {
         Ok(Self {
             bucket,
             prefix: String::new(),
-            path_style: use_path_style,
             list_page_size: None,
         })
     }
@@ -96,28 +109,35 @@ impl S3Target {
     /// Create the bucket if it does not exist yet. An existing bucket owned
     /// by these credentials is not an error.
     pub async fn ensure_bucket(&self) -> Result<()> {
+        use s3::command::Command;
+        use s3::request::{tokio_backend::ReqwestRequest, Request};
+
         let name = self.bucket.name();
-        let region = self.bucket.region();
-        let creds = self
-            .bucket
-            .credentials()
-            .await
-            .context("read S3 credentials")?;
-        let config = BucketConfiguration::default();
-        let resp = if self.path_style {
-            Bucket::create_with_path_style(&name, region, creds, config).await
-        } else {
-            Bucket::create(&name, region, creds, config).await
+        // Not Bucket::create: it always sends the region as a
+        // LocationConstraint unless the region is the built-in UsEast1, so a
+        // custom endpoint with region "us-east-1" sends
+        // <LocationConstraint>us-east-1</LocationConstraint>, which AWS (and
+        // S3 servers that follow it) refuse with InvalidLocationConstraint.
+        let mut config = BucketConfiguration::default();
+        if let Some(region) = location_constraint(&self.bucket.region()) {
+            config.set_region(region);
         }
-        .context("create S3 bucket")?;
-        match resp.response_code {
+        let request = ReqwestRequest::new(&self.bucket, "", Command::CreateBucket { config })
+            .await
+            .context("create S3 bucket")?;
+        let resp = request
+            .response_data(false)
+            .await
+            .context("create S3 bucket")?;
+        let text = String::from_utf8_lossy(resp.as_slice());
+        match resp.status_code() {
             200..=299 => Ok(()),
-            409 if resp.response_text.contains("BucketAlreadyOwnedByYou") => Ok(()),
+            409 if text.contains("BucketAlreadyOwnedByYou") => Ok(()),
             code => bail!(
                 "S3 create bucket {:?} failed with HTTP {}: {}",
                 name,
                 code,
-                resp.response_text.chars().take(300).collect::<String>()
+                text.chars().take(300).collect::<String>()
             ),
         }
     }
@@ -303,5 +323,33 @@ impl BackupTarget for S3Target {
             until
         );
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn custom(region: &str) -> Region {
+        Region::Custom {
+            region: region.to_string(),
+            endpoint: "http://127.0.0.1:9000".to_string(),
+        }
+    }
+
+    #[test]
+    fn us_east_1_buckets_are_created_without_a_location_constraint() {
+        assert_eq!(location_constraint(&Region::UsEast1), None);
+        assert_eq!(location_constraint(&custom("us-east-1")), None);
+        assert_eq!(location_constraint(&custom("")), None);
+    }
+
+    #[test]
+    fn other_regions_keep_their_location_constraint() {
+        assert_eq!(location_constraint(&Region::EuWest1), Some(Region::EuWest1));
+        assert_eq!(
+            location_constraint(&custom("eu-central-1")),
+            Some(custom("eu-central-1"))
+        );
     }
 }
