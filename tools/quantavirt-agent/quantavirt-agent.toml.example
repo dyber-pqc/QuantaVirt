@@ -48,3 +48,28 @@ connect_timeout_secs = 15
 # Optional: only ever migrate to/from these agent certificates (each agent
 # logs its fingerprint at startup and serves it at GET /api/v1/migration/identity).
 # trusted_peers = ["AB:CD:...:EF"]
+
+[storage]
+# Host directories that API requests may point at. A VM's disk_path and
+# cdrom_path (QuantaCenter sends a VM's ISO as cdrom_path) must resolve, with
+# symlinks followed and '..' refused, to a file inside image_dirs or inside
+# the VM's own directory (<data dir>/vms/<id>); backup and restore paths must
+# be inside backup_dirs. Anything else is refused with 400. QuantaCenter's ISO
+# upload stores images in <data dir>/images and its volumes in
+# <data dir>/disks. Keep these directories writable by root only.
+# Defaults (Windows: C:\ProgramData\QuantaVirt\...):
+# image_dirs  = ["/var/lib/quantavirt/images", "/var/lib/quantavirt/disks"]
+# backup_dirs = ["/var/lib/quantavirt/backups"]
+
+[qemu]
+# QEMU's seccomp sandbox (Linux): -sandbox on,obsolete=deny,
+# elevateprivileges=deny,spawn=deny,resourcecontrol=deny. Sandboxed QEMU runs
+# in the foreground as a child of the agent (-daemonize needs fork, which the
+# sandbox refuses). Set to false only for a QEMU built without seccomp.
+sandbox = true
+# Where QEMU's VNC server listens. It has no password and no TLS, so the
+# default is loopback; consoles are reached through the agent's authenticated
+# GET /api/v1/vms/:id/console WebSocket (QuantaCenter uses it). "unix" puts
+# the socket in the VM's directory instead (Linux; not reachable by other
+# local users). "0.0.0.0" restores the old, insecure all-interfaces listener.
+vnc_listen = "127.0.0.1"

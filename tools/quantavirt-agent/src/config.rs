@@ -24,6 +24,92 @@ pub struct Config {
     pub logging: LoggingConfig,
     #[serde(default)]
     pub migration: MigrationConfig,
+    #[serde(default)]
+    pub storage: StorageConfig,
+    #[serde(default)]
+    pub qemu: QemuConfig,
+}
+
+/// Host directories that API requests may point the agent at. Every host
+/// path a request carries (a VM's `disk_path` / `cdrom_path`, a backup or
+/// restore `path`) is resolved (symlinks followed, `..` refused) and must
+/// lie inside one of these directories; anything else is refused with 400.
+#[derive(Debug, Deserialize, Clone)]
+pub struct StorageConfig {
+    /// Where disk images and ISOs may live (`disk_path`, `cdrom_path`). A
+    /// VM's own directory under the agent's VM directory is always allowed
+    /// as well (auto-created disks). QuantaCenter's image upload stores ISOs
+    /// in `<data dir>/images` and its volumes in `<data dir>/disks`.
+    #[serde(default = "default_image_dirs")]
+    pub image_dirs: Vec<PathBuf>,
+    /// Where `POST /api/v1/vms/:id/backup` may write and
+    /// `POST /api/v1/vms/:id/restore` may read.
+    #[serde(default = "default_backup_dirs")]
+    pub backup_dirs: Vec<PathBuf>,
+}
+
+impl Default for StorageConfig {
+    fn default() -> Self {
+        StorageConfig {
+            image_dirs: default_image_dirs(),
+            backup_dirs: default_backup_dirs(),
+        }
+    }
+}
+
+/// The agent's data directory: `/var/lib/quantavirt`, or
+/// `C:\ProgramData\QuantaVirt` on Windows.
+pub fn data_dir() -> PathBuf {
+    if cfg!(windows) {
+        PathBuf::from(r"C:\ProgramData\QuantaVirt")
+    } else {
+        PathBuf::from("/var/lib/quantavirt")
+    }
+}
+
+fn default_image_dirs() -> Vec<PathBuf> {
+    vec![data_dir().join("images"), data_dir().join("disks")]
+}
+
+fn default_backup_dirs() -> Vec<PathBuf> {
+    vec![data_dir().join("backups")]
+}
+
+/// How the agent runs QEMU.
+#[derive(Debug, Deserialize, Clone)]
+pub struct QemuConfig {
+    /// Start QEMU with its seccomp sandbox
+    /// (`-sandbox on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny`).
+    /// Linux only; ignored elsewhere. Turn off only for a QEMU built without
+    /// seccomp support.
+    #[serde(default = "default_true")]
+    pub sandbox: bool,
+    /// Where QEMU's VNC server listens: an IP address (default `127.0.0.1`),
+    /// or `"unix"` for a socket in the VM's directory (Linux). Consoles are
+    /// reached through the agent's authenticated
+    /// `GET /api/v1/vms/:id/console` WebSocket; QEMU's VNC server itself has
+    /// no password and no TLS, so a non-loopback address (the old behaviour
+    /// was all interfaces, `"0.0.0.0"`) gives the console to anyone who can
+    /// reach the port.
+    #[serde(default = "default_vnc_listen")]
+    pub vnc_listen: String,
+}
+
+impl Default for QemuConfig {
+    fn default() -> Self {
+        QemuConfig {
+            sandbox: true,
+            vnc_listen: default_vnc_listen(),
+        }
+    }
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_vnc_listen() -> String {
+    "127.0.0.1".to_string()
 }
 
 /// Live migration transport. Migration streams travel between agents over
@@ -251,6 +337,8 @@ impl Config {
             system: SystemConfig::default(),
             logging: LoggingConfig::default(),
             migration: MigrationConfig::default(),
+            storage: StorageConfig::default(),
+            qemu: QemuConfig::default(),
         }
     }
 }
@@ -308,5 +396,34 @@ trusted_peers = ["AB:CD"]
         assert_eq!(cfg.migration.port_max, 50010);
         assert_eq!(cfg.migration.trusted_peers, vec!["AB:CD".to_string()]);
         assert_eq!(cfg.migration.incoming_timeout_secs, 120);
+    }
+
+    #[test]
+    fn test_storage_and_qemu_defaults() {
+        let cfg: Config = toml::from_str("").unwrap();
+        assert!(cfg.qemu.sandbox);
+        assert_eq!(cfg.qemu.vnc_listen, "127.0.0.1");
+        assert_eq!(
+            cfg.storage.image_dirs,
+            vec![data_dir().join("images"), data_dir().join("disks")]
+        );
+        assert_eq!(cfg.storage.backup_dirs, vec![data_dir().join("backups")]);
+
+        let cfg: Config = toml::from_str(
+            r#"
+[storage]
+image_dirs = ["/srv/iso"]
+backup_dirs = ["/srv/backups", "/mnt/nfs/backups"]
+
+[qemu]
+sandbox = false
+vnc_listen = "unix"
+"#,
+        )
+        .unwrap();
+        assert_eq!(cfg.storage.image_dirs, vec![PathBuf::from("/srv/iso")]);
+        assert_eq!(cfg.storage.backup_dirs.len(), 2);
+        assert!(!cfg.qemu.sandbox);
+        assert_eq!(cfg.qemu.vnc_listen, "unix");
     }
 }

@@ -8,6 +8,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **Host agent: VM media and backup paths are confined.** Disk and CD-ROM
+  paths must resolve, symlinks followed, inside `[storage] image_dirs`
+  (default `/var/lib/quantavirt/images` and `/var/lib/quantavirt/disks`) or
+  the VM's own directory. They are checked at registration and again at
+  every start. Before, any QuantaCenter user who could create a VM could
+  attach any host file, such as `/etc/shadow`, as its ISO and read it from
+  the guest. Backup and restore paths must be inside `[storage] backup_dirs`.
+  **Upgrade:** VMs whose ISO or disk is outside these directories no longer
+  start; move the files or add their directory.
+- **Host agent: VNC is localhost-only.** QEMU's VNC server listened on every
+  interface with no password, so anyone who could reach port 5900+N had the
+  console without passing QuantaCenter's access control. It now binds to
+  127.0.0.1 (`[qemu] vnc_listen`; `"unix"` uses a socket). QuantaCenter
+  reaches consoles through a new authenticated agent route,
+  `GET /api/v1/vms/:id/console` (WebSocket over the agent's TLS).
+  **Upgrade:** upgrade QuantaCenter first; it still works with older agents.
+  Direct VNC clients on 5900+N stop working.
+- **Host agent: QEMU runs under its seccomp sandbox** on Linux
+  (`-sandbox on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny`;
+  `[qemu] sandbox = false` turns it off). The sandbox refuses the fork that
+  `-daemonize` needs, so QEMU now runs as a child of the agent. QEMU still
+  runs as root.
 - The signed boot manifest now also covers the hypervisor's own command line
   and its `.data` section, the two gaps left in 1.5.0. Before, the command
   line in `grub.cfg` could be changed freely (nothing reads it yet, but

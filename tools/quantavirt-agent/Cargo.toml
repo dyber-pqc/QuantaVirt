@@ -10,7 +10,9 @@ path = "src/main.rs"
 
 [dependencies]
 # Web framework
-axum = { version = "0.7", features = ["json"] }
+# "ws": authenticated VNC console proxy (console.rs); already in the lockfile
+# through QuantaCenter.
+axum = { version = "0.7", features = ["json", "ws"] }
 axum-server = { version = "0.7", features = ["tls-rustls"] }
 tower = "0.4"
 tower-http = { version = "0.5", features = ["cors", "trace", "request-id", "propagate-header", "set-header"] }

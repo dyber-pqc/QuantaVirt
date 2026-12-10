@@ -14,7 +14,8 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use crate::vm_launcher::{
-    CloudInitConfig, PortForward, StorageBackend, VmConfig, VmManager, VmProcessState,
+    CloudInitConfig, LauncherPolicy, PortForward, StorageBackend, VmConfig, VmManager,
+    VmProcessState,
 };
 
 /// VM state as tracked by the agent.
@@ -169,11 +170,12 @@ pub struct VmController {
 }
 
 impl VmController {
-    /// Create a new VM controller with a real QEMU VmManager.
-    pub fn new(_hypervisor_url: Option<String>) -> Self {
+    /// Create a new VM controller with a real QEMU VmManager enforcing
+    /// `policy` (allowed host paths, VNC exposure, sandbox).
+    pub fn new(_hypervisor_url: Option<String>, policy: LauncherPolicy) -> Self {
         Self {
             vms: Mutex::new(HashMap::new()),
-            vm_manager: VmManager::new(),
+            vm_manager: VmManager::new(policy),
         }
     }
 

@@ -13,9 +13,9 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::net::TcpListener;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command};
+use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -299,6 +299,192 @@ pub struct VmDiskInfo {
     pub qemu_img: String,
 }
 
+// ---------------------------------------------------------------------------
+// Host policy: which host paths requests may use, VNC exposure, sandbox
+// ---------------------------------------------------------------------------
+
+/// Where QEMU's VNC server listens.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VncListen {
+    /// A TCP address; the port is 5900 + display.
+    Tcp(IpAddr),
+    /// A Unix socket in the VM's directory (`vnc.sock`). Unix hosts only.
+    Unix,
+}
+
+/// File name of the VNC socket in a VM's directory (`vnc_listen = "unix"`).
+pub const VNC_SOCKET_FILE: &str = "vnc.sock";
+
+impl VncListen {
+    /// Parse `[qemu] vnc_listen`: an IP address, or `"unix"`.
+    pub fn parse(value: &str) -> Result<Self, String> {
+        let v = value.trim();
+        if v.eq_ignore_ascii_case("unix") {
+            if cfg!(unix) {
+                return Ok(VncListen::Unix);
+            }
+            return Err("vnc_listen = \"unix\" needs a Unix host".to_string());
+        }
+        v.trim_start_matches('[')
+            .trim_end_matches(']')
+            .parse::<IpAddr>()
+            .map(VncListen::Tcp)
+            .map_err(|_| {
+                format!(
+                    "invalid vnc_listen {:?}: expected an IP address (e.g. \"127.0.0.1\") or \"unix\"",
+                    value
+                )
+            })
+    }
+
+    /// True when only processes on this host can reach the VNC server.
+    pub fn is_local(&self) -> bool {
+        match self {
+            VncListen::Tcp(ip) => ip.is_loopback(),
+            VncListen::Unix => true,
+        }
+    }
+}
+
+/// Where the agent's console proxy connects to reach a VM's VNC server.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VncEndpoint {
+    Tcp(SocketAddr),
+    Unix(PathBuf),
+}
+
+/// The VNC server address of a VM with the given VNC port, as the agent's
+/// console proxy reaches it (an unspecified listen address is reached over
+/// loopback).
+pub fn vnc_endpoint_for(listen: &VncListen, vnc_port: u16, vm_dir: &Path) -> VncEndpoint {
+    match listen {
+        VncListen::Tcp(IpAddr::V4(ip)) if ip.is_unspecified() => {
+            VncEndpoint::Tcp(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), vnc_port))
+        }
+        VncListen::Tcp(IpAddr::V6(ip)) if ip.is_unspecified() => {
+            VncEndpoint::Tcp(SocketAddr::new(IpAddr::V6(Ipv6Addr::LOCALHOST), vnc_port))
+        }
+        VncListen::Tcp(ip) => VncEndpoint::Tcp(SocketAddr::new(*ip, vnc_port)),
+        VncListen::Unix => VncEndpoint::Unix(vm_dir.join(VNC_SOCKET_FILE)),
+    }
+}
+
+/// The `-vnc` value for a VM with the given VNC port (display = port - 5900).
+/// SECURITY: QEMU's VNC server has no password and no TLS here; it is only
+/// meant to be reached through the agent's authenticated console route, so
+/// it listens on loopback (or a Unix socket) unless configured otherwise.
+pub fn vnc_arg(listen: &VncListen, vnc_port: u16, vm_dir: &Path) -> String {
+    let display = vnc_port.saturating_sub(5900);
+    match listen {
+        VncListen::Tcp(IpAddr::V4(ip)) => format!("{}:{}", ip, display),
+        VncListen::Tcp(IpAddr::V6(ip)) => format!("[{}]:{}", ip, display),
+        VncListen::Unix => format!(
+            "unix:{}",
+            qemu_opt_escape(&vm_dir.join(VNC_SOCKET_FILE).display().to_string())
+        ),
+    }
+}
+
+/// QEMU's seccomp sandbox options. `spawn=deny` refuses fork/exec (so a
+/// compromised QEMU cannot start programs), `elevateprivileges=deny` refuses
+/// set*uid/set*gid, `resourcecontrol=deny` refuses scheduler/affinity
+/// changes, `obsolete=deny` refuses obsolete system calls. Nothing the agent
+/// asks QEMU to do spawns a process: user-mode networking (slirp, hostfwd)
+/// runs inside QEMU, there are no tap/bridge helpers or scripts, `guestfwd`
+/// commands and `exec:` migration are refused before QEMU sees them, and the
+/// cloud-init ISO is built by the agent. The one exception is `-daemonize`,
+/// which forks after the sandbox is installed: sandboxed VMs therefore run in
+/// the foreground as children of the agent.
+pub const SANDBOX_OPTS: &str =
+    "on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny";
+
+/// How long a foreground (sandboxed) QEMU may take to answer on its QMP
+/// socket after it was started.
+const QEMU_READY_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// Host policy the launcher enforces on every VM.
+#[derive(Debug, Clone)]
+pub struct LauncherPolicy {
+    /// Directories `disk_path` and `cdrom_path` may point into (besides the
+    /// VM's own directory).
+    pub image_dirs: Vec<PathBuf>,
+    /// Directories backups may be written to and restored from.
+    pub backup_dirs: Vec<PathBuf>,
+    /// Where QEMU's VNC server listens.
+    pub vnc_listen: VncListen,
+    /// Run QEMU under its seccomp sandbox (Linux).
+    pub sandbox: bool,
+}
+
+impl LauncherPolicy {
+    /// The policy from the agent configuration ([storage], [qemu]). An
+    /// invalid `vnc_listen` falls back to loopback rather than exposing the
+    /// console.
+    pub fn from_config(cfg: &crate::config::Config) -> Self {
+        let vnc_listen = VncListen::parse(&cfg.qemu.vnc_listen).unwrap_or_else(|e| {
+            tracing::error!("{}; VNC will listen on 127.0.0.1", e);
+            VncListen::Tcp(IpAddr::V4(Ipv4Addr::LOCALHOST))
+        });
+        if !vnc_listen.is_local() {
+            tracing::warn!(
+                "[qemu] vnc_listen = {:?}: VM consoles are reachable WITHOUT authentication \
+                 or encryption by anyone who can reach this host on ports 5900+; use the \
+                 default 127.0.0.1 and the agent's authenticated console route instead",
+                cfg.qemu.vnc_listen
+            );
+        }
+        if !cfg.qemu.sandbox {
+            tracing::warn!("[qemu] sandbox = false: QEMU runs without its seccomp sandbox");
+        }
+        LauncherPolicy {
+            image_dirs: cfg.storage.image_dirs.clone(),
+            backup_dirs: cfg.storage.backup_dirs.clone(),
+            vnc_listen,
+            sandbox: cfg.qemu.sandbox,
+        }
+    }
+
+    /// Whether QEMU actually gets `-sandbox` (seccomp is Linux-only).
+    pub fn sandbox_active(&self) -> bool {
+        self.sandbox && cfg!(target_os = "linux")
+    }
+
+    /// Directories a VM's disk and CD-ROM paths may point into.
+    pub fn media_roots(&self, vm_dir: &Path) -> Vec<PathBuf> {
+        let mut roots = self.image_dirs.clone();
+        roots.push(vm_dir.to_path_buf());
+        roots
+    }
+}
+
+/// The QEMU arguments that follow from the host policy: the VNC listener,
+/// the seccomp sandbox and whether QEMU daemonizes. Returns the arguments
+/// and whether QEMU runs in the foreground (as a child of the agent).
+pub fn policy_args(policy: &LauncherPolicy, vnc_port: u16, vm_dir: &Path) -> (Vec<String>, bool) {
+    let mut args = vec![
+        "-vnc".to_string(),
+        vnc_arg(&policy.vnc_listen, vnc_port, vm_dir),
+    ];
+    let sandbox = policy.sandbox_active();
+    if sandbox {
+        args.push("-sandbox".to_string());
+        args.push(SANDBOX_OPTS.to_string());
+    }
+    // `-daemonize` forks after QEMU installs the sandbox, which spawn=deny
+    // refuses; Windows QEMU cannot daemonize at all.
+    let foreground = sandbox || !cfg!(unix);
+    if !foreground {
+        args.push("-daemonize".to_string());
+    }
+    (args, foreground)
+}
+
+fn path_string(p: PathBuf) -> Result<String, String> {
+    p.into_os_string()
+        .into_string()
+        .map_err(|p| format!("path {:?} is not valid UTF-8", p))
+}
+
 impl VmConfig {
     /// Reject any configuration that could inject QEMU options or escape the
     /// agent's directories. Called when a VM is created and again right before
@@ -441,6 +627,8 @@ pub struct VmManager {
     vms: Mutex<HashMap<String, VmProcess>>,
     /// Base directory for VM runtime data.
     base_dir: PathBuf,
+    /// Allowed host paths, VNC exposure and sandboxing.
+    policy: LauncherPolicy,
     /// Whether KVM acceleration is available.
     kvm_available: bool,
     /// Path to qemu-system-x86_64 binary.
@@ -449,7 +637,7 @@ pub struct VmManager {
 
 impl VmManager {
     /// Create a new VmManager. Detects KVM availability and QEMU binary path.
-    pub fn new() -> Self {
+    pub fn new(policy: LauncherPolicy) -> Self {
         let base_dir = Self::default_base_dir();
         let kvm_available = Self::detect_kvm();
         let qemu_binary = Self::find_qemu_binary();
@@ -462,10 +650,19 @@ impl VmManager {
 
         tracing::info!("QEMU binary: {}", qemu_binary);
         tracing::info!("VM data directory: {}", base_dir.display());
+        tracing::info!(
+            "Allowed image directories: {:?}; backup directories: {:?}; VNC listen: {:?}; \
+             QEMU sandbox: {}",
+            policy.image_dirs,
+            policy.backup_dirs,
+            policy.vnc_listen,
+            policy.sandbox_active()
+        );
 
         Self {
             vms: Mutex::new(HashMap::new()),
             base_dir,
+            policy,
             kvm_available,
             qemu_binary,
         }
@@ -476,6 +673,12 @@ impl VmManager {
     pub fn new_with_dir(base_dir: PathBuf) -> Self {
         Self {
             vms: Mutex::new(HashMap::new()),
+            policy: LauncherPolicy {
+                image_dirs: vec![base_dir.clone()],
+                backup_dirs: vec![base_dir.clone()],
+                vnc_listen: VncListen::Tcp(IpAddr::V4(Ipv4Addr::LOCALHOST)),
+                sandbox: true,
+            },
             base_dir,
             kvm_available: false,
             qemu_binary: "qemu-system-x86_64".to_string(),
@@ -564,12 +767,22 @@ impl VmManager {
             .ok_or_else(|| format!("VM {} not found", id))?;
         Self::refresh_process_state(vm);
         let ceph = matches!(vm.config.storage_backend, StorageBackend::Ceph { .. });
+        let path = if ceph {
+            None
+        } else {
+            // SECURITY: re-check the disk is still inside the allowed
+            // directories before its contents are served.
+            match resolve_local_disk(&vm.config, &vm.vm_dir) {
+                Some(p) => Some(crate::host_paths::confine(
+                    "disk_path",
+                    &p.display().to_string(),
+                    &self.policy.media_roots(&vm.vm_dir),
+                )?),
+                None => None,
+            }
+        };
         Ok(VmDiskInfo {
-            path: if ceph {
-                None
-            } else {
-                resolve_local_disk(&vm.config, &vm.vm_dir)
-            },
+            path,
             ceph,
             running_qmp: (vm.state == VmProcessState::Running).then(|| vm.monitor_socket.clone()),
             vm_dir: vm.vm_dir.clone(),
@@ -585,11 +798,15 @@ impl VmManager {
         config.validate()?;
         let id = config.uuid.clone();
 
+        // SECURITY: disk and CD-ROM images must be inside the allowed
+        // directories (or the VM's own directory); store the resolved paths.
+        let vm_dir = self.base_dir.join(&id);
+        self.confine_media(&mut config, &vm_dir)?;
+
         // Allocate VNC port if not explicitly set or conflicts
         config.vnc_port = self.allocate_vnc_port();
 
         // Create VM runtime directory
-        let vm_dir = self.base_dir.join(&id);
         std::fs::create_dir_all(&vm_dir)
             .map_err(|e| format!("Failed to create VM directory {}: {}", vm_dir.display(), e))?;
 
@@ -613,6 +830,59 @@ impl VmManager {
 
         tracing::info!("VM created: {}", id);
         Ok(id)
+    }
+
+    /// Replace a VM's disk and CD-ROM paths with their resolved form, or
+    /// refuse them if they leave the allowed directories (see host_paths).
+    fn confine_media(&self, config: &mut VmConfig, vm_dir: &Path) -> Result<(), String> {
+        let roots = self.policy.media_roots(vm_dir);
+        if let Some(p) = &config.disk_path {
+            config.disk_path = Some(path_string(crate::host_paths::confine(
+                "disk_path",
+                p,
+                &roots,
+            )?)?);
+        }
+        if let Some(p) = &config.cdrom_path {
+            config.cdrom_path = Some(path_string(crate::host_paths::confine(
+                "cdrom_path",
+                p,
+                &roots,
+            )?)?);
+        }
+        Ok(())
+    }
+
+    /// Pretend a VM's QEMU is running with its VNC server on `vnc_port`
+    /// (console proxy tests).
+    #[cfg(test)]
+    pub fn mark_running_for_test(&self, id: &str, vnc_port: u16) {
+        let mut vms = self.vms.lock().unwrap();
+        let vm = vms.get_mut(id).unwrap();
+        vm.state = VmProcessState::Running;
+        vm.config.vnc_port = vnc_port;
+    }
+
+    /// Host policy this manager enforces.
+    pub fn policy(&self) -> &LauncherPolicy {
+        &self.policy
+    }
+
+    /// Where the console proxy reaches a running VM's VNC server.
+    pub fn vnc_endpoint(&self, id: &str) -> Result<VncEndpoint, String> {
+        let mut vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
+        let vm = vms
+            .get_mut(id)
+            .ok_or_else(|| format!("VM {} not found", id))?;
+        Self::refresh_process_state(vm);
+        if vm.state != VmProcessState::Running {
+            return Err(format!("VM {} is not running", id));
+        }
+        Ok(vnc_endpoint_for(
+            &self.policy.vnc_listen,
+            vm.config.vnc_port,
+            &vm.vm_dir,
+        ))
     }
 
     /// Start a VM by spawning a QEMU process.
@@ -653,6 +923,10 @@ impl VmManager {
         // SECURITY: re-check right before building the command line (defense
         // in depth: the config is embedded in QEMU option strings below).
         vm.config.validate()?;
+        // SECURITY: and the disk/CD-ROM must still resolve inside the allowed
+        // directories (a path component may have become a symlink since).
+        let vm_dir = vm.vm_dir.clone();
+        self.confine_media(&mut vm.config, &vm_dir)?;
 
         // Build QEMU command line
         let mut cmd = Command::new(&self.qemu_binary);
@@ -818,9 +1092,11 @@ impl VmManager {
             cmd.arg("-boot").arg("d");
         }
 
-        // VNC display
+        // VNC display (loopback or Unix socket by default), seccomp sandbox,
+        // daemonize or not.
         let vnc_display = vm.config.vnc_port.saturating_sub(5900);
-        cmd.arg("-vnc").arg(format!(":{}", vnc_display));
+        let (policy_args, foreground) = policy_args(&self.policy, vm.config.vnc_port, &vm.vm_dir);
+        cmd.args(&policy_args);
 
         // QMP monitor — TCP on Windows, Unix socket on Linux
         #[cfg(windows)]
@@ -847,9 +1123,11 @@ impl VmManager {
             cmd.arg("-incoming").arg(uri);
         }
 
-        // Daemonize on Linux only — Windows doesn't support it
-        #[cfg(not(windows))]
-        cmd.arg("-daemonize");
+        // A foreground QEMU must not read the agent's stdin; its error
+        // output goes to the agent's log.
+        if foreground {
+            cmd.stdin(Stdio::null());
+        }
 
         // Disable default display
         cmd.arg("-display").arg("none");
@@ -1018,11 +1296,33 @@ impl VmManager {
 
         // Spawn QEMU
         match cmd.spawn() {
-            #[allow(unused_mut)]
             Ok(mut child) => {
-                #[cfg(not(windows))]
-                {
-                    // With -daemonize on Linux, QEMU forks. The initial process exits quickly.
+                if foreground {
+                    // QEMU runs as our child (sandboxed, or Windows): keep
+                    // the handle so it is reaped when it exits.
+                    vm.pid = Some(child.id());
+                    #[cfg(unix)]
+                    if let Err(e) = Self::wait_until_ready(&mut child, &vm.monitor_socket) {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        let msg = if self.policy.sandbox_active() {
+                            format!(
+                                "{} (QEMU runs with -sandbox; if this QEMU was built \
+                                 without seccomp support, set [qemu] sandbox = false)",
+                                e
+                            )
+                        } else {
+                            e
+                        };
+                        vm.pid = None;
+                        vm.state = VmProcessState::Error;
+                        vm.error = Some(msg.clone());
+                        return Err(msg);
+                    }
+                    vm.child = Some(child);
+                } else {
+                    // With -daemonize, QEMU forks; the initial process exits
+                    // once the VM is set up.
                     let exit_status = child
                         .wait()
                         .map_err(|e| format!("Failed to wait for QEMU daemonize fork: {}", e))?;
@@ -1034,21 +1334,9 @@ impl VmManager {
                         vm.error = Some(msg.clone());
                         return Err(msg);
                     }
-                }
-
-                // On Windows, QEMU runs as a child process (no daemonize).
-                // Store the child PID directly.
-                #[cfg(windows)]
-                {
-                    vm.pid = Some(child.id());
-                }
-
-                // Read PID from pidfile (Linux after daemonizing)
-                #[cfg(not(windows))]
-                let pid = Self::read_pid_file(&vm.pid_file);
-                #[cfg(not(windows))]
-                {
-                    vm.pid = pid;
+                    // Read PID from the pidfile the daemon wrote.
+                    vm.pid = Self::read_pid_file(&vm.pid_file);
+                    vm.child = None;
                 }
                 vm.state = VmProcessState::Running;
                 vm.started_at = Some(chrono::Utc::now().to_rfc3339());
@@ -1082,6 +1370,63 @@ impl VmManager {
                 Err(msg)
             }
         }
+    }
+
+    /// Wait until a foreground QEMU answers on its QMP socket (its greeting
+    /// is sent once start-up is complete, like `-daemonize` returning).
+    #[cfg(unix)]
+    fn wait_until_ready(child: &mut Child, qmp_socket: &Path) -> Result<(), String> {
+        use std::io::{BufRead, BufReader};
+        use std::os::unix::net::UnixStream;
+
+        let deadline = Instant::now() + QEMU_READY_TIMEOUT;
+        loop {
+            if let Ok(Some(status)) = child.try_wait() {
+                return Err(format!(
+                    "QEMU exited with {} during start-up (its error output is in the agent log)",
+                    status
+                ));
+            }
+            if let Ok(stream) = UnixStream::connect(qmp_socket) {
+                let left = deadline
+                    .saturating_duration_since(Instant::now())
+                    .max(Duration::from_millis(100));
+                let _ = stream.set_read_timeout(Some(left));
+                let mut greeting = String::new();
+                if BufReader::new(stream).read_line(&mut greeting).is_ok()
+                    && greeting.contains("QMP")
+                {
+                    return Ok(());
+                }
+            }
+            if Instant::now() >= deadline {
+                tracing::warn!(
+                    "QEMU (PID {}) has not answered on {} after {}s; treating it as started",
+                    child.id(),
+                    qmp_socket.display(),
+                    QEMU_READY_TIMEOUT.as_secs()
+                );
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// Whether a VM's QEMU process is still alive. A foreground QEMU is our
+    /// child: reap it here, or it would linger as a zombie that `kill -0`
+    /// still reports as alive.
+    fn vm_alive(vm: &mut VmProcess) -> bool {
+        if let Some(child) = vm.child.as_mut() {
+            match child.try_wait() {
+                Ok(Some(_)) => {
+                    vm.child = None;
+                    return false;
+                }
+                Ok(None) => return true,
+                Err(_) => {}
+            }
+        }
+        vm.pid.is_some_and(Self::is_process_alive)
     }
 
     /// Read PID from a pidfile, retrying briefly since QEMU writes it async.
@@ -1130,7 +1475,7 @@ impl VmManager {
             if let Some(pid) = vm.pid {
                 let deadline = Instant::now() + Duration::from_secs(10);
                 while Instant::now() < deadline {
-                    if !Self::is_process_alive(pid) {
+                    if !Self::vm_alive(vm) {
                         tracing::info!("VM {} shut down gracefully (PID {})", id, pid);
                         vm.state = VmProcessState::Stopped;
                         vm.pid = None;
@@ -1149,7 +1494,7 @@ impl VmManager {
             Self::kill_process(pid);
             // Brief wait to confirm
             std::thread::sleep(Duration::from_millis(500));
-            if Self::is_process_alive(pid) {
+            if Self::vm_alive(vm) {
                 tracing::error!("VM {} (PID {}) could not be killed!", id, pid);
                 vm.state = VmProcessState::Error;
                 vm.error = Some("Process could not be killed".to_string());
@@ -1159,6 +1504,7 @@ impl VmManager {
 
         vm.state = VmProcessState::Stopped;
         vm.pid = None;
+        vm.child = None;
         vm.started_at = None;
         Self::cleanup_vm_runtime(&vm.monitor_socket, &vm.pid_file);
 
@@ -1225,15 +1571,46 @@ impl VmManager {
         5900
     }
 
+    /// Resolve a backup file path from a request: it and its `.meta.json`
+    /// must be inside the configured backup directories (see host_paths).
+    /// Returns (backup file, metadata file).
+    fn confine_backup(&self, backup_path: &str) -> Result<(PathBuf, PathBuf), String> {
+        let roots = &self.policy.backup_dirs;
+        let backup = crate::host_paths::confine("backup path", backup_path, roots)?;
+        let meta = format!("{}.meta.json", backup.display());
+        let meta = crate::host_paths::confine("backup metadata path", &meta, roots)?;
+        if backup.is_dir() {
+            return Err(format!("backup path {:?} is a directory", backup_path));
+        }
+        Ok((backup, meta))
+    }
+
+    /// The VM's disk path, re-checked against the allowed directories.
+    fn confined_disk(&self, vm: &VmProcess) -> Result<Option<PathBuf>, String> {
+        match &vm.config.disk_path {
+            Some(disk) => Ok(Some(crate::host_paths::confine(
+                "disk_path",
+                disk,
+                &self.policy.media_roots(&vm.vm_dir),
+            )?)),
+            None => Ok(None),
+        }
+    }
+
     /// Backup a VM — stop if running, copy disk image + metadata, restart if needed.
+    /// `backup_path` must be inside the configured backup directories.
     /// Returns the path to the backup metadata JSON file.
     pub fn backup_vm(&self, id: &str, backup_path: &str) -> Result<String, String> {
         let was_running;
 
-        // Check current state and stop if running
+        // SECURITY: check every path before anything is stopped or written.
+        let (backup, meta_file) = self.confine_backup(backup_path)?;
         {
             let vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
             let vm = vms.get(id).ok_or_else(|| format!("VM {} not found", id))?;
+            if self.confined_disk(vm)?.is_some_and(|disk| disk == backup) {
+                return Err("backup path is the VM's own disk".to_string());
+            }
             was_running = vm.state == VmProcessState::Running;
         }
 
@@ -1247,8 +1624,8 @@ impl VmManager {
             let vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
             let vm = vms.get(id).ok_or_else(|| format!("VM {} not found", id))?;
 
-            // Ensure backup parent directory exists
-            let backup = Path::new(backup_path);
+            // Ensure backup parent directory exists (inside a backup directory:
+            // checked above).
             if let Some(parent) = backup.parent() {
                 std::fs::create_dir_all(parent).map_err(|e| {
                     format!(
@@ -1260,22 +1637,27 @@ impl VmManager {
             }
 
             // Copy disk image if present
-            if let Some(ref disk) = vm.config.disk_path {
-                let src = Path::new(disk);
+            if let Some(src) = self.confined_disk(vm)? {
                 if src.exists() {
-                    tracing::info!("Backup: copying disk {} -> {}", disk, backup_path);
-                    std::fs::copy(src, backup).map_err(|e| {
-                        format!("Failed to copy disk image to {}: {}", backup_path, e)
+                    tracing::info!(
+                        "Backup: copying disk {} -> {}",
+                        src.display(),
+                        backup.display()
+                    );
+                    std::fs::copy(&src, &backup).map_err(|e| {
+                        format!("Failed to copy disk image to {}: {}", backup.display(), e)
                     })?;
                 } else {
-                    tracing::warn!("Backup: disk image {} does not exist, skipping copy", disk);
+                    tracing::warn!(
+                        "Backup: disk image {} does not exist, skipping copy",
+                        src.display()
+                    );
                 }
             } else {
                 tracing::warn!("Backup: VM {} has no disk image, only saving metadata", id);
             }
 
             // Save metadata as JSON alongside the backup disk image
-            let meta_path = format!("{}.meta.json", backup_path);
             let metadata = serde_json::json!({
                 "id": vm.config.uuid,
                 "name": vm.config.name,
@@ -1291,11 +1673,18 @@ impl VmManager {
                 "was_running": was_running,
             });
 
-            std::fs::write(&meta_path, serde_json::to_string_pretty(&metadata).unwrap())
-                .map_err(|e| format!("Failed to write backup metadata to {}: {}", meta_path, e))?;
+            std::fs::write(&meta_file, serde_json::to_string_pretty(&metadata).unwrap()).map_err(
+                |e| {
+                    format!(
+                        "Failed to write backup metadata to {}: {}",
+                        meta_file.display(),
+                        e
+                    )
+                },
+            )?;
 
-            tracing::info!("Backup: metadata saved to {}", meta_path);
-            meta_path
+            tracing::info!("Backup: metadata saved to {}", meta_file.display());
+            meta_file.display().to_string()
         };
 
         // Restart if it was running before backup
@@ -1310,19 +1699,22 @@ impl VmManager {
             }
         }
 
-        tracing::info!("Backup complete for VM {}: {}", id, backup_path);
+        tracing::info!("Backup complete for VM {}: {}", id, backup.display());
         Ok(metadata_path)
     }
 
     /// Restore a VM from a backup — stop if running, copy disk image back,
-    /// load metadata, restart if previously running.
+    /// load metadata, restart if previously running. `backup_path` must be
+    /// inside the configured backup directories.
     pub fn restore_vm(&self, id: &str, backup_path: &str) -> Result<(), String> {
         let was_running;
 
-        // Check current state and stop if running
+        // SECURITY: check every path before anything is stopped or written.
+        let (backup_file, meta_path) = self.confine_backup(backup_path)?;
         {
             let vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
             let vm = vms.get(id).ok_or_else(|| format!("VM {} not found", id))?;
+            self.confined_disk(vm)?;
             was_running = vm.state == VmProcessState::Running;
         }
 
@@ -1332,9 +1724,13 @@ impl VmManager {
         }
 
         // Read backup metadata
-        let meta_path = format!("{}.meta.json", backup_path);
-        let meta_contents = std::fs::read_to_string(&meta_path)
-            .map_err(|e| format!("Failed to read backup metadata {}: {}", meta_path, e))?;
+        let meta_contents = std::fs::read_to_string(&meta_path).map_err(|e| {
+            format!(
+                "Failed to read backup metadata {}: {}",
+                meta_path.display(),
+                e
+            )
+        })?;
         let metadata: serde_json::Value = serde_json::from_str(&meta_contents)
             .map_err(|e| format!("Invalid backup metadata JSON: {}", e))?;
 
@@ -1348,13 +1744,12 @@ impl VmManager {
             let vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
             let vm = vms.get(id).ok_or_else(|| format!("VM {} not found", id))?;
 
-            if let Some(ref disk) = vm.config.disk_path {
-                let backup_file = Path::new(backup_path);
-                if !backup_file.exists() {
+            // Re-checked right before root writes to it.
+            if let Some(dest) = self.confined_disk(vm)? {
+                if !backup_file.is_file() {
                     return Err(format!("Backup disk image {} not found", backup_path));
                 }
 
-                let dest = Path::new(disk);
                 if let Some(parent) = dest.parent() {
                     std::fs::create_dir_all(parent).map_err(|e| {
                         format!(
@@ -1365,11 +1760,17 @@ impl VmManager {
                     })?;
                 }
 
-                tracing::info!("Restore: copying disk {} -> {}", backup_path, disk);
-                std::fs::copy(backup_file, dest).map_err(|e| {
+                tracing::info!(
+                    "Restore: copying disk {} -> {}",
+                    backup_file.display(),
+                    dest.display()
+                );
+                std::fs::copy(&backup_file, &dest).map_err(|e| {
                     format!(
                         "Failed to restore disk image from {} to {}: {}",
-                        backup_path, disk, e
+                        backup_file.display(),
+                        dest.display(),
+                        e
                     )
                 })?;
             } else {
@@ -1496,18 +1897,18 @@ impl VmManager {
 
     /// Refresh process state by checking if the QEMU process is still alive.
     fn refresh_process_state(vm: &mut VmProcess) {
-        if vm.state == VmProcessState::Running {
-            if let Some(pid) = vm.pid {
-                if !Self::is_process_alive(pid) {
-                    tracing::warn!(
-                        "VM {} (PID {}) is no longer running — marking as stopped",
-                        vm.config.name,
-                        pid
-                    );
-                    vm.state = VmProcessState::Stopped;
-                    vm.pid = None;
-                    vm.started_at = None;
-                }
+        if vm.state == VmProcessState::Running && (vm.pid.is_some() || vm.child.is_some()) {
+            let pid = vm.pid;
+            if !Self::vm_alive(vm) {
+                tracing::warn!(
+                    "VM {} (PID {:?}) is no longer running — marking as stopped",
+                    vm.config.name,
+                    pid
+                );
+                vm.state = VmProcessState::Stopped;
+                vm.pid = None;
+                vm.child = None;
+                vm.started_at = None;
             }
         }
     }
@@ -2177,6 +2578,304 @@ b",
         assert_eq!(disk_format("/a/b.qcow2"), "qcow2");
         assert_eq!(disk_format("/a/b.img"), "raw");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn policy(listen: VncListen, sandbox: bool) -> LauncherPolicy {
+        LauncherPolicy {
+            image_dirs: Vec::new(),
+            backup_dirs: Vec::new(),
+            vnc_listen: listen,
+            sandbox,
+        }
+    }
+
+    #[test]
+    fn test_vnc_listen_parse() {
+        assert_eq!(
+            VncListen::parse("127.0.0.1").unwrap(),
+            VncListen::Tcp(IpAddr::V4(Ipv4Addr::LOCALHOST))
+        );
+        assert_eq!(
+            VncListen::parse("[::1]").unwrap(),
+            VncListen::Tcp(IpAddr::V6(Ipv6Addr::LOCALHOST))
+        );
+        assert!(VncListen::parse("0.0.0.0").is_ok());
+        for bad in [
+            "",
+            "localhost",
+            ":0",
+            "127.0.0.1:5900",
+            "127.0.0.1,share=ignore",
+        ] {
+            assert!(VncListen::parse(bad).is_err(), "{bad:?}");
+        }
+        assert_eq!(VncListen::parse("unix").is_ok(), cfg!(unix));
+        assert!(VncListen::parse("127.0.0.1").unwrap().is_local());
+        assert!(VncListen::parse("::1").unwrap().is_local());
+        assert!(!VncListen::parse("0.0.0.0").unwrap().is_local());
+        assert!(!VncListen::parse("10.0.0.5").unwrap().is_local());
+        // A bad config value falls back to loopback, never to all interfaces.
+        let mut cfg = crate::config::Config::default_config();
+        cfg.qemu.vnc_listen = "everywhere".to_string();
+        assert!(LauncherPolicy::from_config(&cfg).vnc_listen.is_local());
+        // Default config: loopback and sandbox on.
+        let p = LauncherPolicy::from_config(&crate::config::Config::default_config());
+        assert_eq!(
+            p.vnc_listen,
+            VncListen::Tcp(IpAddr::V4(Ipv4Addr::LOCALHOST))
+        );
+        assert!(p.sandbox);
+    }
+
+    #[test]
+    fn test_vnc_arg_is_loopback_by_default() {
+        let dir = Path::new("/var/lib/quantavirt/vms/vm1");
+        let lo = VncListen::Tcp(IpAddr::V4(Ipv4Addr::LOCALHOST));
+        assert_eq!(vnc_arg(&lo, 5900, dir), "127.0.0.1:0");
+        assert_eq!(vnc_arg(&lo, 5907, dir), "127.0.0.1:7");
+        let v6 = VncListen::Tcp(IpAddr::V6(Ipv6Addr::LOCALHOST));
+        assert_eq!(vnc_arg(&v6, 5901, dir), "[::1]:1");
+        // The old behaviour, only when configured explicitly.
+        let all = VncListen::parse("0.0.0.0").unwrap();
+        assert_eq!(vnc_arg(&all, 5902, dir), "0.0.0.0:2");
+        // Unix socket in the VM directory, commas escaped.
+        let unix = vnc_arg(&VncListen::Unix, 5900, Path::new("/srv/a,b"));
+        assert!(unix.starts_with("unix:/srv/a,,b"), "{unix}");
+        assert!(unix.ends_with(VNC_SOCKET_FILE), "{unix}");
+
+        // Where the console proxy connects.
+        assert_eq!(
+            vnc_endpoint_for(&lo, 5903, dir),
+            VncEndpoint::Tcp("127.0.0.1:5903".parse().unwrap())
+        );
+        assert_eq!(
+            vnc_endpoint_for(&all, 5903, dir),
+            VncEndpoint::Tcp("127.0.0.1:5903".parse().unwrap())
+        );
+        assert_eq!(
+            vnc_endpoint_for(&VncListen::parse("::").unwrap(), 5903, dir),
+            VncEndpoint::Tcp("[::1]:5903".parse().unwrap())
+        );
+        assert_eq!(
+            vnc_endpoint_for(&VncListen::Unix, 5903, dir),
+            VncEndpoint::Unix(dir.join(VNC_SOCKET_FILE))
+        );
+    }
+
+    #[test]
+    fn test_policy_args_sandbox_and_daemonize() {
+        let dir = Path::new("/var/lib/quantavirt/vms/vm1");
+        let lo = VncListen::Tcp(IpAddr::V4(Ipv4Addr::LOCALHOST));
+
+        let (args, foreground) = policy_args(&policy(lo.clone(), true), 5901, dir);
+        assert_eq!(&args[..2], ["-vnc", "127.0.0.1:1"]);
+        // The exact sandbox the agent asks for.
+        assert_eq!(
+            SANDBOX_OPTS,
+            "on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny"
+        );
+        if cfg!(target_os = "linux") {
+            assert_eq!(&args[2..], ["-sandbox", SANDBOX_OPTS]);
+            // -daemonize would fork under spawn=deny.
+            assert!(foreground);
+        } else {
+            // No seccomp outside Linux.
+            assert!(!args.iter().any(|a| a == "-sandbox"));
+        }
+        assert!(!args.iter().any(|a| a == "-daemonize") || !foreground);
+
+        let (args, foreground) = policy_args(&policy(lo, false), 5901, dir);
+        assert!(!args.iter().any(|a| a == "-sandbox"));
+        if cfg!(unix) {
+            assert_eq!(args.last().unwrap(), "-daemonize");
+            assert!(!foreground);
+        } else {
+            assert!(foreground);
+            assert!(!args.iter().any(|a| a == "-daemonize"));
+        }
+    }
+
+    /// A manager whose image and backup directories are separate from
+    /// `outside` (which holds a file nothing may reach).
+    fn confined_manager(tag: &str) -> (VmManager, PathBuf) {
+        let base = std::env::temp_dir().join(format!("qv-confine-{}-{}", tag, std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        for d in ["vms", "images", "backups", "outside"] {
+            std::fs::create_dir_all(base.join(d)).unwrap();
+        }
+        std::fs::write(base.join("images").join("os.iso"), b"iso").unwrap();
+        std::fs::write(base.join("images").join("root.qcow2"), b"disk").unwrap();
+        std::fs::write(base.join("outside").join("secret"), b"secret").unwrap();
+        let mut mgr = VmManager::new_with_dir(base.join("vms"));
+        mgr.policy.image_dirs = vec![base.join("images")];
+        mgr.policy.backup_dirs = vec![base.join("backups")];
+        (mgr, base)
+    }
+
+    fn vm_with(uuid: &str, disk: Option<PathBuf>, cdrom: Option<PathBuf>) -> VmConfig {
+        VmConfig {
+            name: uuid.to_string(),
+            uuid: uuid.to_string(),
+            disk_path: disk.map(|p| p.display().to_string()),
+            cdrom_path: cdrom.map(|p| p.display().to_string()),
+            ..VmConfig::default()
+        }
+    }
+
+    #[test]
+    fn test_disk_and_cdrom_paths_are_confined() {
+        let (mgr, base) = confined_manager("media");
+        let images = base.join("images");
+        let secret = base.join("outside").join("secret");
+
+        // Allowed: files in the image directories and the VM's own directory.
+        let id = mgr
+            .create_vm(vm_with(
+                "ok",
+                Some(images.join("root.qcow2")),
+                Some(images.join("os.iso")),
+            ))
+            .unwrap();
+        assert!(mgr
+            .disk_info(&id)
+            .unwrap()
+            .path
+            .unwrap()
+            .ends_with("root.qcow2"));
+        let own = base.join("vms").join("own").join("data.qcow2");
+        assert!(mgr.create_vm(vm_with("own", Some(own), None)).is_ok());
+
+        // Refused: anything else, including through '..'.
+        let traversal = images.join("..").join("outside").join("secret");
+        let other_vm = base.join("vms").join("ok").join("x.qcow2");
+        for (disk, cdrom) in [
+            (None, Some(secret.clone())),
+            (Some(secret.clone()), None),
+            (None, Some(traversal.clone())),
+            (Some(traversal.clone()), None),
+            // Another VM's directory is not this VM's.
+            (Some(other_vm), None),
+            (None, Some(PathBuf::from("os.iso"))),
+        ] {
+            let err = mgr.create_vm(vm_with("bad", disk.clone(), cdrom.clone()));
+            assert!(err.is_err(), "{disk:?} {cdrom:?}");
+            assert!(mgr.get_vm_status("bad").is_err(), "nothing registered");
+        }
+        assert!(
+            !base.join("vms").join("bad").exists(),
+            "no VM directory created"
+        );
+
+        #[cfg(unix)]
+        {
+            for sys in [
+                "/etc/shadow",
+                "/etc/passwd",
+                "/dev/sda",
+                "/root/.ssh/id_rsa",
+            ] {
+                assert!(mgr
+                    .create_vm(vm_with("sys", None, Some(PathBuf::from(sys))))
+                    .is_err());
+            }
+            // A symlink planted in the image directory after registration is
+            // caught when the VM starts.
+            std::os::unix::fs::symlink(&secret, images.join("later.iso")).unwrap();
+            assert!(mgr
+                .create_vm(vm_with("link", None, Some(images.join("later.iso"))))
+                .is_err());
+            std::fs::remove_file(images.join("os.iso")).unwrap();
+            std::os::unix::fs::symlink(&secret, images.join("os.iso")).unwrap();
+            let err = mgr.start_vm(&id).unwrap_err();
+            assert!(err.contains("outside the allowed directories"), "{err}");
+        }
+        #[cfg(windows)]
+        for sys in [r"C:\Windows\win.ini", r"\\.\PhysicalDrive0"] {
+            assert!(mgr
+                .create_vm(vm_with("sys", None, Some(PathBuf::from(sys))))
+                .is_err());
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn test_backup_and_restore_paths_are_confined() {
+        let (mgr, base) = confined_manager("backup");
+        let backups = base.join("backups");
+        let outside = base.join("outside");
+        let id = mgr
+            .create_vm(vm_with(
+                "bk",
+                Some(base.join("images").join("root.qcow2")),
+                None,
+            ))
+            .unwrap();
+
+        // Refused destinations: nothing is created or overwritten.
+        for bad in [
+            outside.join("new.qcow2"),
+            outside.join("secret"),
+            backups.join("..").join("outside").join("x.qcow2"),
+            PathBuf::from("relative.qcow2"),
+            // The VM's own disk is not a backup destination even if a
+            // backup directory overlapped the image directories.
+            base.join("images").join("root.qcow2"),
+        ] {
+            assert!(
+                mgr.backup_vm(&id, &bad.display().to_string()).is_err(),
+                "{bad:?}"
+            );
+        }
+        assert!(!outside.join("new.qcow2").exists());
+        assert!(!outside.join("x.qcow2").exists());
+        assert_eq!(std::fs::read(outside.join("secret")).unwrap(), b"secret");
+
+        // Allowed: inside the backup directory, also in a new subdirectory.
+        let dest = backups.join("bk").join("b1.qcow2");
+        let meta = mgr.backup_vm(&id, &dest.display().to_string()).unwrap();
+        assert!(meta.ends_with("b1.qcow2.meta.json"), "{meta}");
+        assert_eq!(std::fs::read(&dest).unwrap(), b"disk");
+
+        // Restore only from the backup directory.
+        std::fs::write(outside.join("evil.qcow2"), b"evil").unwrap();
+        std::fs::write(outside.join("evil.qcow2.meta.json"), b"{}").unwrap();
+        assert!(mgr
+            .restore_vm(&id, &outside.join("evil.qcow2").display().to_string())
+            .is_err());
+        assert_eq!(
+            std::fs::read(base.join("images").join("root.qcow2")).unwrap(),
+            b"disk"
+        );
+        std::fs::write(&dest, b"restored").unwrap();
+        mgr.restore_vm(&id, &dest.display().to_string()).unwrap();
+        assert_eq!(
+            std::fs::read(base.join("images").join("root.qcow2")).unwrap(),
+            b"restored"
+        );
+
+        #[cfg(unix)]
+        {
+            // Metadata symlinked out of the backup directory.
+            std::fs::copy(&dest, backups.join("b2.qcow2")).unwrap();
+            std::os::unix::fs::symlink(
+                outside.join("evil.qcow2.meta.json"),
+                backups.join("b2.qcow2.meta.json"),
+            )
+            .unwrap();
+            assert!(mgr
+                .restore_vm(&id, &backups.join("b2.qcow2").display().to_string())
+                .is_err());
+            // A backup subdirectory that is a symlink to elsewhere.
+            std::os::unix::fs::symlink(&outside, backups.join("out")).unwrap();
+            assert!(mgr
+                .backup_vm(
+                    &id,
+                    &backups.join("out").join("b.qcow2").display().to_string()
+                )
+                .is_err());
+            assert!(!outside.join("b.qcow2").exists());
+        }
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

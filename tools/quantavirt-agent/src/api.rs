@@ -16,6 +16,7 @@
 //   GET /api/v1/vms/:id/cbt/bitmap, GET /api/v1/vms/:id/disks[/:disk/read|/:disk/cbt/bitmap]
 //                                  — point-in-time disk reads and changed-block
 //                                    tracking for backups (backup/mod.rs)
+//   GET /api/v1/vms/:id/console    — VNC console as a WebSocket (console.rs)
 
 use axum::{
     extract::{Path, Request, State},
@@ -426,6 +427,8 @@ pub fn router(state: Arc<AgentState>) -> Router {
         .route("/:id/migrate", post(migrate_vm))
         .route("/:id/migrate/incoming", post(migrate_incoming))
         .route("/:id/migrate/status", get(migrate_status))
+        // VNC console (WebSocket); QEMU's VNC server itself is loopback-only.
+        .route("/:id/console", get(crate::console::vm_console))
         // Backup data access (QuantaCenter backup scheduler / Track A).
         .route("/:id/cbt/bitmap", get(crate::backup::vm_cbt_bitmap))
         .route("/:id/disks", get(crate::backup::list_disks))

@@ -19,10 +19,12 @@
 mod api;
 mod backup;
 mod config;
+mod console;
 mod controller;
 mod guest;
 mod health;
 mod heartbeat;
+mod host_paths;
 mod hw;
 mod metrics;
 mod migration;

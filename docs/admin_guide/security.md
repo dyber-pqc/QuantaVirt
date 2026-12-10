@@ -226,6 +226,48 @@ baseline_file = "/etc/quantavirt/attestation/baseline.json"
 on_failure = "alert"   # "alert", "quarantine", "shutdown"
 ```
 
+## Host Agent: Host Paths, VNC Console and QEMU Sandbox
+
+The host agent (`quantavirt-agent`, `/etc/quantavirt/agent.toml`) runs as
+root. Three settings limit what an API caller, or a compromised QEMU, can do
+with that.
+
+**Allowed host paths (`[storage]`).** Every host path an API request carries
+is resolved (symlinks followed, `..` refused, relative paths refused) and must
+lie inside a configured directory, or the request fails with 400:
+
+| Request field | Allowed in |
+|---|---|
+| `disk_path`, `cdrom_path` (VM register; QuantaCenter sends a VM's ISO as `cdrom_path`) | `image_dirs`, or the VM's own directory `/var/lib/quantavirt/vms/<id>` |
+| `path` of `POST /api/v1/vms/:id/backup` and `/restore` (and its `.meta.json`) | `backup_dirs` |
+
+```toml
+[storage]
+image_dirs  = ["/var/lib/quantavirt/images", "/var/lib/quantavirt/disks"]   # defaults
+backup_dirs = ["/var/lib/quantavirt/backups"]                               # default
+```
+
+On Windows the defaults are under `C:\ProgramData\QuantaVirt`. Paths are
+checked again when a VM starts and before every backup or restore copy, and
+QEMU is given the resolved path. Keep these directories writable by root only:
+someone who can write into them can swap a file for a symlink.
+
+**VNC console (`[qemu] vnc_listen`).** QEMU's VNC server has no password and
+no TLS. It listens on `127.0.0.1` by default (`"unix"` puts it on a socket in
+the VM's directory). Consoles are reached through the agent's
+`GET /api/v1/vms/:id/console` WebSocket, which requires the agent token and is
+served over the agent's TLS listener; QuantaCenter's console proxy uses it.
+`vnc_listen = "0.0.0.0"` restores the old behaviour (anyone who can reach port
+5900+N gets the console) and is logged as a warning.
+
+**QEMU sandbox (`[qemu] sandbox`, default `true`).** On Linux QEMU starts with
+`-sandbox on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny`:
+a compromised QEMU cannot start programs, change user IDs or change
+scheduling. Nothing the agent asks QEMU to do spawns a process. `-daemonize`
+needs fork, which the sandbox refuses, so sandboxed QEMU runs in the
+foreground as a child of the agent. Set `sandbox = false` only for a QEMU
+built without seccomp support. QEMU still runs as root (no `-runas`).
+
 ## Firewall Rules
 
 Restrict API access to management networks:

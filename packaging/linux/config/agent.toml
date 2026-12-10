@@ -40,5 +40,25 @@ heartbeat_interval_secs = 30
 # Or, for a certificate issued by your own CA:
 # ca_cert = "/etc/quantavirt/center-ca.pem"
 
+[storage]
+# Host directories API requests may point at. A VM's disk_path / cdrom_path
+# (QuantaCenter's ISO upload stores ISOs in /var/lib/quantavirt/images) must
+# resolve, symlinks followed and '..' refused, inside image_dirs or the VM's
+# own directory /var/lib/quantavirt/vms/<id>; backup/restore paths inside
+# backup_dirs. Anything else is refused (400). Keep them root-writable only.
+image_dirs = ["/var/lib/quantavirt/images", "/var/lib/quantavirt/disks"]
+backup_dirs = ["/var/lib/quantavirt/backups"]
+
+[qemu]
+# QEMU seccomp sandbox: -sandbox on,obsolete=deny,elevateprivileges=deny,
+# spawn=deny,resourcecontrol=deny (QEMU then runs in the foreground under the
+# agent instead of -daemonize). false only for a QEMU without seccomp.
+sandbox = true
+# QEMU's VNC server has no password and no TLS: keep it on loopback (or
+# "unix" for a socket in the VM directory). Consoles go through the agent's
+# authenticated /api/v1/vms/:id/console route, which QuantaCenter uses.
+# "0.0.0.0" is the old, insecure behaviour.
+vnc_listen = "127.0.0.1"
+
 [logging]
 format = "json"

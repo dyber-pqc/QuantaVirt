@@ -50,13 +50,14 @@ impl AgentState {
             .clone()
             .or_else(|| std::env::var("QUANTAVIRT_AGENT_TOKEN").ok())
             .filter(|t| !t.is_empty());
+        let policy = crate::vm_launcher::LauncherPolicy::from_config(&config);
         Self {
             config,
             node_name,
             self_address,
             pqc_capable: detect_pqc_hardware(),
             started_at: Instant::now(),
-            vm_controller: VmController::new(hypervisor_url),
+            vm_controller: VmController::new(hypervisor_url, policy),
             guest_bridge: Arc::new(GuestBridge::new()),
             token,
             migration_identity: None,
