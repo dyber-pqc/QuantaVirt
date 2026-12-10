@@ -297,6 +297,8 @@ pub struct VmDiskInfo {
     pub vm_dir: PathBuf,
     pub qemu_binary: String,
     pub qemu_img: String,
+    /// Run helper QEMUs (backup reads of stopped VMs) under `-sandbox`.
+    pub sandbox: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -788,6 +790,7 @@ impl VmManager {
             vm_dir: vm.vm_dir.clone(),
             qemu_binary: self.qemu_binary.clone(),
             qemu_img: self.qemu_img_binary(),
+            sandbox: self.policy.sandbox_active(),
         })
     }
 

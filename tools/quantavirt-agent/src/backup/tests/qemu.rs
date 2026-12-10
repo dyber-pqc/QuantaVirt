@@ -91,6 +91,8 @@ fn target(dir: &Path, disk: &Path, qmp: Option<PathBuf>) -> DiskTarget {
         running_qmp: qmp,
         qemu_binary: "qemu-system-x86_64".into(),
         qemu_img: "qemu-img".into(),
+        // Exercise the helper under the same seccomp sandbox as production.
+        sandbox: cfg!(target_os = "linux"),
     }
 }
 

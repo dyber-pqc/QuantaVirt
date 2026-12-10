@@ -254,6 +254,8 @@ pub struct DiskTarget {
     pub running_qmp: Option<PathBuf>,
     pub qemu_binary: String,
     pub qemu_img: String,
+    /// Start helper QEMUs with `-sandbox` (as VMs are; see vm_launcher).
+    pub sandbox: bool,
 }
 
 impl DiskTarget {
@@ -304,6 +306,7 @@ impl DiskTarget {
             running_qmp: info.running_qmp,
             qemu_binary: info.qemu_binary,
             qemu_img: info.qemu_img,
+            sandbox: info.sandbox,
         })
     }
 }
@@ -884,7 +887,13 @@ async fn spawn_helper(t: &DiskTarget) -> Result<(tokio::process::Child, PathBuf)
     let sock = t.vm_dir.join(HELPER_QMP);
     let pidfile = t.vm_dir.join(HELPER_PID);
     let _ = std::fs::remove_file(&sock);
-    let mut child = tokio::process::Command::new(&t.qemu_binary)
+    let mut cmd = tokio::process::Command::new(&t.qemu_binary);
+    if t.sandbox {
+        // The helper only hosts the block layer and an NBD export on a Unix
+        // socket: it never needs to spawn, change privileges or set limits.
+        cmd.arg("-sandbox").arg(crate::vm_launcher::SANDBOX_OPTS);
+    }
+    let mut child = cmd
         .args([
             "-machine",
             "none",
