@@ -19,6 +19,7 @@ pub mod guest_api;
 pub mod ha;
 pub mod hosts;
 pub mod images;
+pub mod login_throttle;
 pub mod metrics_api;
 pub mod migrations;
 pub mod networks;

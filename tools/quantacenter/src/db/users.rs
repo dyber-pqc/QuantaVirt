@@ -111,6 +111,23 @@ pub fn verify_password(password: &str, hash: &str) -> Result<bool> {
         .is_ok())
 }
 
+/// A random 24-character alphanumeric password for the first admin user
+/// (about 143 bits, from the thread-local CSPRNG).
+pub fn generate_initial_password() -> String {
+    use rand::Rng;
+    let mut rng = rand::thread_rng();
+    (0..24)
+        .map(|_| {
+            let idx = rng.gen_range(0..62u8);
+            match idx {
+                0..=9 => (b'0' + idx) as char,
+                10..=35 => (b'a' + idx - 10) as char,
+                _ => (b'A' + idx - 36) as char,
+            }
+        })
+        .collect()
+}
+
 /// SHA-256 hash a string and return hex-encoded digest.
 fn sha256_hex(input: &str) -> String {
     let mut hasher = Sha256::new();
@@ -547,38 +564,28 @@ impl Database {
     }
 
     /// Bootstrap: create the default admin user if no users exist.
-    /// Returns the generated password (printed to stdout once).
+    /// Returns the generated password.
     pub async fn bootstrap_admin(&self) -> Result<Option<String>> {
         if self.count_users().await? > 0 {
             return Ok(None);
         }
+        let password = generate_initial_password();
+        self.create_bootstrap_admin(&password).await?;
+        Ok(Some(password))
+    }
 
-        // Generate a random password
-        use rand::Rng;
-        let mut rng = rand::thread_rng();
-        let password: String = (0..24)
-            .map(|_| {
-                let idx = rng.gen_range(0..62);
-                match idx {
-                    0..=9 => (b'0' + idx) as char,
-                    10..=35 => (b'a' + idx - 10) as char,
-                    _ => (b'A' + idx - 36) as char,
-                }
-            })
-            .collect();
-
+    /// Create the default `admin` user with the given password.
+    pub async fn create_bootstrap_admin(&self, password: &str) -> Result<()> {
         let id = uuid::Uuid::new_v4().to_string();
         let req = CreateUser {
             username: "admin".to_string(),
-            password: password.clone(),
+            password: password.to_string(),
             email: None,
             role: "admin".to_string(),
         };
-
         self.insert_user(&id, &req).await?;
         tracing::info!("Bootstrap: created default admin user (id={})", id);
-
-        Ok(Some(password))
+        Ok(())
     }
 }
 

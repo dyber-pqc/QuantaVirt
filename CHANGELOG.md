@@ -53,6 +53,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are refused. **Upgrading:** open TCP 49152-49215 between agents (or set
   `[migration] port_min`/`port_max`); optionally restrict peers with
   `[migration] trusted_peers`. Both agents must be upgraded.
+- **QuantaCenter login and sessions.**
+  - Password logins are rate-limited: after five failures a username is
+    locked for 30 seconds, doubling up to 15 minutes, and one client address
+    is locked for the rest of a 15-minute window after 100 failures. A
+    locked login gets 429 with `Retry-After` before the password is checked.
+    Logins for unknown usernames take as long as for real ones.
+  - A token is accepted only while its session exists. Before, a validly
+    signed token was accepted when its session was missing or the database
+    could not be asked.
+  - A logged-out or revoked token can no longer be refreshed, and each
+    token can be refreshed only once.
+  - The OIDC device login now creates a session, and no longer falls back
+    to a built-in signing key.
+  - The first-run admin password is no longer written to the log. It is
+    written to `initial-admin-password` in the working directory
+    (`/var/lib/quantavirt` under systemd), mode 0600. The install script and
+    quick start said the default password was `quantavirt`; it was always
+    random.
 
 ### Added
 - Linux packages: a `.deb` and an `.rpm` (x86_64) built with nFPM from
@@ -65,7 +83,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   glibc 2.28, so the packages install on RHEL/Rocky/Alma 8+, Debian 10+ and
   Ubuntu 20.04+ (the release tarball's `quantacenterd`, agent and CLI too).
   CI builds both on every push and installs them: the `.deb` on Ubuntu,
-  where it starts the agent and checks `/health`, and on Debian 11; the
+  where it starts the agent and checks `/health`, and on Ubuntu 22.04; the
   `.rpm` on Fedora and AlmaLinux 8. Releases attach them. The old `packaging/debian`,
   `packaging/rpm`, `installer/linux/quantavirt.spec` and CPack setup, which
   pointed at files that do not exist, are removed.

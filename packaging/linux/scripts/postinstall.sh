@@ -71,7 +71,9 @@ QuantaVirt is installed (services not started).
      /etc/quantavirt/agent.toml ([auth] token; set the same value as
      [agent] token in quantacenter.toml).
   2. systemctl enable --now quantacenterd quantavirt-agent
-  3. journalctl -u quantacenterd shows the first-run admin password.
+  3. Log in as admin with the password in
+     /var/lib/quantavirt/initial-admin-password (written on first start),
+     change it, then delete that file.
 QuantaVirt is experimental and not for production use.
 
 EOF

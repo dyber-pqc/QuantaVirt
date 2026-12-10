@@ -127,17 +127,39 @@ async fn main() -> Result<()> {
     // Connect to FortressQL database
     let database = db::Database::connect(&cfg.database).await?;
 
-    // Bootstrap default admin user on first run
-    match database.bootstrap_admin().await {
-        Ok(Some(password)) => {
-            tracing::warn!("============================================================");
-            tracing::warn!("  FIRST RUN: Default admin user created");
-            tracing::warn!("  Username: admin");
-            tracing::warn!("  Password: {}", password);
-            tracing::warn!("  SAVE THIS PASSWORD — it will not be shown again!");
-            tracing::warn!("============================================================");
+    // Bootstrap default admin user on first run. Its password goes to a file
+    // only this service's user can read, never to the log (journals and log
+    // files are read by more people than should hold the admin password).
+    match database.count_users().await {
+        Ok(0) => {
+            let password = db::users::generate_initial_password();
+            let path = std::path::Path::new(INITIAL_ADMIN_PASSWORD_FILE);
+            let shown = std::env::current_dir()
+                .map(|d| d.join(path))
+                .unwrap_or_else(|_| path.to_path_buf());
+            match write_secret_file(path, &password) {
+                Ok(()) => match database.create_bootstrap_admin(&password).await {
+                    Ok(()) => {
+                        tracing::warn!(
+                            "FIRST RUN: created user 'admin'; its password is in {} \
+                             (readable only by this service's user). Log in, change \
+                             the password, then delete the file.",
+                            shown.display()
+                        );
+                    }
+                    Err(e) => {
+                        let _ = std::fs::remove_file(path);
+                        tracing::error!("Failed to bootstrap admin user: {}", e);
+                    }
+                },
+                Err(e) => tracing::error!(
+                    "FIRST RUN: admin user NOT created: cannot write its password to {}: {}",
+                    shown.display(),
+                    e
+                ),
+            }
         }
-        Ok(None) => {} // Users already exist
+        Ok(_) => {} // Users already exist
         Err(e) => tracing::error!("Failed to bootstrap admin user: {}", e),
     }
 
@@ -353,18 +375,42 @@ async fn main() -> Result<()> {
 
         let rustls_config = axum_server::tls_rustls::RustlsConfig::from_config(tls_config);
         axum_server::bind_rustls(addr, rustls_config)
-            .serve(app.into_make_service())
+            .serve(app.into_make_service_with_connect_info::<std::net::SocketAddr>())
             .await?;
     } else {
         tracing::warn!("TLS DISABLED — running in plaintext HTTP mode (dev only)");
         tracing::info!("QuantaCenter listening on http://{}", addr);
 
         let listener = tokio::net::TcpListener::bind(addr).await?;
-        axum::serve(listener, app).await?;
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        )
+        .await?;
     }
 
     // Signal shutdown
     let _ = shutdown_tx.send(true);
 
     Ok(())
+}
+
+/// First-run admin password file, relative to the working directory
+/// (`/var/lib/quantavirt` under the packaged systemd unit).
+const INITIAL_ADMIN_PASSWORD_FILE: &str = "initial-admin-password";
+
+/// Write `secret` to a new file that only the current user can read.
+fn write_secret_file(path: &std::path::Path, secret: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let _ = std::fs::remove_file(path);
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut f = opts.open(path)?;
+    writeln!(f, "{}", secret)?;
+    f.sync_all()
 }

@@ -12,7 +12,7 @@
 // ===========================================================================
 
 use super::AppState;
-use crate::api::auth::{generate_token, Claims};
+use crate::api::auth::Claims;
 use axum::{
     extract::{Query, State},
     http::StatusCode,
@@ -352,20 +352,29 @@ async fn device_poll(
                 .await
                 .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "User not found"))?;
 
-            let jwt_secret = state
-                .auth_config
-                .jwt_secret
-                .as_deref()
-                .unwrap_or("dev-secret");
+            // Fail closed: never sign with a built-in fallback secret.
+            let jwt_secret = match state.auth_config.jwt_secret.as_deref() {
+                Some(s) if !s.is_empty() => s,
+                _ => {
+                    return Err(err(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "server authentication is not configured",
+                    ))
+                }
+            };
             let expiry_hours = state.auth_config.token_expiry_hours;
 
-            let token = generate_token(
-                jwt_secret,
-                &user.id,
-                &user.username,
-                &user.role,
-                expiry_hours,
-            );
+            // With a session row, like password logins: the auth middleware
+            // refuses tokens without one, and logout can revoke it.
+            let token =
+                crate::api::auth::issue_session_token(&state, &user, jwt_secret, expiry_hours)
+                    .await
+                    .map_err(|_| {
+                        err(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            "Could not create session",
+                        )
+                    })?;
 
             let _ = state
                 .db

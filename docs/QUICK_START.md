@@ -107,14 +107,18 @@ Open your browser and navigate to:
 https://<server-ip>:8443
 ```
 
-Log in with the default credentials:
+Log in as `admin`. On its first start QuantaCenter creates that user with a
+random password and writes it to `initial-admin-password` in its working
+directory (`/var/lib/quantavirt` under the systemd unit), readable only by
+the service account; it is never written to the log:
 
-| Field    | Value        |
-|----------|--------------|
-| Username | `admin`      |
-| Password | `quantavirt` |
+```bash
+sudo cat /var/lib/quantavirt/initial-admin-password
+```
 
-**Change the default password immediately** after first login.
+**Change the password immediately** after first login, then delete the file.
+After five failed logins a username is locked for 30 seconds, doubling with
+each further failure up to 15 minutes.
 
 ```bash
 quantavirt user passwd admin

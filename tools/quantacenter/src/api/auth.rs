@@ -11,17 +11,27 @@
 use super::AppState;
 use crate::db::users;
 use axum::{
-    extract::{Request, State},
-    http::{header, StatusCode},
+    extract::{ConnectInfo, Request, State},
+    http::{header, HeaderValue, StatusCode},
     middleware::Next,
-    response::Response,
+    response::{IntoResponse, Response},
     routing::post,
     Json, Router,
 };
 use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::sync::Arc;
+use std::net::SocketAddr;
+use std::sync::{Arc, LazyLock};
+use std::time::Instant;
+
+use super::login_throttle::LOGIN_THROTTLE;
+
+type ApiError = (StatusCode, Json<serde_json::Value>);
+
+fn api_error(status: StatusCode, msg: &str) -> ApiError {
+    (status, Json(serde_json::json!({ "error": msg })))
+}
 
 // ---------------------------------------------------------------------------
 // JWT Claims
@@ -78,6 +88,50 @@ fn sha256_hex(input: &str) -> String {
     hex::encode(hasher.finalize())
 }
 
+/// Argon2 hash of a password nobody has, checked when a login names an
+/// unknown user so that it takes as long as one for a real user.
+static DUMMY_PASSWORD_HASH: LazyLock<String> =
+    LazyLock::new(|| users::hash_password("quantacenter-no-such-user").unwrap_or_default());
+
+/// Sign a token for `user` and record its session. The auth middleware only
+/// accepts tokens that have a session row, so a token is never returned if
+/// storing the session fails.
+pub(crate) async fn issue_session_token(
+    state: &AppState,
+    user: &users::User,
+    jwt_secret: &str,
+    expiry_hours: u64,
+) -> Result<String, ApiError> {
+    let token = generate_token(
+        jwt_secret,
+        &user.id,
+        &user.username,
+        &user.role,
+        expiry_hours,
+    );
+    let session_id = uuid::Uuid::new_v4().to_string();
+    let expires_at = chrono::Utc::now() + chrono::Duration::hours(expiry_hours as i64);
+    state
+        .db
+        .insert_session(
+            &session_id,
+            &user.id,
+            &sha256_hex(&token),
+            None,
+            None,
+            &expires_at.to_rfc3339(),
+        )
+        .await
+        .map_err(|e| {
+            tracing::error!("Could not store session for {}: {}", user.username, e);
+            api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Could not create session",
+            )
+        })?;
+    Ok(token)
+}
+
 // ---------------------------------------------------------------------------
 // Auth Middleware — validates JWT or API key on every request
 // ---------------------------------------------------------------------------
@@ -119,20 +173,29 @@ pub async fn auth_middleware(
             // Try JWT first
             match validate_token(&jwt_secret, token) {
                 Ok(claims) => {
-                    // Verify session is still valid (not explicitly logged out)
+                    // Every token QuantaCenter issues has a session row
+                    // (issue_session_token); logout, refresh and disabling the
+                    // user delete it. Fail closed: no row, or no answer from
+                    // the database, means the token is not accepted.
                     let token_hash = sha256_hex(token);
                     match state.db.is_session_valid(&token_hash).await {
+                        Ok(true) => {}
                         Ok(false) => {
-                            // Session explicitly invalidated (user logged out)
                             return Err((
                                 StatusCode::UNAUTHORIZED,
                                 Json(serde_json::json!({
-                                    "error": "Session has been invalidated (logged out)"
+                                    "error": "Session is no longer valid (logged out or revoked)"
                                 })),
                             ));
                         }
-                        _ => {
-                            // Session valid or not found (accept valid JWT either way)
+                        Err(e) => {
+                            tracing::error!("Session check failed: {}", e);
+                            return Err((
+                                StatusCode::SERVICE_UNAVAILABLE,
+                                Json(serde_json::json!({
+                                    "error": "Cannot verify the session right now"
+                                })),
+                            ));
                         }
                     }
                     request.extensions_mut().insert(claims);
@@ -248,10 +311,52 @@ pub struct LoginResponse {
     pub user: users::User,
 }
 
+/// POST /auth/login, with brute-force protection (api/login_throttle.rs):
+/// a locked username or client address gets 429 and a Retry-After header
+/// before any password is checked.
 async fn login(
     State(state): State<Arc<AppState>>,
+    peer: Option<ConnectInfo<SocketAddr>>,
     Json(req): Json<LoginRequest>,
-) -> Result<Json<LoginResponse>, (StatusCode, Json<serde_json::Value>)> {
+) -> Result<Json<LoginResponse>, Response> {
+    let ip = peer.map(|ConnectInfo(addr)| addr.ip());
+    if let Err(wait) = LOGIN_THROTTLE.check(&req.username, ip, Instant::now()) {
+        let secs = wait.as_secs().max(1);
+        tracing::warn!(
+            "Login for '{}' from {:?} refused: too many failed attempts ({}s left)",
+            req.username,
+            ip,
+            secs
+        );
+        let mut resp = api_error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Too many failed login attempts; try again later",
+        )
+        .into_response();
+        if let Ok(v) = HeaderValue::from_str(&secs.to_string()) {
+            resp.headers_mut().insert(header::RETRY_AFTER, v);
+        }
+        return Err(resp);
+    }
+    match login_inner(&state, &req).await {
+        Ok(ok) => {
+            LOGIN_THROTTLE.record_success(&req.username);
+            Ok(ok)
+        }
+        Err(e) => {
+            if e.0 == StatusCode::UNAUTHORIZED {
+                LOGIN_THROTTLE.record_failure(&req.username, ip, Instant::now());
+                tracing::warn!("Failed login for '{}' from {:?}", req.username, ip);
+            }
+            Err(e.into_response())
+        }
+    }
+}
+
+async fn login_inner(
+    state: &Arc<AppState>,
+    req: &LoginRequest,
+) -> Result<Json<LoginResponse>, ApiError> {
     // SECURITY: fail closed — never sign/verify tokens with a hardcoded
     // fallback secret. The normal startup path always configures a secret.
     let jwt_secret = match state.auth_config.jwt_secret.as_deref() {
@@ -294,15 +399,14 @@ async fn login(
 
     // If no providers configured, fall back to direct local auth (backward compat)
     if providers.is_empty() {
-        return try_local_login(&state, &req, jwt_secret, expiry_hours).await;
+        return try_local_login(state, req, jwt_secret, expiry_hours).await;
     }
 
     // Try each provider in order
     for provider in &providers {
         match provider.provider_type.as_str() {
             "local" => {
-                if let Ok(response) = try_local_login(&state, &req, jwt_secret, expiry_hours).await
-                {
+                if let Ok(response) = try_local_login(state, req, jwt_secret, expiry_hours).await {
                     return Ok(response);
                 }
                 // Local auth failed — try next provider
@@ -341,7 +445,7 @@ async fn try_local_login(
     expiry_hours: u64,
 ) -> Result<Json<LoginResponse>, (StatusCode, Json<serde_json::Value>)> {
     // Look up user and verify password
-    let (user_id, password_hash) = state
+    let found = state
         .db
         .get_user_password_hash(&req.username)
         .await
@@ -350,13 +454,16 @@ async fn try_local_login(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(serde_json::json!({"error": "Database error"})),
             )
-        })?
-        .ok_or_else(|| {
-            (
-                StatusCode::UNAUTHORIZED,
-                Json(serde_json::json!({"error": "Invalid username or password"})),
-            )
         })?;
+    let Some((user_id, password_hash)) = found else {
+        // Spend the same Argon2 time as for a real user, so response time
+        // does not tell which usernames exist.
+        let _ = users::verify_password(&req.password, &DUMMY_PASSWORD_HASH);
+        return Err(api_error(
+            StatusCode::UNAUTHORIZED,
+            "Invalid username or password",
+        ));
+    };
 
     let valid = users::verify_password(&req.password, &password_hash).map_err(|_| {
         (
@@ -380,30 +487,7 @@ async fn try_local_login(
         )
     })?;
 
-    // Generate JWT
-    let token = generate_token(
-        jwt_secret,
-        &user.id,
-        &user.username,
-        &user.role,
-        expiry_hours,
-    );
-
-    // Create session record
-    let session_id = uuid::Uuid::new_v4().to_string();
-    let token_hash = sha256_hex(&token);
-    let expires_at = chrono::Utc::now() + chrono::Duration::hours(expiry_hours as i64);
-    let _ = state
-        .db
-        .insert_session(
-            &session_id,
-            &user.id,
-            &token_hash,
-            None,
-            None,
-            &expires_at.to_rfc3339(),
-        )
-        .await;
+    let token = issue_session_token(state, &user, jwt_secret, expiry_hours).await?;
 
     // Update last_login
     let _ = state.db.touch_user_login(&user.id).await;
@@ -464,9 +548,26 @@ async fn refresh_token(
         )
     })?;
 
-    // Invalidate old session
+    // The old token's session must still exist: a logged-out or revoked
+    // token cannot be refreshed. Deleting it here also makes each token
+    // refreshable only once.
     let old_hash = sha256_hex(&req.token);
-    let _ = state.db.delete_session_by_token_hash(&old_hash).await;
+    match state.db.delete_session_by_token_hash(&old_hash).await {
+        Ok(true) => {}
+        Ok(false) => {
+            return Err(api_error(
+                StatusCode::UNAUTHORIZED,
+                "Session is no longer valid (logged out or revoked)",
+            ))
+        }
+        Err(e) => {
+            tracing::error!("Session lookup failed during refresh: {}", e);
+            return Err(api_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Cannot verify the session right now",
+            ));
+        }
+    }
 
     // Get fresh user data
     let user = state.db.get_user(&claims.sub).await.map_err(|_| {
@@ -483,30 +584,8 @@ async fn refresh_token(
         ));
     }
 
-    // Generate new token with fresh user data
-    let new_token = generate_token(
-        jwt_secret,
-        &user.id,
-        &user.username,
-        &user.role,
-        expiry_hours,
-    );
-
-    // Create new session
-    let session_id = uuid::Uuid::new_v4().to_string();
-    let token_hash = sha256_hex(&new_token);
-    let expires_at = chrono::Utc::now() + chrono::Duration::hours(expiry_hours as i64);
-    let _ = state
-        .db
-        .insert_session(
-            &session_id,
-            &user.id,
-            &token_hash,
-            None,
-            None,
-            &expires_at.to_rfc3339(),
-        )
-        .await;
+    // New token with fresh user data (role changes take effect here).
+    let new_token = issue_session_token(&state, &user, jwt_secret, expiry_hours).await?;
 
     Ok(Json(LoginResponse {
         token: new_token,
