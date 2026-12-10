@@ -50,10 +50,6 @@
     window.open(noVncUrl, `vnc-${vmId}`, 'width=1280,height=800,menubar=no,toolbar=no');
   }
 
-  function copyToClipboard(text: string) {
-    navigator.clipboard.writeText(text).catch(() => {});
-  }
-
   export let onClose: (() => void) | undefined = undefined;
 </script>
 
@@ -82,31 +78,6 @@
       </button>
     {:else if info}
       <div class="space-y-4">
-        <!-- PQC-Secured VNC Connection (QuantaVNC) -->
-        <div class="bg-gray-900 rounded-lg p-4">
-          <div class="text-xs text-gray-500 uppercase tracking-wider mb-2">
-            <span class="text-green-400">&#x1f512;</span> PQC-Secured VNC (QuantaVNC)
-          </div>
-          <div class="flex items-center gap-2">
-            <code class="text-green-400 text-sm font-mono flex-1">{info.host}:{info.vnc_port}</code>
-            <button
-              on:click={() => copyToClipboard(`${info?.host}:${info?.vnc_port}`)}
-              class="text-xs px-2 py-1 rounded bg-gray-700 hover:bg-gray-600 text-gray-300 transition-colors"
-              title="Copy to clipboard"
-            >
-              Copy
-            </button>
-          </div>
-          <p class="text-xs text-gray-500 mt-2">
-            Connect with <a href="https://github.com/dyber-pqc/QuantaVNC/releases" target="_blank" rel="noopener noreferrer" class="text-quantum-400 hover:text-quantum-300 underline">QuantaVNC</a>
-            for ML-KEM-768 encrypted sessions. Also compatible with TigerVNC and RealVNC (without PQC).
-          </p>
-          <div class="mt-2 flex items-center gap-1">
-            <span class="inline-block w-2 h-2 rounded-full bg-green-500"></span>
-            <span class="text-xs text-green-400">ML-KEM-768 + X25519 Hybrid Key Exchange</span>
-          </div>
-        </div>
-
         <!-- Browser Console (WebSocket proxy) -->
         <div class="bg-gray-900 rounded-lg p-4">
           <div class="text-xs text-gray-500 uppercase tracking-wider mb-2">Browser Console</div>
@@ -124,6 +95,13 @@
           </p>
         </div>
 
+        <!-- Host VNC is local only -->
+        <p class="text-xs text-gray-500">
+          The VM's VNC server listens only on its host (127.0.0.1:{info.vnc_port}), so VNC
+          clients cannot connect to it directly. Use the browser console, which QuantaCenter
+          relays through the host agent's authenticated TLS connection.
+        </p>
+
         <!-- Connection details -->
         <div class="text-xs text-gray-500 border-t border-gray-700 pt-3">
           <div class="flex justify-between">
@@ -135,7 +113,7 @@
             <span class="text-gray-400">{info.host}</span>
           </div>
           <div class="flex justify-between mt-1">
-            <span>VNC Port:</span>
+            <span>VNC Port (host-local):</span>
             <span class="text-gray-400">{info.vnc_port}</span>
           </div>
           <div class="flex justify-between mt-1">
