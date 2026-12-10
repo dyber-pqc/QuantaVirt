@@ -82,3 +82,13 @@ sandbox = true
 # the socket in the VM's directory instead (Linux; not reachable by other
 # local users). "0.0.0.0" restores the old, insecure all-interfaces listener.
 vnc_listen = "127.0.0.1"
+# The qemu-system-x86_64 to run (qemu-img is taken from the same directory).
+# Default: the QuantaVirt QEMU build in /opt/quantavirt/qemu/bin if it is
+# installed, else the one on PATH. With the QuantaVirt build the agent hands
+# firmware (OVMF, Dyber BIOS) to QEMU in sealed memfds, starts QEMU with
+# sealed-boot-images=on, and stops the VM unless query-boot-images reports
+# the SHA-256 the agent sealed. GET /api/v1/system/health shows which QEMU
+# is in use.
+# binary = "/opt/quantavirt/qemu/bin/qemu-system-x86_64"
+# Refuse to start VMs unless QEMU is the QuantaVirt build (Linux).
+require_quantavirt_build = false

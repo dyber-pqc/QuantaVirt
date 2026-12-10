@@ -68,6 +68,16 @@ sandbox = true
 # authenticated /api/v1/vms/:id/console route, which QuantaCenter uses.
 # "0.0.0.0" is the old, insecure behaviour.
 vnc_listen = "127.0.0.1"
+# The qemu-system-x86_64 to run (qemu-img is taken from the same directory).
+# Default: the QuantaVirt QEMU build in /opt/quantavirt/qemu/bin if it is
+# installed, else the one on PATH. With the QuantaVirt build the agent hands
+# firmware (OVMF, Dyber BIOS) to QEMU in sealed memfds, starts QEMU with
+# sealed-boot-images=on, and stops the VM unless query-boot-images reports
+# the SHA-256 the agent sealed. GET /api/v1/system/health shows which QEMU
+# is in use.
+# binary = "/opt/quantavirt/qemu/bin/qemu-system-x86_64"
+# Refuse to start VMs unless QEMU is the QuantaVirt build (Linux).
+require_quantavirt_build = false
 
 [logging]
 format = "json"

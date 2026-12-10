@@ -93,6 +93,16 @@ pub struct QemuConfig {
     /// reach the port.
     #[serde(default = "default_vnc_listen")]
     pub vnc_listen: String,
+    /// The `qemu-system-x86_64` to run. Default: the QuantaVirt QEMU build
+    /// in `/opt/quantavirt/qemu/bin` if it is installed, else the one on
+    /// PATH. `qemu-img` is taken from the same directory.
+    #[serde(default)]
+    pub binary: Option<String>,
+    /// Refuse to start VMs unless QEMU is the QuantaVirt build (Linux), so
+    /// firmware is always handed over in sealed memfds and checked with
+    /// `query-boot-images`.
+    #[serde(default)]
+    pub require_quantavirt_build: bool,
 }
 
 impl Default for QemuConfig {
@@ -100,6 +110,8 @@ impl Default for QemuConfig {
         QemuConfig {
             sandbox: true,
             vnc_listen: default_vnc_listen(),
+            binary: None,
+            require_quantavirt_build: false,
         }
     }
 }
@@ -431,6 +443,8 @@ trusted_peers = ["AB:CD"]
         let cfg: Config = toml::from_str("").unwrap();
         assert!(cfg.qemu.sandbox);
         assert_eq!(cfg.qemu.vnc_listen, "127.0.0.1");
+        assert_eq!(cfg.qemu.binary, None);
+        assert!(!cfg.qemu.require_quantavirt_build);
         assert_eq!(
             cfg.storage.image_dirs,
             vec![data_dir().join("images"), data_dir().join("disks")]
@@ -446,6 +460,8 @@ backup_dirs = ["/srv/backups", "/mnt/nfs/backups"]
 [qemu]
 sandbox = false
 vnc_listen = "unix"
+binary = "/opt/quantavirt/qemu/bin/qemu-system-x86_64"
+require_quantavirt_build = true
 "#,
         )
         .unwrap();
@@ -453,5 +469,10 @@ vnc_listen = "unix"
         assert_eq!(cfg.storage.backup_dirs.len(), 2);
         assert!(!cfg.qemu.sandbox);
         assert_eq!(cfg.qemu.vnc_listen, "unix");
+        assert_eq!(
+            cfg.qemu.binary.as_deref(),
+            Some("/opt/quantavirt/qemu/bin/qemu-system-x86_64")
+        );
+        assert!(cfg.qemu.require_quantavirt_build);
     }
 }

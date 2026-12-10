@@ -11,6 +11,9 @@
 
 #![allow(dead_code)]
 
+mod qemu_build;
+pub use qemu_build::QemuCaps;
+
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener};
@@ -387,6 +390,28 @@ pub fn vnc_arg(listen: &VncListen, vnc_port: u16, vm_dir: &Path) -> String {
     }
 }
 
+/// The host firmware file for a VM's `firmware` setting: OVMF for "uefi",
+/// the Dyber BIOS for "dyber", none for "bios" (QEMU's own SeaBIOS).
+pub fn firmware_file(firmware: &str) -> Option<String> {
+    match firmware {
+        "uefi" => {
+            // Common OVMF locations
+            let ovmf_paths = [
+                "/usr/share/OVMF/OVMF_CODE.fd",
+                "/usr/share/edk2/ovmf/OVMF_CODE.fd",
+                "/usr/share/qemu/OVMF.fd",
+            ];
+            let ovmf_path = ovmf_paths
+                .iter()
+                .find(|p| Path::new(p).exists())
+                .unwrap_or(&"/usr/share/OVMF/OVMF_CODE.fd");
+            Some(ovmf_path.to_string())
+        }
+        "dyber" => Some("firmware/dyber-bios/bios.bin".to_string()),
+        _ => None,
+    }
+}
+
 /// QEMU's seccomp sandbox options. `spawn=deny` refuses fork/exec (so a
 /// compromised QEMU cannot start programs), `elevateprivileges=deny` refuses
 /// set*uid/set*gid, `resourcecontrol=deny` refuses scheduler/affinity
@@ -416,6 +441,12 @@ pub struct LauncherPolicy {
     pub vnc_listen: VncListen,
     /// Run QEMU under its seccomp sandbox (Linux).
     pub sandbox: bool,
+    /// `[qemu] binary`: the QEMU to run (default: the QuantaVirt build in
+    /// /opt/quantavirt/qemu/bin if installed, else PATH).
+    pub qemu_binary: Option<String>,
+    /// `[qemu] require_quantavirt_build`: refuse to start VMs with any other
+    /// QEMU.
+    pub require_quantavirt_build: bool,
 }
 
 impl LauncherPolicy {
@@ -443,6 +474,8 @@ impl LauncherPolicy {
             backup_dirs: cfg.storage.backup_dirs.clone(),
             vnc_listen,
             sandbox: cfg.qemu.sandbox,
+            qemu_binary: cfg.qemu.binary.clone(),
+            require_quantavirt_build: cfg.qemu.require_quantavirt_build,
         }
     }
 
@@ -635,6 +668,8 @@ pub struct VmManager {
     kvm_available: bool,
     /// Path to qemu-system-x86_64 binary.
     qemu_binary: String,
+    /// What that binary supports (QuantaVirt build features).
+    qemu_caps: QemuCaps,
 }
 
 impl VmManager {
@@ -642,7 +677,33 @@ impl VmManager {
     pub fn new(policy: LauncherPolicy) -> Self {
         let base_dir = Self::default_base_dir();
         let kvm_available = Self::detect_kvm();
-        let qemu_binary = Self::find_qemu_binary();
+        let qemu_binary = qemu_build::preferred_binary(policy.qemu_binary.as_deref())
+            .unwrap_or_else(Self::find_qemu_binary);
+        let qemu_caps = QemuCaps::probe(&qemu_binary);
+
+        if qemu_caps.is_quantavirt_build() {
+            tracing::info!(
+                "QEMU is the QuantaVirt build ({}): firmware is handed over in sealed \
+                 memfds and checked with query-boot-images",
+                qemu_caps.version
+            );
+        } else if policy.require_quantavirt_build {
+            tracing::error!(
+                "[qemu] require_quantavirt_build = true, but {} ({}) is not the QuantaVirt \
+                 QEMU build: VMs will not start. Install it in {}",
+                qemu_binary,
+                if qemu_caps.version.is_empty() { "cannot run" } else { &qemu_caps.version },
+                qemu_build::QUANTAVIRT_QEMU_BIN_DIR
+            );
+        } else {
+            tracing::warn!(
+                "QEMU {} ({}) is not the QuantaVirt build: firmware is passed by path \
+                 (no sealed boot images); install the QuantaVirt QEMU package in {}",
+                qemu_binary,
+                qemu_caps.version,
+                qemu_build::QUANTAVIRT_QEMU_BIN_DIR
+            );
+        }
 
         if kvm_available {
             tracing::info!("KVM acceleration: available");
@@ -667,7 +728,30 @@ impl VmManager {
             policy,
             kvm_available,
             qemu_binary,
+            qemu_caps,
         }
+    }
+
+    /// What the QEMU binary supports.
+    pub fn qemu_caps(&self) -> &QemuCaps {
+        &self.qemu_caps
+    }
+
+    /// The QEMU part of the system health report.
+    pub fn qemu_health(&self) -> crate::health::QemuHealth {
+        crate::health::QemuHealth {
+            binary: self.qemu_binary.clone(),
+            version: self.qemu_caps.version.clone(),
+            quantavirt_build: self.qemu_caps.is_quantavirt_build(),
+            pq_tls: self.qemu_caps.pq_tls,
+            sealed_boot_images: self.sealed_boot_images(),
+        }
+    }
+
+    /// Whether VMs get `sealed-boot-images=on` and their firmware in sealed
+    /// memfds (QuantaVirt QEMU build, Linux).
+    pub fn sealed_boot_images(&self) -> bool {
+        self.qemu_caps.sealed_boot_images && cfg!(target_os = "linux")
     }
 
     /// Create a VmManager with a custom base directory (for testing).
@@ -680,10 +764,13 @@ impl VmManager {
                 backup_dirs: vec![base_dir.clone()],
                 vnc_listen: VncListen::Tcp(IpAddr::V4(Ipv4Addr::LOCALHOST)),
                 sandbox: true,
+                qemu_binary: None,
+                require_quantavirt_build: false,
             },
             base_dir,
             kvm_available: false,
             qemu_binary: "qemu-system-x86_64".to_string(),
+            qemu_caps: QemuCaps::default(),
         }
     }
 
@@ -931,17 +1018,30 @@ impl VmManager {
         let vm_dir = vm.vm_dir.clone();
         self.confine_media(&mut vm.config, &vm_dir)?;
 
+        if self.policy.require_quantavirt_build && !self.sealed_boot_images() {
+            return Err(format!(
+                "[qemu] require_quantavirt_build = true, but {} is not the QuantaVirt QEMU \
+                 build (on Linux); install it in {}",
+                self.qemu_binary,
+                qemu_build::QUANTAVIRT_QEMU_BIN_DIR
+            ));
+        }
+        let sealed = self.sealed_boot_images();
+
         // Build QEMU command line
         let mut cmd = Command::new(&self.qemu_binary);
 
-        // Machine type and acceleration
-        if self.kvm_available {
-            cmd.arg("-machine").arg("q35,accel=kvm");
-            cmd.arg("-cpu").arg("host");
-        } else {
-            cmd.arg("-machine").arg("q35");
-            cmd.arg("-cpu").arg("qemu64");
-        }
+        // Machine type and acceleration. With the QuantaVirt build, QEMU
+        // loads boot images only from sealed memfds or its own firmware
+        // directory (see vm_launcher/qemu_build.rs).
+        let machine = format!(
+            "q35{}{}",
+            if self.kvm_available { ",accel=kvm" } else { "" },
+            if sealed { ",sealed-boot-images=on" } else { "" }
+        );
+        cmd.arg("-machine").arg(&machine);
+        cmd.arg("-cpu")
+            .arg(if self.kvm_available { "host" } else { "qemu64" });
 
         // VM name
         cmd.arg("-name")
@@ -951,27 +1051,44 @@ impl VmManager {
         cmd.arg("-smp").arg(vm.config.vcpus.to_string());
         cmd.arg("-m").arg(vm.config.memory_mb.to_string());
 
-        // Firmware
-        match vm.config.firmware.as_str() {
-            "uefi" => {
-                // Common OVMF locations
-                let ovmf_paths = [
-                    "/usr/share/OVMF/OVMF_CODE.fd",
-                    "/usr/share/edk2/ovmf/OVMF_CODE.fd",
-                    "/usr/share/qemu/OVMF.fd",
-                ];
-                let ovmf_path = ovmf_paths
-                    .iter()
-                    .find(|p| Path::new(p).exists())
-                    .unwrap_or(&"/usr/share/OVMF/OVMF_CODE.fd");
-                cmd.arg("-bios").arg(ovmf_path);
+        // Firmware: "bios" (default) is QEMU's own SeaBIOS; the others are
+        // host files. With the QuantaVirt build they are read once, sealed
+        // in a memfd and passed as /dev/fdset/N; `expected_images` holds
+        // the fdset name and SHA-256 QEMU must report back.
+        #[cfg(target_os = "linux")]
+        let mut sealed_images: Vec<qemu_build::SealedImage> = Vec::new();
+        #[cfg_attr(not(target_os = "linux"), allow(unused_mut, unused_variables))]
+        let mut expected_images: Vec<(String, String)> = Vec::new();
+        if let Some(fw) = firmware_file(&vm.config.firmware) {
+            if sealed {
+                #[cfg(target_os = "linux")]
+                {
+                    let img = qemu_build::SealedImage::seal(Path::new(&fw))?;
+                    if !img.is_sealed() {
+                        return Err(format!("firmware {} could not be sealed", fw));
+                    }
+                    let set = 1 + sealed_images.len() as u32;
+                    let (args, names) = qemu_build::add_fd_args(&[img.raw_fd()], set);
+                    cmd.args(&args);
+                    cmd.arg("-bios").arg(&names[0]);
+                    tracing::info!(
+                        "VM {}: firmware {} ({} bytes, sha256 {}) sealed as {}",
+                        id,
+                        fw,
+                        img.size,
+                        img.sha256,
+                        names[0]
+                    );
+                    expected_images.push((names[0].clone(), img.sha256.clone()));
+                    sealed_images.push(img);
+                }
+            } else {
+                cmd.arg("-bios").arg(&fw);
             }
-            "dyber" => {
-                cmd.arg("-bios").arg("firmware/dyber-bios/bios.bin");
-            }
-            _ => {
-                // "bios" or default — use QEMU's built-in SeaBIOS
-            }
+        }
+        #[cfg(target_os = "linux")]
+        if !sealed_images.is_empty() {
+            qemu_build::inherit_fds(&mut cmd, sealed_images.iter().map(|i| i.raw_fd()).collect());
         }
 
         // Disk drive — Ceph RBD or local QCOW2
@@ -1286,11 +1403,7 @@ impl VmManager {
             "Starting VM {}: {} -machine {} -smp {} -m {} (VNC :{}, firmware={})",
             id,
             self.qemu_binary,
-            if self.kvm_available {
-                "q35,accel=kvm"
-            } else {
-                "q35"
-            },
+            machine,
             vm.config.vcpus,
             vm.config.memory_mb,
             vnc_display,
@@ -1341,6 +1454,28 @@ impl VmManager {
                     vm.pid = Self::read_pid_file(&vm.pid_file);
                     vm.child = None;
                 }
+
+                // QuantaVirt build: QEMU must have loaded exactly the bytes
+                // the agent sealed, and nothing from anywhere else.
+                #[cfg(target_os = "linux")]
+                if sealed {
+                    if let Err(e) = Self::verify_boot_images(&vm.monitor_socket, &expected_images)
+                    {
+                        if let Some(mut child) = vm.child.take() {
+                            let _ = child.kill();
+                            let _ = child.wait();
+                        } else if let Some(pid) = vm.pid {
+                            Self::kill_process(pid);
+                        }
+                        Self::cleanup_vm_runtime(&vm.monitor_socket, &vm.pid_file);
+                        let msg = format!("VM {} stopped: {}", id, e);
+                        tracing::error!("{}", msg);
+                        vm.pid = None;
+                        vm.state = VmProcessState::Error;
+                        vm.error = Some(msg.clone());
+                        return Err(msg);
+                    }
+                }
                 vm.state = VmProcessState::Running;
                 vm.started_at = Some(chrono::Utc::now().to_rfc3339());
                 vm.error = None;
@@ -1373,6 +1508,29 @@ impl VmManager {
                 Err(msg)
             }
         }
+    }
+
+    /// Ask QEMU which boot images it loaded (`query-boot-images`) and check
+    /// them against the images the agent sealed.
+    #[cfg(target_os = "linux")]
+    fn verify_boot_images(
+        monitor_socket: &Path,
+        expected: &[(String, String)],
+    ) -> Result<(), String> {
+        let reply = Self::qmp_send(
+            monitor_socket,
+            &serde_json::json!({ "execute": "query-boot-images" }),
+        )?;
+        for img in qemu_build::check_boot_images(&reply, expected)? {
+            tracing::info!(
+                "boot image {} ({} bytes) sha256 {} {}",
+                img.path,
+                img.size,
+                img.sha256,
+                if img.sealed { "sealed" } else { "from QEMU's firmware directory" }
+            );
+        }
+        Ok(())
     }
 
     /// Wait until a foreground QEMU answers on its QMP socket (its greeting
@@ -2589,6 +2747,8 @@ b",
             backup_dirs: Vec::new(),
             vnc_listen: listen,
             sandbox,
+            qemu_binary: None,
+            require_quantavirt_build: false,
         }
     }
 

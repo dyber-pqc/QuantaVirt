@@ -314,6 +314,36 @@ needs fork, which the sandbox refuses, so sandboxed QEMU runs in the
 foreground as a child of the agent. Set `sandbox = false` only for a QEMU
 built without seccomp support. QEMU still runs as root (no `-runas`).
 
+**QuantaVirt QEMU build (`[qemu] binary`, `[qemu] require_quantavirt_build`).**
+QuantaVirt ships its own QEMU ([dyber-pqc/qemu](https://github.com/dyber-pqc/qemu)):
+QEMU 11.1 with post-quantum TLS enforced by QEMU itself, verified boot images,
+and a hardened, reproducible build bundling GnuTLS with ML-KEM. Unpack its
+release tarball so the binaries are in `/opt/quantavirt/qemu/bin`; the agent
+then uses it instead of the distribution's QEMU (set `binary` to use another
+path) and takes `qemu-img` from the same directory. At start-up the agent asks
+the binary what it supports and logs it; `GET /api/v1/system/health` reports it
+under `qemu`.
+
+With that build, on Linux:
+
+- firmware other than QEMU's own SeaBIOS (OVMF for `uefi`, the Dyber BIOS for
+  `dyber`) is read once by the agent, hashed, and copied into a memfd sealed
+  against writing, growing and shrinking. QEMU gets a read-only descriptor to it
+  (`-add-fd`, `-bios /dev/fdset/N`), so the bytes it boots cannot be swapped
+  between the agent reading them and QEMU loading them;
+- QEMU runs with `-machine q35,sealed-boot-images=on`: any boot image that is
+  neither a sealed memfd nor in QEMU's own firmware directory is refused, which
+  also stops a `bios-256k.bin` planted in QEMU's working directory from
+  replacing the real firmware;
+- once QEMU is up, the agent compares `query-boot-images` with what it sealed
+  and stops the VM on any difference.
+
+Set `require_quantavirt_build = true` to refuse to start VMs with any other
+QEMU. With the distribution's QEMU the agent works as before and logs a
+warning. The agent's own traffic (migration, API, consoles) is protected by its
+X25519MLKEM768 TLS whichever QEMU runs: QEMU itself only listens on loopback or
+Unix sockets.
+
 ## Firewall Rules
 
 Restrict API access to management networks:

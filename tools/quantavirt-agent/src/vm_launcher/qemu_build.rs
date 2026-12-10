@@ -1,0 +1,423 @@
+// ===========================================================================
+// QuantaVirt Host Agent — QEMU build detection and sealed boot images
+// File: tools/quantavirt-agent/src/vm_launcher/qemu_build.rs
+// Copyright (c) 2026 Dyber, Inc.
+// SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
+// ===========================================================================
+//
+// QuantaVirt ships its own QEMU build (https://github.com/dyber-pqc/qemu,
+// installed in /opt/quantavirt/qemu). The agent prefers it, probes what the
+// QEMU it runs can do, and with that build hands firmware to QEMU as sealed
+// memfds:
+//
+//  * the agent reads the image once, hashes those bytes and copies them into
+//    a memfd sealed against writing, growing and shrinking, so nobody (not
+//    even the agent) can change them afterwards;
+//  * QEMU gets a read-only descriptor to it (`-add-fd`, `-bios /dev/fdset/N`)
+//    and runs with `-machine ...,sealed-boot-images=on`, which refuses every
+//    boot image that is neither a sealed memfd nor part of QEMU's own
+//    firmware directory (a `bios-256k.bin` planted in QEMU's working
+//    directory included);
+//  * once QEMU is up, `query-boot-images` must report the agent's SHA-256
+//    for each sealed image, or the VM is stopped.
+
+use serde::Serialize;
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// Where the QuantaVirt QEMU package installs its binaries.
+pub const QUANTAVIRT_QEMU_BIN_DIR: &str = "/opt/quantavirt/qemu/bin";
+
+/// What the QEMU binary the agent runs supports.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct QemuCaps {
+    /// First line of `qemu-system-x86_64 -version`.
+    pub version: String,
+    /// `tls-creds-*` objects have `require-pq-kex` (hybrid ML-KEM TLS
+    /// enforced by QEMU itself).
+    pub pq_tls: bool,
+    /// Machines have `sealed-boot-images` and QMP has `query-boot-images`.
+    pub sealed_boot_images: bool,
+}
+
+impl QemuCaps {
+    /// Capabilities from the output of `-version`,
+    /// `-object tls-creds-x509,help` and `-machine q35,help`.
+    pub fn parse(version: &str, tls_help: &str, machine_help: &str) -> Self {
+        let has_prop = |help: &str, prop: &str| {
+            help.lines().any(|l| {
+                l.trim_start()
+                    .strip_prefix(prop)
+                    .is_some_and(|rest| rest.starts_with('='))
+            })
+        };
+        QemuCaps {
+            version: version.lines().next().unwrap_or("").trim().to_string(),
+            pq_tls: has_prop(tls_help, "require-pq-kex"),
+            sealed_boot_images: has_prop(machine_help, "sealed-boot-images"),
+        }
+    }
+
+    /// Ask `binary` what it supports. A binary that cannot be run supports
+    /// nothing.
+    pub fn probe(binary: &str) -> Self {
+        let run = |args: &[&str]| -> String {
+            match Command::new(binary).args(args).output() {
+                Ok(out) => {
+                    let mut s = String::from_utf8_lossy(&out.stdout).into_owned();
+                    s.push_str(&String::from_utf8_lossy(&out.stderr));
+                    s
+                }
+                Err(_) => String::new(),
+            }
+        };
+        Self::parse(
+            &run(&["-version"]),
+            &run(&["-object", "tls-creds-x509,help"]),
+            &run(&["-machine", "q35,help"]),
+        )
+    }
+
+    /// The QuantaVirt QEMU build (both fork features present).
+    pub fn is_quantavirt_build(&self) -> bool {
+        self.pq_tls && self.sealed_boot_images
+    }
+}
+
+/// The QEMU binary to run: the one configured in `[qemu] binary`, else the
+/// QuantaVirt build if it is installed, else `None` (search PATH).
+pub fn preferred_binary(configured: Option<&str>) -> Option<String> {
+    if let Some(b) = configured.map(str::trim).filter(|b| !b.is_empty()) {
+        return Some(b.to_string());
+    }
+    if cfg!(unix) {
+        let fork = Path::new(QUANTAVIRT_QEMU_BIN_DIR).join("qemu-system-x86_64");
+        if fork.is_file() {
+            return Some(fork.display().to_string());
+        }
+    }
+    None
+}
+
+/// Lowercase hex SHA-256.
+pub fn sha256_hex(data: &[u8]) -> String {
+    Sha256::digest(data)
+        .iter()
+        .map(|b| format!("{:02x}", b))
+        .collect()
+}
+
+/// A boot image copied into a sealed memfd, ready to hand to QEMU.
+#[derive(Debug)]
+pub struct SealedImage {
+    /// The file the bytes were read from.
+    pub source: PathBuf,
+    pub size: u64,
+    /// SHA-256 of the sealed bytes.
+    pub sha256: String,
+    /// Read-only descriptor to the sealed memfd (close-on-exec until
+    /// `inherit_fds` clears it in the child).
+    #[cfg(target_os = "linux")]
+    file: std::fs::File,
+}
+
+#[cfg(target_os = "linux")]
+impl SealedImage {
+    /// Read `path` once and seal those bytes into a memfd.
+    pub fn seal(path: &Path) -> Result<Self, String> {
+        use std::io::Write;
+        use std::os::fd::{AsRawFd, FromRawFd};
+
+        let data = std::fs::read(path)
+            .map_err(|e| format!("cannot read boot image {}: {}", path.display(), e))?;
+        let sha256 = sha256_hex(&data);
+
+        let name = b"quantavirt-boot-image\0";
+        // SAFETY: name is NUL-terminated; the flags are valid.
+        let fd = unsafe {
+            libc::memfd_create(
+                name.as_ptr() as *const libc::c_char,
+                libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING,
+            )
+        };
+        if fd < 0 {
+            return Err(format!(
+                "memfd_create failed: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        // SAFETY: fd is a fresh descriptor we own.
+        let mut memfd = unsafe { std::fs::File::from_raw_fd(fd) };
+        memfd
+            .write_all(&data)
+            .map_err(|e| format!("cannot copy boot image into memfd: {}", e))?;
+        let seals =
+            libc::F_SEAL_WRITE | libc::F_SEAL_SHRINK | libc::F_SEAL_GROW | libc::F_SEAL_SEAL;
+        // SAFETY: plain fcntl on a descriptor we own.
+        if unsafe { libc::fcntl(memfd.as_raw_fd(), libc::F_ADD_SEALS, seals) } < 0 {
+            return Err(format!(
+                "cannot seal boot image memfd: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        // QEMU opens boot images read-only, and an fdset only hands out a
+        // descriptor whose access mode matches: reopen the memfd read-only.
+        let file = std::fs::File::open(format!("/proc/self/fd/{}", memfd.as_raw_fd()))
+            .map_err(|e| format!("cannot reopen sealed memfd read-only: {}", e))?;
+        drop(memfd);
+
+        Ok(SealedImage {
+            source: path.to_path_buf(),
+            size: data.len() as u64,
+            sha256,
+            file,
+        })
+    }
+
+    /// The descriptor QEMU inherits.
+    pub fn raw_fd(&self) -> i32 {
+        use std::os::fd::AsRawFd;
+        self.file.as_raw_fd()
+    }
+
+    /// Whether the descriptor carries all the write seals.
+    pub fn is_sealed(&self) -> bool {
+        // SAFETY: plain fcntl on a descriptor we own.
+        let seals = unsafe { libc::fcntl(self.raw_fd(), libc::F_GET_SEALS) };
+        let need = libc::F_SEAL_WRITE | libc::F_SEAL_SHRINK | libc::F_SEAL_GROW;
+        seals >= 0 && seals & need == need
+    }
+}
+
+/// Let the QEMU child inherit these descriptors (they stay close-on-exec in
+/// the agent, so no other child gets them). Only async-signal-safe calls run
+/// between fork and exec.
+#[cfg(target_os = "linux")]
+pub fn inherit_fds(cmd: &mut Command, fds: Vec<i32>) {
+    use std::os::unix::process::CommandExt;
+    // SAFETY: the closure only calls fcntl, which is async-signal-safe, and
+    // does not allocate.
+    unsafe {
+        cmd.pre_exec(move || {
+            for &fd in &fds {
+                let flags = libc::fcntl(fd, libc::F_GETFD);
+                if flags < 0 || libc::fcntl(fd, libc::F_SETFD, flags & !libc::FD_CLOEXEC) < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+            }
+            Ok(())
+        });
+    }
+}
+
+/// The `-add-fd` arguments for sealed images, and the `/dev/fdset/N` name
+/// QEMU knows each one by (fdset `first_set + i`).
+pub fn add_fd_args(fds: &[i32], first_set: u32) -> (Vec<String>, Vec<String>) {
+    let mut args = Vec::new();
+    let mut names = Vec::new();
+    for (i, fd) in fds.iter().enumerate() {
+        let set = first_set + i as u32;
+        args.push("-add-fd".to_string());
+        args.push(format!("fd={},set={}", fd, set));
+        names.push(format!("/dev/fdset/{}", set));
+    }
+    (args, names)
+}
+
+/// One entry of QMP `query-boot-images`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoadedImage {
+    pub path: String,
+    pub size: u64,
+    pub sha256: String,
+    pub sealed: bool,
+    pub qemu_data_dir: bool,
+}
+
+/// Check QEMU's `query-boot-images` reply: every image the agent sealed
+/// (`expected`: fdset name and SHA-256) was loaded with exactly those bytes,
+/// and nothing was loaded from anywhere but a sealed memfd or QEMU's own
+/// firmware directory. Returns what QEMU loaded.
+pub fn check_boot_images(
+    reply: &Value,
+    expected: &[(String, String)],
+) -> Result<Vec<LoadedImage>, String> {
+    if let Some(err) = reply.get("error") {
+        return Err(format!("query-boot-images failed: {}", err));
+    }
+    let list = reply
+        .get("return")
+        .and_then(Value::as_array)
+        .ok_or_else(|| format!("unexpected query-boot-images reply: {}", reply))?;
+    let mut loaded = Vec::new();
+    for item in list {
+        let s = |k: &str| item.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+        let b = |k: &str| item.get(k).and_then(Value::as_bool).unwrap_or(false);
+        loaded.push(LoadedImage {
+            path: s("path"),
+            size: item.get("size").and_then(Value::as_u64).unwrap_or(0),
+            sha256: s("sha256"),
+            sealed: b("sealed"),
+            qemu_data_dir: b("qemu-data-dir"),
+        });
+    }
+    for img in &loaded {
+        if !img.sealed && !img.qemu_data_dir {
+            return Err(format!(
+                "QEMU loaded boot image {} (sha256 {}) that is neither sealed nor QEMU's own",
+                img.path, img.sha256
+            ));
+        }
+    }
+    for (path, sha) in expected {
+        let found: Vec<&LoadedImage> = loaded.iter().filter(|i| &i.path == path).collect();
+        if found.is_empty() {
+            return Err(format!("QEMU did not report loading {}", path));
+        }
+        for img in found {
+            if !img.sealed || &img.sha256 != sha {
+                return Err(format!(
+                    "boot image {} mismatch: QEMU loaded sha256 {} (sealed: {}), \
+                     the agent sealed {}",
+                    path, img.sha256, img.sealed, sha
+                ));
+            }
+        }
+    }
+    Ok(loaded)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    const TLS_HELP: &str = "tls-creds-x509 options:\n  \
+        dir=<string>\n  endpoint=<QCryptoTLSCredsEndpoint> - ...\n  \
+        require-pq-kex=<bool>  - Require a hybrid post-quantum key exchange\n";
+    const MACHINE_HELP: &str = "pc-q35-11.1-machine options:\n  \
+        acpi=<OnOffAuto>\n  sealed-boot-images=<bool> - Set on to load ...\n";
+
+    #[test]
+    fn parse_detects_the_quantavirt_build() {
+        let caps = QemuCaps::parse(
+            "QEMU emulator version 11.1.4 (quantavirt-6fb3bc3a1b2c)\nCopyright",
+            TLS_HELP,
+            MACHINE_HELP,
+        );
+        assert_eq!(caps.version, "QEMU emulator version 11.1.4 (quantavirt-6fb3bc3a1b2c)");
+        assert!(caps.pq_tls && caps.sealed_boot_images && caps.is_quantavirt_build());
+    }
+
+    #[test]
+    fn parse_upstream_qemu_has_neither_feature() {
+        let caps = QemuCaps::parse(
+            "QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1)",
+            "tls-creds-x509 options:\n  dir=<string>\n  priority=<string>\n",
+            "pc-q35-8.2-machine options:\n  acpi=<OnOffAuto>\n  suppress-vmdesc=<bool>\n",
+        );
+        assert!(!caps.pq_tls && !caps.sealed_boot_images && !caps.is_quantavirt_build());
+        // Mentioning a name in a description is not having the property.
+        let caps = QemuCaps::parse("", "  priority=<string> - not require-pq-kex\n", "");
+        assert!(!caps.pq_tls);
+    }
+
+    #[test]
+    fn probe_of_a_missing_binary_supports_nothing() {
+        let caps = QemuCaps::probe("/nonexistent/qemu-system-x86_64");
+        assert_eq!(caps, QemuCaps::default());
+    }
+
+    #[test]
+    fn configured_binary_wins() {
+        assert_eq!(
+            preferred_binary(Some(" /usr/local/bin/qemu-system-x86_64 ")).as_deref(),
+            Some("/usr/local/bin/qemu-system-x86_64")
+        );
+        // Empty means "not configured".
+        assert_eq!(preferred_binary(Some("  ")), preferred_binary(None));
+    }
+
+    #[test]
+    fn add_fd_args_number_fdsets() {
+        let (args, names) = add_fd_args(&[7, 9], 1);
+        assert_eq!(args, ["-add-fd", "fd=7,set=1", "-add-fd", "fd=9,set=2"]);
+        assert_eq!(names, ["/dev/fdset/1", "/dev/fdset/2"]);
+    }
+
+    fn reply(images: Value) -> Value {
+        json!({ "return": images })
+    }
+
+    #[test]
+    fn check_accepts_matching_sealed_image_and_qemu_firmware() {
+        let r = reply(json!([
+            { "path": "/dev/fdset/1", "size": 4, "sha256": "aa", "sealed": true,
+              "qemu-data-dir": false },
+            { "path": "/opt/quantavirt/qemu/share/qemu/kvmvapic.bin", "size": 9216,
+              "sha256": "bb", "sealed": false, "qemu-data-dir": true }
+        ]));
+        let loaded = check_boot_images(&r, &[("/dev/fdset/1".into(), "aa".into())]).unwrap();
+        assert_eq!(loaded.len(), 2);
+        assert!(check_boot_images(&r, &[]).is_ok());
+    }
+
+    #[test]
+    fn check_refuses_wrong_hash_missing_image_and_stray_files() {
+        let sealed = json!({ "path": "/dev/fdset/1", "size": 4, "sha256": "aa",
+                             "sealed": true, "qemu-data-dir": false });
+        let exp = [("/dev/fdset/1".to_string(), "ab".to_string())];
+        assert!(check_boot_images(&reply(json!([sealed.clone()])), &exp)
+            .unwrap_err()
+            .contains("mismatch"));
+        assert!(check_boot_images(&reply(json!([])), &exp)
+            .unwrap_err()
+            .contains("did not report"));
+        let stray = json!({ "path": "bios-256k.bin", "size": 4, "sha256": "cc",
+                            "sealed": false, "qemu-data-dir": false });
+        assert!(check_boot_images(&reply(json!([sealed, stray])), &[])
+            .unwrap_err()
+            .contains("neither sealed"));
+        assert!(check_boot_images(&json!({ "error": { "class": "CommandNotFound" } }), &[])
+            .is_err());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn sealed_image_cannot_change() {
+        use std::io::{Read, Seek, SeekFrom, Write};
+
+        let dir = std::env::temp_dir().join(format!("qv-seal-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("fw.bin");
+        std::fs::write(&path, b"verified firmware").unwrap();
+
+        let img = SealedImage::seal(&path).unwrap();
+        assert_eq!(img.size, 17);
+        assert_eq!(img.sha256, sha256_hex(b"verified firmware"));
+        assert!(img.is_sealed());
+
+        // Changing the source afterwards does not change what QEMU gets.
+        std::fs::write(&path, b"tampered firmware").unwrap();
+        let mut f = std::fs::File::open(format!("/proc/self/fd/{}", img.raw_fd())).unwrap();
+        let mut got = Vec::new();
+        f.read_to_end(&mut got).unwrap();
+        assert_eq!(got, b"verified firmware");
+
+        // And the memfd itself refuses writes, even opened read-write.
+        let rw = std::fs::OpenOptions::new()
+            .write(true)
+            .open(format!("/proc/self/fd/{}", img.raw_fd()));
+        if let Ok(mut rw) = rw {
+            rw.seek(SeekFrom::Start(0)).unwrap();
+            assert!(rw.write_all(b"X").is_err());
+        }
+        // The read-only descriptor is close-on-exec in the agent.
+        // SAFETY: fcntl on a descriptor owned by img.
+        let flags = unsafe { libc::fcntl(img.raw_fd(), libc::F_GETFD) };
+        assert!(flags & libc::FD_CLOEXEC != 0);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}

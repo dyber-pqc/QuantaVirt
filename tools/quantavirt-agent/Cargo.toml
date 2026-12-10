@@ -51,5 +51,10 @@ thiserror = "1.0"
 # lockfile through axum/hyper).
 futures-core = "0.3"
 
+# memfd_create / file seals for boot images handed to QEMU sealed
+# (vm_launcher/qemu_build.rs); already in the lockfile through tokio.
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 tokio-test = "0.4"

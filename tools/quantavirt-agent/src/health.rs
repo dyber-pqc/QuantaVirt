@@ -40,6 +40,23 @@ pub struct SystemHealthResponse {
     pub vms_cpu_percent: f64,
     /// Aggregate resident memory of all running VM processes (bytes).
     pub vms_memory_bytes: u64,
+    /// The QEMU this host runs VMs with and whether it is the QuantaVirt
+    /// build (sealed boot images, enforced post-quantum TLS). Optional, so
+    /// pollers that do not know the field ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub qemu: Option<QemuHealth>,
+}
+
+/// The `qemu` part of the system health report.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+pub struct QemuHealth {
+    pub binary: String,
+    /// `qemu-system-x86_64 -version`, first line.
+    pub version: String,
+    pub quantavirt_build: bool,
+    pub pq_tls: bool,
+    /// VMs start with `sealed-boot-images=on` and sealed firmware.
+    pub sealed_boot_images: bool,
 }
 
 /// GET /health — Simple liveness probe.
@@ -71,6 +88,7 @@ pub async fn system_health(State(state): State<Arc<AgentState>>) -> Json<SystemH
         vms_running: sys.vms_running,
         vms_cpu_percent: vms_cpu,
         vms_memory_bytes: vms_mem,
+        qemu: Some(state.vm_controller.vm_manager.qemu_health()),
     })
 }
 
@@ -90,6 +108,13 @@ mod tests {
             vms_running: 3,
             vms_cpu_percent: 25.5,
             vms_memory_bytes: 4294967296,
+            qemu: Some(QemuHealth {
+                binary: "/opt/quantavirt/qemu/bin/qemu-system-x86_64".to_string(),
+                version: "QEMU emulator version 11.1.4 (quantavirt-581f804)".to_string(),
+                quantavirt_build: true,
+                pq_tls: true,
+                sealed_boot_images: true,
+            }),
         };
         let json = serde_json::to_string(&resp).unwrap();
         assert!(json.contains("\"vcpus_total\":16"));
@@ -97,6 +122,8 @@ mod tests {
         assert!(json.contains("\"vms_running\":3"));
         assert!(json.contains("\"vms_cpu_percent\":25.5"));
         assert!(json.contains("\"vms_memory_bytes\":4294967296"));
+        assert!(json.contains("\"quantavirt_build\":true"));
+        assert!(json.contains("\"sealed_boot_images\":true"));
     }
 
     #[test]
@@ -118,6 +145,8 @@ mod tests {
         assert!(!resp.pqc_capable);
         assert_eq!(resp.vms_cpu_percent, 10.0);
         assert_eq!(resp.vms_memory_bytes, 1073741824);
+        // Reports from agents without the field still parse.
+        assert_eq!(resp.qemu, None);
     }
 
     #[test]
