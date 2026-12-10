@@ -213,6 +213,21 @@ pub struct TlsConfig {
     pub auto_generate: bool,
     #[serde(default = "default_cert_dir")]
     pub cert_dir: PathBuf,
+    /// Key exchange on the agent API listener: "required" (default) accepts
+    /// only X25519MLKEM768; "preferred" also accepts classical
+    /// X25519/secp256r1 (e.g. for a health checker without ML-KEM). TLS 1.3
+    /// only either way. The heartbeat client and migration links always
+    /// require X25519MLKEM768.
+    #[serde(default, deserialize_with = "de_pqc_mode")]
+    pub pqc: quantavirt_tls::PqcMode,
+}
+
+/// Parse `"required"` / `"preferred"`.
+fn de_pqc_mode<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<quantavirt_tls::PqcMode, D::Error> {
+    let s = String::deserialize(d)?;
+    s.parse().map_err(serde::de::Error::custom)
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -279,6 +294,7 @@ fn default_tls() -> TlsConfig {
         key_path: None,
         auto_generate: true,
         cert_dir: default_cert_dir(),
+        pqc: quantavirt_tls::PqcMode::Required,
     }
 }
 
@@ -355,6 +371,18 @@ mod tests {
         assert_eq!(cfg.center.heartbeat_interval_secs, 30);
         assert!(cfg.tls.enabled);
         assert!(cfg.tls.auto_generate);
+        assert_eq!(cfg.tls.pqc, quantavirt_tls::PqcMode::Required);
+    }
+
+    #[test]
+    fn tls_pqc_parses_and_rejects_unknown_values() {
+        use quantavirt_tls::PqcMode;
+        let cfg: TlsConfig = toml::from_str("enabled = true").unwrap();
+        assert_eq!(cfg.pqc, PqcMode::Required);
+        let cfg: TlsConfig = toml::from_str("pqc = \"preferred\"").unwrap();
+        assert_eq!(cfg.pqc, PqcMode::Preferred);
+        let err = toml::from_str::<TlsConfig>("pqc = \"classical\"").unwrap_err();
+        assert!(err.to_string().contains("expected \"required\""), "{err}");
     }
 
     #[test]

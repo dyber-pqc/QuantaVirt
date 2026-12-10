@@ -90,8 +90,33 @@ if [ -d /run/systemd/system ]; then
     done
     pass "units load and are not auto-enabled"
 
-    # The agent needs no database: start it with the packaged config and
-    # check its unauthenticated liveness probe over TLS.
+    # The agent needs no database: start it with the packaged config.
+    # 1. Default config: TLS 1.3 with X25519MLKEM768 required, so a client
+    #    offering only classical X25519 must be refused in the handshake
+    #    (curl exit 35). Exit 7 means the agent is not listening yet.
+    systemctl start quantavirt-agent.service
+    rc=""
+    for _ in $(seq 1 30); do
+        rc=0
+        curl -sk --curves X25519 --max-time 2 -o /dev/null https://127.0.0.1:8080/health || rc=$?
+        [ "$rc" = 7 ] || [ "$rc" = 28 ] || break
+        sleep 1
+    done
+    if [ "$rc" != 35 ]; then
+        systemctl status --no-pager quantavirt-agent.service || true
+        journalctl -u quantavirt-agent.service --no-pager | tail -n 50 || true
+        fail "a classical-only TLS client got curl exit $rc from the agent (want 35: handshake refused)"
+    fi
+    journalctl -u quantavirt-agent.service --no-pager | grep -q 'X25519MLKEM768 required'         || fail "agent did not log that X25519MLKEM768 is required"
+    [ -f /etc/quantavirt/tls/quantavirt-agent.crt ] || fail "agent did not write its certificate to /etc/quantavirt/tls"
+    systemctl stop quantavirt-agent.service
+    pass "quantavirt-agent starts under systemd and refuses classical-only TLS clients"
+
+    # 2. This runner's curl (OpenSSL < 3.5) has no ML-KEM: allow classical
+    #    key exchange for a moment to check /health and the API over TLS.
+    cp -p /etc/quantavirt/agent.toml /tmp/agent.toml.orig
+    sed -i 's/^# pqc = "required"$/pqc = "preferred"/' /etc/quantavirt/agent.toml
+    grep -q '^pqc = "preferred"$' /etc/quantavirt/agent.toml || fail "could not set [tls] pqc in agent.toml"
     systemctl start quantavirt-agent.service
     ok=""
     for _ in $(seq 1 30); do
@@ -103,14 +128,14 @@ if [ -d /run/systemd/system ]; then
         journalctl -u quantavirt-agent.service --no-pager | tail -n 50 || true
         fail "quantavirt-agent did not answer https://127.0.0.1:8080/health"
     fi
-    [ -f /etc/quantavirt/tls/quantavirt-agent.crt ] || fail "agent did not write its certificate to /etc/quantavirt/tls"
     # The packaged config sets no token, so the API must fail closed.
     code="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 5 https://127.0.0.1:8080/api/v1/system/health || true)"
     case "$code" in
-        2??) fail "agent API answered $code without a token" ;;
+        2??|000) fail "agent API answered $code without a token (want 401/403)" ;;
     esac
     systemctl stop quantavirt-agent.service
-    pass "quantavirt-agent starts under systemd, serves /health over TLS, API refuses unauthenticated calls ($code)"
+    cp -p /tmp/agent.toml.orig /etc/quantavirt/agent.toml
+    pass "quantavirt-agent serves /health over TLS, API refuses unauthenticated calls ($code)"
 else
     echo "::warning::systemd is not running; unit start test skipped"
 fi

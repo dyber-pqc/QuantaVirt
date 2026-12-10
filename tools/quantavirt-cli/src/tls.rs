@@ -5,8 +5,12 @@
 //! its certificate fingerprint (`--tls-pin`, shown by `quantavirt tls
 //! fingerprint` and logged by QuantaCenter at startup) or trust a CA bundle
 //! (`--ca-cert`). `--insecure` turns verification off and says so on every run.
+//!
+//! Whatever the verification mode, connections are TLS 1.3 only with the
+//! hybrid X25519MLKEM768 key exchange required (`quantavirt_tls::pqc`).
 
 use anyhow::{anyhow, bail, Context, Result};
+use quantavirt_tls::{PqcMode, ServerTrust};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -46,36 +50,41 @@ pub fn init(ca_cert: Option<PathBuf>, pins: &[String], insecure: bool) -> Result
     Ok(())
 }
 
-fn load_ca_bundle(path: &PathBuf) -> Result<Vec<reqwest::Certificate>> {
+/// Trust the CA bundle at `path` in addition to the public roots.
+fn load_ca_bundle(path: &PathBuf) -> Result<ServerTrust> {
     let pem = std::fs::read(path)
         .with_context(|| format!("cannot read CA certificate file {}", path.display()))?;
-    let certs = reqwest::Certificate::from_pem_bundle(&pem)
-        .with_context(|| format!("{} is not a PEM certificate bundle", path.display()))?;
-    if certs.is_empty() {
-        bail!("{} contains no certificates", path.display());
-    }
-    Ok(certs)
+    let extra = quantavirt_tls::pqc::certs_from_pem(&pem)
+        .map_err(|e| anyhow!("{}: {e}", path.display()))?;
+    Ok(ServerTrust::Roots {
+        extra,
+        public_roots: true,
+    })
 }
 
-/// A client builder configured from the global TLS flags.
+/// A client builder configured from the global TLS flags. Every mode uses
+/// TLS 1.3 with the X25519MLKEM768 hybrid key exchange required: the rustls
+/// config is built here and handed to reqwest, whose own rustls setup would
+/// not offer ML-KEM.
 pub fn builder(timeout: Duration) -> Result<reqwest::ClientBuilder> {
     let opts = OPTIONS.get().cloned().unwrap_or_default();
-    let builder = reqwest::Client::builder().timeout(timeout);
-
-    if opts.insecure {
-        return Ok(builder.danger_accept_invalid_certs(true));
-    }
-    if !opts.pins.is_empty() {
-        let config = quantavirt_tls::pinned_client_config(opts.pins).map_err(|e| anyhow!(e))?;
-        return Ok(builder.use_preconfigured_tls(config));
-    }
-    let mut builder = builder;
-    if let Some(ca) = &opts.ca_cert {
-        for cert in load_ca_bundle(ca)? {
-            builder = builder.add_root_certificate(cert);
+    let trust = if opts.insecure {
+        ServerTrust::Insecure
+    } else if !opts.pins.is_empty() {
+        ServerTrust::Pinned(opts.pins)
+    } else if let Some(ca) = &opts.ca_cert {
+        load_ca_bundle(ca)?
+    } else {
+        ServerTrust::Roots {
+            extra: Vec::new(),
+            public_roots: true,
         }
-    }
-    Ok(builder)
+    };
+    let config =
+        quantavirt_tls::pqc::client_config(PqcMode::Required, trust).map_err(|e| anyhow!(e))?;
+    Ok(reqwest::Client::builder()
+        .timeout(timeout)
+        .use_preconfigured_tls(config))
 }
 
 /// A client configured from the global TLS flags. Exits rather than fall

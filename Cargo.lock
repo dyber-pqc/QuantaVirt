@@ -3843,6 +3843,7 @@ dependencies = [
  "rustls",
  "rustls-pemfile",
  "sha2 0.10.9",
+ "webpki-roots",
 ]
 
 [[package]]

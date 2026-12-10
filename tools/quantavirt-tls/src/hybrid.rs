@@ -5,8 +5,9 @@
 // SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
 // ===========================================================================
 //
-// Agent-to-agent channels (live migration) carry guest memory, so they use a
-// stricter profile than the API listeners:
+// Agent-to-agent channels (live migration) carry guest memory. They use the
+// same PqcMode::Required policy as every component link (see pqc.rs), with
+// mutual certificate pinning:
 //
 //   * TLS 1.3 only, and the only key-exchange group offered or accepted is
 //     X25519MLKEM768 (hybrid ML-KEM-768 + X25519). There is no classical
@@ -37,11 +38,10 @@ pub const REQUIRED_GROUP_NAME: &str = "X25519MLKEM768";
 /// identified by its pinned certificate), so this is only an SNI label.
 pub const PEER_SERVER_NAME: &str = "quantavirt-agent";
 
-/// aws-lc-rs provider restricted to the hybrid ML-KEM group.
+/// aws-lc-rs provider restricted to the hybrid ML-KEM group
+/// (`pqc::provider(PqcMode::Required)`).
 pub fn hybrid_only_provider() -> Arc<CryptoProvider> {
-    let mut provider = rustls::crypto::aws_lc_rs::default_provider();
-    provider.kx_groups = vec![rustls::crypto::aws_lc_rs::kx_group::X25519MLKEM768];
-    Arc::new(provider)
+    crate::pqc::provider(crate::PqcMode::Required)
 }
 
 /// An agent's certificate chain and private key.
@@ -175,7 +175,7 @@ pub fn mutual_server_config(
     }
     let provider = hybrid_only_provider();
     rustls::ServerConfig::builder_with_provider(provider.clone())
-        .with_protocol_versions(&[&rustls::version::TLS13])
+        .with_protocol_versions(crate::pqc::TLS13_ONLY)
         .map_err(|e| e.to_string())?
         .with_client_cert_verifier(Arc::new(PinnedClientVerifier {
             pins: client_pins,
@@ -197,7 +197,7 @@ pub fn mutual_client_config(
     }
     let provider = hybrid_only_provider();
     rustls::ClientConfig::builder_with_provider(provider.clone())
-        .with_protocol_versions(&[&rustls::version::TLS13])
+        .with_protocol_versions(crate::pqc::TLS13_ONLY)
         .map_err(|e| e.to_string())?
         .dangerous()
         .with_custom_certificate_verifier(Arc::new(PinnedVerifier {
@@ -238,6 +238,7 @@ pub fn peer_fingerprint(conn: &CommonState) -> Option<Fingerprint> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testutil::handshake;
     use rustls::{ClientConnection, ServerConnection};
 
     fn identity() -> Identity {
@@ -247,32 +248,6 @@ mod tests {
             .self_signed(&key)
             .unwrap();
         Identity::from_pem(&cert.pem(), &key.serialize_pem()).unwrap()
-    }
-
-    /// Run a handshake in memory. Returns the first error either side hits.
-    fn handshake(c: &mut ClientConnection, s: &mut ServerConnection) -> Result<(), Error> {
-        for _ in 0..16 {
-            let mut buf = Vec::new();
-            while c.wants_write() {
-                c.write_tls(&mut buf).unwrap();
-            }
-            if !buf.is_empty() {
-                s.read_tls(&mut &buf[..]).unwrap();
-                s.process_new_packets()?;
-            }
-            let mut buf = Vec::new();
-            while s.wants_write() {
-                s.write_tls(&mut buf).unwrap();
-            }
-            if !buf.is_empty() {
-                c.read_tls(&mut &buf[..]).unwrap();
-                c.process_new_packets()?;
-            }
-            if !c.is_handshaking() && !s.is_handshaking() && !c.wants_write() {
-                return Ok(());
-            }
-        }
-        panic!("handshake did not finish");
     }
 
     fn pair(
@@ -336,7 +311,7 @@ mod tests {
         classical.kx_groups = vec![rustls::crypto::aws_lc_rs::kx_group::X25519];
         let classical = Arc::new(classical);
         let cc = rustls::ClientConfig::builder_with_provider(classical.clone())
-            .with_protocol_versions(&[&rustls::version::TLS13])
+            .with_protocol_versions(crate::pqc::TLS13_ONLY)
             .unwrap()
             .dangerous()
             .with_custom_certificate_verifier(Arc::new(PinnedVerifier {

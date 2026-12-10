@@ -8,6 +8,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **TLS 1.3 only, with post-quantum key exchange required.**
+  - QuantaCenter, the host agent and the CLI accept only TLS 1.3 with the
+    hybrid X25519MLKEM768 group.
+  - Before, both servers also allowed TLS 1.2 and classical groups.
+    QuantaCenter's agent client, the agent's heartbeat client and the CLI
+    used a TLS setup with no ML-KEM at all, so most connections between
+    components were classical.
+  - Links between components now always require the hybrid group. The
+    QuantaCenter and agent listeners take `[tls] pqc = "required"` (the
+    default) or `"preferred"`, which also accepts classical X25519/P-256
+    clients and logs a warning.
+  - **Breaking:** clients without ML-KEM can no longer connect. That
+    includes browsers older than Chrome/Edge 131, Firefox 132 or Safari 26;
+    curl or OpenSSL older than 3.5; and Go tools such as Prometheus built
+    with Go older than 1.24.
+  - **Upgrade:** an old QuantaCenter cannot reach a new agent, and an old
+    agent without `tls_pin` cannot reach a new QuantaCenter. Upgrade them
+    together, or set `pqc = "preferred"` on both during a rolling upgrade.
 - **Hypervisor: transient-execution mitigations on VM entry and exit.** The
   side-channel library existed but was never called. Each one runs only on
   CPUs that report both the vulnerability and the fix:

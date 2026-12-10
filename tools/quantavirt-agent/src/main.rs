@@ -214,17 +214,6 @@ async fn main() -> Result<()> {
     tracing::info!("Node name: {}", node_name);
     tracing::info!("Self address: {}", self_address);
 
-    // Detect PQC-hybrid TLS capability for outbound connections
-    let pqc_info = tls::configure_pqc_client();
-    if pqc_info.pqc_available {
-        tracing::info!(
-            "PQC-hybrid TLS: enabled ({}) for connections to QuantaCenter",
-            pqc_info.kex_algorithm
-        );
-    } else {
-        tracing::info!("PQC-hybrid TLS: not available (standard TLS for QuantaCenter connections)");
-    }
-
     // The agent certificate serves the API and also authenticates this agent
     // to its peers for live migration, so load it once for both.
     let cert_and_key = match tls::load_cert_and_key(&cfg.tls) {
@@ -288,11 +277,12 @@ async fn main() -> Result<()> {
         let (cert_pem, key_pem) = cert_and_key
             .as_ref()
             .expect("certificate is loaded when TLS is enabled");
-        let tls_config = tls::build_server_config_from_pem(cert_pem, key_pem)?;
+        let tls_config = tls::build_server_config_from_pem(cert_pem, key_pem, cfg.tls.pqc)?;
 
         tracing::info!(
-            "QuantaVirt Agent listening on https://{} (PQC-TLS 1.3, ML-KEM-768)",
-            addr
+            "QuantaVirt Agent listening on https://{} ({})",
+            addr,
+            cfg.tls.pqc.describe()
         );
 
         let rustls_config = axum_server::tls_rustls::RustlsConfig::from_config(tls_config);

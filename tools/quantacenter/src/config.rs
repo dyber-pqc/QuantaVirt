@@ -130,6 +130,21 @@ pub struct TlsConfig {
     pub auto_generate: bool,
     #[serde(default = "default_cert_dir")]
     pub cert_dir: PathBuf,
+    /// Key exchange on the HTTPS listener (browsers, CLI, agents, scrapers):
+    /// "required" (default) accepts only X25519MLKEM768; "preferred" also
+    /// accepts classical X25519/secp256r1 for clients without ML-KEM. TLS
+    /// 1.3 only either way. QuantaCenter's own outbound links to host
+    /// agents always require X25519MLKEM768, whatever this says.
+    #[serde(default, deserialize_with = "de_pqc_mode")]
+    pub pqc: quantavirt_tls::PqcMode,
+}
+
+/// Parse `"required"` / `"preferred"`.
+fn de_pqc_mode<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<quantavirt_tls::PqcMode, D::Error> {
+    let s = String::deserialize(d)?;
+    s.parse().map_err(serde::de::Error::custom)
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -249,6 +264,7 @@ fn default_tls() -> TlsConfig {
         key_path: None,
         auto_generate: true,
         cert_dir: default_cert_dir(),
+        pqc: quantavirt_tls::PqcMode::Required,
     }
 }
 
@@ -341,5 +357,28 @@ impl Config {
             vault: VaultConfig::default(),
             backup: BackupSchedulerConfig::default(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use quantavirt_tls::PqcMode;
+
+    #[test]
+    fn tls_pqc_defaults_to_required() {
+        assert_eq!(Config::default_config().tls.pqc, PqcMode::Required);
+        let cfg: Config = toml::from_str("[tls]\nenabled = true\n").unwrap();
+        assert_eq!(cfg.tls.pqc, PqcMode::Required);
+    }
+
+    #[test]
+    fn tls_pqc_parses_and_rejects_unknown_values() {
+        let cfg: Config = toml::from_str("[tls]\npqc = \"preferred\"\n").unwrap();
+        assert_eq!(cfg.tls.pqc, PqcMode::Preferred);
+        let cfg: Config = toml::from_str("[tls]\npqc = \"required\"\n").unwrap();
+        assert_eq!(cfg.tls.pqc, PqcMode::Required);
+        let err = toml::from_str::<Config>("[tls]\npqc = \"off\"\n").unwrap_err();
+        assert!(err.to_string().contains("expected \"required\""), "{err}");
     }
 }

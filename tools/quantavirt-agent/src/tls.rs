@@ -5,8 +5,9 @@
 // SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
 // ===========================================================================
 //
-// Configures TLS 1.3 with ML-KEM-768 hybrid key exchange using the
-// aws-lc-rs crypto provider for rustls.
+// The agent API listener: TLS 1.3 only, X25519MLKEM768 (hybrid ML-KEM-768)
+// key exchange required unless `[tls] pqc = "preferred"`. Configs are
+// built by quantavirt_tls::pqc, shared with QuantaCenter and the CLI.
 
 use crate::config::TlsConfig;
 use anyhow::{Context, Result};
@@ -14,62 +15,13 @@ use std::path::Path;
 use std::sync::Arc;
 
 // ---------------------------------------------------------------------------
-// PQC-hybrid TLS detection (shared between server and client sides)
-// ---------------------------------------------------------------------------
-
-/// Summary of the PQC-TLS configuration detected at startup.
-#[derive(Clone, Debug)]
-pub struct PqcTlsInfo {
-    /// Whether PQC hybrid key exchange is available.
-    pub pqc_available: bool,
-    /// Name of the crypto provider in use.
-    pub provider: String,
-    /// Key exchange algorithm string.
-    pub kex_algorithm: String,
-}
-
-/// Detect whether the aws-lc-rs provider offers X25519MLKEM768 hybrid key
-/// exchange for outbound (client) connections to QuantaCenter.
-///
-/// When the group is present, both the agent's server socket and its
-/// reqwest-based client to QuantaCenter will negotiate PQC-hybrid TLS.
-/// If not available, standard X25519 key exchange is used transparently.
-pub fn configure_pqc_client() -> PqcTlsInfo {
-    let provider = rustls::crypto::aws_lc_rs::default_provider();
-    let has_mlkem = provider.kx_groups.iter().any(|g| {
-        let name = format!("{:?}", g.name());
-        name.contains("MLKEM") || name.contains("mlkem")
-    });
-
-    if has_mlkem {
-        tracing::info!(
-            "PQC-hybrid TLS (client): enabled — outbound connections prefer X25519MLKEM768"
-        );
-        PqcTlsInfo {
-            pqc_available: true,
-            provider: "aws-lc-rs".to_string(),
-            kex_algorithm: "x25519_mlkem768".to_string(),
-        }
-    } else {
-        tracing::info!(
-            "PQC-hybrid TLS (client): not available — using standard X25519 key exchange"
-        );
-        PqcTlsInfo {
-            pqc_available: false,
-            provider: "aws-lc-rs".to_string(),
-            kex_algorithm: "x25519".to_string(),
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
 // Server TLS configuration
 // ---------------------------------------------------------------------------
 
-/// Build a rustls ServerConfig with post-quantum key exchange enabled.
+/// Build the API server config: TLS 1.3 only, key exchange per `[tls] pqc`.
 pub fn build_server_config(config: &TlsConfig) -> Result<Arc<rustls::ServerConfig>> {
     let (cert_pem, key_pem) = load_or_generate_certs(config)?;
-    build_server_config_from_pem(&cert_pem, &key_pem)
+    build_server_config_from_pem(&cert_pem, &key_pem, config.pqc)
 }
 
 /// Load (or, if allowed, generate) the agent's certificate and key as PEM.
@@ -87,10 +39,13 @@ pub fn migration_identity(
     quantavirt_tls::hybrid::Identity::from_pem(cert_pem, key_pem).map_err(anyhow::Error::msg)
 }
 
-/// Build the API server config from an already-loaded certificate and key.
+/// Build the API server config from an already-loaded certificate and key:
+/// TLS 1.3 only; X25519MLKEM768 required, or with `PqcMode::Preferred`
+/// also classical X25519/secp256r1.
 pub fn build_server_config_from_pem(
     cert_pem: &str,
     key_pem: &str,
+    pqc: quantavirt_tls::PqcMode,
 ) -> Result<Arc<rustls::ServerConfig>> {
     if let Some(fp) = quantavirt_tls::fingerprint_pem(cert_pem) {
         // Clients pin this (--tls-pin / tls_pin) to trust a self-signed cert.
@@ -108,15 +63,18 @@ pub fn build_server_config_from_pem(
         .context("Failed to parse private key PEM")?
         .context("No private key found in PEM")?;
 
-    let provider = rustls::crypto::aws_lc_rs::default_provider();
-
-    let server_config = rustls::ServerConfig::builder_with_provider(Arc::new(provider))
-        .with_safe_default_protocol_versions()?
-        .with_no_client_auth()
-        .with_single_cert(certs, key)
+    let server_config = quantavirt_tls::pqc::server_config(pqc, certs, key)
+        .map_err(anyhow::Error::msg)
         .context("Failed to build TLS server config")?;
 
-    tracing::info!("PQC-TLS 1.3 configured (aws-lc-rs provider with X25519MLKEM768 key exchange)");
+    match pqc {
+        quantavirt_tls::PqcMode::Required => tracing::info!("Agent API TLS: {}", pqc.describe()),
+        quantavirt_tls::PqcMode::Preferred => tracing::warn!(
+            "Agent API TLS: {} ([tls] pqc = \"preferred\"): clients without ML-KEM \
+             get a classical key exchange that is not quantum-safe",
+            pqc.describe()
+        ),
+    }
 
     Ok(Arc::new(server_config))
 }
@@ -294,6 +252,28 @@ mod tests {
         let d = std::env::temp_dir().join(format!("qv-tls-test-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn api_server_config_follows_pqc_mode() {
+        use quantavirt_tls::PqcMode;
+        use rustls::NamedGroup;
+        let key = rcgen::KeyPair::generate().unwrap();
+        let cert = rcgen::CertificateParams::new(vec!["localhost".into()])
+            .unwrap()
+            .self_signed(&key)
+            .unwrap();
+        for (mode, count) in [(PqcMode::Required, 1), (PqcMode::Preferred, 3)] {
+            let sc = build_server_config_from_pem(&cert.pem(), &key.serialize_pem(), mode).unwrap();
+            let groups: Vec<_> = sc
+                .crypto_provider()
+                .kx_groups
+                .iter()
+                .map(|g| g.name())
+                .collect();
+            assert_eq!(groups[0], NamedGroup::X25519MLKEM768, "{mode}");
+            assert_eq!(groups.len(), count, "{mode}");
+        }
     }
 
     #[test]

@@ -3,7 +3,7 @@ name = "quantavirt-tls"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "TLS certificate pinning shared by the QuantaVirt CLI, host agent and QuantaCenter"
+description = "TLS policy (TLS 1.3, hybrid ML-KEM key exchange) and certificate pinning shared by the QuantaVirt CLI, host agent and QuantaCenter"
 
 [dependencies]
 # aws-lc-rs provider: same as the agent and QuantaCenter servers, and it
@@ -11,6 +11,10 @@ description = "TLS certificate pinning shared by the QuantaVirt CLI, host agent 
 rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "aws_lc_rs"] }
 rustls-pemfile = "2"
 sha2 = "0.10"
+# Mozilla root set, the one reqwest's rustls-tls feature trusts by default
+# (already in the lockfile through reqwest). Used when a client builds its
+# own TLS 1.3 / hybrid-only config but must still accept public CAs.
+webpki-roots = "1"
 
 [dev-dependencies]
 rcgen = "0.13"

@@ -6,7 +6,7 @@
 // ===========================================================================
 //
 // Central management daemon for QuantaVirt hypervisor clusters.
-// Provides REST API with PQC-TLS 1.3 (ML-KEM-768 hybrid key exchange),
+// Provides REST API over TLS 1.3 (X25519MLKEM768 hybrid key exchange),
 // persistent inventory (FortressQL — PostgreSQL 17 + PQC), host health
 // polling, VM placement, and migration orchestration.
 
@@ -228,15 +228,14 @@ async fn main() -> Result<()> {
         }
     };
 
-    // Detect PQC-hybrid TLS capability
-    let pqc_info = tls::configure_pqc_hybrid();
-    tracing::info!("{}", tls::pqc_tls_info(&pqc_info));
+    // TLS policy reported by the health/crypto API (see quantavirt_tls::pqc)
+    let pqc_info = tls::configure_pqc_hybrid(cfg.tls.pqc);
 
     // Build app state
     let rate_limiter = api::rate_limit::RateLimiter::new(cfg.rate_limit.clone());
     let service_registry = Arc::new(services::ServiceRegistry::new());
     // Shared authenticated client for all QuantaCenter -> host-agent calls.
-    let agent_http = agent::client::AgentHttp::new(&cfg.agent);
+    let agent_http = agent::client::AgentHttp::new(&cfg.agent)?;
     let agent_token = cfg
         .agent
         .token
@@ -369,8 +368,9 @@ async fn main() -> Result<()> {
         let tls_config = tls::build_server_config(&cfg.tls)?;
 
         tracing::info!(
-            "QuantaCenter listening on https://{} (PQC-TLS 1.3, ML-KEM-768)",
-            addr
+            "QuantaCenter listening on https://{} ({})",
+            addr,
+            cfg.tls.pqc.describe()
         );
 
         let rustls_config = axum_server::tls_rustls::RustlsConfig::from_config(tls_config);

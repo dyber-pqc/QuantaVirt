@@ -15,6 +15,40 @@
 // pinned certificate's private key can complete it.
 
 pub mod hybrid;
+pub mod pqc;
+
+pub use pqc::{PqcMode, ServerTrust};
+
+#[cfg(test)]
+pub(crate) mod testutil {
+    use rustls::{ClientConnection, Error, ServerConnection};
+
+    /// Run a handshake in memory. Returns the first error either side hits.
+    pub fn handshake(c: &mut ClientConnection, s: &mut ServerConnection) -> Result<(), Error> {
+        for _ in 0..16 {
+            let mut buf = Vec::new();
+            while c.wants_write() {
+                c.write_tls(&mut buf).unwrap();
+            }
+            if !buf.is_empty() {
+                s.read_tls(&mut &buf[..]).unwrap();
+                s.process_new_packets()?;
+            }
+            let mut buf = Vec::new();
+            while s.wants_write() {
+                s.write_tls(&mut buf).unwrap();
+            }
+            if !buf.is_empty() {
+                c.read_tls(&mut &buf[..]).unwrap();
+                c.process_new_packets()?;
+            }
+            if !c.is_handshaking() && !s.is_handshaking() && !c.wants_write() {
+                return Ok(());
+            }
+        }
+        panic!("handshake did not finish");
+    }
+}
 
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::{verify_tls12_signature, verify_tls13_signature, CryptoProvider};
@@ -164,19 +198,11 @@ impl std::fmt::Display for PinMismatch {
 impl std::error::Error for PinMismatch {}
 
 /// A rustls client config that trusts only the given certificate
-/// fingerprints. Returns an error if `pins` is empty.
+/// fingerprints, for QuantaVirt component links: TLS 1.3 only and the
+/// hybrid X25519MLKEM768 key exchange required (see [`pqc`]). Returns an
+/// error if `pins` is empty.
 pub fn pinned_client_config(pins: Vec<Fingerprint>) -> Result<rustls::ClientConfig, String> {
-    if pins.is_empty() {
-        return Err("no certificate fingerprints to pin".into());
-    }
-    let provider = provider();
-    let config = rustls::ClientConfig::builder_with_provider(provider.clone())
-        .with_safe_default_protocol_versions()
-        .map_err(|e| e.to_string())?
-        .dangerous()
-        .with_custom_certificate_verifier(Arc::new(PinnedVerifier { pins, provider }))
-        .with_no_client_auth();
-    Ok(config)
+    pqc::client_config(PqcMode::Required, ServerTrust::Pinned(pins))
 }
 
 /// Records the server's certificate and then fails the handshake, so no
@@ -241,7 +267,9 @@ impl ServerCertVerifier for CaptureVerifier {
 }
 
 /// A client config that captures the server certificate's fingerprint into
-/// `seen` and aborts the handshake.
+/// `seen` and aborts the handshake. Diagnostic only (no request is ever
+/// sent), so it keeps the provider's default versions and groups: it can
+/// show the certificate of a server that the hybrid-only clients refuse.
 pub fn capture_client_config(
     seen: Arc<Mutex<Option<Fingerprint>>>,
 ) -> Result<rustls::ClientConfig, String> {

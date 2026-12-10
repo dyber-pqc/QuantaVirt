@@ -26,6 +26,17 @@ auto_generate = true
 cert_dir = "/etc/quantavirt/tls"
 # cert_path = "/etc/quantavirt/tls/server.crt"
 # key_path  = "/etc/quantavirt/tls/server.key"
+# Key exchange on the HTTPS listener (browsers, CLI, agent heartbeats,
+# monitoring). TLS 1.3 only either way.
+#   "required"  (default) only the hybrid post-quantum X25519MLKEM768 group;
+#               clients without ML-KEM fail the handshake (e.g. browsers
+#               older than Chrome/Edge 131, Firefox 132, Safari 26; curl
+#               built against OpenSSL < 3.5).
+#   "preferred" X25519MLKEM768 first, classical X25519/secp256r1 also
+#               accepted (logged as a warning at startup).
+# QuantaCenter's own connections to host agents always require
+# X25519MLKEM768, whatever this says.
+# pqc = "required"
 
 [database]
 # PostgreSQL-compatible database (PostgreSQL 14+ or FortressQL).

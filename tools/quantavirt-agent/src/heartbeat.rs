@@ -67,39 +67,46 @@ pub fn start_heartbeat(
 }
 
 /// HTTPS client for QuantaCenter. Verifies the certificate against the
-/// configured pins, else the configured CA bundle plus system roots.
+/// configured pins, else the configured CA bundle plus system roots. Always
+/// TLS 1.3 with the X25519MLKEM768 hybrid key exchange required, in every
+/// verification mode: the rustls config is built by quantavirt_tls::pqc and
+/// handed to reqwest, whose own rustls setup would not offer ML-KEM.
 pub fn center_client(cfg: &crate::config::CenterConfig) -> Result<reqwest::Client, String> {
-    let builder = reqwest::Client::builder().timeout(std::time::Duration::from_secs(10));
-    let builder = if cfg.insecure_skip_verify {
+    use quantavirt_tls::{PqcMode, ServerTrust};
+    let trust = if cfg.insecure_skip_verify {
         tracing::warn!(
             "[center] insecure_skip_verify is set: QuantaCenter's certificate is NOT verified"
         );
-        builder.danger_accept_invalid_certs(true)
+        ServerTrust::Insecure
     } else if !cfg.tls_pin.is_empty() {
         let pins = cfg
             .tls_pin
             .iter()
             .map(|p| quantavirt_tls::parse_fingerprint(p))
             .collect::<Result<Vec<_>, _>>()?;
-        builder.use_preconfigured_tls(quantavirt_tls::pinned_client_config(pins)?)
+        ServerTrust::Pinned(pins)
     } else if let Some(path) = &cfg.ca_cert {
         let pem = std::fs::read(path)
             .map_err(|e| format!("cannot read ca_cert {}: {e}", path.display()))?;
-        let certs = reqwest::Certificate::from_pem_bundle(&pem)
-            .map_err(|e| format!("ca_cert {} is not a PEM bundle: {e}", path.display()))?;
-        if certs.is_empty() {
-            return Err(format!(
-                "ca_cert {} contains no certificates",
-                path.display()
-            ));
+        let extra = quantavirt_tls::pqc::certs_from_pem(&pem)
+            .map_err(|e| format!("ca_cert {}: {e}", path.display()))?;
+        ServerTrust::Roots {
+            extra,
+            public_roots: true,
         }
-        certs
-            .into_iter()
-            .fold(builder, |b, c| b.add_root_certificate(c))
     } else {
-        builder
+        ServerTrust::Roots {
+            extra: Vec::new(),
+            public_roots: true,
+        }
     };
-    builder.build().map_err(|e| e.to_string())
+    let tls = quantavirt_tls::pqc::client_config(PqcMode::Required, trust)?;
+    tracing::info!("QuantaCenter client TLS: {}", PqcMode::Required.describe());
+    reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .use_preconfigured_tls(tls)
+        .build()
+        .map_err(|e| e.to_string())
 }
 
 /// Send a single heartbeat to QuantaCenter.
@@ -211,6 +218,7 @@ mod tests {
                 key_path: None,
                 auto_generate: true,
                 cert_dir: std::path::PathBuf::from("./certs"),
+                pqc: quantavirt_tls::PqcMode::Required,
             },
             center: crate::config::CenterConfig {
                 url: "https://localhost:8443".to_string(),
@@ -244,6 +252,7 @@ mod tests {
                 key_path: None,
                 auto_generate: false,
                 cert_dir: std::path::PathBuf::from("./certs"),
+                pqc: quantavirt_tls::PqcMode::Required,
             },
             center: crate::config::CenterConfig {
                 url: "https://center:8443".to_string(),

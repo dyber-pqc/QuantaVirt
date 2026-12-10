@@ -59,6 +59,52 @@ client_auth = "required"   # "none", "optional", "required"
 min_version = "1.3"
 ```
 
+### TLS: protocol version and post-quantum key exchange
+
+QuantaCenter, the host agent and the `quantavirt` CLI speak **TLS 1.3 only**
+(TLS 1.2 is never offered or accepted). Key exchange uses the hybrid
+post-quantum group **X25519MLKEM768** (ML-KEM-768 + X25519):
+
+| Link                                         | Key exchange                         |
+|----------------------------------------------|--------------------------------------|
+| QuantaCenter -> agent (API, console, backup) | X25519MLKEM768 required, always      |
+| Agent -> QuantaCenter (heartbeat)            | X25519MLKEM768 required, always      |
+| Agent <-> agent (live migration)             | X25519MLKEM768 required, always      |
+| CLI -> QuantaCenter / agent                  | X25519MLKEM768 required, always      |
+| QuantaCenter HTTPS listener                  | `[tls] pqc` in quantacenter.toml     |
+| Agent API listener                           | `[tls] pqc` in agent.toml            |
+
+`[tls] pqc` takes:
+
+- `"required"` (default): only X25519MLKEM768. A client without ML-KEM fails
+  the handshake. Startup log: `TLS 1.3 only, key exchange X25519MLKEM768
+  required`.
+- `"preferred"`: X25519MLKEM768 first, classical X25519/secp256r1 also
+  accepted, still TLS 1.3 only. Startup logs a warning. Use it only for
+  clients you cannot upgrade, since those connections are not quantum-safe.
+
+```toml
+[tls]
+pqc = "required"   # or "preferred"
+```
+
+Clients that need ML-KEM support to reach a `"required"` listener include
+browsers (Chrome/Edge 131+, Firefox 132+, Safari 26+), `curl`/`openssl`
+(OpenSSL 3.5+), Prometheus and other Go tools (Go 1.24+), and any health
+checker or reverse proxy in front of QuantaCenter or the agent. To check a listener from a shell:
+
+```bash
+openssl s_client -connect quantacenter:8443 -tls1_3 -groups X25519MLKEM768 </dev/null
+```
+
+**Upgrading from 1.5.0 or earlier:** older QuantaCenter and agent builds
+connect to each other with a classical key exchange except on
+fingerprint-pinned links. An old QuantaCenter cannot reach a new agent, and an
+old agent without `[center] tls_pin` cannot send heartbeats to a new
+QuantaCenter. Upgrade QuantaCenter and all agents together, or set
+`pqc = "preferred"` on both for the duration of a rolling upgrade, then
+remove it.
+
 ## RBAC Configuration
 
 ### Default Roles
