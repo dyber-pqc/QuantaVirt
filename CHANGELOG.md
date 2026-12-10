@@ -24,6 +24,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   line your GRUB menu uses (the live ISO and USB scripts sign "", "debug"
   and "console=ttyS0,115200"). Keys do not change.
 
+### Changed
+- GitHub release notes describe the crypto as FIPS 203/204/205 from the PQCA
+  libraries (they still described the former round-3 code) and no longer
+  list a `.deb` package, which is not built. The published v1.5.0 notes were
+  corrected the same way.
+
 ### Testing
 - Two more secure boot negative tests: a changed hypervisor command line and
   a changed `.data` byte must both be refused.
