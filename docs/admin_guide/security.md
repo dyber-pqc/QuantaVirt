@@ -135,20 +135,69 @@ any tampering.
 
 ## Secure Boot Enablement
 
-1. Enable UEFI Secure Boot in BIOS settings.
-2. Enroll the QuantaVirt signing key:
-   ```bash
-   quantavirt system secureboot enroll-key \
-     --key /etc/quantavirt/keys/platform-key.der
-   ```
-3. Verify the boot chain:
-   ```bash
-   quantavirt system secureboot verify
-   ```
+The boot chain is: UEFI firmware (UEFI Secure Boot) -> `qvboot.efi` ->
+ML-DSA-65 signed boot manifest -> hypervisor and boot modules. Firmware
+checks `qvboot.efi`'s Authenticode signature. `qvboot` then checks the
+manifest with the ML-DSA-65 public key built into it before it runs
+anything, and the hypervisor checks the manifest again itself. See
+[Architecture: Secure Boot](../ARCHITECTURE.md#secure-boot).
 
-The secure boot chain verifies: UEFI firmware -> hypervisor binary ->
-loaded modules. See [Security Architecture](../architecture/security.md)
-for the full boot chain diagram.
+Two keys are involved:
+
+| Key | Algorithm | Signs | Who trusts it |
+|---|---|---|---|
+| Boot manifest key (`tools/pqc-sign/pqc-keygen`) | ML-DSA-65 | the boot manifest | built into the hypervisor and `qvboot.efi` |
+| UEFI db key | RSA (what firmware supports) | `qvboot.efi` | enrolled in the firmware's `db` |
+
+Keep both secret keys offline (an HSM or an air-gapped machine). Anyone
+with the manifest key can sign a hypervisor your hosts will boot.
+
+1. Build the hypervisor and `qvboot.efi` to trust your manifest key:
+   ```bash
+   cmake -B build-kernel -DBUILD_KERNEL=ON -DQV_BOOT_PUBKEY=/path/boot_pk.bin -DQV_MIN_SVN=1
+   cmake --build build-kernel --target quantavirt-mb.elf
+   make -C boot/efi QV_BOOT_PUBKEY=/path/boot_pk.bin QV_MIN_SVN=1
+   ```
+2. Sign the manifest. List every hypervisor command line you will boot
+   with (`--cmdline`, repeatable) and every module in load order:
+   ```bash
+   tools/pqc-sign/sign-kernel --key boot_sk.bin --elf quantavirt.elf \
+     --output quantavirt.sig --svn 1 --cmdline "" \
+     --module disk.img=disk
+   ```
+3. Sign `qvboot.efi` for UEFI Secure Boot with your db key:
+   ```bash
+   sbsign --key db.key --cert db.crt --output BOOTX64.EFI boot/efi/build/qvboot.efi
+   ```
+4. Lay out the EFI system partition:
+   ```
+   /EFI/BOOT/BOOTX64.EFI            (or register it with efibootmgr)
+   /EFI/quantavirt/qvboot.cfg
+   /boot/quantavirt.elf
+   /boot/disk.img
+   /boot/quantavirt.sig
+   ```
+   `qvboot.cfg` only names the files. Everything in it is checked against
+   the signed manifest:
+   ```
+   kernel   /boot/quantavirt.elf
+   cmdline  console=ttyS0,115200
+   module   /boot/disk.img disk
+   manifest /boot/quantavirt.sig
+   ```
+5. In the firmware setup, enroll your db certificate (and your PK/KEK, or
+   use the vendor's), then enable UEFI Secure Boot. At boot `qvboot` prints
+   `UEFI Secure Boot: enabled` and `VERIFIED` before it starts the
+   hypervisor. Any mismatch prints `BOOT REFUSED` and halts.
+
+To roll back to an older signed image deliberately, it must have a security
+version at least the minimum built into the hypervisor and `qvboot`
+(`QV_MIN_SVN`). Raise the minimum and re-sign with a higher `--svn` to
+retire old images after a security fix.
+
+CI runs this whole chain on every push (`uefi-secure-boot` in
+`.github/workflows/security.yml`, `scripts/testing/uefi-boot-tests.sh`).
+It has not yet been run on physical hardware.
 
 ## Attestation Verification
 

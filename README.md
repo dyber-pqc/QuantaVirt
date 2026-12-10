@@ -139,7 +139,7 @@ flowchart TB
 - **Multi-vCPU**: Guest AP boot via INIT/SIPI; vCPUs are scheduled cooperatively on one physical CPU
 
 ### PQC-Secured Everything
-- **Secure Boot**: An ML-DSA-65 signed boot manifest covers the hypervisor (code, data and command line) and every boot module (contents and command line) and is enforced at boot, with rollback protection (Multiboot2 path; the hypervisor checks itself, so a modified hypervisor binary needs UEFI Secure Boot or a signed GRUB to be caught)
+- **Secure Boot**: An ML-DSA-65 signed boot manifest covers the hypervisor (code, data, layout and command line) and every boot module (contents and command line), with rollback protection. On UEFI, firmware Secure Boot checks the `qvboot.efi` loader, which verifies the manifest before the hypervisor runs; the hypervisor then verifies it again (on the GRUB/BIOS path only the hypervisor checks it)
 - **Encrypted Migration**: *Not functional yet.* The kernel's ML-KEM-768 + AES-256-GCM migration is a self-test; agent-managed migrations use QEMU migration over TCP
 - **VNC Console**: [QuantaVNC](https://github.com/dyber-pqc/QuantaVNC) — PQC-secured remote desktop (ML-KEM + ML-DSA hybrid)
 - **Attestation**: *Prototype.* ML-DSA-65 signed boot reports, with an ephemeral key that is not hardware-rooted

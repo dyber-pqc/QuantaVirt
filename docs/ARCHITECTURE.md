@@ -232,23 +232,46 @@ The Multiboot2 boot path checks a signed boot manifest (QVSH v4, format in
 1. `tools/pqc-sign/pqc-keygen` makes an ML-DSA-65 key pair. The kernel build
    embeds the public key given by `-DQV_BOOT_PUBKEY`.
 2. `tools/pqc-sign/sign-kernel --elf` writes the manifest: SHA3-512 of the
-   hypervisor's loaded code, read-only data and `.data`; the hypervisor
-   command lines it may boot with (`--cmdline`, one per GRUB menu entry;
-   only the empty one by default); each GRUB boot module's size, SHA3-512
-   and command-line hash in load order; and a security version. The
-   manifest is signed with ML-DSA-65 and loaded as the last `module2`.
+   hypervisor's loaded code, read-only data and `.data`, and where those
+   ranges and the entry point are; the hypervisor command lines it may boot
+   with (`--cmdline`, one per boot menu entry; only the empty one by
+   default); each boot module's size, SHA3-512 and command-line hash in
+   load order; and a security version. The manifest is signed with
+   ML-DSA-65 and loaded as the last boot module.
 3. The entry code hashes the hypervisor image before any C code runs, while
    `.data` is still as loaded (`pqc_boot_measure_image`). Then
-   `pqc_verify_boot` checks the signature, that hash, the security version
-   (`>= QV_MIN_SVN`), the hypervisor's command line, and every other
-   module. A missing or unlisted module, an unlisted command line, or any
-   mismatch halts the boot (`QV_SECURE_BOOT_ENFORCE`, on by default).
+   `pqc_verify_boot` checks the signature, that hash, that the signed
+   layout is the kernel's own, the security version (`>= QV_MIN_SVN`), the
+   hypervisor's command line, and every other module. A missing or unlisted
+   module, an unlisted command line, or any mismatch halts the boot
+   (`QV_SECURE_BOOT_ENFORCE`, on by default).
 
-The check runs in the hypervisor itself. It stops changed boot modules,
-command lines and `.data` (as long as the hypervisor's code is the signed
-code), but it cannot stop a hypervisor binary that was modified to skip the
-check: that needs a verifier that runs before the hypervisor, such as UEFI
-Secure Boot or GRUB's own signature checking. UEFI boot is not covered yet.
+That check runs in the hypervisor itself, so on its own it cannot stop a
+hypervisor binary modified to skip it. On UEFI systems a verifier runs
+first: `boot/efi` builds `qvboot.efi`, a small UEFI application with the
+same public key built in. With UEFI Secure Boot on, firmware checks
+`qvboot.efi`'s Authenticode signature, and `qvboot` then checks everything
+before the hypervisor runs:
+
+- the manifest's ML-DSA-65 signature, then its security version and the
+  hypervisor command line;
+- each module, in the memory it is handed over in (so it cannot change
+  between the check and the hand-off);
+- the hypervisor ELF, trusting only the signed layout, not the ELF's own
+  unsigned symbol table or program headers: the entry point must be the
+  signed one, every non-zero byte the ELF loads must be inside a signed
+  range, and the loaded memory must hash to the signed hash.
+
+`qvboot` then builds a Multiboot2 information structure (command line,
+modules, memory map, ACPI RSDP), exits boot services and enters the
+hypervisor in 32-bit protected mode, where the hypervisor checks the
+manifest again. `qvboot.cfg` on the EFI system partition names the files;
+it is not trusted. Deployment: [Secure Boot Enablement](admin_guide/security.md#secure-boot-enablement).
+
+The GRUB path (BIOS) has no verifier before the hypervisor unless GRUB
+itself is signed and verifying. Firmware Secure Boot signatures are RSA or
+ECDSA (what UEFI supports), so the first link of the UEFI chain is
+classical; everything after it is ML-DSA-65.
 ML-DSA is PQCA mldsa-native (FIPS 204, `third_party/pqca`); signatures are
 3309 bytes and keys made by the earlier in-house implementation are not
 valid with it.

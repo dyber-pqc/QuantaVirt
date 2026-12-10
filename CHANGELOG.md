@@ -23,6 +23,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the new `sign-kernel`, passing `--cmdline` for each hypervisor command
   line your GRUB menu uses (the live ISO and USB scripts sign "", "debug"
   and "console=ttyS0,115200"). Keys do not change.
+- **UEFI boot with a verifier that runs before the hypervisor.** The
+  hypervisor's own manifest check cannot catch a hypervisor binary modified
+  to skip it. The new UEFI loader, `qvboot.efi` (`boot/efi`, built with
+  MinGW-w64; `make -C boot/efi QV_BOOT_PUBKEY=...`), closes that on UEFI
+  systems. With UEFI Secure Boot, firmware checks `qvboot.efi`'s signature.
+  `qvboot` then checks the ML-DSA-65 manifest with the key built into it:
+  the signature, the security version, the hypervisor command line, every
+  module (in the memory it is handed over in), and the hypervisor image.
+  Only then does it start the hypervisor through Multiboot2, and the
+  hypervisor checks the manifest again. Any mismatch prints `BOOT REFUSED`
+  and halts. It replaces the `boot/uefi` sources, which did not build and
+  only checked the signature's structure. Setup:
+  docs/admin_guide/security.md, "Secure Boot Enablement".
+- The manifest also signs the hypervisor's layout (where its code,
+  read-only data and data are, and its entry point), so `qvboot` never
+  trusts the kernel ELF's own unsigned symbol table or program headers. The
+  hypervisor checks that the layout matches its own. This is part of
+  manifest v4, so it needs no extra re-signing beyond the one above.
 
 ### Changed
 - GitHub release notes describe the crypto as FIPS 203/204/205 from the PQCA
@@ -31,6 +49,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   corrected the same way.
 
 ### Testing
+- UEFI Secure Boot in CI (`uefi-secure-boot`). OVMF has Secure Boot on and
+  a throwaway key enrolled. A signed `qvboot.efi` boots the hypervisor
+  through to its guest self-tests, and firmware refuses an unsigned
+  `qvboot.efi`. `qvboot` must refuse nine tampered boots: changed
+  hypervisor code, `.data` or entry point; a changed module or module
+  command line; an unlisted hypervisor command line; an unlisted module; a
+  manifest signed with another key; and a broken signature.
 - Two more secure boot negative tests: a changed hypervisor command line and
   a changed `.data` byte must both be refused.
 - Intel VMX: a new guest self-test (test 10) runs the MMIO guest in 64-bit

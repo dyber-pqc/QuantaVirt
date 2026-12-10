@@ -45,7 +45,7 @@ attestation landed as interfaces or prototypes, not working features.
       mlkem-native, mldsa-native; SLH-DSA from slhdsa-c), with a blocking ACVP known-answer test
 - [ ] Bare-metal validation runs ([docs/testing/HARDWARE_VALIDATION.md](docs/testing/HARDWARE_VALIDATION.md))
 - [ ] PQC-protected migration for agent-managed VMs
-- [ ] Signed boot on the UEFI path
+- [x] Signed boot on the UEFI path (`qvboot.efi` verifies the manifest before the hypervisor; UEFI Secure Boot verifies `qvboot`)
 
 ---
 
