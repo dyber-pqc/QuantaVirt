@@ -782,6 +782,95 @@ int svm_test_net_loopback(void)
 /**
  * Run all SVM guest tests
  */
+/* ===========================================================================
+ * MSR policy tests (guest MSR allow-list, vmexit.c handle_exit_msr)
+ * ===========================================================================
+ * Real-mode guest: IVT[13] (#GP) -> pass handler, then RDMSR/WRMSR of the
+ * MSR at offset 0x0E. If the access faults, the handler reports
+ * HYPERCALL_EXIT (pass); if it completes, the guest reaches HLT (fail).
+ *
+ *   0x7C00  mov word [0x34], 0x7C1C     ; IVT[13] offset
+ *   0x7C06  mov word [0x36], 0          ; IVT[13] segment
+ *   0x7C0C  mov ecx, <msr>
+ *   0x7C12  xor eax, eax
+ *   0x7C15  xor edx, edx
+ *   0x7C18  rdmsr / wrmsr
+ *   0x7C1A  cli; hlt                    ; no #GP: fail
+ *   0x7C1C  mov eax, 1; vmmcall; hlt    ; #GP handler: pass
+ */
+static const uint8_t guest_code_msr_gp_template[] = {
+    0xC7, 0x06, 0x34, 0x00, 0x1C, 0x7C,
+    0xC7, 0x06, 0x36, 0x00, 0x00, 0x00,
+    0x66, 0xB9, 0x00, 0x00, 0x00, 0x00,
+    0x66, 0x31, 0xC0,
+    0x66, 0x31, 0xD2,
+    0x0F, 0x30,
+    0xFA, 0xF4,
+    0x66, 0xB8, 0x01, 0x00, 0x00, 0x00,
+    0x0F, 0x01, 0xD9,
+    0xF4,
+};
+#define MSR_GP_TEMPLATE_MSR_OFF   14
+#define MSR_GP_TEMPLATE_INSN_OFF  25    /* second opcode byte: 0x30/0x32 */
+
+static int svm_run_msr_gp_guest(uint32_t msr, bool is_write)
+{
+    uint8_t code[sizeof(guest_code_msr_gp_template)];
+
+    memcpy(code, guest_code_msr_gp_template, sizeof(code));
+    code[MSR_GP_TEMPLATE_MSR_OFF + 0] = (uint8_t)(msr);
+    code[MSR_GP_TEMPLATE_MSR_OFF + 1] = (uint8_t)(msr >> 8);
+    code[MSR_GP_TEMPLATE_MSR_OFF + 2] = (uint8_t)(msr >> 16);
+    code[MSR_GP_TEMPLATE_MSR_OFF + 3] = (uint8_t)(msr >> 24);
+    code[MSR_GP_TEMPLATE_INSN_OFF] = is_write ? 0x30 : 0x32;
+
+    svm_vcpu_t *vcpu = svm_vcpu_create();
+    if (!vcpu) {
+        kprintf("FAILED: Could not create vCPU\n");
+        return -2;
+    }
+    svm_vmcb_init(vcpu);
+    load_guest_code(vcpu, code, sizeof(code));
+
+    vmexit_result_t result = run_guest_loop(vcpu, 10);
+    svm_vcpu_destroy(vcpu);
+    return result == VMEXIT_HYPERCALL_EXIT ? 0 : -1;
+}
+
+/**
+ * Test 12: WRMSR to an MSR that is not in the guest allow-list (IA32_DEBUGCTL,
+ * value 0: harmless even if it reached hardware) must raise #GP.
+ */
+static int svm_test_msr_unknown_wrmsr_gp(void)
+{
+    kprintf("\n========================================\n");
+    kprintf(" SVM Test 12: WRMSR to unlisted MSR -> #GP\n");
+    kprintf("========================================\n");
+
+    bool passed = svm_run_msr_gp_guest(0x1D9, true) == 0;
+    kprintf("Test 12 %s: SVM unlisted-MSR WRMSR %s\n",
+            passed ? "PASSED" : "FAILED",
+            passed ? "raised #GP" : "did not raise #GP");
+    return passed ? 0 : -1;
+}
+
+/**
+ * Test 13: the guest cannot read a host-only MSR (VM_HSAVE_PA, the host
+ * save area address): RDMSR must raise #GP.
+ */
+static int svm_test_msr_host_only_rdmsr_gp(void)
+{
+    kprintf("\n========================================\n");
+    kprintf(" SVM Test 13: RDMSR of host-only MSR -> #GP\n");
+    kprintf("========================================\n");
+
+    bool passed = svm_run_msr_gp_guest(0xC0010117, false) == 0;
+    kprintf("Test 13 %s: SVM host-only MSR (VM_HSAVE_PA) read %s\n",
+            passed ? "PASSED" : "FAILED",
+            passed ? "raised #GP" : "did not raise #GP");
+    return passed ? 0 : -1;
+}
+
 int svm_run_guest_tests(void)
 {
     int failures = 0;
@@ -819,6 +908,8 @@ int svm_run_guest_tests(void)
     if (svm_test_virtio_init() != 0) failures++;
     if (svm_test_balloon_init() != 0) failures++;
     if (svm_test_net_loopback() != 0) failures++;
+    if (svm_test_msr_unknown_wrmsr_gp() != 0) failures++;
+    if (svm_test_msr_host_only_rdmsr_gp() != 0) failures++;
 
     guest_mem_window_release(0);
 

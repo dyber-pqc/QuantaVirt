@@ -14,6 +14,7 @@
 #include <boot/print.h>
 #include <boot/page_alloc.h>
 #include <boot/memory.h>
+#include <boot/guest_cpu_policy.h>
 
 /* Assembly routine for VMRUN - defined in svm_asm.asm */
 extern uint64_t svm_vmrun_asm(svm_vcpu_t *vcpu);
@@ -24,6 +25,75 @@ extern uint64_t svm_vmrun_asm(svm_vcpu_t *vcpu);
  */
 
 static svm_state_t g_svm_state = {0};
+
+/* Page that VMSAVE/VMLOAD keep the host's FS/GS/TR/LDTR, KernelGsBase,
+ * STAR/LSTAR/CSTAR/SFMASK and SYSENTER_* in while a guest runs. Read by
+ * svm_vmrun_asm (svm_asm.asm); 0 until svm_alloc_structures() runs. */
+uint64_t g_svm_host_vmsave_pa = 0;
+
+/* ===========================================================================
+ * MSR permission map
+ * ===========================================================================
+ * The MSRPM starts all ones: every RDMSR/WRMSR exits to handle_exit_msr()
+ * (vmexit.c), which emulates an allow-list and injects #GP for the rest.
+ *
+ * Only MSRs whose guest value lives in the VMCB and is swapped on every
+ * entry and exit are passed through. VMRUN/#VMEXIT swap EFER, CR*, DR6/7,
+ * the ES/CS/SS/DS segments and G_PAT; svm_vmrun_asm adds VMLOAD/VMSAVE,
+ * which swap exactly the MSRs below. Their architectural checks (canonical
+ * addresses) are done by the CPU on WRMSR, as on bare metal. Everything the
+ * VMCB does not hold (TSC_AUX, SPEC_CTRL, PAT without NPT, MTRRs, APIC,
+ * the AMD SVM MSRs VM_CR/VM_HSAVE_PA, ...) stays intercepted, so a guest
+ * can neither read nor change host values.
+ */
+static const uint32_t g_svm_msr_passthrough[] = {
+    0xC0000100,     /* FS_BASE          - VMCB fs.base        (VMLOAD/VMSAVE) */
+    0xC0000101,     /* GS_BASE          - VMCB gs.base        (VMLOAD/VMSAVE) */
+    0xC0000102,     /* KERNEL_GS_BASE   - VMCB kernel_gs_base (VMLOAD/VMSAVE) */
+    0xC0000081,     /* STAR             - VMCB star           (VMLOAD/VMSAVE) */
+    0xC0000082,     /* LSTAR            - VMCB lstar          (VMLOAD/VMSAVE) */
+    0xC0000083,     /* CSTAR            - VMCB cstar          (VMLOAD/VMSAVE) */
+    0xC0000084,     /* SFMASK           - VMCB sfmask         (VMLOAD/VMSAVE) */
+    0x00000174,     /* SYSENTER_CS      - VMCB sysenter_cs    (VMLOAD/VMSAVE) */
+    0x00000175,     /* SYSENTER_ESP     - VMCB sysenter_esp   (VMLOAD/VMSAVE) */
+    0x00000176,     /* SYSENTER_EIP     - VMCB sysenter_eip   (VMLOAD/VMSAVE) */
+};
+
+/**
+ * svm_msrpm_set - Set the read and write intercept bits for one MSR
+ *
+ * MSRPM layout (AMD APM vol. 2, 15.11): 2 bits per MSR, bit 2n = read,
+ * bit 2n+1 = write, in three 2 KB vectors:
+ *   0x000-0x7FF  MSRs 0x00000000-0x00001FFF
+ *   0x800-0xFFF  MSRs 0xC0000000-0xC0001FFF
+ *   0x1000-0x17FF MSRs 0xC0010000-0xC0011FFF
+ * MSRs outside these ranges always exit.
+ */
+static void svm_msrpm_set(uint8_t *msrpm, uint32_t msr, bool rd, bool wr)
+{
+    uint32_t base;
+    uint32_t off;
+
+    if (msr <= 0x1FFF) {
+        base = 0x000;
+        off = msr;
+    } else if (msr >= 0xC0000000 && msr <= 0xC0001FFF) {
+        base = 0x800;
+        off = msr - 0xC0000000;
+    } else if (msr >= 0xC0010000 && msr <= 0xC0011FFF) {
+        base = 0x1000;
+        off = msr - 0xC0010000;
+    } else {
+        return;
+    }
+
+    uint8_t *byte = &msrpm[base + (off * 2) / 8];
+    uint8_t shift = (uint8_t)((off * 2) % 8);
+
+    *byte = (uint8_t)((*byte & ~(3u << shift)) |
+                      ((rd ? 1u : 0u) << shift) |
+                      ((wr ? 1u : 0u) << (shift + 1)));
+}
 
 /* ===========================================================================
  * Internal Helper Functions
@@ -132,8 +202,24 @@ static int svm_alloc_structures(void)
     }
     g_svm_state.msrpm = (void *)addr;
     g_svm_state.msrpm_pa = addr;
-    /* Initialize MSRPM: all 1s means intercept all MSRs */
+    /* Initialize MSRPM: all 1s means intercept all MSRs, then pass
+     * through the VMLOAD/VMSAVE-swapped ones (see g_svm_msr_passthrough) */
     memset(g_svm_state.msrpm, 0xFF, SVM_MSRPM_SIZE);
+    for (size_t i = 0; i < ARRAY_SIZE(g_svm_msr_passthrough); i++)
+        svm_msrpm_set((uint8_t *)g_svm_state.msrpm,
+                      g_svm_msr_passthrough[i], false, false);
+
+    /* Host VMSAVE area (4KB, page-aligned) */
+    addr = page_alloc();
+    if (!addr) {
+        page_free((void *)(uintptr_t)g_svm_state.host_save_pa);
+        page_free_contiguous((void *)(uintptr_t)g_svm_state.iopm_pa, 3);
+        page_free_contiguous((void *)(uintptr_t)g_svm_state.msrpm_pa, 2);
+        kprintf("SVM: Failed to allocate host VMSAVE area\n");
+        return -ENOMEM;
+    }
+    memset((void *)(uintptr_t)addr, 0, PAGE_SIZE);
+    g_svm_host_vmsave_pa = addr;
 
     kprintf("SVM: Host save area at 0x%llx\n", (unsigned long long)g_svm_state.host_save_pa);
     kprintf("SVM: IOPM at 0x%llx, MSRPM at 0x%llx\n",
@@ -221,14 +307,31 @@ void svm_vmcb_init(svm_vcpu_t *vcpu)
     vmcb->control.intercept_dr = 0;  /* No DR intercepts */
     vmcb->control.intercept_exceptions = 0;
 
-    /* Intercept key instructions */
+    /* Intercept key instructions. MSR: every RDMSR/WRMSR not passed
+     * through in the MSRPM exits to handle_exit_msr(). */
     vmcb->control.intercept_misc1 = SVM_INTERCEPT_HLT |
                                     SVM_INTERCEPT_CPUID |
                                     SVM_INTERCEPT_IOIO |       /* Enable I/O interception */
+                                    SVM_INTERCEPT_MSR |
+                                    SVM_INTERCEPT_INVLPGA |
                                     SVM_INTERCEPT_SHUTDOWN;
 
+    /* The guest's EFER.SVME must be 1 for VMRUN, so without intercepts the
+     * guest could run the SVM instructions itself: CLGI/STGI change the
+     * host's GIF, VMLOAD/VMSAVE read and write state at a physical address
+     * of its choosing, SKINIT reinitialises the CPU. SVM is hidden from
+     * guests (CPUID), so all of them get #UD (svm_handle_exit).
+     * XSETBV: validated and kept per vCPU (handle_exit_xsetbv).
+     * RDTSCP: returns the guest's TSC_AUX, which is not in the VMCB. */
     vmcb->control.intercept_misc2 = SVM_INTERCEPT_VMRUN |
-                                    SVM_INTERCEPT_VMMCALL;
+                                    SVM_INTERCEPT_VMMCALL |
+                                    SVM_INTERCEPT_VMLOAD |
+                                    SVM_INTERCEPT_VMSAVE |
+                                    SVM_INTERCEPT_STGI |
+                                    SVM_INTERCEPT_CLGI |
+                                    SVM_INTERCEPT_SKINIT |
+                                    SVM_INTERCEPT_XSETBV |
+                                    SVM_INTERCEPT_RDTSCP;
 
     /* Set permission map addresses */
     vmcb->control.iopm_base_pa = g_svm_state.iopm_pa;
@@ -259,6 +362,17 @@ void svm_vmcb_init(svm_vcpu_t *vcpu)
     vmcb->state.fs = vmcb->state.ds;
     vmcb->state.gs = vmcb->state.ds;
 
+    /* TR and LDTR are loaded by VMLOAD (svm_vmrun_asm): give them the
+     * reset state (TR: busy TSS, LDTR: LDT, both limit 0xFFFF). */
+    vmcb->state.tr.selector = 0;
+    vmcb->state.tr.base = 0;
+    vmcb->state.tr.limit = 0xFFFF;
+    vmcb->state.tr.attrib = 0x8B;
+    vmcb->state.ldtr.selector = 0;
+    vmcb->state.ldtr.base = 0;
+    vmcb->state.ldtr.limit = 0xFFFF;
+    vmcb->state.ldtr.attrib = 0x82;
+
     /* GDT and IDT */
     vmcb->state.gdtr.base = 0;
     vmcb->state.gdtr.limit = 0xFFFF;
@@ -273,8 +387,14 @@ void svm_vmcb_init(svm_vcpu_t *vcpu)
     /* RFLAGS - interrupts disabled */
     vmcb->state.rflags = 0x202;
 
-    /* EFER - SVME must be set for guest */
+    /* EFER - SVME must be set for guest (VMRUN requires it). The guest
+     * never sees it: handle_exit_msr() hides it on RDMSR and refuses it on
+     * WRMSR. */
     vmcb->state.efer = EFER_SVME;
+
+    /* Guest PAT (used with NPT): power-on value */
+    vmcb->state.g_pat = GCP_PAT_DEFAULT;
+    vcpu->msr_pat = GCP_PAT_DEFAULT;
 
     /* Initial instruction pointer */
     vmcb->state.rip = 0x7C00;  /* Boot sector entry */
@@ -326,6 +446,8 @@ int svm_init(void)
         page_free((void *)(uintptr_t)g_svm_state.host_save_pa);
         page_free_contiguous((void *)(uintptr_t)g_svm_state.iopm_pa, 3);
         page_free_contiguous((void *)(uintptr_t)g_svm_state.msrpm_pa, 2);
+        page_free((void *)(uintptr_t)g_svm_host_vmsave_pa);
+        g_svm_host_vmsave_pa = 0;
         return ret;
     }
 
@@ -359,6 +481,10 @@ void svm_shutdown(void)
     }
     if (g_svm_state.msrpm_pa) {
         page_free_contiguous((void *)(uintptr_t)g_svm_state.msrpm_pa, 2);
+    }
+    if (g_svm_host_vmsave_pa) {
+        page_free((void *)(uintptr_t)g_svm_host_vmsave_pa);
+        g_svm_host_vmsave_pa = 0;
     }
 
     memset(&g_svm_state, 0, sizeof(g_svm_state));
@@ -772,6 +898,17 @@ uint64_t svm_vmrun(svm_vcpu_t *vcpu)
     if (!vcpu || !vcpu->vmcb) {
         return SVM_EXIT_INVALID;
     }
+
+    /* svm_vmrun_asm swaps FS/GS/TR/syscall MSRs through this page; never
+     * run a guest on the host's copies. */
+    if (!g_svm_host_vmsave_pa) {
+        kprintf("SVM: no host VMSAVE area, refusing VMRUN\n");
+        return SVM_EXIT_INVALID;
+    }
+
+    /* The guest's XCR0 (set by XSETBV, validated in handle_exit_xsetbv).
+     * VMRUN does not switch XCR0. */
+    gcp_guest_xcr0_load(vcpu->xcr0);
 
     /* Save host CR3 for potential use during exit handling */
     __asm__ volatile("mov %%cr3, %0" : "=r"(vcpu->host_cr3));

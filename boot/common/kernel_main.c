@@ -34,6 +34,7 @@
 #include <boot/guest_virtio_balloon.h>
 #include <boot/guest_smp.h>
 #include <boot/pqc_boot_verify.h>
+#include <boot/hv_harden.h>
 #include <boot/pqc_keystore_test.h>
 #include <boot/dirty_tracking_test.h>
 #include <boot/pqc_tunnel_test.h>
@@ -1394,6 +1395,12 @@ void kernel_main(uint32_t magic, void *mbi)
     idt_register_handler(EXCEPTION_GP, gpf_handler);
     idt_register_handler(EXCEPTION_PF, page_fault_handler);
     kprintf("[IDT] Early exception handlers active (no IST)\n\n");
+
+    /* Host page protections: NX on everything but kernel code, kernel
+     * code and read-only data write-protected (CR0.WP), SMEP/SMAP if
+     * available. Before VMX/SVM setup, which captures the host
+     * CR0/CR4/EFER restored on every VM exit. */
+    hv_harden_memory();
 
     /* Parse and display Multiboot2 information */
     if (mbi) {

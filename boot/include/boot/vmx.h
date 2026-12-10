@@ -828,6 +828,7 @@ typedef struct {
     uint64_t msr_star, msr_lstar, msr_cstar, msr_sfmask;
     uint64_t msr_kernel_gs_base;
     uint64_t msr_apic_base, msr_pat, msr_misc_enable, msr_mtrr_def_type;
+    uint64_t msr_tsc_aux;
 
     /* Linux guest mode flag */
     bool            linux_guest;    /* Enables exception reflection, etc. */

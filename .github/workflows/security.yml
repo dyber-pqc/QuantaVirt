@@ -214,6 +214,17 @@ jobs:
             else
               echo "${MEM}: guest self-tests passed."
             fi
+            # Required by name: guest MSR policy (SVM MSR intercept) and the
+            # hypervisor's own page protections (NX, CR0.WP). Exact strings:
+            # other self-tests also print "Test 12 PASSED" / "Test 13 PASSED".
+            for t in "Test 12 PASSED: SVM unlisted-MSR WRMSR raised #GP" \
+                     "Test 13 PASSED: SVM host-only MSR (VM_HSAVE_PA) read raised #GP" \
+                     "[HARDEN] EFER.NXE=1 CR0.WP=1"; do
+              if ! grep -qF "$t" "$LOG"; then
+                echo "::error::${MEM}: required self-test output missing: $t"
+                rc=1
+              fi
+            done
           done
           exit $rc
 
@@ -269,6 +280,22 @@ jobs:
 
       - name: Boot under Bochs (Intel VMX + EPT)
         run: bash scripts/testing/bochs-vmx-boot.sh build-kernel/quantavirt.iso serial-bochs-vmx.log 2100
+
+      # Required by name: VMX guest MSR allow-list, XSETBV validation and the
+      # hypervisor's own page protections (NX, CR0.WP). The Haswell model has
+      # XSAVE, so the XSETBV test must run, not skip.
+      - name: Required VMX policy self-tests
+        run: |
+          rc=0
+          for t in "Test 11 PASSED: VMX unlisted-MSR WRMSR raised #GP" \
+                   "Test 12 PASSED: VMX XSETBV XCR0=3 accepted, XCR0=4 raised #GP" \
+                   "[HARDEN] EFER.NXE=1 CR0.WP=1"; do
+            if ! grep -qF "$t" serial-bochs-vmx.log; then
+              echo "::error::required self-test output missing: $t"
+              rc=1
+            fi
+          done
+          exit $rc
 
       - name: Upload serial log
         if: always()

@@ -904,6 +904,8 @@ typedef struct {
     uint64_t        msr_pat;        /* Page attribute table */
     uint64_t        msr_misc_enable; /* IA32_MISC_ENABLE */
     uint64_t        msr_mtrr_def_type; /* MTRR default type */
+    uint64_t        msr_tsc_aux;    /* TSC_AUX (not in the VMCB; RDTSCP is intercepted) */
+    uint64_t        msr_hwcr;       /* AMD HWCR, guest-writable bits only */
 
     /* Linux guest mode flag */
     bool            linux_guest;    /* Running a Linux guest (affects exit handling) */

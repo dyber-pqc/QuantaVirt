@@ -22,6 +22,7 @@
 #include <boot/guest_pt_walk.h>
 #include <boot/device_init.h>
 #include <boot/guest_smp.h>
+#include <boot/guest_cpu_policy.h>
 
 /* PIO dispatch (devices/common/pio.c) */
 extern uint32_t pio_read(void *pio, uint16_t port, int size);
@@ -425,6 +426,23 @@ vmexit_result_t handle_exit_cpuid(svm_vcpu_t *vcpu)
                 regs.ebx &= ~(1 << 2);
                 /* Hide INVPCID (requires emulation) */
                 regs.ebx &= ~(1 << 10);
+                /* Features whose MSRs/state are not virtualized (their
+                 * MSRs are not in the guest MSR allow-list): CET shadow
+                 * stack / IBT, IBRS/IBPB, STIBP, L1D_FLUSH,
+                 * ARCH_CAPABILITIES, CORE_CAPABILITIES, SSBD. */
+                regs.ecx &= ~(1U << 7);
+                regs.edx &= ~((1U << 20) | (1U << 26) | (1U << 27) |
+                              (1U << 28) | (1U << 29) | (1U << 30) |
+                              (1U << 31));
+            }
+            break;
+
+        case 0x80000008:
+            if (vcpu->linux_guest) {
+                /* AMD speculation controls (IBPB, IBRS, STIBP, SSBD,
+                 * VIRT_SSBD): SPEC_CTRL/PRED_CMD are not virtualized */
+                regs.ebx &= ~((1U << 12) | (1U << 14) | (1U << 15) |
+                              (1U << 24) | (1U << 25));
             }
             break;
 
@@ -450,12 +468,23 @@ vmexit_result_t handle_exit_cpuid(svm_vcpu_t *vcpu)
             regs.ecx &= ~(1 << 2);  /* Clear SVM bit */
             break;
 
+        case 0x8000001F:
+            /* SME/SEV: not offered. Hiding the leaf also keeps Linux from
+             * reading SEV_STATUS/SYSCFG with unchecked RDMSRs early in boot
+             * (those MSRs are not in the guest MSR allow-list). */
+            regs.eax = regs.ebx = regs.ecx = regs.edx = 0;
+            break;
+
         case 0x0000000D:
             if (vcpu->linux_guest && subleaf == 0) {
                 /* Report only x87 + SSE (no AVX) to avoid XSAVE confusion */
                 regs.eax = 0x3;  /* x87 + SSE */
                 regs.ebx = 512 + 64;  /* XSAVE area size */
                 regs.ecx = 512 + 64;
+            }
+            if (vcpu->linux_guest && subleaf == 1) {
+                /* XSAVES/XRSTORS need IA32_XSS, which is not virtualized */
+                regs.eax &= ~(1U << 3);
             }
             break;
     }
@@ -596,6 +625,221 @@ vmexit_result_t handle_exit_ioio(svm_vcpu_t *vcpu)
     return VMEXIT_CONTINUE;
 }
 
+/* ===========================================================================
+ * Guest MSR policy (SVM)
+ * ===========================================================================
+ * MSRs reach this handler only if the MSRPM intercepts them (svm.c passes
+ * through FS/GS/KernelGsBase, STAR/LSTAR/CSTAR/SFMASK and SYSENTER_*, which
+ * VMLOAD/VMSAVE swap). The allow-list below is the whole policy: each MSR is
+ * either backed by the VMCB, emulated in the vCPU, or read-only with a
+ * documented value. Every other MSR, including host-only ones such as
+ * VM_CR (0xC0010114), VM_HSAVE_PA (0xC0010117), SYSCFG, SPEC_CTRL and the
+ * performance counters, gets #GP for both RDMSR and WRMSR. The VMX side
+ * (vmx_guest_test.c, vmx_emulate_rdmsr/wrmsr) follows the same list.
+ */
+
+/* Inject #GP(0). An error code is pushed only in protected mode (real-mode
+ * delivery through the IVT has none). RIP is not advanced: the fault is
+ * reported on the faulting instruction. */
+static void svm_inject_gp(svm_vcpu_t *vcpu)
+{
+    if (vcpu->vmcb->state.cr0 & GCP_CR0_PE)
+        svm_inject_exception_ec(vcpu, 13, 0);
+    else
+        svm_inject_exception(vcpu, 13);
+}
+
+static bool svm_msr_is_mtrr_range(uint32_t msr)
+{
+    return (msr >= 0x200 && msr <= 0x20F) ||   /* MTRR_PHYSBASE/MASK 0-7 */
+           msr == 0x250 ||                     /* MTRR_FIX64K_00000 */
+           msr == 0x258 || msr == 0x259 ||     /* MTRR_FIX16K_* */
+           (msr >= 0x268 && msr <= 0x26F);     /* MTRR_FIX4K_* */
+}
+
+/* Returns false for #GP. */
+static bool svm_guest_rdmsr(svm_vcpu_t *vcpu, uint32_t msr, uint64_t *value)
+{
+    vmcb_t *vmcb = vcpu->vmcb;
+
+    switch (msr) {
+    /* EFER: the guest's own; SVME is the hypervisor's and is hidden. */
+    case GCP_MSR_EFER:          *value = vmcb->state.efer & ~GCP_EFER_SVME; return true;
+
+    /* VMCB-backed (swapped by VMLOAD/VMSAVE; normally passed through). */
+    case GCP_MSR_FS_BASE:       *value = vmcb->state.fs.base;        return true;
+    case GCP_MSR_GS_BASE:       *value = vmcb->state.gs.base;        return true;
+    case GCP_MSR_KERNEL_GS_BASE:*value = vmcb->state.kernel_gs_base; return true;
+    case GCP_MSR_STAR:          *value = vmcb->state.star;           return true;
+    case GCP_MSR_LSTAR:         *value = vmcb->state.lstar;          return true;
+    case GCP_MSR_CSTAR:         *value = vmcb->state.cstar;          return true;
+    case GCP_MSR_SFMASK:        *value = vmcb->state.sfmask;         return true;
+    case GCP_MSR_SYSENTER_CS:   *value = vmcb->state.sysenter_cs;    return true;
+    case GCP_MSR_SYSENTER_ESP:  *value = vmcb->state.sysenter_esp;   return true;
+    case GCP_MSR_SYSENTER_EIP:  *value = vmcb->state.sysenter_eip;   return true;
+
+    /* Emulated per vCPU. */
+    case GCP_MSR_TSC:           *value = rdtsc() + vmcb->control.tsc_offset; return true;
+    case GCP_MSR_TSC_AUX:       *value = vcpu->msr_tsc_aux;          return true;
+    case GCP_MSR_PAT:           *value = vcpu->msr_pat;              return true;
+    case GCP_MSR_APIC_BASE:
+        *value = vcpu->msr_apic_base ? vcpu->msr_apic_base : GCP_APIC_BASE_DEFAULT;
+        return true;
+    case GCP_MSR_MISC_ENABLE:
+        *value = vcpu->msr_misc_enable ? vcpu->msr_misc_enable : 0x1; /* fast strings */
+        return true;
+    case GCP_MSR_MTRR_DEF_TYPE:
+        *value = vcpu->msr_mtrr_def_type ? vcpu->msr_mtrr_def_type : 0x06; /* WB */
+        return true;
+    case GCP_MSR_AMD_HWCR:      *value = vcpu->msr_hwcr;             return true;
+
+    /* Read-only, fixed values. */
+    case GCP_MSR_MTRRCAP:       *value = 0;   return true;  /* no var/fixed MTRRs, no WC */
+    case GCP_MSR_MCG_CAP:       *value = 0;   return true;  /* no MCA banks */
+    case GCP_MSR_MCG_STATUS:    *value = 0;   return true;
+    case GCP_MSR_FEATURE_CONTROL:*value = 1;  return true;  /* locked, VMX off */
+    case GCP_MSR_UCODE_REV:     *value = 0;   return true;  /* no microcode revision */
+    case GCP_MSR_TSC_ADJUST:    *value = 0;   return true;  /* never adjusted */
+
+    default:
+        if (svm_msr_is_mtrr_range(msr)) {       /* MTRRCAP reports none */
+            *value = 0;
+            return true;
+        }
+        return false;
+    }
+}
+
+/* Returns false for #GP. */
+static bool svm_guest_wrmsr(svm_vcpu_t *vcpu, uint32_t msr, uint64_t value)
+{
+    vmcb_t *vmcb = vcpu->vmcb;
+
+    switch (msr) {
+    case GCP_MSR_EFER: {
+        uint64_t out;
+        /* SVME is refused (the guest does not have SVM); the VMCB keeps it
+         * set because VMRUN requires it. */
+        if (!gcp_efer_write(vmcb->state.efer & ~GCP_EFER_SVME, value,
+                            vmcb->state.cr0, &out))
+            return false;
+        vmcb->state.efer = out | GCP_EFER_SVME;
+        vmcb->control.vmcb_clean &= ~VMCB_CLEAN_CR;
+        return true;
+    }
+
+    case GCP_MSR_FS_BASE:
+        if (!gcp_is_canonical(value)) return false;
+        vmcb->state.fs.base = value;
+        return true;
+    case GCP_MSR_GS_BASE:
+        if (!gcp_is_canonical(value)) return false;
+        vmcb->state.gs.base = value;
+        return true;
+    case GCP_MSR_KERNEL_GS_BASE:
+        if (!gcp_is_canonical(value)) return false;
+        vmcb->state.kernel_gs_base = value;
+        return true;
+    case GCP_MSR_STAR:
+        vmcb->state.star = value;
+        return true;
+    case GCP_MSR_LSTAR:
+        if (!gcp_is_canonical(value)) return false;
+        vmcb->state.lstar = value;
+        return true;
+    case GCP_MSR_CSTAR:
+        if (!gcp_is_canonical(value)) return false;
+        vmcb->state.cstar = value;
+        return true;
+    case GCP_MSR_SFMASK:
+        if (value >> 32) return false;
+        vmcb->state.sfmask = value;
+        return true;
+    case GCP_MSR_SYSENTER_CS:
+        vmcb->state.sysenter_cs = value & 0xFFFF;
+        return true;
+    case GCP_MSR_SYSENTER_ESP:
+        if (!gcp_is_canonical(value)) return false;
+        vmcb->state.sysenter_esp = value;
+        return true;
+    case GCP_MSR_SYSENTER_EIP:
+        if (!gcp_is_canonical(value)) return false;
+        vmcb->state.sysenter_eip = value;
+        return true;
+
+    case GCP_MSR_TSC:
+        vmcb->control.tsc_offset = (int64_t)(value - rdtsc());
+        vmcb->control.vmcb_clean &= ~VMCB_CLEAN_INTERCEPTS; /* TSC offset group */
+        return true;
+    case GCP_MSR_TSC_AUX:
+        if (value >> 32) return false;
+        vcpu->msr_tsc_aux = value;
+        return true;
+
+    case GCP_MSR_PAT:
+        if (!gcp_pat_valid(value)) return false;
+        vcpu->msr_pat = value;
+        /* With NPT the guest's memory types come from G_PAT; without NPT
+         * the guest runs on the host PAT and the value is only stored. */
+        if (vmcb->control.np_enable) {
+            vmcb->state.g_pat = value;
+            vmcb->control.vmcb_clean &= ~VMCB_CLEAN_NP;
+        }
+        return true;
+
+    case GCP_MSR_APIC_BASE: {
+        uint64_t cur = vcpu->msr_apic_base ? vcpu->msr_apic_base
+                                           : GCP_APIC_BASE_DEFAULT;
+        /* Reserved bits 7:0 and 9 and above MAXPHYADDR; x2APIC (EXTD) is
+         * hidden; the LAPIC is emulated only at 0xFEE00000, so a move
+         * elsewhere is refused instead of silently ignored. */
+        if (value & (0xFFULL | (1ULL << 9) | gcp_phys_rsvd_mask()))
+            return false;
+        if (value & GCP_APIC_BASE_EXTD)
+            return false;
+        if ((value & ~0xFFFULL) != GCP_APIC_BASE_ADDR)
+            return false;
+        /* BSP is read-only. */
+        vcpu->msr_apic_base = (value & ~GCP_APIC_BASE_BSP) |
+                              (cur & GCP_APIC_BASE_BSP);
+        return true;
+    }
+
+    case GCP_MSR_MISC_ENABLE:
+        vcpu->msr_misc_enable = value;          /* stored, no effect */
+        return true;
+
+    case GCP_MSR_MTRR_DEF_TYPE:
+        if (!gcp_mtrr_def_type_valid(value)) return false;
+        vcpu->msr_mtrr_def_type = value;        /* stored, no effect */
+        return true;
+
+    case GCP_MSR_AMD_HWCR:
+        /* Only McStatusWrEn (18) and TscFreqSel (24) are guest-writable,
+         * and only stored. */
+        if (value & ~((1ULL << 18) | (1ULL << 24))) return false;
+        vcpu->msr_hwcr = value;
+        return true;
+
+    case GCP_MSR_MCG_STATUS:
+        return true;                            /* no MCA: ignored */
+    case GCP_MSR_UCODE_REV:
+        return true;                            /* Linux writes 0 before CPUID(1) */
+    case GCP_MSR_TSC_ADJUST:
+        return value == 0;                      /* adjusting is not emulated */
+
+    case GCP_MSR_MTRRCAP:                       /* read-only */
+    case GCP_MSR_MCG_CAP:                       /* read-only */
+    case GCP_MSR_FEATURE_CONTROL:               /* locked */
+        return false;
+
+    default:
+        /* MTRRCAP reports no variable or fixed ranges; writes to them are
+         * accepted and have no effect (the host's MTRRs are never touched). */
+        return svm_msr_is_mtrr_range(msr);
+    }
+}
+
 /**
  * Handle MSR access exit
  */
@@ -603,167 +847,77 @@ vmexit_result_t handle_exit_msr(svm_vcpu_t *vcpu)
 {
     vmcb_t *vmcb = vcpu->vmcb;
     exit_stats.msr_exits++;
-    
+
     /* EXITINFO1 bit 0: 1=WRMSR, 0=RDMSR */
     bool is_write = (vmcb->control.exit_info_1 & 1) != 0;
     uint32_t msr = (uint32_t)vcpu->rcx;
-    
+    bool ok;
+
     if (!vcpu->linux_guest) {
         kprintf("  [EXIT] %s MSR 0x%x\n", is_write ? "WRMSR" : "RDMSR", msr);
     }
 
     if (is_write) {
         /* WRMSR: value in EDX:EAX */
-        uint64_t value = ((uint64_t)vcpu->rdx << 32) | (uint32_t)vmcb->state.rax;
-
-        switch (msr) {
-            case MSR_EFER:
-                /* Preserve SVME bit, let guest set LME/LMA/SCE */
-                value = (value & ~EFER_SVME) | (vmcb->state.efer & EFER_SVME);
-                vmcb->state.efer = value;
-                break;
-            case MSR_FS_BASE:
-                vmcb->state.fs.base = value;
-                break;
-            case MSR_GS_BASE:
-                vmcb->state.gs.base = value;
-                break;
-            case MSR_KERNEL_GS_BASE:
-                vmcb->state.kernel_gs_base = value;
-                break;
-
-            /* Syscall MSRs */
-            case 0xC0000081:  /* MSR_STAR */
-                vcpu->msr_star = value;
-                break;
-            case 0xC0000082:  /* MSR_LSTAR */
-                vcpu->msr_lstar = value;
-                break;
-            case 0xC0000083:  /* MSR_CSTAR */
-                vcpu->msr_cstar = value;
-                break;
-            case 0xC0000084:  /* MSR_SFMASK */
-                vcpu->msr_sfmask = value;
-                break;
-
-            /* APIC/PAT/MISC */
-            case 0x1B:        /* IA32_APIC_BASE */
-                vcpu->msr_apic_base = value;
-                break;
-            case 0x277:       /* IA32_PAT */
-                vcpu->msr_pat = value;
-                break;
-            case 0x1A0:       /* IA32_MISC_ENABLE */
-                vcpu->msr_misc_enable = value;
-                break;
-            case 0x2FF:       /* MTRR_DEF_TYPE */
-                vcpu->msr_mtrr_def_type = value;
-                break;
-
-            /* MTRR range MSRs — absorb silently */
-            case 0x200 ... 0x20F:  /* MTRR_PHYSBASE/MASK 0-7 */
-            case 0x250:            /* MTRR_FIX64K_00000 */
-            case 0x258 ... 0x259:  /* MTRR_FIX16K */
-            case 0x268 ... 0x26F:  /* MTRR_FIX4K */
-                break;
-
-            /* TSC MSRs */
-            case 0x10:        /* IA32_TSC */
-                vmcb->control.tsc_offset = (int64_t)(value - rdtsc());
-                break;
-
-            default:
-                if (vcpu->linux_guest) {
-                    /* Silently absorb unknown MSR writes in Linux mode */
-                } else {
-                    kprintf("  [WARN] Unhandled WRMSR 0x%x = 0x%llx\n",
-                            msr, (unsigned long long)value);
-                }
-                break;
-        }
+        uint64_t value = ((uint64_t)(uint32_t)vcpu->rdx << 32) |
+                         (uint32_t)vmcb->state.rax;
+        ok = svm_guest_wrmsr(vcpu, msr, value);
     } else {
-        /* RDMSR: return value in EDX:EAX */
         uint64_t value = 0;
-
-        switch (msr) {
-            case MSR_EFER:
-                value = vmcb->state.efer;
-                break;
-            case MSR_FS_BASE:
-                value = vmcb->state.fs.base;
-                break;
-            case MSR_GS_BASE:
-                value = vmcb->state.gs.base;
-                break;
-            case MSR_KERNEL_GS_BASE:
-                value = vmcb->state.kernel_gs_base;
-                break;
-            case MSR_TSC:
-                value = rdtsc() + vmcb->control.tsc_offset;
-                break;
-
-            /* Syscall MSRs */
-            case 0xC0000081:  value = vcpu->msr_star; break;
-            case 0xC0000082:  value = vcpu->msr_lstar; break;
-            case 0xC0000083:  value = vcpu->msr_cstar; break;
-            case 0xC0000084:  value = vcpu->msr_sfmask; break;
-
-            /* APIC/PAT/MISC */
-            case 0x1B:        /* IA32_APIC_BASE */
-                value = vcpu->msr_apic_base;
-                if (value == 0)
-                    value = 0xFEE00000ULL | 0x800 | 0x100;  /* Default: enable + BSP */
-                break;
-            case 0x277:       /* IA32_PAT */
-                value = vcpu->msr_pat;
-                if (value == 0)
-                    value = 0x0007040600070406ULL;  /* Default PAT */
-                break;
-            case 0x1A0:       /* IA32_MISC_ENABLE */
-                value = vcpu->msr_misc_enable;
-                if (value == 0)
-                    value = 0x1;  /* Fast strings enabled */
-                break;
-            case 0x2FF:       /* MTRR_DEF_TYPE */
-                value = vcpu->msr_mtrr_def_type;
-                if (value == 0)
-                    value = 0x06;  /* WB default */
-                break;
-
-            /* MTRR range MSRs */
-            case 0x200 ... 0x20F:
-            case 0x250:
-            case 0x258 ... 0x259:
-            case 0x268 ... 0x26F:
-                value = 0;
-                break;
-
-            /* IA32_MCG_CAP, IA32_MCG_STATUS */
-            case 0x179:       value = 0; break;  /* No MCA banks */
-            case 0x17A:       value = 0; break;
-
-            /* Feature control */
-            case 0x3A:        /* IA32_FEATURE_CONTROL */
-                value = 0x1;  /* Locked */
-                break;
-
-            default:
-                if (vcpu->linux_guest) {
-                    value = 0;
-                } else {
-                    kprintf("  [WARN] Unhandled RDMSR 0x%x\n", msr);
-                    value = 0;
-                }
-                break;
+        ok = svm_guest_rdmsr(vcpu, msr, &value);
+        if (ok) {
+            vmcb->state.rax = (uint32_t)value;
+            vcpu->rdx = (uint32_t)(value >> 32);
         }
-
-        vmcb->state.rax = (uint32_t)value;
-        vcpu->rdx = (uint32_t)(value >> 32);
     }
-    
+
+    if (!ok) {
+        static unsigned int gp_logged;
+        if (!vcpu->linux_guest || gp_logged < 32) {
+            gp_logged++;
+            kprintf("  [EXIT] %s MSR 0x%x not allowed -> #GP\n",
+                    is_write ? "WRMSR" : "RDMSR", msr);
+        }
+        svm_inject_gp(vcpu);
+        return VMEXIT_CONTINUE;
+    }
+
     /* Advance past MSR instruction (2 bytes: 0F 30 or 0F 32) */
     vmexit_advance_rip(vcpu, 2);
-    
+
+    return VMEXIT_CONTINUE;
+}
+
+/**
+ * Handle XSETBV exit. The value is checked against the rules the CPU would
+ * apply (and against what CPUID told the guest), kept in vcpu->xcr0, and
+ * loaded into the hardware XCR0 by svm_vmrun() before the next VMRUN.
+ */
+static vmexit_result_t handle_exit_xsetbv(svm_vcpu_t *vcpu)
+{
+    vmcb_t *vmcb = vcpu->vmcb;
+    uint32_t index = (uint32_t)vcpu->rcx;
+    uint64_t value = ((uint64_t)(uint32_t)vcpu->rdx << 32) |
+                     (uint32_t)vmcb->state.rax;
+    /* handle_exit_cpuid reports only x87|SSE in leaf 0Dh to Linux guests. */
+    uint64_t offered = vcpu->linux_guest ?
+                       (GCP_XFEATURE_FP | GCP_XFEATURE_SSE) : ~0ULL;
+
+    if (!(vmcb->state.cr4 & GCP_CR4_OSXSAVE)) {
+        svm_inject_exception(vcpu, 6);          /* #UD */
+        return VMEXIT_CONTINUE;
+    }
+    if (!gcp_xsetbv_valid(index, value, offered, vmcb->state.cpl)) {
+        if (!vcpu->linux_guest)
+            kprintf("  [EXIT] XSETBV XCR%u=0x%llx invalid -> #GP\n",
+                    index, (unsigned long long)value);
+        svm_inject_gp(vcpu);
+        return VMEXIT_CONTINUE;
+    }
+    vcpu->xcr0 = value;
+    if (!vcpu->linux_guest)
+        kprintf("  [EXIT] XSETBV XCR0=0x%llx\n", (unsigned long long)value);
+    vmexit_advance_rip(vcpu, 3);                /* 0F 01 D1 */
     return VMEXIT_CONTINUE;
 }
 
@@ -1118,39 +1272,79 @@ vmexit_result_t handle_exit_cr_access(svm_vcpu_t *vcpu, uint64_t exit_code)
     }
 
     if (is_write) {
-        /* MOV CRn, reg */
+        /* MOV CRn, reg. The intercept is taken before the CPU checks the
+         * value, so check it here as MOV CR would (#GP, RIP not advanced);
+         * an invalid value would otherwise fail the next VMRUN. */
         uint64_t val = *gpr;
+        uint64_t efer = vmcb->state.efer;
+        bool ok = true;
 
         switch (cr_num) {
         case 0: {
             uint64_t old_cr0 = vmcb->state.cr0;
-            vmcb->state.cr0 = val;
+            uint64_t new_cr0 = 0;
+            bool long64 = (efer & GCP_EFER_LMA) &&
+                          (vmcb->state.cs.attrib & BIT(9));    /* CS.L */
+
+            ok = gcp_cr0_write(old_cr0, val, efer, vmcb->state.cr4,
+                               long64, &new_cr0);
+            if (!ok)
+                break;
+            vmcb->state.cr0 = new_cr0;
 
             /* Activate long mode: PG set and EFER.LME set -> set EFER.LMA */
-            if ((val & BIT(31)) && (vmcb->state.efer & BIT(8))) {
-                vmcb->state.efer |= BIT(10);  /* LMA */
+            if ((new_cr0 & GCP_CR0_PG) && (vmcb->state.efer & GCP_EFER_LME)) {
+                vmcb->state.efer |= GCP_EFER_LMA;
             }
             /* Deactivate long mode: PG cleared */
-            if (!(val & BIT(31)) && (old_cr0 & BIT(31))) {
-                vmcb->state.efer &= ~BIT(10);
+            if (!(new_cr0 & GCP_CR0_PG) && (old_cr0 & GCP_CR0_PG)) {
+                vmcb->state.efer &= ~GCP_EFER_LMA;
             }
 
             vmcb->control.vmcb_clean &= ~VMCB_CLEAN_CR;
             break;
         }
-        case 3:
-            vmcb->state.cr3 = val;
+        case 3: {
+            uint64_t new_cr3 = 0;
+            ok = gcp_cr3_write(val, efer, vmcb->state.cr4, &new_cr3);
+            if (!ok)
+                break;
+            vmcb->state.cr3 = new_cr3;
             vmcb->control.vmcb_clean &= ~VMCB_CLEAN_CR;
             break;
-        case 4:
+        }
+        case 4: {
+            uint64_t allowed = gcp_host_caps()->cr4_supported;
+            if (vcpu->linux_guest)
+                allowed &= ~GCP_CR4_PCIDE;  /* PCID is hidden in its CPUID */
+            ok = gcp_cr4_write(vmcb->state.cr4, val, efer, vmcb->state.cr3,
+                               allowed);
+            if (!ok)
+                break;
             vmcb->state.cr4 = val;
             vmcb->control.vmcb_clean &= ~VMCB_CLEAN_CR;
             break;
+        }
         case 8:
+            if (val & ~0xFULL) {            /* bits 63:4 reserved */
+                ok = false;
+                break;
+            }
             vmcb->control.v_tpr = (uint8_t)(val & 0xF);
             break;
         default:
             break;
+        }
+
+        if (!ok) {
+            static unsigned int cr_gp_logged;
+            if (!vcpu->linux_guest || cr_gp_logged < 32) {
+                cr_gp_logged++;
+                kprintf("  [EXIT] MOV CR%d, 0x%llx invalid -> #GP\n",
+                        cr_num, (unsigned long long)val);
+            }
+            svm_inject_gp(vcpu);
+            return VMEXIT_CONTINUE;
         }
     } else {
         /* MOV reg, CRn */
@@ -1240,13 +1434,23 @@ vmexit_result_t svm_handle_exit(svm_vcpu_t *vcpu)
         case SVM_EXIT_VMRUN:
             return handle_exit_vmrun(vcpu);
             
+        /* SVM is hidden from guests (CPUID 80000001h:ECX[2]). These are
+         * intercepted in svm_vmcb_init() because the guest's EFER.SVME is
+         * 1 and they would otherwise run against the host's GIF or at
+         * physical addresses the guest picks. */
         case SVM_EXIT_VMLOAD:
         case SVM_EXIT_VMSAVE:
         case SVM_EXIT_STGI:
         case SVM_EXIT_CLGI:
+        case SVM_EXIT_SKINIT:
+        case SVM_EXIT_INVLPGA:
             kprintf("  [EXIT] SVM instruction (nested virt) - injecting #UD\n");
             svm_inject_exception(vcpu, 6);
             return VMEXIT_CONTINUE;
+
+        /* XSETBV */
+        case SVM_EXIT_XSETBV:
+            return handle_exit_xsetbv(vcpu);
             
         /* Shutdown */
         case SVM_EXIT_SHUTDOWN:
@@ -1300,7 +1504,8 @@ vmexit_result_t svm_handle_exit(svm_vcpu_t *vcpu)
                 vmcb->state.rax = (uint32_t)tsc;
                 vcpu->rdx = (uint32_t)(tsc >> 32);
                 if (exit_code == SVM_EXIT_RDTSCP) {
-                    vcpu->rcx = 0;  /* TSC_AUX value */
+                    /* The guest's TSC_AUX (the hardware holds the host's) */
+                    vcpu->rcx = (uint32_t)vcpu->msr_tsc_aux;
                 }
                 vmexit_advance_rip(vcpu, (exit_code == SVM_EXIT_RDTSC) ? 2 : 3);
             }

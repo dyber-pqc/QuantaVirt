@@ -72,6 +72,10 @@
 ; ===========================================================================
 
 global svm_vmrun_asm
+
+; Physical address of the page VMSAVE stores the host's FS/GS/TR/LDTR,
+; KernelGsBase, STAR/LSTAR/CSTAR/SFMASK and SYSENTER_* in (svm.c).
+extern g_svm_host_vmsave_pa
 global svm_vmsave
 global svm_vmload
 global svm_stgi
@@ -136,7 +140,20 @@ svm_vmrun_asm:
     ; This prevents physical interrupts during guest entry/exit
     ; -----------------------------------------------------------------------
     clgi
-    
+
+    ; -----------------------------------------------------------------------
+    ; Swap the state VMRUN does not: FS, GS, TR, LDTR (hidden parts),
+    ; KernelGsBase, STAR, LSTAR, CSTAR, SFMASK, SYSENTER_CS/ESP/EIP.
+    ; Save the host's copy, then load the guest's from its VMCB. Without
+    ; this the guest ran on the host's values and its WRMSRs to the
+    ; pass-through MSRs (svm.c) would land in the host.
+    ; Nothing between here and the host VMLOAD below may use FS or GS.
+    ; -----------------------------------------------------------------------
+    mov rax, [rel g_svm_host_vmsave_pa]
+    vmsave
+    mov rax, [rdi + VCPU_VMCB_PA]
+    vmload
+
     ; -----------------------------------------------------------------------
     ; Load VMCB physical address into RAX for VMRUN
     ; -----------------------------------------------------------------------
@@ -189,7 +206,16 @@ svm_vmrun_asm:
     ;   - Execution continues at instruction after VMRUN
     ; -----------------------------------------------------------------------
     vmrun
-    
+
+    ; -----------------------------------------------------------------------
+    ; RAX = VMCB PA here. Store the guest's FS/GS/TR/LDTR/KernelGsBase/
+    ; syscall/SYSENTER state into its VMCB, then reload the host's. Only
+    ; RAX is touched, so the guest GPRs are still live for the code below.
+    ; -----------------------------------------------------------------------
+    vmsave
+    mov rax, [rel g_svm_host_vmsave_pa]
+    vmload
+
     ; -----------------------------------------------------------------------
     ; VM Exit occurred - we're back in host context
     ; All GPRs now contain guest values (except RAX which has VMCB PA)

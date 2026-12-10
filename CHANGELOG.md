@@ -8,6 +8,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **Hypervisor: guests no longer reach host CPU state directly.**
+  - On AMD (SVM), every MSR is now intercepted. Only the ten that are
+    swapped per guest (FS/GS bases, SYSCALL and SYSENTER) pass through, and
+    VMLOAD/VMSAVE now save and restore host and guest copies around each
+    VMRUN. Before, a guest read and wrote the real hardware MSRs.
+  - On both AMD and Intel, MSR accesses go through one allow-list. EFER,
+    APIC base, PAT and the MTRRs are checked, and anything else raises #GP
+    in the guest.
+  - Writes to EFER, CR0, CR3 and CR4, and XSETBV, are checked against the
+    host CPU's supported bits. Before, Intel passed a guest's XCR0 straight
+    to the hardware.
+  - Unknown Intel VM exits now stop the guest instead of skipping the
+    instruction. Virtualization instructions inside the guest raise #UD.
+  - Linux guests no longer see CPUID features whose MSRs are not on the
+    allow-list (VMX, SMX, speculation controls, CET, XSAVES).
+- **Hypervisor: no-execute and write protection for its own memory.**
+  - Kernel code is read-only, and data and `.rodata` are no-execute
+    (EFER.NXE).
+  - CR0.WP is set. SMEP and SMAP are turned on when the CPU has them.
+  - The boot self-tests check all of this in CI.
 - **Host agent: VM media and backup paths are confined.** Disk and CD-ROM
   paths must resolve, symlinks followed, inside `[storage] image_dirs`
   (default `/var/lib/quantavirt/images` and `/var/lib/quantavirt/disks`) or

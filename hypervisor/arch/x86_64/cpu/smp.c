@@ -605,6 +605,11 @@ boot_success:
 void smp_ap_entry(void)
 {
     uint32_t cpu_id = g_ap_boot_cpu_id;
+    extern void hv_harden_cpu(void);    /* boot/common/hv_harden.c */
+
+    /* Same CR0.WP / CR4.SMEP/SMAP as the BSP (the trampoline already set
+     * EFER.NXE, which the shared page tables need) */
+    hv_harden_cpu();
 
     /* Signal that we're alive */
     smp_mb();
