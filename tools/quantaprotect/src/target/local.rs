@@ -2,7 +2,7 @@
 // Copyright (c) 2024 Dyber, Inc.
 //
 // Local/NFS filesystem backup target. Writes backups to a directory
-// tree: {base_path}/{vm_id}/{backup_id}/{manifest.json,data.qvbk,blocks.bitmap}
+// tree: {base_path}/{backup_id}/{manifest.json,data.qvbk,blocks.bitmap}
 
 use super::{BackupTarget, ManifestSummary};
 use crate::manifest::Manifest;
@@ -104,7 +104,12 @@ impl BackupTarget for LocalTarget {
 
     async fn list_backups(&self, vm_id: &str) -> Result<Vec<ManifestSummary>> {
         let mut results = Vec::new();
-        let mut entries = fs::read_dir(&self.base_path).await?;
+        // A target nothing has been written to yet holds no backups.
+        let mut entries = match fs::read_dir(&self.base_path).await {
+            Ok(e) => e,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(results),
+            Err(e) => return Err(e).context("list backup directory"),
+        };
 
         while let Some(entry) = entries.next_entry().await? {
             let manifest_path = entry.path().join("manifest.json");

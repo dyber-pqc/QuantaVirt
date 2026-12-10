@@ -15,6 +15,7 @@
 mod agent;
 mod api;
 mod automation;
+mod backup_scheduler;
 mod compliance;
 mod config;
 mod db;
@@ -220,6 +221,8 @@ async fn main() -> Result<()> {
         .clone()
         .or_else(|| std::env::var("QUANTAVIRT_AGENT_TOKEN").ok())
         .filter(|t| !t.is_empty());
+    // The backup scheduler resolves vault-held S3 credentials itself.
+    let scheduler_vault_key = vault_key.clone();
     let state = Arc::new(api::AppState {
         db: database.clone(),
         auth_config: cfg.auth.clone(),
@@ -287,6 +290,19 @@ async fn main() -> Result<()> {
     service_registry.register(
         "compliance_scanner",
         compliance::start_compliance_scanner(database.clone(), None, shutdown_rx.clone()),
+    );
+
+    // QuantaProtect: protection-policy schedules, queued backup jobs and
+    // retention enforcement.
+    service_registry.register(
+        "backup_scheduler",
+        backup_scheduler::start_backup_scheduler(
+            database.clone(),
+            agent_http.clone(),
+            cfg.backup.clone(),
+            scheduler_vault_key,
+            shutdown_rx.clone(),
+        ),
     );
 
     // Phase 7B: Periodic cleanup of expired OIDC states and device grants

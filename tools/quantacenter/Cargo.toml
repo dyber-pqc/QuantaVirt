@@ -52,6 +52,9 @@ hex = "0.4"
 # Phase 7C: Secrets Vault
 aes-gcm = "0.10"
 
+# QuantaProtect backup engine (workspace crate): scheduler, retention, S3
+quantaprotect = { path = "../quantaprotect", features = ["s3"] }
+
 # Utilities
 uuid = { version = "1.6", features = ["v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }

@@ -28,6 +28,54 @@ pub struct Config {
     pub rate_limit: RateLimitConfig,
     #[serde(default)]
     pub vault: VaultConfig,
+    #[serde(default)]
+    pub backup: BackupSchedulerConfig,
+}
+
+/// QuantaProtect backup scheduler (runs protection-policy schedules).
+#[derive(Debug, Deserialize, Clone)]
+pub struct BackupSchedulerConfig {
+    /// Run the scheduler at all. Queued and scheduled backups only run
+    /// while this is on.
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    /// How often (seconds) to look for due schedules and queued jobs.
+    #[serde(default = "default_backup_tick")]
+    pub interval_secs: u64,
+    /// Backups of different VMs that may run at once. Backups of the same
+    /// VM never overlap regardless.
+    #[serde(default = "default_backup_concurrency")]
+    pub max_concurrent: usize,
+    /// Timeout (seconds) for reading a whole disk image from a host agent.
+    #[serde(default = "default_disk_read_timeout")]
+    pub disk_read_timeout_secs: u64,
+}
+
+impl Default for BackupSchedulerConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            interval_secs: default_backup_tick(),
+            max_concurrent: default_backup_concurrency(),
+            disk_read_timeout_secs: default_disk_read_timeout(),
+        }
+    }
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_backup_tick() -> u64 {
+    30
+}
+
+fn default_backup_concurrency() -> usize {
+    2
+}
+
+fn default_disk_read_timeout() -> u64 {
+    3600
 }
 
 /// How QuantaCenter authenticates to and verifies host agents.
@@ -291,6 +339,7 @@ impl Config {
             logging: LoggingConfig::default(),
             rate_limit: RateLimitConfig::default(),
             vault: VaultConfig::default(),
+            backup: BackupSchedulerConfig::default(),
         }
     }
 }

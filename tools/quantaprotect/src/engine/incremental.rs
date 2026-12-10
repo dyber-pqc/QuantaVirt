@@ -37,6 +37,7 @@ impl IncrementalBackupEngine {
         let dirty_count = bitmap.dirty_count();
         let mut manifest =
             Manifest::new_incremental(vm_id, vm_name, parent, bitmap.generation, dirty_count);
+        manifest.compression = if self.compress { "lz4" } else { "none" }.into();
 
         job.start();
         job.blocks_total = dirty_count;

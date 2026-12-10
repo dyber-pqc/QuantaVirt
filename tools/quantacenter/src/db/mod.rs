@@ -299,6 +299,12 @@ impl Database {
             .batch_execute(sql_020)
             .await
             .context("Failed to run migration 020_bigint_sizes")?;
+        // Backup scheduler state and one-running-backup-per-VM guard
+        let sql_021 = include_str!("../../migrations/021_backup_scheduler.sql");
+        client
+            .batch_execute(sql_021)
+            .await
+            .context("Failed to run migration 021_backup_scheduler")?;
         Ok(())
     }
 

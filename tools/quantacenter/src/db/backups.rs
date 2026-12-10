@@ -61,6 +61,37 @@ pub struct BackupRecord {
     pub error: Option<String>,
 }
 
+/// A VM's assignment to a protection policy, with the scheduler's record of
+/// its most recent run.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VmProtection {
+    pub vm_id: String,
+    pub policy_id: String,
+    pub assigned_at: DateTime<Utc>,
+    /// When the scheduler last started (queued) a run for this assignment.
+    /// The next run is computed from this, so it survives restarts.
+    pub last_run_at: Option<DateTime<Utc>>,
+    /// queued | completed | failed
+    pub last_status: Option<String>,
+    pub last_error: Option<String>,
+    pub last_backup_id: Option<String>,
+}
+
+/// What a finished backup job wrote, recorded on its `backups` row.
+#[derive(Debug, Clone)]
+pub struct CompletedBackup {
+    pub backup_type: String,
+    /// quantaprotect backup id of the parent (incrementals only).
+    pub parent_manifest_id: Option<String>,
+    pub generation: i64,
+    pub size_bytes: i64,
+    pub disk_size_bytes: i64,
+    /// quantaprotect backup id (the manifest's `backup_id` on the target).
+    pub manifest_id: String,
+    pub checksum: String,
+    pub encryption_key_id: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CbtState {
     pub disk_id: String,
@@ -123,6 +154,25 @@ fn map_backup(row: &Row) -> BackupRecord {
         error: row.get(15),
     }
 }
+
+fn map_protection(row: &Row) -> VmProtection {
+    VmProtection {
+        vm_id: row.get(0),
+        policy_id: row.get(1),
+        assigned_at: row.get(2),
+        last_run_at: row.get(3),
+        last_status: row.get(4),
+        last_error: row.get(5),
+        last_backup_id: row.get(6),
+    }
+}
+
+const BACKUP_COLUMNS: &str = "id, vm_id, policy_id, target_id, type, parent_id, generation, \
+     state, size_bytes, disk_size_bytes, manifest_key, checksum, \
+     encryption_key_id, started_at, completed_at, error";
+
+const PROTECTION_COLUMNS: &str =
+    "vm_id, policy_id, assigned_at, last_run_at, last_status, last_error, last_backup_id";
 
 fn map_cbt(row: &Row) -> CbtState {
     CbtState {
@@ -377,6 +427,250 @@ impl Database {
             .await
             .context("delete backup")?;
         Ok(())
+    }
+
+    // --- VM protection assignments & scheduler state ---
+
+    pub async fn assign_vm_protection(&self, vm_id: &str, policy_id: &str) -> Result<VmProtection> {
+        let client = self.pool.get().await?;
+        client
+            .execute(
+                "INSERT INTO vm_protection (vm_id, policy_id, assigned_at) VALUES ($1, $2, NOW()) \
+                 ON CONFLICT (vm_id, policy_id) DO NOTHING",
+                &[&vm_id, &policy_id],
+            )
+            .await
+            .context("assign VM to protection policy")?;
+        let row = client
+            .query_one(
+                &format!(
+                    "SELECT {PROTECTION_COLUMNS} FROM vm_protection WHERE vm_id = $1 AND policy_id = $2"
+                ),
+                &[&vm_id, &policy_id],
+            )
+            .await
+            .context("get VM protection assignment")?;
+        Ok(map_protection(&row))
+    }
+
+    pub async fn unassign_vm_protection(&self, vm_id: &str, policy_id: &str) -> Result<bool> {
+        let client = self.pool.get().await?;
+        let n = client
+            .execute(
+                "DELETE FROM vm_protection WHERE vm_id = $1 AND policy_id = $2",
+                &[&vm_id, &policy_id],
+            )
+            .await
+            .context("unassign VM from protection policy")?;
+        Ok(n > 0)
+    }
+
+    /// All assignments, or those of one policy.
+    pub async fn list_vm_protection(&self, policy_id: Option<&str>) -> Result<Vec<VmProtection>> {
+        let client = self.pool.get().await?;
+        let rows = match policy_id {
+            Some(p) => {
+                client
+                    .query(
+                        &format!(
+                            "SELECT {PROTECTION_COLUMNS} FROM vm_protection \
+                             WHERE policy_id = $1 ORDER BY assigned_at, vm_id"
+                        ),
+                        &[&p],
+                    )
+                    .await?
+            }
+            None => {
+                client
+                    .query(
+                        &format!(
+                            "SELECT {PROTECTION_COLUMNS} FROM vm_protection ORDER BY assigned_at, vm_id"
+                        ),
+                        &[],
+                    )
+                    .await?
+            }
+        };
+        Ok(rows.iter().map(map_protection).collect())
+    }
+
+    /// Record that the scheduler queued a run (sets the schedule anchor).
+    pub async fn mark_protection_queued(
+        &self,
+        vm_id: &str,
+        policy_id: &str,
+        run_at: DateTime<Utc>,
+        backup_id: &str,
+    ) -> Result<()> {
+        let client = self.pool.get().await?;
+        client
+            .execute(
+                "UPDATE vm_protection SET last_run_at = $3, last_status = 'queued', \
+                 last_error = NULL, last_backup_id = $4 \
+                 WHERE vm_id = $1 AND policy_id = $2",
+                &[&vm_id, &policy_id, &run_at, &backup_id],
+            )
+            .await
+            .context("record queued protection run")?;
+        Ok(())
+    }
+
+    /// Record how a run ended (does not move the schedule anchor).
+    pub async fn record_protection_result(
+        &self,
+        vm_id: &str,
+        policy_id: &str,
+        backup_id: &str,
+        status: &str,
+        error: Option<&str>,
+    ) -> Result<()> {
+        let client = self.pool.get().await?;
+        client
+            .execute(
+                "UPDATE vm_protection SET last_status = $4, last_error = $5, last_backup_id = $3 \
+                 WHERE vm_id = $1 AND policy_id = $2",
+                &[
+                    &vm_id,
+                    &policy_id,
+                    &backup_id,
+                    &status,
+                    &error as &(dyn tokio_postgres::types::ToSql + Sync),
+                ],
+            )
+            .await
+            .context("record protection run result")?;
+        Ok(())
+    }
+
+    /// True while the VM has a backup queued or running.
+    pub async fn vm_has_active_backup(&self, vm_id: &str) -> Result<bool> {
+        let client = self.pool.get().await?;
+        let row = client
+            .query_one(
+                "SELECT EXISTS (SELECT 1 FROM backups WHERE vm_id = $1 \
+                 AND state IN ('pending', 'running'))",
+                &[&vm_id],
+            )
+            .await?;
+        Ok(row.get(0))
+    }
+
+    /// Queued backups, oldest first.
+    pub async fn list_pending_backups(&self, limit: i64) -> Result<Vec<BackupRecord>> {
+        let client = self.pool.get().await?;
+        let rows = client
+            .query(
+                &format!(
+                    "SELECT {BACKUP_COLUMNS} FROM backups WHERE state = 'pending' \
+                     ORDER BY started_at NULLS FIRST, id LIMIT $1"
+                ),
+                &[&limit],
+            )
+            .await?;
+        Ok(rows.iter().map(map_backup).collect())
+    }
+
+    /// Atomically move a queued backup to 'running'. Returns false if it was
+    /// no longer pending, or if another backup of the same VM is already
+    /// running (the partial unique index from migration 021 rejects it).
+    pub async fn claim_backup(&self, id: &str) -> Result<bool> {
+        let client = self.pool.get().await?;
+        match client
+            .execute(
+                "UPDATE backups SET state = 'running', started_at = NOW() \
+                 WHERE id = $1 AND state = 'pending'",
+                &[&id],
+            )
+            .await
+        {
+            Ok(n) => Ok(n == 1),
+            Err(e) if e.code() == Some(&tokio_postgres::error::SqlState::UNIQUE_VIOLATION) => {
+                Ok(false)
+            }
+            Err(e) => Err(e).context("claim backup"),
+        }
+    }
+
+    /// Mark backups left 'running' by a previous QuantaCenter process as
+    /// failed. Called once when the scheduler starts.
+    pub async fn fail_interrupted_backups(&self) -> Result<u64> {
+        let client = self.pool.get().await?;
+        let n = client
+            .execute(
+                "UPDATE backups SET state = 'failed', completed_at = NOW(), \
+                 error = COALESCE(error, 'interrupted: QuantaCenter stopped while the backup was running') \
+                 WHERE state = 'running'",
+                &[],
+            )
+            .await
+            .context("fail interrupted backups")?;
+        Ok(n)
+    }
+
+    pub async fn complete_backup(&self, id: &str, done: &CompletedBackup) -> Result<()> {
+        let client = self.pool.get().await?;
+        client
+            .execute(
+                "UPDATE backups SET state = 'completed', type = $2, \
+                 parent_id = (SELECT p.id FROM backups p WHERE p.manifest_key = $3 LIMIT 1), \
+                 generation = $4, size_bytes = $5, disk_size_bytes = $6, manifest_key = $7, \
+                 checksum = $8, encryption_key_id = $9, error = NULL, completed_at = NOW() \
+                 WHERE id = $1",
+                &[
+                    &id,
+                    &done.backup_type,
+                    &done.parent_manifest_id as &(dyn tokio_postgres::types::ToSql + Sync),
+                    &done.generation,
+                    &done.size_bytes,
+                    &done.disk_size_bytes,
+                    &done.manifest_id,
+                    &done.checksum,
+                    &done.encryption_key_id as &(dyn tokio_postgres::types::ToSql + Sync),
+                ],
+            )
+            .await
+            .context("record completed backup")?;
+        Ok(())
+    }
+
+    /// Remove the catalog rows of backups that retention deleted from their
+    /// target. `manifest_ids` are quantaprotect backup ids, children first.
+    pub async fn delete_backups_by_manifest(&self, manifest_ids: &[String]) -> Result<u64> {
+        if manifest_ids.is_empty() {
+            return Ok(0);
+        }
+        let mut client = self.pool.get().await?;
+        let tx = client.transaction().await?;
+        // Retention never deletes a backup a kept one depends on, so no kept
+        // row should point at these; detach defensively rather than fail.
+        tx.execute(
+            "UPDATE backups SET parent_id = NULL WHERE parent_id IN \
+             (SELECT id FROM backups WHERE manifest_key = ANY($1))",
+            &[&manifest_ids],
+        )
+        .await
+        .context("detach deleted backups")?;
+        let n = tx
+            .execute(
+                "DELETE FROM backups WHERE manifest_key = ANY($1)",
+                &[&manifest_ids],
+            )
+            .await
+            .context("delete expired backup rows")?;
+        tx.commit().await?;
+        Ok(n)
+    }
+
+    /// IDs of the disks attached to a VM, oldest first.
+    pub async fn list_vm_disk_ids(&self, vm_id: &str) -> Result<Vec<String>> {
+        let client = self.pool.get().await?;
+        let rows = client
+            .query(
+                "SELECT id FROM disks WHERE vm_id = $1 ORDER BY created_at, id",
+                &[&vm_id],
+            )
+            .await?;
+        Ok(rows.iter().map(|r| r.get(0)).collect())
     }
 
     // --- CBT State ---

@@ -43,10 +43,61 @@ pub enum TargetConfig {
     },
     S3 {
         bucket: String,
+        /// Custom endpoint for S3-compatible stores (MinIO, Ceph RGW, ...),
+        /// e.g. `http://minio:9000`. `None` means AWS S3 for `region`.
+        #[serde(default)]
         endpoint: Option<String>,
+        #[serde(default = "default_region")]
         region: String,
         access_key_id: String,
         secret_access_key: String,
+        /// Path-style addressing (`endpoint/bucket/key`), which most
+        /// S3-compatible stores need.
+        #[serde(default)]
         use_path_style: bool,
+        /// Optional key prefix inside the bucket.
+        #[serde(default)]
+        prefix: Option<String>,
     },
+}
+
+fn default_region() -> String {
+    "us-east-1".into()
+}
+
+/// Open the backup target described by `config`.
+pub async fn open(config: &TargetConfig) -> Result<Box<dyn BackupTarget>> {
+    match config {
+        TargetConfig::Local { path } => Ok(Box::new(local::LocalTarget::new(path))),
+        #[cfg(feature = "s3")]
+        TargetConfig::S3 {
+            bucket,
+            endpoint,
+            region,
+            access_key_id,
+            secret_access_key,
+            use_path_style,
+            prefix,
+        } => {
+            let mut t = s3::S3Target::new(
+                bucket,
+                region,
+                endpoint.as_deref(),
+                access_key_id,
+                secret_access_key,
+                *use_path_style,
+            )
+            .await?;
+            if let Some(p) = prefix.as_deref().filter(|p| !p.is_empty()) {
+                t = t.with_prefix(p);
+            }
+            Ok(Box::new(t))
+        }
+        #[cfg(not(feature = "s3"))]
+        TargetConfig::S3 { .. } => {
+            anyhow::bail!(
+                "S3 backup target requested but quantaprotect was built without the `s3` feature"
+            )
+        }
+    }
 }

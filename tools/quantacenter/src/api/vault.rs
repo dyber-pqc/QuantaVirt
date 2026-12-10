@@ -96,7 +96,7 @@ fn encrypt_value(master_key: &[u8; 32], plaintext: &[u8]) -> Result<Vec<u8>, Api
 }
 
 /// Decrypt an encrypted blob: nonce(12) || ciphertext || tag(16).
-fn decrypt_value(master_key: &[u8; 32], encrypted: &[u8]) -> Result<Vec<u8>, ApiError> {
+pub(crate) fn decrypt_value(master_key: &[u8; 32], encrypted: &[u8]) -> Result<Vec<u8>, ApiError> {
     use aes_gcm::aead::{Aead, KeyInit};
     use aes_gcm::{Aes256Gcm, Nonce};
 

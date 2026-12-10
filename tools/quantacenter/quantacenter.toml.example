@@ -27,3 +27,11 @@ token_expiry_hours = 24
 interval_secs = 30            # How often to poll host health
 timeout_secs = 10             # HTTP timeout for host health checks
 offline_after_missed = 3      # Mark host offline after N missed polls
+
+[backup]
+enabled = true                # Run protection-policy schedules and queued backup jobs
+interval_secs = 30            # How often to check for due schedules / queued jobs
+max_concurrent = 2            # Backups of different VMs that may run at once
+disk_read_timeout_secs = 3600 # Timeout for reading a disk image from a host agent
+# Encrypted policies need QUANTAPROTECT_BACKUP_KEY set in QuantaCenter's
+# environment (the backup key-encryption key); without it they fail closed.

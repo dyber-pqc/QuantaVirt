@@ -26,6 +26,13 @@ impl RestoreEngine {
         }
     }
 
+    /// Whether a backup's blocks are LZ4-compressed. Manifests written by
+    /// this version record "none" for uncompressed data; older manifests
+    /// always said "lz4", so for those the caller's flag decides.
+    fn decompresses(&self, manifest: &Manifest) -> bool {
+        self.decompress && !manifest.compression.eq_ignore_ascii_case("none")
+    }
+
     pub async fn restore_chain(
         &self,
         chain: &[&Manifest],
@@ -66,6 +73,7 @@ impl RestoreEngine {
         let data = target.read_data(&backup_id).await?;
 
         let block_size = manifest.blocks.block_size as usize;
+        let decompress = self.decompresses(manifest);
         let total_blocks = manifest.blocks.total_blocks;
         let disk_size = manifest.disk_size_bytes as usize;
 
@@ -110,7 +118,7 @@ impl RestoreEngine {
                 chunk.to_vec()
             };
 
-            let decompressed = if self.decompress {
+            let decompressed = if decompress {
                 decompress_size_prepended(&decrypted)
                     .map_err(|e| anyhow::anyhow!("decompress: {}", e))?
             } else {
@@ -158,6 +166,7 @@ impl RestoreEngine {
         );
 
         let block_size = manifest.blocks.block_size as usize;
+        let decompress = self.decompresses(manifest);
         let mut dec = match manifest.encryption.as_ref() {
             Some(enc) => {
                 // Unwrap the DEK under the configured backup KEK; fails closed
@@ -196,7 +205,7 @@ impl RestoreEngine {
                 chunk.to_vec()
             };
 
-            let decompressed = if self.decompress {
+            let decompressed = if decompress {
                 decompress_size_prepended(&decrypted)
                     .map_err(|e| anyhow::anyhow!("decompress: {}", e))?
             } else {

@@ -16,6 +16,7 @@ pub struct FullBackupEngine {
     encrypt: bool,
     compress: bool,
     block_size: u32,
+    generation: u64,
 }
 
 impl FullBackupEngine {
@@ -24,7 +25,15 @@ impl FullBackupEngine {
             encrypt,
             compress,
             block_size,
+            generation: 0,
         }
+    }
+
+    /// Record the CBT generation the disk was captured at. The next
+    /// incremental must carry the bitmap for exactly `generation + 1`.
+    pub fn with_generation(mut self, generation: u64) -> Self {
+        self.generation = generation;
+        self
     }
 
     pub async fn run(
@@ -39,6 +48,8 @@ impl FullBackupEngine {
         let total_blocks = disk_size.div_ceil(self.block_size as u64);
 
         let mut manifest = Manifest::new_full(vm_id, vm_name, disk_size, self.block_size);
+        manifest.generation = self.generation;
+        manifest.compression = if self.compress { "lz4" } else { "none" }.into();
         job.start();
         job.blocks_total = total_blocks;
 

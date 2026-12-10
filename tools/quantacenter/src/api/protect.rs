@@ -9,13 +9,14 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
     routing::{delete, get, post},
-    Json, Router,
+    Extension, Json, Router,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use uuid::Uuid;
 
 use super::AppState;
+use crate::api::auth::Claims;
 use crate::db::backups;
 
 // ---------------------------------------------------------------------------
@@ -58,6 +59,19 @@ pub struct RunBackupRequest {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct AssignVmRequest {
+    pub vm_id: String,
+}
+
+/// A VM's assignment to a policy plus when the scheduler will next run it.
+#[derive(Debug, Serialize)]
+pub struct VmProtectionStatus {
+    #[serde(flatten)]
+    pub assignment: backups::VmProtection,
+    pub next_run_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct RestoreRequest {
     pub backup_id: String,
     pub target_vm_id: Option<String>,
@@ -90,6 +104,8 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/policies", post(create_policy))
         .route("/policies", get(list_policies))
         .route("/policies/:id", delete(delete_policy))
+        .route("/policies/:id/vms", get(list_policy_vms).post(assign_vm))
+        .route("/policies/:id/vms/:vm_id", delete(unassign_vm))
         .route("/jobs", post(run_backup))
         .route("/jobs", get(list_jobs))
         .route("/jobs/:id", get(get_job))
@@ -155,6 +171,16 @@ async fn create_policy(
     State(state): State<Arc<AppState>>,
     Json(req): Json<CreatePolicyRequest>,
 ) -> Result<(StatusCode, Json<backups::ProtectionPolicy>), StatusCode> {
+    // Reject schedules the backup scheduler could never run.
+    if let Some(expr) = req
+        .schedule_cron
+        .as_deref()
+        .filter(|e| !e.trim().is_empty())
+    {
+        if quantaprotect::schedule::cron::CronSchedule::parse(expr).is_err() {
+            return Err(StatusCode::BAD_REQUEST);
+        }
+    }
     let id = Uuid::new_v4().to_string();
     state
         .db
@@ -198,15 +224,100 @@ async fn delete_policy(
 }
 
 // ---------------------------------------------------------------------------
+// Policy assignment handlers (what the backup scheduler runs)
+// ---------------------------------------------------------------------------
+
+async fn list_policy_vms(
+    State(state): State<Arc<AppState>>,
+    Path(policy_id): Path<String>,
+) -> Result<Json<Vec<VmProtectionStatus>>, StatusCode> {
+    let policy = state
+        .db
+        .get_protection_policy(&policy_id)
+        .await
+        .map_err(|_| StatusCode::NOT_FOUND)?;
+    let schedule = crate::backup_scheduler::to_qp_policy(&policy)
+        .schedule()
+        .ok()
+        .flatten();
+    let rows = state
+        .db
+        .list_vm_protection(Some(&policy_id))
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|a| VmProtectionStatus {
+                next_run_at: schedule.as_ref().filter(|_| policy.enabled).and_then(|s| {
+                    quantaprotect::schedule::next_run(s, a.last_run_at, a.assigned_at)
+                }),
+                assignment: a,
+            })
+            .collect(),
+    ))
+}
+
+async fn assign_vm(
+    State(state): State<Arc<AppState>>,
+    Extension(claims): Extension<Claims>,
+    Path(policy_id): Path<String>,
+    Json(req): Json<AssignVmRequest>,
+) -> Result<(StatusCode, Json<backups::VmProtection>), StatusCode> {
+    crate::api::authz::require_vm_role(&state.db, &claims, &req.vm_id, "operator")
+        .await
+        .map_err(|(sc, _)| sc)?;
+    state
+        .db
+        .get_protection_policy(&policy_id)
+        .await
+        .map_err(|_| StatusCode::NOT_FOUND)?;
+    state
+        .db
+        .get_vm(&req.vm_id)
+        .await
+        .map_err(|_| StatusCode::NOT_FOUND)?;
+    state
+        .db
+        .assign_vm_protection(&req.vm_id, &policy_id)
+        .await
+        .map(|a| (StatusCode::CREATED, Json(a)))
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn unassign_vm(
+    State(state): State<Arc<AppState>>,
+    Extension(claims): Extension<Claims>,
+    Path((policy_id, vm_id)): Path<(String, String)>,
+) -> Result<StatusCode, StatusCode> {
+    crate::api::authz::require_vm_role(&state.db, &claims, &vm_id, "operator")
+        .await
+        .map_err(|(sc, _)| sc)?;
+    match state.db.unassign_vm_protection(&vm_id, &policy_id).await {
+        Ok(true) => Ok(StatusCode::NO_CONTENT),
+        Ok(false) => Err(StatusCode::NOT_FOUND),
+        Err(_) => Err(StatusCode::INTERNAL_SERVER_ERROR),
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Job Handlers
 // ---------------------------------------------------------------------------
 
+/// Queue a backup; the backup scheduler picks it up on its next tick.
+/// `backup_type` "full" (the default) forces a full backup; "incremental"
+/// takes an incremental when the chain on the target allows it.
 async fn run_backup(
     State(state): State<Arc<AppState>>,
     Json(req): Json<RunBackupRequest>,
 ) -> Result<(StatusCode, Json<backups::BackupRecord>), StatusCode> {
     let id = Uuid::new_v4().to_string();
     let backup_type = req.backup_type.as_deref().unwrap_or("full");
+    if backup_type != "full" && backup_type != "incremental" {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    if req.target_id.is_none() && req.policy_id.is_none() {
+        return Err(StatusCode::BAD_REQUEST);
+    }
     state
         .db
         .insert_backup(

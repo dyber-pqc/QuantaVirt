@@ -3670,6 +3670,7 @@ dependencies = [
  "hex",
  "jsonwebtoken",
  "postgres-types",
+ "quantaprotect",
  "quantavirt-tls",
  "rand 0.8.8",
  "rcgen",

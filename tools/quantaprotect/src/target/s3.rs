@@ -3,19 +3,45 @@
 //
 // S3-compatible object store backup target. Works with AWS S3,
 // MinIO, Ceph RGW, and other S3-compatible stores.
+//
+// Layout: {prefix}/{backup_id}/{manifest.json,data.qvbk,blocks.bitmap}
+//
+// rust-s3 is built without its `fail-on-err` feature, so an HTTP error
+// (403, 404, 5xx) comes back as an `Ok` response carrying the error status.
+// Every call here checks the status itself so failures are never mistaken
+// for success.
 
 use super::{BackupTarget, ManifestSummary};
 use crate::manifest::Manifest;
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use s3::creds::Credentials;
-use s3::Bucket;
-use s3::Region;
+use s3::{Bucket, BucketConfiguration, Region};
+
+const MANIFEST: &str = "manifest.json";
+const DATA: &str = "data.qvbk";
+const BITMAP: &str = "blocks.bitmap";
 
 pub struct S3Target {
     bucket: Box<Bucket>,
     prefix: String,
+    path_style: bool,
+    list_page_size: Option<usize>,
+}
+
+fn check(status: u16, what: &str, key: &str, body: &[u8]) -> Result<()> {
+    if (200..300).contains(&status) {
+        return Ok(());
+    }
+    let snippet: String = String::from_utf8_lossy(body).chars().take(300).collect();
+    bail!(
+        "S3 {} of {:?} failed with HTTP {}: {}",
+        what,
+        key,
+        status,
+        snippet
+    )
 }
 
 impl S3Target {
@@ -30,7 +56,7 @@ impl S3Target {
         let region = if let Some(ep) = endpoint {
             Region::Custom {
                 region: region.to_string(),
-                endpoint: ep.to_string(),
+                endpoint: ep.trim_end_matches('/').to_string(),
             }
         } else {
             region.parse().context("parse S3 region")?
@@ -49,20 +75,129 @@ impl S3Target {
         Ok(Self {
             bucket,
             prefix: String::new(),
+            path_style: use_path_style,
+            list_page_size: None,
         })
     }
 
     pub fn with_prefix(mut self, prefix: &str) -> Self {
-        self.prefix = prefix.trim_end_matches('/').to_string();
+        self.prefix = prefix.trim_matches('/').to_string();
         self
     }
 
-    fn key(&self, backup_id: &str, file: &str) -> String {
-        if self.prefix.is_empty() {
-            format!("{}/{}", backup_id, file)
+    /// Ask for at most `n` entries per list request (default: the server's,
+    /// 1000 on S3). Listing follows continuation tokens either way; a small
+    /// page size is mainly useful to exercise that.
+    pub fn with_list_page_size(mut self, n: usize) -> Self {
+        self.list_page_size = Some(n.max(1));
+        self
+    }
+
+    /// Create the bucket if it does not exist yet. An existing bucket owned
+    /// by these credentials is not an error.
+    pub async fn ensure_bucket(&self) -> Result<()> {
+        let name = self.bucket.name();
+        let region = self.bucket.region();
+        let creds = self
+            .bucket
+            .credentials()
+            .await
+            .context("read S3 credentials")?;
+        let config = BucketConfiguration::default();
+        let resp = if self.path_style {
+            Bucket::create_with_path_style(&name, region, creds, config).await
         } else {
-            format!("{}/{}/{}", self.prefix, backup_id, file)
+            Bucket::create(&name, region, creds, config).await
         }
+        .context("create S3 bucket")?;
+        match resp.response_code {
+            200..=299 => Ok(()),
+            409 if resp.response_text.contains("BucketAlreadyOwnedByYou") => Ok(()),
+            code => bail!(
+                "S3 create bucket {:?} failed with HTTP {}: {}",
+                name,
+                code,
+                resp.response_text.chars().take(300).collect::<String>()
+            ),
+        }
+    }
+
+    fn root(&self) -> String {
+        if self.prefix.is_empty() {
+            String::new()
+        } else {
+            format!("{}/", self.prefix)
+        }
+    }
+
+    fn key(&self, backup_id: &str, file: &str) -> String {
+        format!("{}{}/{}", self.root(), backup_id, file)
+    }
+
+    async fn put(&self, key: &str, data: &[u8]) -> Result<()> {
+        // put_object_stream uploads objects of 8 MiB and more as multipart
+        // uploads (8 MiB parts, a few in flight) and smaller ones with a
+        // single PUT, checking the status of every request. A single PUT is
+        // capped at 5 GiB by S3, so disk-sized data must go this way.
+        let mut reader = data;
+        let resp = self
+            .bucket
+            .put_object_stream(&mut reader, key)
+            .await
+            .with_context(|| format!("S3 upload of {:?}", key))?;
+        check(resp.status_code(), "upload", key, &[])?;
+        if resp.uploaded_bytes() != data.len() {
+            bail!(
+                "S3 upload of {:?} sent {} of {} bytes",
+                key,
+                resp.uploaded_bytes(),
+                data.len()
+            );
+        }
+        Ok(())
+    }
+
+    async fn get(&self, key: &str) -> Result<Vec<u8>> {
+        let resp = self
+            .bucket
+            .get_object(key)
+            .await
+            .with_context(|| format!("S3 download of {:?}", key))?;
+        check(resp.status_code(), "download", key, resp.as_slice())?;
+        Ok(resp.to_vec())
+    }
+
+    /// List one level below `prefix`, following continuation tokens across
+    /// pages. Returns (object keys, common prefixes).
+    async fn list_all(
+        &self,
+        prefix: &str,
+        delimiter: Option<&str>,
+    ) -> Result<(Vec<String>, Vec<String>)> {
+        let mut keys = Vec::new();
+        let mut prefixes = Vec::new();
+        let mut token: Option<String> = None;
+        loop {
+            let (page, status) = self
+                .bucket
+                .list_page(
+                    prefix.to_string(),
+                    delimiter.map(str::to_string),
+                    token.take(),
+                    None,
+                    self.list_page_size,
+                )
+                .await
+                .with_context(|| format!("S3 list of {:?}", prefix))?;
+            check(status, "list", prefix, &[])?;
+            keys.extend(page.contents.into_iter().map(|o| o.key));
+            prefixes.extend(page.common_prefixes.into_iter().flatten().map(|p| p.prefix));
+            match page.next_continuation_token {
+                Some(t) if page.is_truncated => token = Some(t),
+                _ => break,
+            }
+        }
+        Ok((keys, prefixes))
     }
 }
 
@@ -70,94 +205,66 @@ impl S3Target {
 impl BackupTarget for S3Target {
     async fn write_manifest(&self, backup_id: &str, manifest: &Manifest) -> Result<()> {
         let json = manifest.to_json()?;
-        let key = self.key(backup_id, "manifest.json");
-        self.bucket
-            .put_object(&key, json.as_bytes())
+        self.put(&self.key(backup_id, MANIFEST), json.as_bytes())
             .await
-            .context("put manifest to S3")?;
-        Ok(())
+            .context("put manifest to S3")
     }
 
     async fn write_data(&self, backup_id: &str, data: &[u8]) -> Result<u64> {
-        let key = self.key(backup_id, "data.qvbk");
-        self.bucket
-            .put_object(&key, data)
+        self.put(&self.key(backup_id, DATA), data)
             .await
             .context("put data to S3")?;
         Ok(data.len() as u64)
     }
 
     async fn write_bitmap(&self, backup_id: &str, bitmap: &[u8]) -> Result<()> {
-        let key = self.key(backup_id, "blocks.bitmap");
-        self.bucket
-            .put_object(&key, bitmap)
+        self.put(&self.key(backup_id, BITMAP), bitmap)
             .await
-            .context("put bitmap to S3")?;
-        Ok(())
+            .context("put bitmap to S3")
     }
 
     async fn read_manifest(&self, backup_id: &str) -> Result<Manifest> {
-        let key = self.key(backup_id, "manifest.json");
-        let response = self
-            .bucket
-            .get_object(&key)
+        let data = self
+            .get(&self.key(backup_id, MANIFEST))
             .await
             .context("get manifest from S3")?;
-        let data = String::from_utf8(response.to_vec())?;
-        Manifest::from_json(&data)
+        Manifest::from_json(&String::from_utf8(data)?)
     }
 
     async fn read_data(&self, backup_id: &str) -> Result<Vec<u8>> {
-        let key = self.key(backup_id, "data.qvbk");
-        let response = self
-            .bucket
-            .get_object(&key)
+        self.get(&self.key(backup_id, DATA))
             .await
-            .context("get data from S3")?;
-        Ok(response.to_vec())
+            .context("get data from S3")
     }
 
     async fn read_bitmap(&self, backup_id: &str) -> Result<Vec<u8>> {
-        let key = self.key(backup_id, "blocks.bitmap");
-        let response = self
-            .bucket
-            .get_object(&key)
+        self.get(&self.key(backup_id, BITMAP))
             .await
-            .context("get bitmap from S3")?;
-        Ok(response.to_vec())
+            .context("get bitmap from S3")
     }
 
     async fn list_backups(&self, vm_id: &str) -> Result<Vec<ManifestSummary>> {
-        let prefix = if self.prefix.is_empty() {
-            String::new()
-        } else {
-            format!("{}/", self.prefix)
-        };
-
-        let results = self
-            .bucket
-            .list(prefix, Some("/".to_string()))
-            .await
-            .context("list S3 objects")?;
+        let (_, prefixes) = self.list_all(&self.root(), Some("/")).await?;
 
         let mut summaries = Vec::new();
-        for result in &results {
-            // rust-s3 >= 0.37: common_prefixes is Option<Vec<_>>, prefix is String.
-            for prefix in result.common_prefixes.iter().flatten() {
-                let p = &prefix.prefix;
-                let backup_id = p.trim_end_matches('/').rsplit('/').next().unwrap_or("");
-                if let Ok(manifest) = self.read_manifest(backup_id).await {
-                    if manifest.vm_id == vm_id {
-                        summaries.push(ManifestSummary {
-                            backup_id: manifest.backup_id.to_string(),
-                            vm_id: manifest.vm_id.clone(),
-                            backup_type: format!("{:?}", manifest.backup_type),
-                            generation: manifest.generation,
-                            timestamp: manifest.timestamp,
-                            size_bytes: manifest.size_bytes,
-                        });
-                    }
-                }
+        for p in &prefixes {
+            let backup_id = p.trim_end_matches('/').rsplit('/').next().unwrap_or("");
+            if backup_id.is_empty() {
+                continue;
+            }
+            // A prefix without a readable manifest is not a (complete) backup:
+            // data is written before the manifest, and deleted before it.
+            match self.read_manifest(backup_id).await {
+                Ok(manifest) if manifest.vm_id == vm_id => summaries.push(ManifestSummary {
+                    backup_id: manifest.backup_id.to_string(),
+                    vm_id: manifest.vm_id.clone(),
+                    backup_type: format!("{:?}", manifest.backup_type),
+                    generation: manifest.generation,
+                    timestamp: manifest.timestamp,
+                    size_bytes: manifest.size_bytes,
+                }),
+                Ok(_) => {}
+                Err(e) => tracing::debug!("skipping S3 prefix {:?}: {:#}", p, e),
             }
         }
 
@@ -166,10 +273,25 @@ impl BackupTarget for S3Target {
     }
 
     async fn delete_backup(&self, backup_id: &str) -> Result<()> {
-        let files = ["manifest.json", "data.qvbk", "blocks.bitmap"];
-        for file in &files {
-            let key = self.key(backup_id, file);
-            let _ = self.bucket.delete_object(&key).await;
+        if backup_id.is_empty() || backup_id.contains('/') {
+            bail!("invalid backup id {:?}", backup_id);
+        }
+        let dir = format!("{}{}/", self.root(), backup_id);
+        let (mut keys, _) = self.list_all(&dir, None).await?;
+        // Delete the manifest last: until it is gone the backup is still
+        // listed, so an interrupted delete is retried by the next run.
+        let manifest_key = self.key(backup_id, MANIFEST);
+        keys.sort_by_key(|k| *k == manifest_key);
+        for key in &keys {
+            let resp = self
+                .bucket
+                .delete_object(key)
+                .await
+                .with_context(|| format!("S3 delete of {:?}", key))?;
+            // 404: already gone, which is what we want.
+            if resp.status_code() != 404 {
+                check(resp.status_code(), "delete", key, resp.as_slice())?;
+            }
         }
         Ok(())
     }
