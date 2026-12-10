@@ -15,6 +15,7 @@
 #include <boot/page_alloc.h>
 #include <boot/memory.h>
 #include <boot/guest_cpu_policy.h>
+#include <side_channel/side_channel.h>
 
 /* Assembly routine for VMRUN - defined in svm_asm.asm */
 extern uint64_t svm_vmrun_asm(svm_vcpu_t *vcpu);
@@ -554,6 +555,9 @@ void svm_vcpu_destroy(svm_vcpu_t *vcpu)
         return;
     }
 
+    /* A later vCPU may reuse this address: make its first entry IBPB */
+    mitigations_forget_guest(vcpu);
+
     /* Free NPT context if present */
     if (vcpu->npt) {
         npt_destroy_context(vcpu->npt);
@@ -930,8 +934,16 @@ uint64_t svm_vmrun(svm_vcpu_t *vcpu)
      *   5. Saves guest GPRs to vcpu structure after exit
      *   6. Sets GIF (STGI)
      *   7. Returns exit code from VMCB
+     *
+     * Side-channel hooks immediately around it: IBPB when this CPU last
+     * ran a different vCPU and VERW (MDS) before the entry, IA32_SPEC_CTRL
+     * re-written after the exit when IBRS is not enhanced
+     * (security/side_channel). Every SVM run loop (guest_test.c, the
+     * Linux guest loop in kernel_main.c) enters guests through here.
      */
+    mitigations_on_vmentry(vcpu, false);
     exit_code = svm_vmrun_asm(vcpu);
+    mitigations_on_vmexit();
 
     /* Update state after VM exit */
     vcpu->running = false;

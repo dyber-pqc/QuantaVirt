@@ -11,11 +11,11 @@
  * - Spectre v2 (Branch Target Injection): IBPB, STIBP, IBRS
  * - MDS (Microarchitectural Data Sampling): VERW-based buffer clear
  * - TAA (TSX Asynchronous Abort): TSX disable
- * - L1TF (L1 Terminal Fault): L1D flush, EPT inversion
+ * - L1TF (L1 Terminal Fault): L1D flush before VMX entry
  *
  * All mitigations are detected via CPUID and only applied when hardware
- * support is available. Per-VM policies allow tuning the performance
- * vs. security tradeoff.
+ * support is available. The policy is host-wide and chosen once at boot
+ * (mitigations_init); the boot log line "[SPEC] mitigations: ..." shows it.
  *
  * Reference: Intel Architecture Software Developer's Manual, Vol 3
  * Reference: AMD64 Architecture Programmer's Manual, Vol 2
@@ -25,6 +25,7 @@
 #define QUANTAVIRT_SECURITY_SIDE_CHANNEL_H
 
 #include <stdint.h>
+#include <stdbool.h>
 
 /* ===========================================================================
  * Mitigation Capability Flags (detected via CPUID/MSR)
@@ -41,68 +42,63 @@
 #define MITIGATION_CAP_TAA_NO           (1U << 7)   /* Not affected by TAA */
 #define MITIGATION_CAP_MDS_NO           (1U << 8)   /* Not affected by MDS */
 #define MITIGATION_CAP_SRBDS_CTRL       (1U << 9)   /* SRBDS mitigation */
+#define MITIGATION_CAP_EIBRS            (1U << 10)  /* IBRS can stay set (Intel IBRS_ALL, AMD IBRS always-on) */
+#define MITIGATION_CAP_RDCL_NO          (1U << 11)  /* Not affected by L1TF */
+#define MITIGATION_CAP_SKIP_L1DFL       (1U << 12)  /* L1D flush not needed on VM entry */
 
 /* ===========================================================================
- * Mitigation Policy (per-VM configuration)
+ * Host mitigation policy (chosen once from the detected capabilities)
  * ===========================================================================
  */
 
 typedef struct {
-    uint32_t    ibpb_on_vmexit  : 1;    /* Flush branch predictor on vmexit */
-    uint32_t    ibrs_mode       : 2;    /* 0=off, 1=on_entry, 2=always */
-    uint32_t    stibp_enabled   : 1;    /* Single-thread indirect branch */
-    uint32_t    mds_clear       : 1;    /* VERW on vmexit */
-    uint32_t    l1d_flush       : 1;    /* L1D flush on vmentry */
-    uint32_t    tsx_disabled    : 1;    /* Disable TSX for this VM */
-    uint32_t    ssbd_enabled    : 1;    /* Speculative Store Bypass Disable */
-    uint32_t    ept_inversion   : 1;    /* Invert non-present EPT entries */
-    uint32_t    reserved        : 23;
+    bool ibpb_on_switch;    /* IBPB when a CPU enters a different vCPU than last time */
+    bool ibrs;              /* IA32_SPEC_CTRL.IBRS set for the host (and kept while guests run) */
+    bool ibrs_on_exit;      /* re-write SPEC_CTRL after every VM exit (IBRS without eIBRS) */
+    bool stibp;             /* IA32_SPEC_CTRL.STIBP (only when IBRS is not used) */
+    bool ssbd;              /* IA32_SPEC_CTRL.SSBD (off: not a guest/host boundary issue) */
+    bool l1d_flush;         /* IA32_FLUSH_CMD before every VMX entry (L1TF-affected Intel) */
+    bool verw;              /* VERW before VM entry (MDS/TAA), unless the L1D flush ran */
+    bool tsx_off;           /* IA32_TSX_CTRL: RTM disabled (TAA-affected, TSX_CTRL present) */
 } mitigation_policy_t;
-
-/* Predefined policies */
-#define MITIGATION_POLICY_NONE       { 0 }
-#define MITIGATION_POLICY_DEFAULT    { 1, 1, 0, 1, 1, 0, 0, 0, 0 }
-#define MITIGATION_POLICY_PARANOID   { 1, 2, 1, 1, 1, 1, 1, 1, 0 }
-
-/* ===========================================================================
- * Mitigation State
- * ===========================================================================
- */
-
-typedef struct {
-    uint32_t    capabilities;           /* Detected hardware capabilities */
-    mitigation_policy_t default_policy; /* Default policy for new VMs */
-    uint64_t    ibpb_count;             /* Number of IBPBs issued */
-    uint64_t    l1d_flush_count;        /* Number of L1D flushes */
-    uint64_t    verw_count;             /* Number of VERW clears */
-    int         initialized;
-} mitigation_state_t;
 
 /* ===========================================================================
  * API
+ *
+ * Mitigations are a host-wide policy: guests cannot read or write
+ * IA32_SPEC_CTRL / PRED_CMD / FLUSH_CMD (the SVM MSRPM and the VMX MSR
+ * bitmap intercept them and the allow-lists inject #GP), so the value the
+ * host sets is also the value a guest runs with.
  * ===========================================================================
  */
 
-/* Initialize mitigation subsystem — detect hardware capabilities */
+/* BSP, once, after CPU detection and before any AP is started or any guest
+ * is run: detect capabilities, choose the policy, program this CPU's MSRs
+ * and print the "[SPEC] mitigations:" boot line. */
 int mitigations_init(void);
 
-/* Get detected capabilities bitmask */
+/* Every AP, early in its C entry: program this logical CPU's MSRs
+ * (IA32_SPEC_CTRL and IA32_TSX_CTRL are per logical CPU). */
+void mitigations_init_cpu(void);
+
+/* Right before VMRUN/VMLAUNCH/VMRESUME. @guest identifies the vCPU
+ * (its vcpu structure); @vmx selects the L1TF L1D flush (Intel VMX only). */
+void mitigations_on_vmentry(const void *guest, bool vmx);
+
+/* Right after the VM exit, before any other host code. */
+void mitigations_on_vmexit(void);
+
+/* A vCPU is being destroyed: its address may be reused by another guest,
+ * so the next entry on any CPU that last ran it must issue IBPB. */
+void mitigations_forget_guest(const void *guest);
+
+/* Detected hardware capabilities (MITIGATION_CAP_*) */
 uint32_t mitigations_get_capabilities(void);
 
-/* Apply mitigations on vmentry (called before VMLAUNCH/VMRUN) */
-void mitigations_on_vmentry(const mitigation_policy_t *policy);
+/* The active host policy */
+const mitigation_policy_t *mitigations_get_policy(void);
 
-/* Apply mitigations on vmexit (called after vmexit) */
-void mitigations_on_vmexit(const mitigation_policy_t *policy);
-
-/* Get the default mitigation policy */
-const mitigation_policy_t *mitigations_get_default_policy(void);
-
-/* Get mitigation statistics */
-void mitigations_get_stats(uint64_t *ibpb_count, uint64_t *l1d_flush_count,
-                           uint64_t *verw_count);
-
-/* Print detected mitigations to console */
+/* Print the "[SPEC] mitigations:" summary line */
 void mitigations_print_status(void);
 
 #endif /* QUANTAVIRT_SECURITY_SIDE_CHANNEL_H */

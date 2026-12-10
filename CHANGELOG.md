@@ -8,6 +8,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **Hypervisor: transient-execution mitigations on VM entry and exit.** The
+  side-channel library existed but was never called. Each one runs only on
+  CPUs that report both the vulnerability and the fix:
+  - IBRS, or STIBP where IBRS is missing, and an IBPB when a CPU switches
+    to a different vCPU;
+  - an L1D flush on Intel VM entry for L1TF, and VERW for MDS/TAA;
+  - TSX disabled on TAA-affected CPUs.
+
+  The boot log reports what is active (`[SPEC] mitigations: ...`). There is
+  no retpoline yet.
+- **Hypervisor: stack protector.** The kernel is now built with
+  `-fstack-protector-strong`, using a global canary seeded from
+  RDSEED/RDRAND at boot.
+- **Hypervisor: the COM2 debug monitor is off by default.** It could dump
+  vCPU registers and guest memory to anyone on the second serial port,
+  including BMC serial-over-LAN. It is now compiled only into Debug builds
+  (or with `-DQV_DEBUG_MONITOR=ON`). Even then it starts only when the
+  hypervisor command line contains `debug_monitor=1`; with UEFI Secure
+  Boot, that command line is covered by the signed boot manifest.
 - **Hypervisor: guests no longer reach host CPU state directly.**
   - On AMD (SVM), every MSR is now intercepted. Only the ten that are
     swapped per guest (FS/GS bases, SYSCALL and SYSENTER) pass through, and

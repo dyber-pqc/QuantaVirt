@@ -39,7 +39,13 @@
 #include <boot/dirty_tracking_test.h>
 #include <boot/pqc_tunnel_test.h>
 #include <boot/metrics_test.h>
+#include <boot/debug_monitor.h>
 #include <quantavirt/types.h>
+#include <side_channel/side_channel.h>
+
+/* boot/common/stack_protector.c: randomises __stack_chk_guard and returns
+ * the entropy source used ("rdseed", "rdrand" or "tsc"). */
+extern const char *stack_protector_init(void);
 
 #ifndef QUANTAVIRT_VERSION
 #define QUANTAVIRT_VERSION "0.1.0"
@@ -1359,7 +1365,12 @@ static void disk_module_callback(multiboot2_tag_module_t *mod, void *user_data)
 void kernel_main(uint32_t magic, void *mbi)
 {
     int ret;
-    
+    /* First, before any protected function can be entered: replace the
+     * static stack-protector guard with a random one. kernel_main never
+     * returns, so its own canary (copied from the old guard) is never
+     * checked. */
+    const char *ssp_source = stack_protector_init();
+
     /* Initialize early console output */
     vga_clear();
     
@@ -1401,6 +1412,19 @@ void kernel_main(uint32_t magic, void *mbi)
      * available. Before VMX/SVM setup, which captures the host
      * CR0/CR4/EFER restored on every VM exit. */
     hv_harden_memory();
+
+    /* -fstack-protector-strong with the global guard (CMakeLists.txt).
+     * "on" needs the compiler flag on this file and a nonzero guard. */
+    {
+#if defined(QUANTAVIRT_KERNEL) && (defined(__SSP_STRONG__) || defined(__SSP_ALL__))
+        extern uintptr_t __stack_chk_guard;
+        bool ssp_on = __stack_chk_guard != 0;
+#else
+        bool ssp_on = false;
+#endif
+        kprintf("[HARDEN] stack protector: %s (strong, global guard from %s)\n",
+                ssp_on ? "on" : "OFF", ssp_source);
+    }
 
     /* Parse and display Multiboot2 information */
     if (mbi) {
@@ -1447,7 +1471,14 @@ void kernel_main(uint32_t magic, void *mbi)
         
         /* Test CPU detection and show virtualization capabilities */
         test_cpu_detection();
-        
+
+        /* Side-channel mitigations (Spectre v2, L1TF, MDS/TAA): detect
+         * once on the BSP and program this CPU's SPEC_CTRL/TSX_CTRL.
+         * Before smp_init (APs repeat the per-CPU part in smp_ap_entry)
+         * and before any guest runs (the VM entry/exit hooks read the
+         * policy chosen here). Prints "[SPEC] mitigations: ...". */
+        mitigations_init();
+
         /* Initialize TSS/GDT (must be before interrupts for IST support) */
         ret = init_tss();
         if (ret != 0) {
@@ -1570,11 +1601,9 @@ void kernel_main(uint32_t magic, void *mbi)
             kprintf("[VBAL] Warning: balloon init failed (ret=%d)\n", ret);
         }
 
-        /* Initialize debug monitor on COM2 */
-        {
-            extern void debug_monitor_init(void);
-            debug_monitor_init();
-        }
+        /* COM2 debug monitor: off unless built in (Debug builds) and
+         * enabled with debug_monitor=1 on the (signed) command line */
+        debug_monitor_init(multiboot2_get_cmdline(info));
 
         /* Generate PQC attestation report */
         {

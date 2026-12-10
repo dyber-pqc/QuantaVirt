@@ -11,155 +11,170 @@
  */
 
 #include "side_channel.h"
+#include "sc_x86.h"
 
+#include <stddef.h>
+
+#ifdef QUANTAVIRT_KERNEL
+extern int kprintf(const char *fmt, ...);
+#define SC_LOG kprintf
+#else
 #include <stdio.h>
-#include <string.h>
-#include <errno.h>
-
-/* ===========================================================================
- * Forward declarations for sub-module detection
- * ===========================================================================
- */
-
-/* From spectre_v2.c */
-extern uint32_t spectre_v2_detect(void);
-extern void spectre_v2_on_vmentry(const mitigation_policy_t *policy);
-extern void spectre_v2_on_vmexit(const mitigation_policy_t *policy);
-
-/* From mds_taa.c */
-extern uint32_t mds_taa_detect(void);
-extern void mds_taa_on_vmexit(const mitigation_policy_t *policy, uint32_t caps);
-extern void mds_taa_configure_tsx(const mitigation_policy_t *policy,
-                                   uint32_t caps);
-extern void mds_clear_buffers(void);
-
-/* From l1tf.c */
-extern uint32_t l1tf_detect(void);
-extern void l1tf_on_vmentry(const mitigation_policy_t *policy, uint32_t caps);
+#define SC_LOG printf
+#endif
 
 /* ===========================================================================
  * Global State
  * ===========================================================================
+ * Written once by mitigations_init() on the BSP before APs start; read-only
+ * afterwards except last_guest.
+ *
+ * last_guest is the vCPU the BSP entered last. Only the BSP runs guests
+ * (APs park in smp_ap_entry), so one slot is enough; when vCPUs run on APs
+ * this must become per-CPU, since IBPB acts on the issuing CPU only.
  */
 
-static mitigation_state_t g_mitigations = {0};
+static struct {
+    uint32_t            caps;
+    mitigation_policy_t policy;
+    uint64_t            host_spec_ctrl;
+    const void         *last_guest;
+    bool                initialized;
+} g_sc;
 
 /* ===========================================================================
- * Public API
+ * Initialization
  * ===========================================================================
  */
 
 int mitigations_init(void)
 {
-    uint32_t caps = 0;
+    mitigation_policy_t *p = &g_sc.policy;
+    uint32_t caps;
+    bool intel;
 
-    if (g_mitigations.initialized) {
+    if (g_sc.initialized)
         return 0;
-    }
 
-    printf("[MITIGATIONS] Detecting CPU side-channel mitigation capabilities...\n");
+    caps = spectre_v2_detect() | l1tf_detect() | mds_taa_detect();
+    intel = sc_cpu_is_intel();
+    g_sc.caps = caps;
 
-    /* Detect capabilities from each sub-module */
-    caps |= spectre_v2_detect();
-    caps |= mds_taa_detect();
-    caps |= l1tf_detect();
+    /* Spectre v2, guest -> host: IBRS for the host. With enhanced IBRS
+     * (or AMD's IBRS-always-on) it is set once; otherwise it has to be
+     * written again after every VM exit. Guests cannot touch SPEC_CTRL,
+     * so they run with the host value. STIBP is implied by IBRS and is
+     * set on its own only where IBRS is missing. SSBD stays off: SSB is
+     * an in-process issue, not a guest/host one. */
+    p->ibrs = (caps & MITIGATION_CAP_IBRS) != 0;
+    p->ibrs_on_exit = p->ibrs && !(caps & MITIGATION_CAP_EIBRS);
+    p->stibp = !p->ibrs && (caps & MITIGATION_CAP_STIBP);
+    p->ssbd = false;
 
-    g_mitigations.capabilities = caps;
+    /* Spectre v2, guest -> guest: IBPB when switching vCPUs. */
+    p->ibpb_on_switch = (caps & MITIGATION_CAP_IBPB) != 0;
 
-    /* Set default policy based on detected capabilities */
-    memset(&g_mitigations.default_policy, 0, sizeof(mitigation_policy_t));
+    /* L1TF affects Intel only, and only CPUs without RDCL_NO. */
+    p->l1d_flush = intel &&
+                   (caps & MITIGATION_CAP_L1D_FLUSH) &&
+                   !(caps & MITIGATION_CAP_RDCL_NO) &&
+                   !(caps & MITIGATION_CAP_SKIP_L1DFL);
 
-    if (caps & MITIGATION_CAP_IBPB) {
-        g_mitigations.default_policy.ibpb_on_vmexit = 1;
-    }
-    if (caps & MITIGATION_CAP_IBRS) {
-        g_mitigations.default_policy.ibrs_mode = 1;     /* On entry */
-    }
-    if (caps & MITIGATION_CAP_MD_CLEAR) {
-        g_mitigations.default_policy.mds_clear = 1;
-    }
-    if (caps & MITIGATION_CAP_L1D_FLUSH) {
-        g_mitigations.default_policy.l1d_flush = 1;
-    }
-    if ((caps & MITIGATION_CAP_TSX_CTRL) &&
-        !(caps & MITIGATION_CAP_TAA_NO)) {
-        g_mitigations.default_policy.tsx_disabled = 1;
-    }
+    /* TAA: disable RTM where the CPU lets us; MDS (and TAA with TSX on):
+     * clear CPU buffers with VERW before entering a guest. */
+    p->tsx_off = (caps & MITIGATION_CAP_TSX_CTRL) &&
+                 !(caps & MITIGATION_CAP_TAA_NO);
+    p->verw = (caps & MITIGATION_CAP_MD_CLEAR) &&
+              (!(caps & MITIGATION_CAP_MDS_NO) ||
+               (!(caps & MITIGATION_CAP_TAA_NO) && !p->tsx_off));
 
-    g_mitigations.initialized = 1;
+    g_sc.host_spec_ctrl = (p->ibrs  ? SPEC_CTRL_IBRS  : 0) |
+                          (p->stibp ? SPEC_CTRL_STIBP : 0) |
+                          (p->ssbd  ? SPEC_CTRL_SSBD  : 0);
+    g_sc.initialized = true;
 
+    mitigations_init_cpu();
     mitigations_print_status();
     return 0;
 }
 
+void mitigations_init_cpu(void)
+{
+    if (!g_sc.initialized)
+        return;
+    if (g_sc.host_spec_ctrl)
+        spectre_v2_write_spec_ctrl(g_sc.host_spec_ctrl);
+    if (g_sc.policy.tsx_off)
+        mds_taa_disable_tsx();
+}
+
+/* ===========================================================================
+ * VM entry / exit hooks
+ * ===========================================================================
+ * Each is a few flag tests when nothing applies (the policy is all zero
+ * until mitigations_init() runs), so they sit on every entry and exit.
+ */
+
+void mitigations_on_vmentry(const void *guest, bool vmx)
+{
+    const mitigation_policy_t *p = &g_sc.policy;
+
+    if (p->ibpb_on_switch && guest != g_sc.last_guest) {
+        spectre_v2_ibpb();
+        g_sc.last_guest = guest;
+    }
+
+    /* Last, as close to the entry as a C hook gets. The L1D flush also
+     * clears the MDS buffers, so VERW is only needed without it. */
+    if (vmx && p->l1d_flush)
+        l1tf_flush_l1d();
+    else if (p->verw)
+        mds_clear_buffers();
+}
+
+void mitigations_on_vmexit(void)
+{
+    if (g_sc.policy.ibrs_on_exit)
+        spectre_v2_write_spec_ctrl(g_sc.host_spec_ctrl);
+}
+
+void mitigations_forget_guest(const void *guest)
+{
+    if (guest && g_sc.last_guest == guest)
+        g_sc.last_guest = NULL;
+}
+
+/* ===========================================================================
+ * Queries
+ * ===========================================================================
+ */
+
 uint32_t mitigations_get_capabilities(void)
 {
-    return g_mitigations.capabilities;
+    return g_sc.caps;
 }
 
-void mitigations_on_vmentry(const mitigation_policy_t *policy)
+const mitigation_policy_t *mitigations_get_policy(void)
 {
-    if (!g_mitigations.initialized || !policy) return;
-
-    /* Spectre v2: restore guest SPEC_CTRL state */
-    spectre_v2_on_vmentry(policy);
-
-    /* L1TF: flush L1D cache before entering guest */
-    if (policy->l1d_flush) {
-        l1tf_on_vmentry(policy, g_mitigations.capabilities);
-        g_mitigations.l1d_flush_count++;
-    }
-}
-
-void mitigations_on_vmexit(const mitigation_policy_t *policy)
-{
-    if (!g_mitigations.initialized || !policy) return;
-
-    /* Spectre v2: IBPB + restore host IBRS/STIBP */
-    spectre_v2_on_vmexit(policy);
-    if (policy->ibpb_on_vmexit) {
-        g_mitigations.ibpb_count++;
-    }
-
-    /* MDS/TAA: VERW to clear CPU buffers */
-    if (policy->mds_clear) {
-        mds_taa_on_vmexit(policy, g_mitigations.capabilities);
-        g_mitigations.verw_count++;
-    }
-}
-
-const mitigation_policy_t *mitigations_get_default_policy(void)
-{
-    return &g_mitigations.default_policy;
-}
-
-void mitigations_get_stats(uint64_t *ibpb_count, uint64_t *l1d_flush_count,
-                           uint64_t *verw_count)
-{
-    if (ibpb_count) *ibpb_count = g_mitigations.ibpb_count;
-    if (l1d_flush_count) *l1d_flush_count = g_mitigations.l1d_flush_count;
-    if (verw_count) *verw_count = g_mitigations.verw_count;
+    return &g_sc.policy;
 }
 
 void mitigations_print_status(void)
 {
-    uint32_t caps = g_mitigations.capabilities;
+    const mitigation_policy_t *p = &g_sc.policy;
+    uint32_t c = g_sc.caps;
 
-    printf("[MITIGATIONS] CPU capabilities:\n");
-    printf("  IBPB:      %s\n", (caps & MITIGATION_CAP_IBPB) ? "YES" : "no");
-    printf("  IBRS:      %s\n", (caps & MITIGATION_CAP_IBRS) ? "YES" : "no");
-    printf("  STIBP:     %s\n", (caps & MITIGATION_CAP_STIBP) ? "YES" : "no");
-    printf("  SSBD:      %s\n", (caps & MITIGATION_CAP_SSBD) ? "YES" : "no");
-    printf("  MD_CLEAR:  %s\n", (caps & MITIGATION_CAP_MD_CLEAR) ? "YES" : "no");
-    printf("  L1D_FLUSH: %s\n", (caps & MITIGATION_CAP_L1D_FLUSH) ? "YES" : "no");
-    printf("  TSX_CTRL:  %s\n", (caps & MITIGATION_CAP_TSX_CTRL) ? "YES" : "no");
-    printf("  MDS_NO:    %s\n", (caps & MITIGATION_CAP_MDS_NO) ? "YES (not affected)" : "no (affected)");
-    printf("  TAA_NO:    %s\n", (caps & MITIGATION_CAP_TAA_NO) ? "YES (not affected)" : "no (affected)");
-
-    printf("[MITIGATIONS] Default policy:\n");
-    printf("  IBPB on vmexit:  %s\n", g_mitigations.default_policy.ibpb_on_vmexit ? "ON" : "off");
-    printf("  IBRS:            %s\n", g_mitigations.default_policy.ibrs_mode ? "ON" : "off");
-    printf("  MDS clear:       %s\n", g_mitigations.default_policy.mds_clear ? "ON" : "off");
-    printf("  L1D flush:       %s\n", g_mitigations.default_policy.l1d_flush ? "ON" : "off");
-    printf("  TSX disabled:    %s\n", g_mitigations.default_policy.tsx_disabled ? "ON" : "off");
+    SC_LOG("[SPEC] mitigations: ibpb=%d ibrs=%d stibp=%d ssbd=%d "
+           "l1d_flush=%d verw=%d tsx_off=%d\n",
+           p->ibpb_on_switch, p->ibrs, p->stibp, p->ssbd,
+           p->l1d_flush, p->verw, p->tsx_off);
+    SC_LOG("[SPEC] cpu: caps=0x%x eibrs=%d ibrs_on_exit=%d md_clear=%d "
+           "mds_no=%d taa_no=%d rdcl_no=%d flush_cmd=%d\n",
+           (unsigned int)c,
+           (c & MITIGATION_CAP_EIBRS) != 0, p->ibrs_on_exit,
+           (c & MITIGATION_CAP_MD_CLEAR) != 0,
+           (c & MITIGATION_CAP_MDS_NO) != 0,
+           (c & MITIGATION_CAP_TAA_NO) != 0,
+           (c & MITIGATION_CAP_RDCL_NO) != 0,
+           (c & MITIGATION_CAP_L1D_FLUSH) != 0);
 }

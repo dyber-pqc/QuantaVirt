@@ -22,40 +22,9 @@
  */
 
 #include "side_channel.h"
+#include "sc_x86.h"
 
-#include <stdio.h>
-#include <stdint.h>
-
-/* ===========================================================================
- * MSR Definitions
- * ===========================================================================
- */
-
-#define MSR_IA32_FLUSH_CMD          0x10B
 #define L1D_FLUSH                   (1ULL << 0)
-
-#define MSR_IA32_ARCH_CAPABILITIES  0x10A
-#define ARCH_CAP_RDCL_NO            (1ULL << 0)     /* Not affected by L1TF */
-#define ARCH_CAP_SKIP_L1DFL_VMENTRY (1ULL << 3)     /* L1D flush not needed */
-
-/* ===========================================================================
- * x86 Helpers
- * ===========================================================================
- */
-
-static inline void wrmsr(uint32_t msr, uint64_t value)
-{
-    uint32_t lo = (uint32_t)value;
-    uint32_t hi = (uint32_t)(value >> 32);
-    __asm__ volatile("wrmsr" : : "c"(msr), "a"(lo), "d"(hi));
-}
-
-static inline uint64_t rdmsr_val(uint32_t msr)
-{
-    uint32_t lo, hi;
-    __asm__ volatile("rdmsr" : "=a"(lo), "=d"(hi) : "c"(msr));
-    return ((uint64_t)hi << 32) | lo;
-}
 
 /* ===========================================================================
  * Detection
@@ -63,40 +32,21 @@ static inline uint64_t rdmsr_val(uint32_t msr)
  */
 
 /**
- * Detect L1TF mitigation capabilities.
- *
- * @return  Capability bitmask with MITIGATION_CAP_L1D_FLUSH if supported
+ * Detect L1TF-related capabilities: IA32_FLUSH_CMD (CPUID.7.EDX[28]) and the
+ * IA32_ARCH_CAPABILITIES bits that say no flush is needed. Whether the CPU
+ * is affected at all (Intel only) is decided in mitigations_init().
  */
 uint32_t l1tf_detect(void)
 {
-    uint32_t eax, ebx, ecx, edx;
     uint32_t caps = 0;
+    uint64_t arch_caps = sc_arch_capabilities();
 
-    /* Check for IA32_FLUSH_CMD support via CPUID leaf 7 */
-    __asm__ volatile("cpuid"
-                     : "=a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx)
-                     : "a"(7), "c"(0));
-
-    /* L1D_FLUSH is indicated by EDX bit 28 */
-    if (edx & (1U << 28)) {
+    if (sc_cpuid7_edx() & CPUID7_EDX_L1D_FLUSH)
         caps |= MITIGATION_CAP_L1D_FLUSH;
-    }
-
-    /* Check IA32_ARCH_CAPABILITIES for L1TF immunity */
-    if (edx & (1U << 29)) {    /* ARCH_CAPABILITIES MSR exists */
-        uint64_t arch_caps = rdmsr_val(MSR_IA32_ARCH_CAPABILITIES);
-
-        /* RDCL_NO: CPU is not affected by L1TF */
-        if (arch_caps & ARCH_CAP_RDCL_NO) {
-            /* No mitigation needed */
-            caps = 0;
-        }
-
-        /* SKIP_L1DFL_VMENTRY: L1D flush not needed on vmentry */
-        if (arch_caps & ARCH_CAP_SKIP_L1DFL_VMENTRY) {
-            caps &= ~MITIGATION_CAP_L1D_FLUSH;
-        }
-    }
+    if (arch_caps & ARCH_CAP_RDCL_NO)
+        caps |= MITIGATION_CAP_RDCL_NO;
+    if (arch_caps & ARCH_CAP_SKIP_L1DFL_VMENTRY)
+        caps |= MITIGATION_CAP_SKIP_L1DFL;
 
     return caps;
 }
@@ -107,32 +57,14 @@ uint32_t l1tf_detect(void)
  */
 
 /**
- * Flush the L1 data cache.
- *
- * Writes to IA32_FLUSH_CMD MSR to flush all L1D cache lines.
- * This prevents L1TF attacks by ensuring no stale data remains
- * in L1 when entering a guest VM.
- *
- * Performance impact: ~20 microseconds per flush.
+ * Flush the L1 data cache (IA32_FLUSH_CMD.L1D_FLUSH), so no host data is
+ * left in L1D for a guest to read through a non-present guest PTE.
+ * Callers check MITIGATION_CAP_L1D_FLUSH first. On CPUs with MD_CLEAR it
+ * also overwrites the buffers VERW would clear.
  */
 void l1tf_flush_l1d(void)
 {
-    wrmsr(MSR_IA32_FLUSH_CMD, L1D_FLUSH);
-}
-
-/**
- * Apply L1TF mitigation on vmentry.
- *
- * Flushes L1D cache before entering the guest VM if the policy
- * requires it and the CPU supports the flush command.
- */
-void l1tf_on_vmentry(const mitigation_policy_t *policy, uint32_t caps)
-{
-    if (!policy) return;
-
-    if (policy->l1d_flush && (caps & MITIGATION_CAP_L1D_FLUSH)) {
-        l1tf_flush_l1d();
-    }
+    sc_wrmsr(MSR_IA32_FLUSH_CMD, L1D_FLUSH);
 }
 
 /**

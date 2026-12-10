@@ -13,7 +13,12 @@
  *   exits          - Show VM exit statistics
  *   help           - List available commands
  *
- * QEMU usage (two serial ports):
+ * SECURITY: unauthenticated, and it can read any guest memory. It is
+ * compiled in only with QV_DEBUG_MONITOR_BUILD (Debug builds or
+ * -DQV_DEBUG_MONITOR=ON, see boot/CMakeLists.txt) and then runs only when
+ * the hypervisor command line has debug_monitor=1.
+ *
+ * QEMU usage (two serial ports, kernel booted with debug_monitor=1):
  *   qemu-system-x86_64 ... -serial stdio -serial telnet:127.0.0.1:4444,server,nowait
  *   Then: telnet 127.0.0.1 4444
  * ===========================================================================
@@ -26,6 +31,28 @@
 #include <boot/vmexit.h>
 #include <boot/types.h>
 #include <boot/string.h>
+
+/* True if @cmdline has @token as a whole space-separated word. */
+static bool cmdline_has_token(const char *cmdline, const char *token)
+{
+    size_t tlen = strlen(token);
+    const char *p = cmdline;
+
+    if (!cmdline)
+        return false;
+    while (*p) {
+        while (*p == ' ' || *p == '\t')
+            p++;
+        const char *start = p;
+        while (*p && *p != ' ' && *p != '\t')
+            p++;
+        if ((size_t)(p - start) == tlen && strncmp(start, token, tlen) == 0)
+            return true;
+    }
+    return false;
+}
+
+#ifdef QV_DEBUG_MONITOR_BUILD
 
 /* ===========================================================================
  * COM2 Output Helpers
@@ -358,25 +385,44 @@ static void parse_command(svm_vcpu_t *vcpu, const char *cmd)
     }
 }
 
+#endif /* QV_DEBUG_MONITOR_BUILD */
+
 /* ===========================================================================
  * Public API
  * ===========================================================================
  */
 
-void debug_monitor_init(void)
+void debug_monitor_init(const char *cmdline)
 {
+    bool requested = cmdline_has_token(cmdline, "debug_monitor=1");
+
+#ifdef QV_DEBUG_MONITOR_BUILD
+    if (!requested) {
+        kprintf("[DEBUG] COM2 debug monitor disabled (enable with debug_monitor=1)\n");
+        return;
+    }
+
     /* Initialize COM2 */
     serial_init(COM2_PORT, SERIAL_BAUD_115200);
     g_initialized = true;
+    kprintf("[DEBUG] COM2 debug monitor enabled (debug_monitor=1): "
+            "unauthenticated vCPU register and guest memory access on COM2\n");
 
     mon_puts("\r\n");
     mon_puts("=== QuantaVirt Debug Monitor ===\r\n");
     mon_puts("Connected on COM2. Type 'help' for commands.\r\n");
     mon_puts("(qv) ");
+#else
+    kprintf("[DEBUG] COM2 debug monitor disabled (not built into this build%s)\n",
+            requested ? "; debug_monitor=1 ignored" : "");
+#endif
 }
 
 void debug_monitor_poll(svm_vcpu_t *vcpu)
 {
+#ifndef QV_DEBUG_MONITOR_BUILD
+    (void)vcpu;
+#else
     if (!g_initialized)
         return;
 
@@ -401,4 +447,5 @@ void debug_monitor_poll(svm_vcpu_t *vcpu)
             mon_putc(c);  /* Echo */
         }
     }
+#endif
 }

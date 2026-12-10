@@ -19,11 +19,28 @@ target_include_directories(quantavirt_boot PRIVATE
     ${CMAKE_SOURCE_DIR}/hypervisor/include
     ${CMAKE_SOURCE_DIR}/pqc/include
     ${CMAKE_SOURCE_DIR}/migration
+    ${CMAKE_SOURCE_DIR}/security        # side_channel/side_channel.h
 )
 
 target_compile_options(quantavirt_boot PRIVATE
     -Wno-error  # Boot code may use non-standard patterns
 )
+
+# stack_protector_init() replaces __stack_chk_guard, so it must not carry a
+# canary itself (see boot/common/stack_protector.c).
+set_source_files_properties(
+    ${CMAKE_CURRENT_SOURCE_DIR}/common/stack_protector.c
+    PROPERTIES COMPILE_OPTIONS "-fno-stack-protector")
+
+# COM2 debug monitor (boot/common/debug_monitor.c): it dumps vCPU registers
+# and guest memory to whoever is on COM2 / serial-over-LAN, unauthenticated.
+# Built only into Debug builds (or with -DQV_DEBUG_MONITOR=ON), and even then
+# it stays off unless the hypervisor command line has debug_monitor=1 (the
+# command line is covered by the signed boot manifest).
+option(QV_DEBUG_MONITOR
+    "Build the COM2 debug monitor into non-Debug builds too (still needs debug_monitor=1)" OFF)
+target_compile_definitions(quantavirt_boot PRIVATE
+    $<$<OR:$<CONFIG:Debug>,$<BOOL:${QV_DEBUG_MONITOR}>>:QV_DEBUG_MONITOR_BUILD=1>)
 
 # ---------------------------------------------------------------------------
 # PQC secure boot (boot/common/pqc_boot_verify.c, boot/include/boot/qvsig.h)

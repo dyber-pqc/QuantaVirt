@@ -41,6 +41,7 @@
 #include <boot/guest_mem_window.h>
 #include <boot/guest_pt_walk.h>
 #include <boot/guest_cpu_policy.h>
+#include <side_channel/side_channel.h>
 
 /* PIO dispatch (devices/common/pio.c) */
 extern uint32_t pio_read(void *pio, uint16_t port, int size);
@@ -1113,6 +1114,10 @@ static int vmx_run_guest_at(vmx_vcpu_t *vcpu, const uint8_t *code,
         /* The guest's XCR0 (VM entry does not switch XCR0) */
         gcp_guest_xcr0_load(vcpu->xcr0);
 
+        /* Side channels: IBPB on vCPU switch, L1D flush (L1TF) or VERW
+         * (MDS), last thing before VMLAUNCH/VMRESUME */
+        mitigations_on_vmentry(vcpu, true);
+
         if (!vcpu->launched) {
             __asm__ __volatile__ (
                 /* Save callee-saved regs */
@@ -1303,6 +1308,9 @@ static int vmx_run_guest_at(vmx_vcpu_t *vcpu, const uint8_t *code,
                   "r8", "r9", "r10", "r11", "memory", "cc"
             );
         }
+
+        /* First thing after the exit (or failed entry): host SPEC_CTRL */
+        mitigations_on_vmexit();
 
         if (entry_result < 0) {
             uint64_t err = vmread(0x4400); /* VM_INSTRUCTION_ERROR */
@@ -3459,6 +3467,10 @@ int vmx_run_linux_guest(void *info)
         /* The guest's XCR0 (VM entry does not switch XCR0) */
         gcp_guest_xcr0_load(vcpu->xcr0);
 
+        /* Side channels: IBPB on vCPU switch, L1D flush (L1TF) or VERW
+         * (MDS), last thing before VMLAUNCH/VMRESUME */
+        mitigations_on_vmentry(vcpu, true);
+
         if (!vcpu->launched) {
             __asm__ __volatile__ (
                 "push %%rbx\n\t"
@@ -3600,6 +3612,9 @@ int vmx_run_linux_guest(void *info)
                   "r8", "r9", "r10", "r11", "memory", "cc"
             );
         }
+
+        /* First thing after the exit (or failed entry): host SPEC_CTRL */
+        mitigations_on_vmexit();
 
         /* Read back guest MSR values from VM-exit MSR-store area */
         vcpu->msr_star           = g_vmexit_msr_store[0].value;

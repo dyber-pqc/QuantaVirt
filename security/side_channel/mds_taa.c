@@ -10,8 +10,10 @@
  *
  * MDS (CVE-2018-12126/12127/12130, CVE-2019-11091):
  *   Speculative execution can leak data from internal CPU buffers (store
- *   buffers, fill buffers, load ports). Mitigation: execute VERW instruction
- *   on vmexit which clears these buffers on CPUs with MD_CLEAR.
+ *   buffers, fill buffers, load ports). Mitigation: execute VERW right
+ *   before VM entry (so the guest cannot sample host data), which clears
+ *   these buffers on CPUs with MD_CLEAR. On VMX entries that flush L1D the
+ *   flush clears them too and VERW is skipped.
  *
  * TAA (CVE-2019-11135):
  *   TSX transactions can asynchronously abort and leak data similar to MDS.
@@ -23,42 +25,10 @@
  */
 
 #include "side_channel.h"
+#include "sc_x86.h"
 
-#include <stdio.h>
-#include <stdint.h>
-
-/* ===========================================================================
- * MSR Definitions
- * ===========================================================================
- */
-
-#define MSR_IA32_TSX_CTRL           0x122
 #define TSX_CTRL_RTM_DISABLE        (1ULL << 0)     /* Disable RTM */
 #define TSX_CTRL_CPUID_CLEAR        (1ULL << 1)     /* Hide TSX from CPUID */
-
-#define MSR_IA32_ARCH_CAPABILITIES  0x10A
-#define ARCH_CAP_MDS_NO             (1ULL << 5)     /* Not affected by MDS */
-#define ARCH_CAP_TAA_NO             (1ULL << 8)     /* Not affected by TAA */
-#define ARCH_CAP_TSX_CTRL_MSR       (1ULL << 7)     /* TSX_CTRL MSR supported */
-
-/* ===========================================================================
- * x86 Helpers
- * ===========================================================================
- */
-
-static inline void wrmsr(uint32_t msr, uint64_t value)
-{
-    uint32_t lo = (uint32_t)value;
-    uint32_t hi = (uint32_t)(value >> 32);
-    __asm__ volatile("wrmsr" : : "c"(msr), "a"(lo), "d"(hi));
-}
-
-static inline uint64_t rdmsr_val(uint32_t msr)
-{
-    uint32_t lo, hi;
-    __asm__ volatile("rdmsr" : "=a"(lo), "=d"(hi) : "c"(msr));
-    return ((uint64_t)hi << 32) | lo;
-}
 
 /* ===========================================================================
  * Detection
@@ -66,116 +36,54 @@ static inline uint64_t rdmsr_val(uint32_t msr)
  */
 
 /**
- * Detect MDS/TAA mitigation capabilities.
+ * Detect MDS/TAA capabilities: MD_CLEAR (CPUID.7.EDX[10]) and, from
+ * IA32_ARCH_CAPABILITIES, MDS_NO, TAA_NO and the TSX_CTRL MSR.
  */
 uint32_t mds_taa_detect(void)
 {
-    uint32_t eax, ebx, ecx, edx;
     uint32_t caps = 0;
-    uint64_t arch_caps;
+    uint64_t arch_caps = sc_arch_capabilities();
 
-    /* Check for MD_CLEAR via CPUID leaf 7, subleaf 0, EDX bit 10 */
-    __asm__ volatile("cpuid"
-                     : "=a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx)
-                     : "a"(7), "c"(0));
-
-    if (edx & (1U << 10)) {
+    if (sc_cpuid7_edx() & CPUID7_EDX_MD_CLEAR)
         caps |= MITIGATION_CAP_MD_CLEAR;
-    }
-
-    /* Check IA32_ARCH_CAPABILITIES for MDS_NO and TAA_NO */
-    /* First check if IA32_ARCH_CAPABILITIES exists (CPUID.7.0:EDX[29]) */
-    if (edx & (1U << 29)) {
-        arch_caps = rdmsr_val(MSR_IA32_ARCH_CAPABILITIES);
-
-        if (arch_caps & ARCH_CAP_MDS_NO) {
-            caps |= MITIGATION_CAP_MDS_NO;
-        }
-        if (arch_caps & ARCH_CAP_TAA_NO) {
-            caps |= MITIGATION_CAP_TAA_NO;
-        }
-        if (arch_caps & ARCH_CAP_TSX_CTRL_MSR) {
-            caps |= MITIGATION_CAP_TSX_CTRL;
-        }
-    }
+    if (arch_caps & ARCH_CAP_MDS_NO)
+        caps |= MITIGATION_CAP_MDS_NO;
+    if (arch_caps & ARCH_CAP_TAA_NO)
+        caps |= MITIGATION_CAP_TAA_NO;
+    if (arch_caps & ARCH_CAP_TSX_CTRL_MSR)
+        caps |= MITIGATION_CAP_TSX_CTRL;
 
     return caps;
 }
 
 /* ===========================================================================
- * Mitigation Application
+ * Mitigation Application (callers check the capability first)
  * ===========================================================================
  */
 
 /**
- * Clear CPU internal buffers via VERW instruction.
- *
- * On CPUs with MD_CLEAR, the VERW instruction clears store buffers,
- * fill buffers, and load ports of potentially stale data. This prevents
- * MDS and TAA attacks from leaking data across security boundaries.
- *
- * The operand is a writable data segment selector (DS is always valid).
+ * Clear store buffers, fill buffers and load ports (VERW on an MD_CLEAR
+ * CPU), so a guest cannot sample data the host left in them.
  */
 void mds_clear_buffers(void)
 {
-    /* VERW with DS selector clears CPU buffers on MD_CLEAR-capable CPUs.
-     * The memory operand must point to a writable segment descriptor. */
-    uint16_t ds = 0;
-    __asm__ volatile("verw %0" : : "m"(ds) : "cc");
+    /* Only the memory-operand form clears the buffers, whatever the
+     * outcome of its permission check; use the current data selector
+     * (read here, since the GDT is reloaded after detection). */
+    uint16_t sel;
+
+    __asm__ volatile("mov %%ds, %0" : "=r"(sel));
+    __asm__ volatile("verw %0" : : "m"(sel) : "cc");
 }
 
 /**
- * Disable Intel TSX (Transactional Synchronization Extensions).
- *
- * TSX allows speculative execution within transactions that can
- * asynchronously abort, potentially leaking data via TAA. Disabling
- * TSX eliminates this attack vector entirely.
- *
- * @param disable   1 to disable TSX, 0 to enable
+ * Disable RTM on this logical CPU (IA32_TSX_CTRL), which removes the TAA
+ * attack surface. Callers check MITIGATION_CAP_TSX_CTRL first.
  */
-void mds_taa_disable_tsx(int disable)
+void mds_taa_disable_tsx(void)
 {
-    uint64_t val = rdmsr_val(MSR_IA32_TSX_CTRL);
+    uint64_t val = sc_rdmsr(MSR_IA32_TSX_CTRL);
 
-    if (disable) {
-        val |= TSX_CTRL_RTM_DISABLE | TSX_CTRL_CPUID_CLEAR;
-    } else {
-        val &= ~(TSX_CTRL_RTM_DISABLE | TSX_CTRL_CPUID_CLEAR);
-    }
-
-    wrmsr(MSR_IA32_TSX_CTRL, val);
-}
-
-/**
- * Apply MDS/TAA mitigations on vmexit.
- *
- * Execute VERW to clear CPU buffers if the CPU is affected by MDS/TAA
- * and the policy requires it.
- */
-void mds_taa_on_vmexit(const mitigation_policy_t *policy, uint32_t caps)
-{
-    if (!policy) return;
-
-    /* Skip if CPU is not affected */
-    if (caps & MITIGATION_CAP_MDS_NO) {
-        return;
-    }
-
-    /* Clear CPU buffers via VERW */
-    if (policy->mds_clear && (caps & MITIGATION_CAP_MD_CLEAR)) {
-        mds_clear_buffers();
-    }
-}
-
-/**
- * Apply TSX disable policy.
- * Called during VM setup if tsx_disabled is set in the policy.
- */
-void mds_taa_configure_tsx(const mitigation_policy_t *policy, uint32_t caps)
-{
-    if (!policy) return;
-
-    if (policy->tsx_disabled && (caps & MITIGATION_CAP_TSX_CTRL)) {
-        mds_taa_disable_tsx(1);
-    }
+    sc_wrmsr(MSR_IA32_TSX_CTRL,
+             val | TSX_CTRL_RTM_DISABLE | TSX_CTRL_CPUID_CLEAR);
 }

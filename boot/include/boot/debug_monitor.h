@@ -14,10 +14,17 @@
 #include <boot/svm.h>
 
 /**
- * Initialize debug monitor on COM2.
- * Sets up COM2 at 115200 baud and prints welcome banner.
+ * Initialize the debug monitor on COM2 if it is enabled.
+ *
+ * The monitor dumps vCPU registers and guest memory to whoever is on COM2
+ * (or BMC serial-over-LAN) without authentication, so it is off by default:
+ * it is compiled in only when QV_DEBUG_MONITOR_BUILD is defined (Debug
+ * builds, or -DQV_DEBUG_MONITOR=ON) and runs only if @cmdline (the
+ * hypervisor's Multiboot2 command line, covered by the signed boot
+ * manifest; may be NULL) contains the token "debug_monitor=1". Logs
+ * "[DEBUG] COM2 debug monitor disabled ..." or "... enabled ...".
  */
-void debug_monitor_init(void);
+void debug_monitor_init(const char *cmdline);
 
 /**
  * Poll COM2 for debug commands (non-blocking).

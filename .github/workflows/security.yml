@@ -217,14 +217,24 @@ jobs:
             # Required by name: guest MSR policy (SVM MSR intercept) and the
             # hypervisor's own page protections (NX, CR0.WP). Exact strings:
             # other self-tests also print "Test 12 PASSED" / "Test 13 PASSED".
+            # Also: the kernel's stack protector is on, and the
+            # unauthenticated COM2 debug monitor is off (no debug_monitor=1).
             for t in "Test 12 PASSED: SVM unlisted-MSR WRMSR raised #GP" \
                      "Test 13 PASSED: SVM host-only MSR (VM_HSAVE_PA) read raised #GP" \
-                     "[HARDEN] EFER.NXE=1 CR0.WP=1"; do
+                     "[HARDEN] EFER.NXE=1 CR0.WP=1" \
+                     "[HARDEN] stack protector: on" \
+                     "[DEBUG] COM2 debug monitor disabled"; do
               if ! grep -qF "$t" "$LOG"; then
                 echo "::error::${MEM}: required self-test output missing: $t"
                 rc=1
               fi
             done
+            # Side-channel mitigations were initialised (values depend on
+            # the emulated CPU; QEMU's qemu64 model enumerates none).
+            if ! grep -qE '^\[SPEC\] mitigations:' "$LOG"; then
+              echo "::error::${MEM}: no '[SPEC] mitigations:' line (side-channel mitigations not initialised)"
+              rc=1
+            fi
           done
           exit $rc
 
@@ -289,12 +299,20 @@ jobs:
           rc=0
           for t in "Test 11 PASSED: VMX unlisted-MSR WRMSR raised #GP" \
                    "Test 12 PASSED: VMX XSETBV XCR0=3 accepted, XCR0=4 raised #GP" \
-                   "[HARDEN] EFER.NXE=1 CR0.WP=1"; do
+                   "[HARDEN] EFER.NXE=1 CR0.WP=1" \
+                   "[HARDEN] stack protector: on" \
+                   "[DEBUG] COM2 debug monitor disabled"; do
             if ! grep -qF "$t" serial-bochs-vmx.log; then
               echo "::error::required self-test output missing: $t"
               rc=1
             fi
           done
+          # Side-channel mitigations were initialised (and the VMX entry
+          # path ran with the hooks around VMLAUNCH/VMRESUME).
+          if ! grep -qE '^\[SPEC\] mitigations:' serial-bochs-vmx.log; then
+            echo "::error::no '[SPEC] mitigations:' line (side-channel mitigations not initialised)"
+            rc=1
+          fi
           exit $rc
 
       - name: Upload serial log

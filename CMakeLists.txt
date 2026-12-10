@@ -21,7 +21,11 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 if(BUILD_KERNEL)
-    # Freestanding kernel build - no libc, no stack protector
+    # Freestanding kernel build - no libc.
+    # Stack protector: the canary is the global __stack_chk_guard
+    # (kernel/stubs.c, randomised by boot/common/stack_protector.c), not the
+    # %fs:40 TLS slot gcc uses by default for x86_64 Linux targets: the
+    # kernel has no TLS and its FS base is not set up for one.
     add_compile_options(
         -Wall
         -Wextra
@@ -32,7 +36,8 @@ if(BUILD_KERNEL)
         -mno-red-zone
         -fno-pic
         -fno-pie
-        -fno-stack-protector
+        -fstack-protector-strong
+        -mstack-protector-guard=global
         -Wno-builtin-declaration-mismatch
         -Wno-unused-function
         -Wno-unused-variable

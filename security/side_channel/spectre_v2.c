@@ -7,13 +7,14 @@
  *
  * Spectre v2 (Branch Target Injection / CVE-2017-5715) mitigations:
  *
- * - IBPB (Indirect Branch Prediction Barrier): Flushes the branch
- *   predictor on vmexit so the guest cannot influence host predictions.
- *   Written to IA32_PRED_CMD MSR (0x49).
+ * - IBPB (Indirect Branch Prediction Barrier): issued when a CPU enters a
+ *   different vCPU than the one it ran last, so one guest cannot steer
+ *   another's indirect branches. Written to IA32_PRED_CMD MSR (0x49).
  *
- * - IBRS (Indirect Branch Restricted Speculation): Restricts indirect
- *   branch prediction while in host mode. Written to IA32_SPEC_CTRL
- *   MSR (0x48).
+ * - IBRS (Indirect Branch Restricted Speculation): stops guest-trained
+ *   predictions from steering host indirect branches. Set in
+ *   IA32_SPEC_CTRL MSR (0x48) once per CPU with enhanced IBRS, and again
+ *   after every VM exit without it.
  *
  * - STIBP (Single Thread Indirect Branch Predictor): Prevents cross-
  *   thread prediction sharing on SMT systems. Also via IA32_SPEC_CTRL.
@@ -23,191 +24,72 @@
  */
 
 #include "side_channel.h"
+#include "sc_x86.h"
 
-#include <stdio.h>
-#include <stdint.h>
-#include <string.h>
+/* IA32_PRED_CMD */
+#define PRED_CMD_IBPB           (1ULL << 0)
 
-/* ===========================================================================
- * MSR Definitions
- * ===========================================================================
- */
-
-#define MSR_IA32_SPEC_CTRL      0x48    /* Speculation control */
-#define MSR_IA32_PRED_CMD       0x49    /* Prediction command */
-
-/* IA32_SPEC_CTRL bits */
-#define SPEC_CTRL_IBRS          (1ULL << 0)     /* IBRS mode */
-#define SPEC_CTRL_STIBP         (1ULL << 1)     /* STIBP mode */
-#define SPEC_CTRL_SSBD          (1ULL << 2)     /* SSBD mode */
-
-/* IA32_PRED_CMD bits */
-#define PRED_CMD_IBPB           (1ULL << 0)     /* Issue IBPB barrier */
-
-/* ===========================================================================
- * x86 Helpers
- * ===========================================================================
- */
-
-static inline void wrmsr(uint32_t msr, uint64_t value)
-{
-    uint32_t lo = (uint32_t)value;
-    uint32_t hi = (uint32_t)(value >> 32);
-    __asm__ volatile("wrmsr" : : "c"(msr), "a"(lo), "d"(hi));
-}
-
-static inline uint64_t rdmsr_safe(uint32_t msr)
-{
-    uint32_t lo, hi;
-    __asm__ volatile("rdmsr" : "=a"(lo), "=d"(hi) : "c"(msr));
-    return ((uint64_t)hi << 32) | lo;
-}
+/* CPUID.80000008h:EBX (AMD) */
+#define AMD_EBX_IBPB            (1U << 12)
+#define AMD_EBX_IBRS            (1U << 14)
+#define AMD_EBX_STIBP           (1U << 15)
+#define AMD_EBX_IBRS_ALWAYS_ON  (1U << 16)
+#define AMD_EBX_SSBD            (1U << 24)
 
 /* ===========================================================================
  * Detection
  * ===========================================================================
  */
 
-/* Detect Spectre v2 mitigation capabilities via CPUID */
+/* Spectre v2 / SSB capabilities. Intel enumerates IBRS and IBPB with one
+ * bit (CPUID.7.EDX[26]); AMD enumerates each in CPUID.80000008h:EBX. Each
+ * bit also says that IA32_SPEC_CTRL / IA32_PRED_CMD exist. */
 uint32_t spectre_v2_detect(void)
 {
-    uint32_t eax, ebx, ecx, edx;
+    uint32_t edx7 = sc_cpuid7_edx();
+    uint32_t amd = sc_cpuid_80000008_ebx();
     uint32_t caps = 0;
 
-    /* Intel: CPUID leaf 7, subleaf 0 — EDX bits */
-    __asm__ volatile("cpuid"
-                     : "=a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx)
-                     : "a"(7), "c"(0));
+    if (edx7 & CPUID7_EDX_IBRS_IBPB)
+        caps |= MITIGATION_CAP_IBPB | MITIGATION_CAP_IBRS;
+    if (edx7 & CPUID7_EDX_STIBP)
+        caps |= MITIGATION_CAP_STIBP;
+    if (edx7 & CPUID7_EDX_SSBD)
+        caps |= MITIGATION_CAP_SSBD;
+    if (sc_arch_capabilities() & ARCH_CAP_IBRS_ALL)
+        caps |= MITIGATION_CAP_EIBRS;
 
-    if (edx & (1U << 26)) caps |= MITIGATION_CAP_IBPB;     /* IBPB */
-    if (edx & (1U << 26)) caps |= MITIGATION_CAP_IBRS;     /* IBRS */
-    if (edx & (1U << 27)) caps |= MITIGATION_CAP_STIBP;    /* STIBP */
-    if (edx & (1U << 31)) caps |= MITIGATION_CAP_SSBD;     /* SSBD */
-
-    /* AMD: CPUID leaf 0x80000008 — EBX bits */
-    __asm__ volatile("cpuid"
-                     : "=a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx)
-                     : "a"(0x80000008), "c"(0));
-
-    if (ebx & (1U << 12)) caps |= MITIGATION_CAP_IBPB;     /* AMD IBPB */
-    if (ebx & (1U << 14)) caps |= MITIGATION_CAP_IBRS;     /* AMD IBRS */
-    if (ebx & (1U << 15)) caps |= MITIGATION_CAP_STIBP;    /* AMD STIBP */
-    if (ebx & (1U << 24)) caps |= MITIGATION_CAP_SSBD;     /* AMD SSBD */
+    if (amd & AMD_EBX_IBPB)
+        caps |= MITIGATION_CAP_IBPB;
+    if (amd & AMD_EBX_IBRS)
+        caps |= MITIGATION_CAP_IBRS;
+    if (amd & AMD_EBX_STIBP)
+        caps |= MITIGATION_CAP_STIBP;
+    if (amd & AMD_EBX_SSBD)
+        caps |= MITIGATION_CAP_SSBD;
+    if ((amd & AMD_EBX_IBRS) && (amd & AMD_EBX_IBRS_ALWAYS_ON))
+        caps |= MITIGATION_CAP_EIBRS;
 
     return caps;
 }
 
 /* ===========================================================================
- * Mitigation Application
+ * Mitigation Application (callers check the capability first)
  * ===========================================================================
  */
 
-/**
- * Issue IBPB barrier to flush indirect branch predictor.
- * Should be called on vmexit to prevent guest → host branch injection.
- */
+/* Indirect Branch Prediction Barrier: predictions trained before it
+ * (by the previous guest) cannot steer indirect branches after it. */
 void spectre_v2_ibpb(void)
 {
-    wrmsr(MSR_IA32_PRED_CMD, PRED_CMD_IBPB);
+    sc_wrmsr(MSR_IA32_PRED_CMD, PRED_CMD_IBPB);
 }
 
-/**
- * Set IBRS mode in IA32_SPEC_CTRL.
- * When IBRS=1, indirect branch predictions cannot be influenced by
- * code running in a less privileged prediction domain (guest).
- *
- * @param enable    1 to enable IBRS, 0 to disable
- */
-void spectre_v2_set_ibrs(int enable)
+/* Write IA32_SPEC_CTRL. A full write, not read-modify-write: the host owns
+ * the whole register (guests cannot access it), and without enhanced IBRS
+ * Intel requires IBRS to be written with 1 after every transition to a more
+ * privileged predictor mode, here every VM exit. */
+void spectre_v2_write_spec_ctrl(uint64_t value)
 {
-    uint64_t val = rdmsr_safe(MSR_IA32_SPEC_CTRL);
-
-    if (enable) {
-        val |= SPEC_CTRL_IBRS;
-    } else {
-        val &= ~SPEC_CTRL_IBRS;
-    }
-
-    wrmsr(MSR_IA32_SPEC_CTRL, val);
-}
-
-/**
- * Set STIBP mode in IA32_SPEC_CTRL.
- * Prevents cross-thread branch prediction sharing on SMT/HT systems.
- *
- * @param enable    1 to enable STIBP, 0 to disable
- */
-void spectre_v2_set_stibp(int enable)
-{
-    uint64_t val = rdmsr_safe(MSR_IA32_SPEC_CTRL);
-
-    if (enable) {
-        val |= SPEC_CTRL_STIBP;
-    } else {
-        val &= ~SPEC_CTRL_STIBP;
-    }
-
-    wrmsr(MSR_IA32_SPEC_CTRL, val);
-}
-
-/**
- * Set SSBD (Speculative Store Bypass Disable) in IA32_SPEC_CTRL.
- * Prevents speculative loads from bypassing older stores to the same address.
- *
- * @param enable    1 to enable SSBD, 0 to disable
- */
-void spectre_v2_set_ssbd(int enable)
-{
-    uint64_t val = rdmsr_safe(MSR_IA32_SPEC_CTRL);
-
-    if (enable) {
-        val |= SPEC_CTRL_SSBD;
-    } else {
-        val &= ~SPEC_CTRL_SSBD;
-    }
-
-    wrmsr(MSR_IA32_SPEC_CTRL, val);
-}
-
-/**
- * Apply Spectre v2 mitigations on vmentry.
- * Restores guest's SPEC_CTRL value (if any).
- */
-void spectre_v2_on_vmentry(const mitigation_policy_t *policy)
-{
-    if (!policy) return;
-
-    /* Disable IBRS for guest execution (guest manages its own) */
-    if (policy->ibrs_mode == 1) {
-        spectre_v2_set_ibrs(0);
-    }
-}
-
-/**
- * Apply Spectre v2 mitigations on vmexit.
- * Flushes branch predictor and restores host protection.
- */
-void spectre_v2_on_vmexit(const mitigation_policy_t *policy)
-{
-    if (!policy) return;
-
-    /* Issue IBPB to flush guest branch predictions */
-    if (policy->ibpb_on_vmexit) {
-        spectre_v2_ibpb();
-    }
-
-    /* Re-enable IBRS for host execution */
-    if (policy->ibrs_mode >= 1) {
-        spectre_v2_set_ibrs(1);
-    }
-
-    /* Enable STIBP if configured */
-    if (policy->stibp_enabled) {
-        spectre_v2_set_stibp(1);
-    }
-
-    /* Enable SSBD if configured */
-    if (policy->ssbd_enabled) {
-        spectre_v2_set_ssbd(1);
-    }
+    sc_wrmsr(MSR_IA32_SPEC_CTRL, value);
 }
