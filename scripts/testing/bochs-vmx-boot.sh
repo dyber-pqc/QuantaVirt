@@ -117,7 +117,7 @@ grep -E "^[0-9]+[epf]\[" "$WORK/bochs.log" | tail -n 25
 tail -n 30 "$WORK/bochs.log"
 echo "----- serial log (VMX section) -----"
 if grep -q "Running VMX Guest Execution Tests" "$LOG"; then
-    sed -n '/Running VMX Guest Execution Tests/,$p' "$LOG" | head -n 400
+    sed -n '/Running VMX Guest Execution Tests/,/All guest execution tests passed!/p' "$LOG" | head -n 2000
 else
     tail -n 80 "$LOG"
 fi
@@ -137,9 +137,11 @@ if grep -q "guest test(s) failed" "$LOG" || ! grep -q "All guest execution tests
     exit 1
 fi
 # The MMIO tests must have run, not just been absent: test 7 in real mode,
-# test 10 in 64-bit long mode through the guest page walk.
-for t in "Test 7 PASSED" "Test 10 PASSED"; do
-    if ! grep -q "$t" "$LOG"; then
+# test 10 in 64-bit long mode through the guest page walk. Match the whole
+# message: the keystore self-tests also print "Test 7 PASSED".
+for t in "Test 7 PASSED: MMIO decode guest completed (immediate store 0x12345678)" \
+         "Test 10 PASSED: 64-bit MMIO decode guest completed (immediate store 0x12345678)"; do
+    if ! grep -qF "$t" "$LOG"; then
         echo "::error::VMX MMIO self-test missing from the log: $t"
         exit 1
     fi
