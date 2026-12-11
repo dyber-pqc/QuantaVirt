@@ -452,6 +452,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     random.
 
 ### Added
+- **Nested Intel VMX: a guest hypervisor can run its own guests. Tested
+  under Bochs, not yet on real VT-x hardware.**
+  - On the VMX path the hypervisor boots, a guest hypervisor (L1) can use
+    VMXON, VMXOFF, VMCLEAR, VMPTRLD, VMPTRST, VMREAD, VMWRITE, VMLAUNCH,
+    VMRESUME, INVEPT and INVVPID. Each gets its architectural result:
+    VMsucceed, VMfailInvalid, or VMfailValid with the right error number.
+    Memory operands are read through L1's own page tables.
+  - VMLAUNCH and VMRESUME check L1's VMCS (controls, host state and guest
+    state), then run the L2 guest on a VMCS the hypervisor builds from
+    L1's and its own. L2 exits that L1 asked for go to L1, with the exit
+    information and L2's state in L1's VMCS; the hypervisor handles the
+    rest.
+  - L2 memory goes through L1's EPT and the hypervisor's own (a shadow
+    EPT, filled on demand). EPT violations in L1's tables go to L1.
+    INVEPT and INVVPID invalidate for real.
+  - L1 sees VMX in CPUID, IA32_FEATURE_CONTROL and capability MSRs that
+    describe what is emulated, not the host CPU. Other guests do not see
+    VMX, and their VMX instructions now raise #UD (they used to stop the
+    guest).
+  - Off by default: only the boot self-test turns it on today. Linux
+    guests are not offered VMX yet. Not emulated: VMCS shadowing, the VMCS
+    MSR-load/store areas, activity states other than active, the
+    preemption timer, APIC virtualization, and L2 MMIO through L1's EPT.
+    See `docs/architecture/virtualization.md`.
 - **Scheduled backups.** QuantaCenter runs protection policies on their
   cron schedules (`[backup]` in `quantacenter.toml`). Each VM gets one
   backup at a time, and it is incremental when the chain allows it.
@@ -545,6 +569,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - Waits on the SMMU now time out.
 
 ### Testing
+- **Nested VMX.** Host unit tests (`tests/unit/test_vmx_nested.c`, 802
+  checks) cover VMCS field encoding, the capability MSRs, the VM-entry
+  checks, the control merge, which exits go to L1, and EPT composition.
+  Under Bochs in CI, a small 64-bit guest hypervisor (VMX Test 13) checks
+  the VMX instructions' results, launches a real-mode L2 on its own EPT
+  and handles the exits it gets back, including an EPT violation and
+  INVEPT after remapping a page.
 - **AArch64 coverage.** The AArch64 code now has unit, boot and fuzz tests
   in CI, as the x86_64 code does.
   - Host unit tests run the real sources on the CI host with hardware

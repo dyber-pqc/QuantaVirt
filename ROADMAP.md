@@ -71,10 +71,10 @@ and finishing the data-protection stack.
 
 **Focus**: running hypervisors inside guests.
 
-- [ ] Nested VMX: VMXON/VMXOFF state machine, VMCS12 shadowing
-- [ ] VMLAUNCH/VMRESUME L1→L2 entry and exit routing
-- [ ] Nested EPT and INVEPT/INVVPID emulation
-- [ ] Nested-VMX capability MSR reporting
+- [x] Nested VMX: VMXON/VMXOFF state machine, VMCS12 shadowing
+- [x] VMLAUNCH/VMRESUME L1→L2 entry and exit routing
+- [x] Nested EPT and INVEPT/INVVPID emulation
+- [x] Nested-VMX capability MSR reporting
 - [ ] AMD nested SVM (parity track)
 
 ## v2.0.0 — Production Bare-Metal
