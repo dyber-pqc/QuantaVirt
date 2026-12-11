@@ -504,34 +504,37 @@ const svm_state_t *svm_get_state(void)
     return &g_svm_state;
 }
 
+/* vCPU slots. A destroyed vCPU's slot is reused; its id is the slot index,
+ * so the ids of live vCPUs are unique. */
+#define SVM_MAX_VCPUS 16
+static svm_vcpu_t g_svm_vcpu_storage[SVM_MAX_VCPUS];
+static bool g_svm_vcpu_in_use[SVM_MAX_VCPUS];
+
 svm_vcpu_t *svm_vcpu_create(void)
 {
     svm_vcpu_t *vcpu;
     uint64_t vmcb_addr;
+    uint32_t slot;
 
     if (!g_svm_state.initialized) {
         kprintf("SVM: Cannot create vCPU - SVM not initialized\n");
         return NULL;
     }
 
-    /* Allocate vCPU structure using kmalloc */
-    /* For now, use a static allocation approach */
-    static svm_vcpu_t vcpu_storage[16];
-    static uint32_t vcpu_count = 0;
-    
-    if (vcpu_count >= 16) {
+    for (slot = 0; slot < SVM_MAX_VCPUS && g_svm_vcpu_in_use[slot]; slot++)
+        ;
+    if (slot == SVM_MAX_VCPUS) {
         kprintf("SVM: Maximum vCPU count reached\n");
         return NULL;
     }
-    
-    vcpu = &vcpu_storage[vcpu_count++];
+
+    vcpu = &g_svm_vcpu_storage[slot];
     memset(vcpu, 0, sizeof(svm_vcpu_t));
 
     /* Allocate VMCB (4KB, page-aligned) */
     vmcb_addr = page_alloc();
     if (!vmcb_addr) {
         kprintf("SVM: Failed to allocate VMCB\n");
-        vcpu_count--;
         return NULL;
     }
     vcpu->vmcb = (vmcb_t *)vmcb_addr;
@@ -543,7 +546,8 @@ svm_vcpu_t *svm_vcpu_create(void)
     /* Initialize VMCB */
     svm_vmcb_init(vcpu);
 
-    vcpu->vcpu_id = vcpu_count - 1;
+    vcpu->vcpu_id = slot;
+    g_svm_vcpu_in_use[slot] = true;
 
     kprintf("SVM: vCPU %u created with ASID %u, VMCB at 0x%llx\n",
             vcpu->vcpu_id, vcpu->asid, (unsigned long long)vcpu->vmcb_pa);
@@ -576,6 +580,9 @@ void svm_vcpu_destroy(svm_vcpu_t *vcpu)
     }
 
     kprintf("SVM: vCPU %u destroyed\n", vcpu->vcpu_id);
+
+    if (vcpu >= g_svm_vcpu_storage && vcpu < g_svm_vcpu_storage + SVM_MAX_VCPUS)
+        g_svm_vcpu_in_use[vcpu - g_svm_vcpu_storage] = false;
 }
 
 int svm_vcpu_enable_npt(svm_vcpu_t *vcpu, uint32_t guest_mem_kb)

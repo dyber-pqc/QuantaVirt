@@ -1238,7 +1238,7 @@ vmexit_result_t handle_exit_npf(svm_vcpu_t *vcpu)
         }
 
         /* NPT mapping failed — try MMIO dispatch */
-        if (!vcpu->linux_guest) {
+        if (!vcpu->linux_guest && !g_vmexit_quiet) {
             kprintf("  [NPF] Page mapping failed, trying MMIO dispatch\n");
         }
 

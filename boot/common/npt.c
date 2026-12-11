@@ -527,14 +527,18 @@ int npt_handle_fault(npt_context_t *ctx, const npt_fault_info_t *fault)
     }
     
     ctx->page_faults++;
-    
-    kprintf("NPT: Page fault at GPA 0x%llx (P=%d W=%d U=%d F=%d)\n",
+
+    /* Quiet while an exit benchmark runs (boot/common/vmexit.c). */
+    extern bool g_vmexit_quiet;
+    if (!g_vmexit_quiet)
+        kprintf("NPT: Page fault at GPA 0x%llx (P=%d W=%d U=%d F=%d)\n",
             (unsigned long long)fault->gpa,
             fault->present, fault->write, fault->user, fault->fetch);
     
     /* Check if GPA is within guest memory range */
     if (fault->gpa >= ctx->guest_memory_size) {
-        kprintf("NPT: GPA 0x%llx outside guest memory (size 0x%llx)\n",
+        if (!g_vmexit_quiet)
+            kprintf("NPT: GPA 0x%llx outside guest memory (size 0x%llx)\n",
                 (unsigned long long)fault->gpa,
                 (unsigned long long)ctx->guest_memory_size);
         return -EFAULT;

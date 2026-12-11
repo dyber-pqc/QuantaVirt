@@ -1353,7 +1353,8 @@ static int vmx_run_guest_at(vmx_vcpu_t *vcpu, const uint8_t *code,
         vcpu->last_exit_qual = vmread(VMCS_EXIT_QUALIFICATION);
         exit_count++;
 
-        kprintf("[Exit %d] Code: 0x%x (%s)\n",
+        if (!g_vmx_quiet)
+            kprintf("[Exit %d] Code: 0x%x (%s)\n",
                 exit_count,
                 vcpu->last_exit_reason & 0xFFFF,
                 vmx_exit_name(vcpu->last_exit_reason & 0xFFFF));
