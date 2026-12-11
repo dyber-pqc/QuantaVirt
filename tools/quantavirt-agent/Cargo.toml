@@ -25,6 +25,9 @@ rustls-pemfile = "2"
 rcgen = "0.13"
 sha2 = "0.10"
 quantavirt-tls = { path = "../quantavirt-tls" }
+# Disk passphrases sealed to the host's ML-KEM-768 key (QEMU secret_mlkem).
+quantavirt-secret-wrap = { path = "../quantavirt-secret-wrap" }
+base64 = "0.22"
 
 # Async runtime
 tokio = { version = "1.35", features = ["full"] }

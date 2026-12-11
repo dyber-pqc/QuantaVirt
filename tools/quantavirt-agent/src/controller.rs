@@ -136,6 +136,10 @@ pub struct RegisterVmRequest {
     /// Port forwarding rules for user-mode networking.
     #[serde(default)]
     pub port_forwards: Option<Vec<PortForwardRequest>>,
+    /// Encrypt the disk: base64 of its passphrase sealed to this host's
+    /// disk key (GET /api/v1/host/disk-key) with the VM id as context.
+    #[serde(default)]
+    pub wrapped_disk_key: Option<String>,
 }
 
 /// A port forwarding request from the management API.
@@ -251,6 +255,10 @@ impl VmController {
                         .collect()
                 })
                 .unwrap_or_default(),
+            disk_encryption: req
+                .wrapped_disk_key
+                .clone()
+                .map(|wrapped_key| crate::vm_launcher::DiskEncryption { wrapped_key }),
         };
 
         // Create in VmManager (allocates VNC port, creates runtime dir)
@@ -692,6 +700,7 @@ mod tests {
             ceph_pool: None,
             ceph_monitors: None,
             port_forwards: None,
+            wrapped_disk_key: None,
         }
     }
 

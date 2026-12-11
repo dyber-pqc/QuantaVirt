@@ -57,6 +57,10 @@ pub struct QemuHealth {
     pub pq_tls: bool,
     /// VMs start with `sealed-boot-images=on` and sealed firmware.
     pub sealed_boot_images: bool,
+    /// QEMU has `secret_mlkem` objects (encrypted disks can start).
+    pub secret_mlkem: bool,
+    /// SHA-256 of the host's ML-KEM-768 disk key, if it is loaded.
+    pub disk_key_fingerprint: Option<String>,
 }
 
 /// GET /health — Simple liveness probe.
@@ -114,6 +118,8 @@ mod tests {
                 quantavirt_build: true,
                 pq_tls: true,
                 sealed_boot_images: true,
+                secret_mlkem: true,
+                disk_key_fingerprint: None,
             }),
         };
         let json = serde_json::to_string(&resp).unwrap();

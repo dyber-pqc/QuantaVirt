@@ -11,6 +11,7 @@ members = [
     "pqc/rust-bindings",
     "tools/quantaprotect",
     "tools/quantavirt-tls",
+    "tools/quantavirt-secret-wrap",
 ]
 
 [workspace.package]

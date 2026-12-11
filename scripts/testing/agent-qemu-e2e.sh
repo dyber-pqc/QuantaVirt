@@ -20,7 +20,20 @@
 #     forward (so firmware, boot loader, kernel and virtio-net all ran);
 #   - stopping the VM through the API ends its QEMU.
 #
+# With bios, also an encrypted disk (roadmap item 5 of the QEMU fork): the
+# agent publishes its ML-KEM-768 disk key, quantavirt-keytool wraps a fresh
+# passphrase to it for the VM's id, and the VM starts with a qcow2+LUKS disk
+# that QEMU's secret_mlkem object unlocks:
+#   - QEMU got the host key through a pipe that is empty afterwards, and
+#     the host-key object is gone once the VM runs (object-del);
+#   - what the guest writes to its disk is not in the image file in clear,
+#     and qemu-img reports LUKS encryption;
+#   - after a restart the guest reads its data back;
+#   - a passphrase wrapped for another VM id does not open.
+#
 #   agent-qemu-e2e.sh AGENT_BINARY [bios|uefi]
+#
+# quantavirt-keytool is taken from next to the agent, or from $QV_KEYTOOL.
 #
 # Run as root, with the QuantaVirt QEMU unpacked in /opt/quantavirt/qemu.
 # Needs: a distro kernel (linux-image-generic), busybox-static, grub-pc-bin,
@@ -29,6 +42,7 @@ set -euo pipefail
 
 AGENT="$(realpath "$1")"
 FW="${2:-bios}"
+KEYTOOL="${QV_KEYTOOL:-$(dirname "$AGENT")/quantavirt-keytool}"
 QEMU_DIR=/opt/quantavirt/qemu
 LOG_DIR="${QV_E2E_LOG_DIR:-$PWD/e2e-logs-$FW}"
 API_PORT=18089
@@ -68,7 +82,7 @@ R="$WORK/root"
 mkdir -p "$R"/{bin,dev,proc,sys,tmp,mod,www}
 cp /bin/busybox "$R/bin/busybox"
 : > "$R/modules.order"
-for m in virtio_pci virtio_net; do
+for m in virtio_pci virtio_net virtio_blk; do
     modprobe -S "$KVER" --show-depends "$m" | while read -r kind path _; do
         [ "$kind" = insmod ] || continue   # "builtin ..." needs nothing
         name="$(basename "$path")"; name="${name%.zst}"; name="${name%.xz}"
@@ -96,6 +110,18 @@ ip link set eth0 up
 ip addr add 10.0.2.15/24 dev eth0
 ip route add default via 10.0.2.2
 echo "$MARKER \$(uname -r)" > /www/index.html
+# A disk, if there is one: write a marker on first boot, report it after.
+for i in \$(seq 25); do [ -b /dev/vda ] && break; sleep 0.2; done
+if [ -b /dev/vda ]; then
+    if head -c 8 /dev/vda | grep -q QVDISKOK; then
+        echo "disk: persisted" > /www/disk.txt
+    else
+        printf 'QVDISKOK quantavirt-encrypted-disk-plaintext\\n' |
+            dd of=/dev/vda conv=fsync 2>/dev/null
+        sync
+        echo "disk: written" > /www/disk.txt
+    fi
+fi
 httpd -p 80 -h /www
 echo "e2e guest ready" > /dev/console
 while :; do sleep 3600; done
@@ -298,6 +324,159 @@ kill -0 "$QPID" 2>/dev/null && fail "QEMU still running after stop" ||
     pass "QEMU exited"
 r="$(api DELETE "/vms/$VM_ID")"
 [ "$(code "$r")" = 204 ] && pass "VM unregistered" || fail "delete: $(code "$r")"
+
+# ---------------------------------------------------------------------------
+# 9. Encrypted disk (bios run only): passphrase sealed to the host's
+#    ML-KEM-768 key, opened by QEMU's secret_mlkem.
+if [ "$FW" = bios ]; then
+    ENC_ID="e2e-enc"
+    ENC_DIR="/var/lib/quantavirt/vms/$ENC_ID"
+    [ "$(jq -r .secret_mlkem <<<"$q")" = true ] && pass "health: secret_mlkem" ||
+        fail "health: secret_mlkem is not true"
+    fp=
+    r="$(api GET /host/disk-key)"
+    if [ "$(code "$r")" = 200 ]; then
+        body "$r" > "$WORK/disk-key.json"
+        fp="$(jq -r .fingerprint "$WORK/disk-key.json")"
+        pass "agent published its disk key: $(jq -r .algorithm "$WORK/disk-key.json") sha256 $fp"
+        [ "$(jq -r .disk_key_fingerprint <<<"$q")" = "$fp" ] &&
+            pass "health reports the same key" || fail "health has another key fingerprint"
+        mode="$(stat -c %a /var/lib/quantavirt/keys/disk-mlkem768.seed)"
+        [ "$mode" = 600 ] && pass "disk key file is mode 600" || fail "disk key file mode $mode"
+    else
+        fail "GET /host/disk-key: $(code "$r") $(body "$r")"
+    fi
+
+    wrapped="$("$KEYTOOL" wrap-secret --public-key "$WORK/disk-key.json" \
+        --fingerprint "$fp" --context "$ENC_ID" --save-secret "$WORK/passphrase")" || true
+    [ -n "$wrapped" ] && pass "keytool wrapped a new passphrase for $ENC_ID" ||
+        fail "keytool wrap-secret failed"
+
+    enc_req="$(jq -nc --arg id "$ENC_ID" --arg iso "$ISO" --arg w "$wrapped" \
+        --argjson hp "$GUEST_PORT" \
+        '{id: $id, name: $id, vcpus: 1, memory_mb: 512, firmware: "bios",
+          cdrom_path: $iso, disk_size_gb: 1, wrapped_disk_key: $w,
+          port_forwards: [{protocol: "tcp", host_port: $hp, guest_port: 80}]}')"
+    r="$(api POST /vms "$enc_req")"
+    [ "$(code "$r")" = 201 ] && pass "encrypted VM registered" ||
+        fail "register encrypted VM: $(code "$r") $(body "$r")"
+
+    guest_disk() {  # wait for the guest's disk report
+        local got=
+        for _ in $(seq 120); do
+            got="$(curl -s --max-time 3 "http://127.0.0.1:$GUEST_PORT/disk.txt" || true)"
+            grep -q '^disk:' <<<"$got" && break
+            sleep 2
+        done
+        echo "$got"
+    }
+    stop_enc() {
+        api POST "/vms/$ENC_ID/stop" >/dev/null
+        for _ in $(seq 30); do kill -0 "$1" 2>/dev/null || break; sleep 1; done
+    }
+
+    r="$(api POST "/vms/$ENC_ID/start")"
+    if [ "$(code "$r")" = 200 ] && [ "$(body "$r" | jq -r .state)" = running ]; then
+        pass "encrypted VM started"
+        EPID="$(body "$r" | jq -r .pid)"
+        ecmd="$(tr '\0' ' ' < "/proc/$EPID/cmdline")"
+        echo "QEMU command line: $ecmd"
+        grep -q "secret_mlkem,id=qv-disk0-key,key-secret=qv-hostkey,context=$ENC_ID," \
+            <<<"$ecmd" && pass "secret_mlkem bound to the VM id" ||
+            fail "no secret_mlkem object for $ENC_ID"
+        grep -q 'encrypt.format=luks,encrypt.key-secret=qv-disk0-key' <<<"$ecmd" &&
+            pass "disk opened with encrypt.format=luks" || fail "drive is not opened encrypted"
+        grep -qF "$(cat "$WORK/passphrase")" <<<"$ecmd" &&
+            fail "the passphrase is on QEMU's command line" ||
+            pass "the passphrase is not on the command line"
+        kfd="$(grep -oE 'secret,id=qv-hostkey,file=/proc/self/fd/[0-9]+' <<<"$ecmd" |
+            grep -oE '[0-9]+$' || true)"
+        if [ -n "$kfd" ]; then
+            left="$(timeout 5 cat "/proc/$EPID/fd/$kfd" | wc -c)"
+            [ "$left" = 0 ] && pass "host key pipe (fd $kfd) is empty after QEMU read it" ||
+                fail "host key pipe still holds $left bytes"
+        else
+            fail "host key is not passed through /proc/self/fd"
+        fi
+        python3 - "$ENC_DIR/qmp.sock" > "$WORK/qom.out" <<'PYEOF' || true
+import json, socket, sys
+s = socket.socket(socket.AF_UNIX)
+s.settimeout(30)
+s.connect(sys.argv[1])
+f = s.makefile('rw')
+
+def cmd(c, a=None):
+    m = {'execute': c}
+    if a:
+        m['arguments'] = a
+    f.write(json.dumps(m) + '\n')
+    f.flush()
+    while True:
+        r = json.loads(f.readline())
+        if 'return' in r or 'error' in r:
+            return r
+
+json.loads(f.readline())
+cmd('qmp_capabilities')
+names = sorted(o['name'] for o in cmd('qom-list', {'path': '/objects'})['return'])
+print('objects:', ' '.join(names), '')
+PYEOF
+        cat "$WORK/qom.out"
+        if grep -q ' qv-disk0-key ' "$WORK/qom.out" && ! grep -q ' qv-hostkey ' "$WORK/qom.out"; then
+            pass "host key object dropped once the disk was open"
+        else
+            fail "QEMU still holds qv-hostkey (or lost qv-disk0-key)"
+        fi
+        grep -q 'disk passphrase opened; host key dropped' "$WORK/agent.log" &&
+            pass "agent logged the host key drop" || fail "agent did not drop the host key"
+
+        d="$(guest_disk)"
+        [ "$d" = "disk: written" ] && pass "guest wrote to its encrypted disk" ||
+            fail "guest disk report: '$d'"
+        stop_enc "$EPID"
+
+        img="$ENC_DIR/disk0.qcow2"
+        info="$("$QEMU_DIR/bin/qemu-img" info --output=json "$img")"
+        if [ "$(jq -r .encrypted <<<"$info")" = true ] &&
+            [ "$(jq -r '."format-specific".data.encrypt.format' <<<"$info")" = luks ]; then
+            pass "qemu-img: qcow2 with LUKS encryption"
+        else
+            fail "image is not LUKS encrypted: $(jq -c '."format-specific"' <<<"$info")"
+        fi
+        grep -qa quantavirt-encrypted-disk-plaintext "$img" &&
+            fail "the guest's data is in the image in clear" ||
+            pass "the guest's data is not in the image in clear"
+        grep -qaF "$(cat "$WORK/passphrase")" "$img" "$ENC_DIR/disk0.key.qvsm" &&
+            fail "the passphrase is stored on disk" || pass "the passphrase is not stored on disk"
+
+        r="$(api POST "/vms/$ENC_ID/start")"
+        if [ "$(code "$r")" = 200 ]; then
+            EPID="$(body "$r" | jq -r .pid)"
+            d="$(guest_disk)"
+            [ "$d" = "disk: persisted" ] &&
+                pass "after a restart the guest read its data back" ||
+                fail "after restart the guest reports '$d'"
+            stop_enc "$EPID"
+        else
+            fail "restart: $(code "$r") $(body "$r")"
+        fi
+    else
+        fail "start encrypted VM: $(code "$r") $(body "$r")"
+    fi
+
+    # The same passphrase, wrapped for $ENC_ID, given to another VM id.
+    other_req="$(jq -c '.id = "e2e-enc-other" | .name = "e2e-enc-other"' <<<"$enc_req")"
+    api POST /vms "$other_req" >/dev/null
+    r="$(api POST /vms/e2e-enc-other/start)"
+    if [ "$(code "$r")" != 200 ] &&
+        grep -q "Unable to unwrap secret 'qv-disk0-key'" "$WORK/agent.log"; then
+        pass "a passphrase wrapped for $ENC_ID does not open for another VM"
+    else
+        fail "another VM id opened $ENC_ID's passphrase: $(code "$r") $(body "$r")"
+    fi
+    api DELETE /vms/e2e-enc-other >/dev/null
+    api DELETE "/vms/$ENC_ID" >/dev/null
+fi
 
 echo
 if [ "$FAILS" -gt 0 ]; then

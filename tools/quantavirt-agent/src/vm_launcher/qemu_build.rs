@@ -40,12 +40,16 @@ pub struct QemuCaps {
     pub pq_tls: bool,
     /// Machines have `sealed-boot-images` and QMP has `query-boot-images`.
     pub sealed_boot_images: bool,
+    /// `secret_mlkem` objects: secrets sealed to the host's ML-KEM-768 key
+    /// (QuantaVirt QEMU 11.1.4-2 and later).
+    pub secret_mlkem: bool,
 }
 
 impl QemuCaps {
     /// Capabilities from the output of `-version`,
-    /// `-object tls-creds-x509,help` and `-machine q35,help`.
-    pub fn parse(version: &str, tls_help: &str, machine_help: &str) -> Self {
+    /// `-object tls-creds-x509,help`, `-machine q35,help` and
+    /// `-object secret_mlkem,help`.
+    pub fn parse(version: &str, tls_help: &str, machine_help: &str, mlkem_help: &str) -> Self {
         let has_prop = |help: &str, prop: &str| {
             help.lines().any(|l| {
                 l.trim_start()
@@ -57,6 +61,7 @@ impl QemuCaps {
             version: version.lines().next().unwrap_or("").trim().to_string(),
             pq_tls: has_prop(tls_help, "require-pq-kex"),
             sealed_boot_images: has_prop(machine_help, "sealed-boot-images"),
+            secret_mlkem: has_prop(mlkem_help, "key-secret"),
         }
     }
 
@@ -77,6 +82,7 @@ impl QemuCaps {
             &run(&["-version"]),
             &run(&["-object", "tls-creds-x509,help"]),
             &run(&["-machine", "q35,help"]),
+            &run(&["-object", "secret_mlkem,help"]),
         )
     }
 
@@ -212,6 +218,53 @@ pub fn inherit_fds(cmd: &mut Command, fds: Vec<i32>) {
     }
 }
 
+/// A secret QEMU reads once through `/proc/self/fd/N`: the bytes are
+/// written into a pipe whose write end is closed before QEMU starts, so
+/// once QEMU has read them nothing is left to read. Used for the host's
+/// disk key, which must never be a file QEMU could open again.
+#[cfg(target_os = "linux")]
+pub struct SecretPipe {
+    read: std::os::fd::OwnedFd,
+}
+
+#[cfg(target_os = "linux")]
+impl SecretPipe {
+    /// A pipe holding `data` (at most 4 KiB, well inside a pipe's buffer,
+    /// so writing cannot block).
+    pub fn new(data: &[u8]) -> Result<Self, String> {
+        use std::io::Write;
+        use std::os::fd::{FromRawFd, OwnedFd};
+
+        if data.len() > 4096 {
+            return Err("secret too large for a pipe".to_string());
+        }
+        let mut fds = [0i32; 2];
+        // SAFETY: fds has room for the two descriptors pipe2 returns.
+        if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } < 0 {
+            return Err(format!("pipe2 failed: {}", std::io::Error::last_os_error()));
+        }
+        // SAFETY: both descriptors are fresh and owned here.
+        let read = unsafe { OwnedFd::from_raw_fd(fds[0]) };
+        let mut write = unsafe { std::fs::File::from_raw_fd(fds[1]) };
+        write
+            .write_all(data)
+            .map_err(|e| format!("cannot write secret into pipe: {}", e))?;
+        drop(write);
+        Ok(SecretPipe { read })
+    }
+
+    /// The descriptor QEMU inherits.
+    pub fn raw_fd(&self) -> i32 {
+        use std::os::fd::AsRawFd;
+        self.read.as_raw_fd()
+    }
+
+    /// The path QEMU opens: `/proc/self/fd/N` in the child.
+    pub fn path(&self) -> String {
+        format!("/proc/self/fd/{}", self.raw_fd())
+    }
+}
+
 /// The `-add-fd` arguments for sealed images, and the `/dev/fdset/N` name
 /// QEMU knows each one by (fdset `first_set + i`).
 pub fn add_fd_args(fds: &[i32], first_set: u32) -> (Vec<String>, Vec<String>) {
@@ -304,6 +357,8 @@ mod tests {
         require-pq-kex=<bool>  - Require a hybrid post-quantum key exchange\n";
     const MACHINE_HELP: &str = "pc-q35-11.1-machine options:\n  \
         acpi=<OnOffAuto>\n  sealed-boot-images=<bool> - Set on to load ...\n";
+    const MLKEM_HELP: &str = "secret_mlkem options:\n  context=<string>\n  \
+        key-secret=<string>    - ID of the secret holding the 64-byte ML-KEM-768 private key\n";
 
     #[test]
     fn parse_detects_the_quantavirt_build() {
@@ -311,7 +366,9 @@ mod tests {
             "QEMU emulator version 11.1.4 (quantavirt-6fb3bc3a1b2c)\nCopyright",
             TLS_HELP,
             MACHINE_HELP,
+            MLKEM_HELP,
         );
+        assert!(caps.secret_mlkem);
         assert_eq!(
             caps.version,
             "QEMU emulator version 11.1.4 (quantavirt-6fb3bc3a1b2c)"
@@ -325,11 +382,23 @@ mod tests {
             "QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1)",
             "tls-creds-x509 options:\n  dir=<string>\n  priority=<string>\n",
             "pc-q35-8.2-machine options:\n  acpi=<OnOffAuto>\n  suppress-vmdesc=<bool>\n",
+            "qemu-system-x86_64: -object secret_mlkem,help: invalid object type: secret_mlkem\n",
         );
         assert!(!caps.pq_tls && !caps.sealed_boot_images && !caps.is_quantavirt_build());
+        assert!(!caps.secret_mlkem);
         // Mentioning a name in a description is not having the property.
-        let caps = QemuCaps::parse("", "  priority=<string> - not require-pq-kex\n", "");
+        let caps = QemuCaps::parse("", "  priority=<string> - not require-pq-kex\n", "", "");
         assert!(!caps.pq_tls);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn secret_pipe_is_read_once() {
+        let pipe = SecretPipe::new(b"seed bytes").unwrap();
+        // What QEMU does: open /proc/self/fd/N and read to EOF.
+        assert_eq!(std::fs::read(pipe.path()).unwrap(), b"seed bytes");
+        assert_eq!(std::fs::read(pipe.path()).unwrap(), b"");
+        assert!(SecretPipe::new(&[0u8; 8192]).is_err());
     }
 
     #[test]

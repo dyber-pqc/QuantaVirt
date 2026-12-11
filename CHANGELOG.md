@@ -8,6 +8,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **Encrypted VM disks, with the passphrase sealed to the host's ML-KEM-768
+  key.**
+  - The agent creates a per-host ML-KEM-768 disk key
+    (`[storage] disk_key_file`) and publishes its public key at
+    `GET /api/v1/host/disk-key`.
+  - A VM registered with `wrapped_disk_key` (its passphrase sealed to that
+    key with the VM id as context; `quantavirt-keytool wrap-secret` makes
+    one) gets a qcow2 disk with LUKS encryption. QuantaVirt QEMU's
+    `secret_mlkem` unwraps the passphrase; the agent never sees it.
+  - QEMU reads the host key once from a pipe, and the agent removes it from
+    QEMU once the VM runs.
+  - New crate `quantavirt-secret-wrap` implements the format (HPKE with
+    ML-KEM-768, checked against the draft-ietf-hpke-pq test vector).
+  - Needs QuantaVirt QEMU 11.1.4-2. See "Encrypted VM Disks" in
+    `docs/admin_guide/security.md`.
 - **QuantaCenter API keys can be limited to a role and given an expiry.**
   - Before, every key acted with its owner's full role and never expired.
     The `permissions` column existed but was never set or read.

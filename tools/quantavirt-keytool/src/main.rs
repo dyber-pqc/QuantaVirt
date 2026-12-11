@@ -9,6 +9,7 @@
 mod formats;
 mod keystore;
 mod pqc_ops;
+mod wrap_secret;
 
 use std::fs;
 
@@ -65,6 +66,37 @@ enum Commands {
         key_id: String,
     },
 
+    /// Seal a secret, such as a VM disk passphrase, to a host's ML-KEM-768
+    /// disk key. Prints the wrapped secret in base64: the `wrapped_disk_key`
+    /// of a VM registered on that host's agent, which QuantaVirt QEMU opens
+    /// with its secret_mlkem object.
+    WrapSecret {
+        /// The host's public key: the JSON from the agent's
+        /// GET /api/v1/host/disk-key, or the base64 key alone, in a file
+        /// ("-" for stdin)
+        #[arg(long)]
+        public_key: String,
+
+        /// What to bind the secret to: the VM's id. It only opens for a VM
+        /// with this id.
+        #[arg(long)]
+        context: String,
+
+        /// File holding the secret, used byte for byte (default: generate
+        /// 32 random bytes and write them, base64 encoded, to --save-secret)
+        #[arg(long)]
+        secret_file: Option<String>,
+
+        /// With no --secret-file: where to write the generated secret
+        /// (created with mode 0600; it must not exist)
+        #[arg(long)]
+        save_secret: Option<String>,
+
+        /// Refuse unless the public key has this SHA-256 (hex)
+        #[arg(long)]
+        fingerprint: Option<String>,
+    },
+
     /// Rotate a key (generate a replacement linked to the old key)
     Rotate {
         /// Key ID (or unique prefix) to rotate
@@ -78,6 +110,24 @@ enum Commands {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
+    if let Commands::WrapSecret {
+        public_key,
+        context,
+        secret_file,
+        save_secret,
+        fingerprint,
+    } = &cli.command
+    {
+        let wrapped = wrap_secret::run(
+            public_key,
+            context,
+            secret_file.as_deref(),
+            save_secret.as_deref(),
+            fingerprint.as_deref(),
+        )?;
+        println!("{}", wrapped);
+        return Ok(());
+    }
     let keystore = Keystore::open_default()?;
 
     match cli.command {
@@ -193,6 +243,8 @@ fn main() -> Result<()> {
 
             println!("\n{}", pem);
         }
+
+        Commands::WrapSecret { .. } => unreachable!("handled above"),
 
         Commands::Rotate { key_id, validity } => {
             let (old, new) = keystore.rotate(&key_id, validity)?;

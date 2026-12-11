@@ -46,6 +46,11 @@ pub struct StorageConfig {
     /// `POST /api/v1/vms/:id/restore` may read.
     #[serde(default = "default_backup_dirs")]
     pub backup_dirs: Vec<PathBuf>,
+    /// The host's ML-KEM-768 disk-encryption key (the 64-byte seed),
+    /// created on first start, mode 0600. VMs registered with a
+    /// `wrapped_disk_key` get their disk passphrase sealed to it.
+    #[serde(default = "default_disk_key_file")]
+    pub disk_key_file: PathBuf,
 }
 
 impl Default for StorageConfig {
@@ -53,6 +58,7 @@ impl Default for StorageConfig {
         StorageConfig {
             image_dirs: default_image_dirs(),
             backup_dirs: default_backup_dirs(),
+            disk_key_file: default_disk_key_file(),
         }
     }
 }
@@ -65,6 +71,10 @@ pub fn data_dir() -> PathBuf {
     } else {
         PathBuf::from("/var/lib/quantavirt")
     }
+}
+
+fn default_disk_key_file() -> PathBuf {
+    data_dir().join("keys").join("disk-mlkem768.seed")
 }
 
 fn default_image_dirs() -> Vec<PathBuf> {

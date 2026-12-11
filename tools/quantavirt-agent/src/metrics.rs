@@ -353,6 +353,7 @@ mod tests {
             ceph_pool: None,
             ceph_monitors: None,
             port_forwards: None,
+            wrapped_disk_key: None,
         })
         .unwrap();
         let info = collect_system_info_with_vms(&config, &ctrl);

@@ -343,6 +343,25 @@ async fn migration_identity(
         })
 }
 
+/// GET /api/v1/host/disk-key — The host's ML-KEM-768 disk-encryption public
+/// key. A VM's disk passphrase sealed to it (with the VM id as context) is
+/// what `wrapped_disk_key` carries when the VM is registered.
+async fn host_disk_key(
+    State(state): State<Arc<AgentState>>,
+) -> Result<Json<crate::disk_key::DiskKeyInfo>, (StatusCode, Json<ErrorResponse>)> {
+    match state.vm_controller.vm_manager.disk_key() {
+        Some(key) => Ok(Json(crate::disk_key::DiskKeyInfo::of(key))),
+        None => Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(ErrorResponse {
+                error: "the host's disk key is not loaded ([storage] disk_key_file); see the \
+                        agent log"
+                    .to_string(),
+            }),
+        )),
+    }
+}
+
 /// GET /api/v1/vms/:id/migrate/status — Query migration status.
 async fn migrate_status(
     State(state): State<Arc<AgentState>>,
@@ -446,6 +465,7 @@ pub fn router(state: Arc<AgentState>) -> Router {
         .route("/system/hardware", get(hardware_report))
         .route("/metrics", get(metrics_endpoint))
         .route("/migration/identity", get(migration_identity))
+        .route("/host/disk-key", get(host_disk_key))
         .nest("/vms", vm_routes)
         .nest("/guest", guest_routes)
         // SECURITY: every /api/v1 route (VM control, guest exec, metrics) now

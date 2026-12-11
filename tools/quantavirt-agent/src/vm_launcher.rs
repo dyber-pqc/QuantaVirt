@@ -101,6 +101,74 @@ pub struct VmConfig {
     /// Port forwarding rules for user-mode networking.
     #[serde(default)]
     pub port_forwards: Vec<PortForward>,
+    /// Encrypt the disk (LUKS inside qcow2) with a passphrase sealed to
+    /// this host's ML-KEM-768 key; QEMU opens it with `secret_mlkem`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disk_encryption: Option<DiskEncryption>,
+}
+
+/// A VM disk's passphrase, sealed to the host's disk key (see disk_key.rs).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DiskEncryption {
+    /// Base64 of a `QVSM` v1 wrapped secret
+    /// (`quantavirt_secret_wrap::wrap`) for this host's public key, with the
+    /// VM's UUID as context.
+    pub wrapped_key: String,
+}
+
+impl DiskEncryption {
+    /// The wrapped secret, checked for format and size (not opened).
+    pub fn blob(&self) -> Result<Vec<u8>, String> {
+        use base64::Engine;
+        let blob = base64::engine::general_purpose::STANDARD
+            .decode(self.wrapped_key.trim())
+            .map_err(|e| format!("wrapped_disk_key is not base64: {}", e))?;
+        quantavirt_secret_wrap::check(&blob).map_err(|e| format!("wrapped_disk_key: {}", e))?;
+        Ok(blob)
+    }
+}
+
+/// QEMU object id of the host's disk key (the ML-KEM-768 seed).
+pub const HOST_KEY_SECRET_ID: &str = "qv-hostkey";
+/// QEMU object id of the unwrapped disk passphrase.
+pub const DISK_KEY_SECRET_ID: &str = "qv-disk0-key";
+/// The wrapped passphrase, in the VM directory.
+pub const WRAPPED_KEY_FILE: &str = "disk0.key.qvsm";
+
+/// The `-object` values that open an encrypted disk's passphrase: the host
+/// key read from `seed_path`, and the passphrase wrapped in `wrapped_file`
+/// for `context` (the VM's UUID).
+pub fn disk_key_objects(seed_path: &str, wrapped_file: &Path, context: &str) -> [String; 2] {
+    [
+        format!(
+            "secret,id={},file={}",
+            HOST_KEY_SECRET_ID,
+            qemu_opt_escape(seed_path)
+        ),
+        format!(
+            "secret_mlkem,id={},key-secret={},context={},file={}",
+            DISK_KEY_SECRET_ID,
+            HOST_KEY_SECRET_ID,
+            qemu_opt_escape(context),
+            qemu_opt_escape(&wrapped_file.display().to_string())
+        ),
+    ]
+}
+
+/// The `-drive` value for a local disk. An encrypted disk must have LUKS
+/// encryption in its qcow2 header: `encrypt.format=luks` makes QEMU refuse
+/// an unencrypted image instead of running on it.
+pub fn local_drive_arg(disk: &str, encrypted: bool) -> String {
+    let mut arg = format!(
+        "file={},format={},if=virtio",
+        qemu_opt_escape(disk),
+        disk_format(disk)
+    );
+    if encrypted {
+        arg.push_str(",encrypt.format=luks,encrypt.key-secret=");
+        arg.push_str(DISK_KEY_SECRET_ID);
+    }
+    arg
 }
 
 // ---------------------------------------------------------------------------
@@ -447,6 +515,9 @@ pub struct LauncherPolicy {
     /// `[qemu] require_quantavirt_build`: refuse to start VMs with any other
     /// QEMU.
     pub require_quantavirt_build: bool,
+    /// `[storage] disk_key_file`: the host's ML-KEM-768 disk key, loaded
+    /// (or created) when the VmManager starts. `None`: no disk encryption.
+    pub disk_key_file: Option<PathBuf>,
 }
 
 impl LauncherPolicy {
@@ -476,6 +547,7 @@ impl LauncherPolicy {
             sandbox: cfg.qemu.sandbox,
             qemu_binary: cfg.qemu.binary.clone(),
             require_quantavirt_build: cfg.qemu.require_quantavirt_build,
+            disk_key_file: Some(cfg.storage.disk_key_file.clone()),
         }
     }
 
@@ -568,6 +640,26 @@ impl VmConfig {
             validate_port_forward_protocol(&pf.protocol)?;
         }
 
+        if let Some(enc) = &self.disk_encryption {
+            enc.blob()?;
+            if !matches!(self.storage_backend, StorageBackend::Local) {
+                return Err("disk encryption is supported for local disks only".to_string());
+            }
+            match &self.disk_path {
+                Some(p) if disk_format(p) != "qcow2" => {
+                    return Err("an encrypted disk must be a qcow2 image (LUKS encryption \
+                                inside qcow2)"
+                        .to_string())
+                }
+                None if self.disk_size_gb == 0 => {
+                    return Err(
+                        "disk encryption needs a disk (disk_path or disk_size_gb)".to_string()
+                    )
+                }
+                _ => {}
+            }
+        }
+
         Ok(())
     }
 }
@@ -591,6 +683,7 @@ impl Default for VmConfig {
             cloud_init: None,
             storage_backend: StorageBackend::default(),
             port_forwards: Vec::new(),
+            disk_encryption: None,
         }
     }
 }
@@ -670,6 +763,8 @@ pub struct VmManager {
     qemu_binary: String,
     /// What that binary supports (QuantaVirt build features).
     qemu_caps: QemuCaps,
+    /// The host's ML-KEM-768 disk key (`[storage] disk_key_file`).
+    disk_key: Option<std::sync::Arc<quantavirt_secret_wrap::HostKey>>,
 }
 
 impl VmManager {
@@ -726,6 +821,30 @@ impl VmManager {
             policy.sandbox_active()
         );
 
+        let disk_key =
+            policy
+                .disk_key_file
+                .as_deref()
+                .and_then(|path| match crate::disk_key::load_or_create(path) {
+                    Ok(key) => {
+                        tracing::info!(
+                            "Disk key {}: ML-KEM-768, public key sha256 {}{}",
+                            path.display(),
+                            key.fingerprint(),
+                            if qemu_caps.secret_mlkem {
+                                ""
+                            } else {
+                                " (this QEMU has no secret_mlkem: encrypted disks cannot start)"
+                            }
+                        );
+                        Some(std::sync::Arc::new(key))
+                    }
+                    Err(e) => {
+                        tracing::error!("{}: VMs with encrypted disks cannot start", e);
+                        None
+                    }
+                });
+
         Self {
             vms: Mutex::new(HashMap::new()),
             base_dir,
@@ -733,7 +852,62 @@ impl VmManager {
             kvm_available,
             qemu_binary,
             qemu_caps,
+            disk_key,
         }
+    }
+
+    /// The host's disk key, if it is loaded.
+    pub fn disk_key(&self) -> Option<&quantavirt_secret_wrap::HostKey> {
+        self.disk_key.as_deref()
+    }
+
+    /// Use `key` as the host's disk key and pretend QEMU has secret_mlkem
+    /// (tests).
+    #[cfg(test)]
+    pub fn set_disk_key(&mut self, key: quantavirt_secret_wrap::HostKey) {
+        self.disk_key = Some(std::sync::Arc::new(key));
+        self.qemu_caps.secret_mlkem = true;
+    }
+
+    /// Check that an encrypted disk can start here and store its wrapped
+    /// passphrase in the VM directory. Returns that file.
+    fn prepare_disk_key(&self, enc: &DiskEncryption, vm_dir: &Path) -> Result<PathBuf, String> {
+        let blob = enc.blob()?;
+        if !cfg!(target_os = "linux") {
+            return Err(
+                "encrypted disks need Linux (the host key is passed to QEMU \
+                        through a pipe)"
+                    .to_string(),
+            );
+        }
+        if !self.qemu_caps.secret_mlkem {
+            return Err(format!(
+                "{} has no secret_mlkem object: encrypted disks need QuantaVirt QEMU \
+                 11.1.4-2 or later (install it in {})",
+                self.qemu_binary,
+                qemu_build::QUANTAVIRT_QEMU_BIN_DIR
+            ));
+        }
+        if self.disk_key.is_none() {
+            return Err(
+                "the host's disk key is not loaded ([storage] disk_key_file; see \
+                        the agent log)"
+                    .to_string(),
+            );
+        }
+        let path = vm_dir.join(WRAPPED_KEY_FILE);
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        use std::io::Write;
+        opts.open(&path)
+            .and_then(|mut f| f.write_all(&blob))
+            .map_err(|e| format!("cannot write {}: {}", path.display(), e))?;
+        Ok(path)
     }
 
     /// What the QEMU binary supports.
@@ -749,6 +923,8 @@ impl VmManager {
             quantavirt_build: self.qemu_caps.is_quantavirt_build(),
             pq_tls: self.qemu_caps.pq_tls,
             sealed_boot_images: self.sealed_boot_images(),
+            secret_mlkem: self.qemu_caps.secret_mlkem,
+            disk_key_fingerprint: self.disk_key.as_ref().map(|k| k.fingerprint()),
         }
     }
 
@@ -770,11 +946,13 @@ impl VmManager {
                 sandbox: true,
                 qemu_binary: None,
                 require_quantavirt_build: false,
+                disk_key_file: None,
             },
             base_dir,
             kvm_available: false,
             qemu_binary: "qemu-system-x86_64".to_string(),
             qemu_caps: QemuCaps::default(),
+            disk_key: None,
         }
     }
 
@@ -1032,6 +1210,13 @@ impl VmManager {
         }
         let sealed = self.sealed_boot_images();
 
+        // Encrypted disk: QEMU opens the passphrase itself (secret_mlkem)
+        // with the host's key; the agent only hands both over.
+        let encryption = match &vm.config.disk_encryption {
+            Some(enc) => Some(self.prepare_disk_key(enc, &vm_dir)?),
+            None => None,
+        };
+
         // Build QEMU command line
         let mut cmd = Command::new(&self.qemu_binary);
 
@@ -1095,6 +1280,21 @@ impl VmManager {
             qemu_build::inherit_fds(&mut cmd, sealed_images.iter().map(|i| i.raw_fd()).collect());
         }
 
+        // The objects that open an encrypted disk's passphrase. The host
+        // key reaches QEMU through a pipe it reads once.
+        #[cfg(target_os = "linux")]
+        let _disk_key_pipe = match (&encryption, self.disk_key.as_ref()) {
+            (Some(wrapped), Some(key)) => {
+                let pipe = qemu_build::SecretPipe::new(key.seed())?;
+                for obj in disk_key_objects(&pipe.path(), wrapped, &vm.config.uuid) {
+                    cmd.arg("-object").arg(obj);
+                }
+                qemu_build::inherit_fds(&mut cmd, vec![pipe.raw_fd()]);
+                Some(pipe)
+            }
+            _ => None,
+        };
+
         // Disk drive — Ceph RBD or local QCOW2
         match &vm.config.storage_backend {
             StorageBackend::Ceph { pool, monitors } => {
@@ -1150,11 +1350,8 @@ impl VmManager {
                 }
                 if let Some(disk) = resolve_local_disk(&vm.config, &vm.vm_dir) {
                     let disk = disk.display().to_string();
-                    cmd.arg("-drive").arg(format!(
-                        "file={},format={},if=virtio",
-                        qemu_opt_escape(&disk),
-                        disk_format(&disk)
-                    ));
+                    cmd.arg("-drive")
+                        .arg(local_drive_arg(&disk, encryption.is_some()));
                     vm.config.disk_path = Some(disk);
                 }
             }
@@ -1165,8 +1362,29 @@ impl VmManager {
                     if !auto_disk.exists() {
                         let qemu_img = self.qemu_img_binary();
                         let size_arg = format!("{}G", vm.config.disk_size_gb);
-                        let status = Command::new(qemu_img)
-                            .args(["create", "-f", "qcow2"])
+                        let mut create = Command::new(qemu_img);
+                        create.arg("create");
+                        // An encrypted disk is created with LUKS inside
+                        // qcow2, keyed by the unwrapped passphrase.
+                        #[cfg(target_os = "linux")]
+                        let _img_key = match (&encryption, self.disk_key.as_ref()) {
+                            (Some(wrapped), Some(key)) => {
+                                let pipe = qemu_build::SecretPipe::new(key.seed())?;
+                                for obj in disk_key_objects(&pipe.path(), wrapped, &vm.config.uuid)
+                                {
+                                    create.arg("--object").arg(obj);
+                                }
+                                create.arg("-o").arg(format!(
+                                    "encrypt.format=luks,encrypt.key-secret={}",
+                                    DISK_KEY_SECRET_ID
+                                ));
+                                qemu_build::inherit_fds(&mut create, vec![pipe.raw_fd()]);
+                                Some(pipe)
+                            }
+                            _ => None,
+                        };
+                        let status = create
+                            .args(["-f", "qcow2"])
                             .arg(auto_disk.as_os_str())
                             .arg(&size_arg)
                             .output();
@@ -1197,11 +1415,8 @@ impl VmManager {
                 }
 
                 if let Some(ref disk) = vm.config.disk_path {
-                    cmd.arg("-drive").arg(format!(
-                        "file={},format={},if=virtio",
-                        qemu_opt_escape(disk),
-                        disk_format(disk)
-                    ));
+                    cmd.arg("-drive")
+                        .arg(local_drive_arg(disk, encryption.is_some()));
                 }
             }
         }
@@ -1477,6 +1692,26 @@ impl VmManager {
                         vm.state = VmProcessState::Error;
                         vm.error = Some(msg.clone());
                         return Err(msg);
+                    }
+                }
+                // The passphrase is open: QEMU no longer needs the host's
+                // key, which opens every VM's disk on this host.
+                #[cfg(target_os = "linux")]
+                if encryption.is_some() {
+                    let del = serde_json::json!({
+                        "execute": "object-del",
+                        "arguments": { "id": HOST_KEY_SECRET_ID }
+                    });
+                    match Self::qmp_send(&vm.monitor_socket, &del) {
+                        Ok(r) if r.get("error").is_none() => {
+                            tracing::info!("VM {}: disk passphrase opened; host key dropped", id)
+                        }
+                        Ok(r) => {
+                            tracing::warn!("VM {}: object-del {}: {}", id, HOST_KEY_SECRET_ID, r)
+                        }
+                        Err(e) => {
+                            tracing::warn!("VM {}: object-del {}: {}", id, HOST_KEY_SECRET_ID, e)
+                        }
                     }
                 }
                 vm.state = VmProcessState::Running;
@@ -2532,6 +2767,129 @@ mod tests {
         }
     }
 
+    fn wrapped_for(context: &str) -> String {
+        use base64::Engine;
+        let key = quantavirt_secret_wrap::HostKey::generate();
+        let blob = quantavirt_secret_wrap::wrap(&key.public_key(), context, b"passphrase").unwrap();
+        base64::engine::general_purpose::STANDARD.encode(blob)
+    }
+
+    #[test]
+    fn test_validate_disk_encryption() {
+        let enc = Some(DiskEncryption {
+            wrapped_key: wrapped_for("vm-1"),
+        });
+
+        let mut qcow2 = valid_config();
+        qcow2.disk_encryption = enc.clone();
+        assert!(qcow2.validate().is_ok());
+        let auto = VmConfig {
+            disk_size_gb: 1,
+            disk_encryption: enc.clone(),
+            ..VmConfig::default()
+        };
+        assert!(auto.validate().is_ok());
+
+        let diskless = VmConfig {
+            disk_encryption: enc.clone(),
+            ..VmConfig::default()
+        };
+        assert!(diskless.validate().unwrap_err().contains("needs a disk"));
+        let mut raw = qcow2.clone();
+        raw.disk_path = Some("/var/lib/quantavirt/disk0.img".to_string());
+        assert!(raw.validate().unwrap_err().contains("qcow2"));
+        let mut ceph = qcow2.clone();
+        ceph.storage_backend = StorageBackend::Ceph {
+            pool: "vms".to_string(),
+            monitors: vec!["10.0.0.1".to_string()],
+        };
+        assert!(ceph.validate().unwrap_err().contains("local disks only"));
+
+        let mut bad = qcow2.clone();
+        bad.disk_encryption = Some(DiskEncryption {
+            wrapped_key: "not base64!".to_string(),
+        });
+        assert!(bad.validate().unwrap_err().contains("base64"));
+        bad.disk_encryption = Some(DiskEncryption {
+            wrapped_key: "TFVLU7q+AAE=".to_string(), // "LUKS\xba\xbe\0\x01"
+        });
+        assert!(bad
+            .validate()
+            .unwrap_err()
+            .contains("not a QuantaVirt wrapped secret"));
+    }
+
+    #[test]
+    fn test_disk_key_arguments() {
+        let objs = disk_key_objects(
+            "/proc/self/fd/7",
+            Path::new("/var/lib/quantavirt/vms/a,b/disk0.key.qvsm"),
+            "vm-1",
+        );
+        assert_eq!(objs[0], "secret,id=qv-hostkey,file=/proc/self/fd/7");
+        assert_eq!(
+            objs[1],
+            "secret_mlkem,id=qv-disk0-key,key-secret=qv-hostkey,context=vm-1,\
+             file=/var/lib/quantavirt/vms/a,,b/disk0.key.qvsm"
+        );
+        assert_eq!(
+            local_drive_arg("/d/x.qcow2", true),
+            "file=/d/x.qcow2,format=qcow2,if=virtio,encrypt.format=luks,encrypt.key-secret=qv-disk0-key"
+        );
+        assert_eq!(
+            local_drive_arg("/d/x.qcow2", false),
+            "file=/d/x.qcow2,format=qcow2,if=virtio"
+        );
+    }
+
+    #[test]
+    fn test_encrypted_disk_needs_secret_mlkem_and_a_host_key() {
+        let dir = std::env::temp_dir().join(format!("qv-enc-disk-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mgr = VmManager::new_with_dir(dir.clone());
+        let id = mgr
+            .create_vm(VmConfig {
+                name: "enc".to_string(),
+                uuid: "enc-1".to_string(),
+                disk_size_gb: 1,
+                disk_encryption: Some(DiskEncryption {
+                    wrapped_key: wrapped_for("enc-1"),
+                }),
+                ..VmConfig::default()
+            })
+            .unwrap();
+        let err = mgr.start_vm(&id).unwrap_err();
+        if cfg!(target_os = "linux") {
+            assert!(err.contains("no secret_mlkem"), "{err}");
+        } else {
+            assert!(err.contains("need Linux"), "{err}");
+        }
+        // Nothing was created: no disk, no key file.
+        assert!(!dir.join(&id).join(AUTO_DISK_FILE).exists());
+        assert!(!dir.join(&id).join(WRAPPED_KEY_FILE).exists());
+
+        // QEMU with secret_mlkem but no host key loaded.
+        #[cfg(target_os = "linux")]
+        {
+            let mut mgr = VmManager::new_with_dir(dir.clone());
+            mgr.qemu_caps.secret_mlkem = true;
+            let id = mgr
+                .create_vm(VmConfig {
+                    name: "enc".to_string(),
+                    uuid: "enc-2".to_string(),
+                    disk_size_gb: 1,
+                    disk_encryption: Some(DiskEncryption {
+                        wrapped_key: wrapped_for("enc-2"),
+                    }),
+                    ..VmConfig::default()
+                })
+                .unwrap();
+            let err = mgr.start_vm(&id).unwrap_err();
+            assert!(err.contains("disk key is not loaded"), "{err}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn test_validate_accepts_normal_config() {
         assert!(valid_config().validate().is_ok());
@@ -2756,6 +3114,7 @@ b",
             sandbox,
             qemu_binary: None,
             require_quantavirt_build: false,
+            disk_key_file: None,
         }
     }
 

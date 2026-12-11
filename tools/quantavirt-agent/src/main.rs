@@ -21,6 +21,7 @@ mod backup;
 mod config;
 mod console;
 mod controller;
+mod disk_key;
 mod guest;
 mod health;
 mod heartbeat;

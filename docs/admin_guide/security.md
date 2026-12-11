@@ -358,6 +358,74 @@ warning. The agent's own traffic (migration, API, consoles) is protected by its
 X25519MLKEM768 TLS whichever QEMU runs: QEMU itself only listens on loopback or
 Unix sockets.
 
+## Encrypted VM Disks (ML-KEM-Wrapped Passphrases)
+
+A VM's local disk can be a qcow2 image with LUKS encryption. Its passphrase
+never reaches the host in clear. It is sealed to the host's post-quantum
+key, and only QEMU opens it, while it starts the VM. This needs QuantaVirt
+QEMU 11.1.4-2 or later (its `secret_mlkem` object; `GET
+/api/v1/system/health` shows `qemu.secret_mlkem`) and Linux.
+
+**The host key.** On first start the agent creates an ML-KEM-768 key for the
+host: a 64-byte seed in `[storage] disk_key_file` (default
+`/var/lib/quantavirt/keys/disk-mlkem768.seed`, mode 0600; the agent refuses
+a key file that group or others can read). Its public key is at
+`GET /api/v1/host/disk-key`:
+
+```json
+{"algorithm": "ML-KEM-768",
+ "format": "QVSM v1 (HPKE base mode, ML-KEM-768, HKDF-SHA256, AES-256-GCM)",
+ "public_key": "<base64, 1184 bytes>", "fingerprint": "<sha256 hex>"}
+```
+
+The seed is the only thing that opens this host's disks: back it up as you
+would a root CA key. A host that loses it cannot start its encrypted VMs.
+
+**Wrapping a passphrase.** Seal the passphrase to that public key with the
+VM's id as context, for example with the keytool, which also generates the
+passphrase:
+
+```sh
+curl -sH "Authorization: Bearer $TOKEN" https://host:8089/api/v1/host/disk-key > host.json
+quantavirt-keytool wrap-secret --public-key host.json --fingerprint <sha256> \
+    --context <vm-id> --save-secret <vm-id>.passphrase
+```
+
+It prints the wrapped passphrase (base64). Register the VM with it as
+`wrapped_disk_key`, and with `disk_size_gb` (the agent creates
+`disk0.qcow2` with LUKS encryption) or a `disk_path` to an encrypted qcow2.
+Keep the `.passphrase` file somewhere safe and off the host: it is what lets
+the disk be opened elsewhere (re-wrapped to another host's key, or read
+with `qemu-img` and the passphrase).
+
+**What happens at start.** The agent stores the wrapped passphrase in the
+VM's directory (`disk0.key.qvsm`), and gives QEMU:
+
+- the host's seed through a pipe: the agent writes the 64 bytes and closes
+  its end before QEMU starts, and QEMU reads them through
+  `/proc/self/fd/N` (`-object secret,id=qv-hostkey,...`), so afterwards the
+  pipe is empty and the key is never a file QEMU could open again;
+- `-object secret_mlkem,id=qv-disk0-key,key-secret=qv-hostkey,context=<vm-id>,file=...disk0.key.qvsm`,
+  which unwraps the passphrase;
+- `-drive ...,encrypt.format=luks,encrypt.key-secret=qv-disk0-key`, so QEMU
+  refuses to run the VM on an unencrypted image.
+
+Once QEMU answers on QMP, the agent deletes `qv-hostkey` (`object-del`):
+QEMU keeps only this VM's passphrase, not the key that opens every VM's
+disk on the host. A passphrase wrapped for another VM id, another host or
+a changed blob does not open: QEMU exits and the start fails with
+`Unable to unwrap secret 'qv-disk0-key'`.
+
+**Limits.** Local qcow2 disks only (no Ceph RBD yet). Live migration needs
+the passphrase wrapped to the destination host's key when the VM is
+registered there. Backups taken through the agent read the guest's disk
+through QEMU and so contain plaintext; encrypt the backup target
+(QuantaProtect does). QuantaCenter does not yet create and wrap
+passphrases itself: use the keytool, or the `quantavirt-secret-wrap`
+crate. CI boots an encrypted VM through the agent and checks that the
+guest's data is not in the image in clear, survives a restart, and does
+not open under another VM id (`scripts/testing/agent-qemu-e2e.sh`).
+
 ## Firewall Rules
 
 Restrict API access to management networks:
