@@ -1,0 +1,108 @@
+# ===========================================================================
+# Retbleed mitigation cost: the hypervisor's exit paths with and without
+# return thunks, timed on the runner's real CPU.
+#
+# Started by hand (workflow_dispatch). The hypervisor is booted under KVM
+# with -cpu host, so its own code (exit handlers, dispatch, the mitigation
+# sequences) runs natively on the runner's CPU, and the guest's exits are
+# nested ones handled by the runner's KVM. Absolute round-trip numbers
+# therefore include the nested-virtualization cost of the runner; the
+# difference between builds is what the mitigation adds. Without KVM the
+# job falls back to TCG and says so: TCG numbers measure the emulator.
+# ===========================================================================
+name: Retbleed benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: "Boots per variant"
+        default: "5"
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    name: Exit-path cost (${{ matrix.retbleed }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        retbleed: [none]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Runner CPU and virtualization
+        run: |
+          lscpu | grep -E 'Model name|Vendor ID|CPU family|Model:|Stepping|Flags' | cut -c1-400
+          grep -H . /sys/devices/system/cpu/vulnerabilities/* || true
+          ls -l /dev/kvm || echo "no /dev/kvm"
+          cat /sys/module/kvm_intel/parameters/nested 2>/dev/null && echo "(kvm_intel nested)" || true
+          cat /sys/module/kvm_amd/parameters/nested 2>/dev/null && echo "(kvm_amd nested)" || true
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake nasm gcc-13 libssl-dev uuid-dev \
+            grub-pc-bin grub-common xorriso mtools qemu-system-x86
+          sudo chmod 666 /dev/kvm 2>/dev/null || true
+
+      - name: Build signing tools and a one-off signing key
+        run: |
+          make -C tools/pqc-sign CC=gcc-13
+          mkdir -p "$RUNNER_TEMP/qvkey"
+          tools/pqc-sign/pqc-keygen --output-dir "$RUNNER_TEMP/qvkey"
+
+      - name: Build kernel (retbleed=${{ matrix.retbleed }})
+        run: |
+          cmake -B build-kernel \
+            -DCMAKE_C_COMPILER=gcc-13 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_KERNEL=ON \
+            -DQV_BOOT_PUBKEY="$RUNNER_TEMP/qvkey/boot_pk.bin"
+          cmake --build build-kernel --parallel --target quantavirt-mb.elf
+          QV_SIGN_KEY="$RUNNER_TEMP/qvkey/boot_sk.bin" \
+            bash scripts/testing/create-test-iso.sh build-kernel
+          rm -rf "$RUNNER_TEMP/qvkey"
+
+      - name: Boot and collect [BENCH] lines
+        run: |
+          if [ -w /dev/kvm ]; then
+            ACCEL="-enable-kvm -cpu host,+rdrand"
+            echo "accel=kvm" | tee -a bench.txt
+          else
+            ACCEL="-cpu qemu64,+svm,+npt,+rdrand"
+            echo "accel=tcg (numbers measure the emulator)" | tee -a bench.txt
+          fi
+          for i in $(seq 1 "${{ inputs.runs || 5 }}"); do
+            LOG="serial-$i.log"
+            : > "$LOG"
+            qemu-system-x86_64 -machine q35 $ACCEL -m 1G \
+              -cdrom build-kernel/quantavirt.iso \
+              -serial "file:$LOG" -display none -no-reboot &
+            PID=$!
+            for _ in $(seq 1 240); do
+              if grep -qE "All guest execution tests passed!|guest test\(s\) failed|PANIC|Triple fault" "$LOG"; then
+                sleep 2; break
+              fi
+              kill -0 "$PID" 2>/dev/null || break
+              sleep 1
+            done
+            kill "$PID" 2>/dev/null || true
+            wait "$PID" 2>/dev/null || true
+            echo "--- boot $i ---"
+            grep -E '^\[(BENCH|SPEC)\]|Using (VMX|SVM)|guest test|PANIC|Triple' "$LOG" | tee -a bench.txt || true
+          done
+          echo "--- last log tail ---"; tail -n 60 "$LOG"
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
+        with:
+          name: retbleed-bench-${{ matrix.retbleed }}
+          path: |
+            bench.txt
+            serial-*.log
+          retention-days: 30
