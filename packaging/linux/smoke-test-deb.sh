@@ -136,6 +136,24 @@ if [ -d /run/systemd/system ]; then
     systemctl stop quantavirt-agent.service
     cp -p /tmp/agent.toml.orig /etc/quantavirt/agent.toml
     pass "quantavirt-agent serves /health over TLS, API refuses unauthenticated calls ($code)"
+
+    # quantacenterd needs PostgreSQL, which is not installed here, so it
+    # exits after starting. Check only that systemd could run it inside its
+    # sandbox: a sandbox setting this systemd or kernel rejects fails before
+    # the binary runs ("Failed at step ...", exit status 2xx).
+    systemctl start quantacenterd.service || true
+    for _ in $(seq 1 10); do
+        journalctl -u quantacenterd.service --no-pager | grep -q 'QuantaCenter starting' && break
+        sleep 1
+    done
+    if journalctl -u quantacenterd.service --no-pager | grep -E 'Failed at step|status=2[0-9][0-9]/'; then
+        fail "systemd could not start quantacenterd inside its sandbox"
+    fi
+    journalctl -u quantacenterd.service --no-pager | grep -q 'QuantaCenter starting' \
+        || { journalctl -u quantacenterd.service --no-pager | tail -n 30; fail "quantacenterd did not run under its unit"; }
+    systemctl stop quantacenterd.service || true
+    systemctl reset-failed quantacenterd.service 2>/dev/null || true
+    pass "quantacenterd runs inside its systemd sandbox"
 else
     echo "::warning::systemd is not running; unit start test skipped"
 fi

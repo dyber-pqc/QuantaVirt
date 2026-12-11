@@ -26,6 +26,22 @@ ProtectHome=yes
 ReadWritePaths=/var/lib/quantavirt /var/log/quantavirt /etc/quantavirt/tls
 NoNewPrivileges=yes
 PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0027
 
 Environment=QUANTAVIRT_LOG=info
 Environment=QUANTAVIRT_LOG_DIR=/var/log/quantavirt

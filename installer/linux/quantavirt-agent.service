@@ -18,6 +18,30 @@ Restart=always
 RestartSec=3
 LimitNOFILE=65536
 
+# Security hardening. The agent stays root: it opens /dev/kvm (and VFIO
+# devices for passthrough), runs QEMU and writes VM disks wherever
+# [storage] image_dirs / backup_dirs point, so devices and /home stay
+# reachable. Nothing it or QEMU does needs what is taken away here: QEMU
+# uses user-mode networking, and the agent writes no sysfs, /proc/sys or
+# /etc file except its own TLS certificate.
+NoNewPrivileges=yes
+ProtectSystem=full
+ReadWritePaths=-/etc/quantavirt/tls
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=~CAP_SYS_MODULE CAP_SYS_BOOT CAP_SYS_TIME CAP_SYSLOG CAP_MAC_ADMIN CAP_MAC_OVERRIDE CAP_AUDIT_CONTROL CAP_AUDIT_READ CAP_LINUX_IMMUTABLE CAP_WAKE_ALARM CAP_BLOCK_SUSPEND
+UMask=0077
+
 Environment=QUANTAVIRT_LOG=info
 Environment=QUANTAVIRT_LOG_DIR=/var/log/quantavirt
 

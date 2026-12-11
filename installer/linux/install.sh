@@ -200,6 +200,12 @@ install_services() {
     local unitdir="/etc/systemd/system"
 
     cat > "${unitdir}/quantacenterd.service" <<'UNIT'
+# ===========================================================================
+# QuantaCenter Management Server — systemd unit
+# Copyright (c) 2024 Dyber, Inc.
+# SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
+# ===========================================================================
+
 [Unit]
 Description=QuantaCenter Management Server
 Documentation=https://docs.dyber.org/quantavirt
@@ -215,11 +221,30 @@ Restart=on-failure
 RestartSec=5
 LimitNOFILE=65536
 WorkingDirectory=/var/lib/quantavirt
+
+# Security hardening
 ProtectSystem=strict
 ProtectHome=yes
 ReadWritePaths=/var/lib/quantavirt /var/log/quantavirt /etc/quantavirt/tls
 NoNewPrivileges=yes
 PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0027
+
 Environment=QUANTAVIRT_LOG=info
 Environment=QUANTAVIRT_LOG_DIR=/var/log/quantavirt
 
@@ -228,6 +253,12 @@ WantedBy=multi-user.target
 UNIT
 
     cat > "${unitdir}/quantavirt-agent.service" <<'UNIT'
+# ===========================================================================
+# QuantaVirt Host Agent — systemd unit
+# Copyright (c) 2024 Dyber, Inc.
+# SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
+# ===========================================================================
+
 [Unit]
 Description=QuantaVirt Host Agent
 Documentation=https://docs.dyber.org/quantavirt
@@ -241,6 +272,31 @@ ExecStart=/usr/local/bin/quantavirt-agent --config /etc/quantavirt/agent.toml
 Restart=always
 RestartSec=3
 LimitNOFILE=65536
+
+# Security hardening. The agent stays root: it opens /dev/kvm (and VFIO
+# devices for passthrough), runs QEMU and writes VM disks wherever
+# [storage] image_dirs / backup_dirs point, so devices and /home stay
+# reachable. Nothing it or QEMU does needs what is taken away here: QEMU
+# uses user-mode networking, and the agent writes no sysfs, /proc/sys or
+# /etc file except its own TLS certificate.
+NoNewPrivileges=yes
+ProtectSystem=full
+ReadWritePaths=-/etc/quantavirt/tls
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=~CAP_SYS_MODULE CAP_SYS_BOOT CAP_SYS_TIME CAP_SYSLOG CAP_MAC_ADMIN CAP_MAC_OVERRIDE CAP_AUDIT_CONTROL CAP_AUDIT_READ CAP_LINUX_IMMUTABLE CAP_WAKE_ALARM CAP_BLOCK_SUSPEND
+UMask=0077
+
 Environment=QUANTAVIRT_LOG=info
 Environment=QUANTAVIRT_LOG_DIR=/var/log/quantavirt
 

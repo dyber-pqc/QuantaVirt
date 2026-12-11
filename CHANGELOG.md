@@ -8,6 +8,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **systemd sandboxing for the host agent and QuantaCenter.**
+  - The agent's unit had none. It still runs as root, since it needs
+    `/dev/kvm` and runs QEMU, but it now gets `NoNewPrivileges`.
+  - Its filesystem is restricted: `/usr`, `/boot` and `/etc` are read-only
+    except its TLS directory (`ProtectSystem=full`), and it has a private
+    `/tmp`.
+  - Kernel modules, tunables, logs and cgroups are protected, as are the
+    clock and hostname. Namespaces, realtime scheduling and setuid are
+    restricted, only the native system-call architecture is allowed, and
+    unneeded capabilities are dropped. New files default to mode 0077.
+  - `quantacenterd` (already non-root) also gets private devices,
+    restricted address families (UNIX, IPv4, IPv6), no capabilities, and
+    the kernel and namespace protections.
+  - `install.sh` now embeds exact copies of the packaged units; it had its
+    own, older copies. CI (`scripts/testing/check-unit-sync.sh`) fails if
+    they drift.
+  - The `.deb` smoke test now also checks that `quantacenterd` starts
+    inside its sandbox.
 - **Hypervisor: guest FPU/SSE/AVX state is saved and restored.**
   - Neither VMRUN nor VM entry switches the x87/SSE/AVX registers, and the
     hypervisor is compiled with SSE. So host code between two exits could
