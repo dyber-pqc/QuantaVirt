@@ -132,7 +132,7 @@
 
 /* SMMU_GBPA fields */
 #define GBPA_ABORT (1 << 20)
-#define GBPA_UPDATE (1 << 31)
+#define GBPA_UPDATE (1u << 31)
 
 /* Stream Table Base */
 #define STRTAB_BASE_RA (1ULL << 62)

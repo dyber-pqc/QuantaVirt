@@ -82,7 +82,7 @@
 #define GICD_CTLR_ARE_NS (1 << 5)
 #define GICD_CTLR_DS (1 << 6)
 #define GICD_CTLR_E1NWF (1 << 7)
-#define GICD_CTLR_RWP (1 << 31)
+#define GICD_CTLR_RWP (1u << 31)
 
 /* GICD_TYPER bits */
 #define GICD_TYPER_ITLINES_MASK 0x1F
@@ -144,7 +144,7 @@
 #define GICR_CTLR_DPG0 (1 << 24)
 #define GICR_CTLR_DPG1NS (1 << 25)
 #define GICR_CTLR_DPG1S (1 << 26)
-#define GICR_CTLR_UWP (1 << 31)
+#define GICR_CTLR_UWP (1u << 31)
 
 /* GICR_TYPER bits */
 #define GICR_TYPER_PLPIS (1ULL << 0)
