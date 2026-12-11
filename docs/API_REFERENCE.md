@@ -227,12 +227,20 @@ Authorization: Bearer <token>
   "memory_mb": 8192,
   "host_id": "optional-host-uuid",
   "os_type": "linux",
-  "description": "Production web server"
+  "description": "Production web server",
+  "disk_size_gb": 20,
+  "encrypted_disk": false
 }
 ```
 
 If `host_id` is omitted, the scheduler automatically selects a host based on
 available resources and DRS policy.
+
+`encrypted_disk: true` (needs `disk_size_gb` and an unsealed vault) gives the
+VM a qcow2 disk with LUKS encryption. QuantaCenter keeps its passphrase in the
+vault and wraps it to each host's ML-KEM-768 key when the VM starts or
+migrates there; see "Encrypted VM Disks" in `docs/admin_guide/security.md`.
+The VM object then has `"encrypted_disk": true` and `disk_key_secret_id`.
 
 **Response (201):** VM object.
 

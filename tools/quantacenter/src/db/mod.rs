@@ -311,6 +311,12 @@ impl Database {
             .batch_execute(sql_022)
             .await
             .context("Failed to run migration 022_vault_v2")?;
+        // Encrypted VM disks: the vault secret holding each disk passphrase
+        let sql_023 = include_str!("../../migrations/023_vm_disk_encryption.sql");
+        client
+            .batch_execute(sql_023)
+            .await
+            .context("Failed to run migration 023_vm_disk_encryption")?;
         Ok(())
     }
 

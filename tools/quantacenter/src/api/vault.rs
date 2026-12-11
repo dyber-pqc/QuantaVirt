@@ -51,6 +51,45 @@ fn err(status: StatusCode, msg: &str) -> ApiError {
     (status, Json(serde_json::json!({"error": msg})))
 }
 
+/// The VM whose disk passphrase this secret is (api/disk_keys.rs).
+async fn disk_key_vm(state: &AppState, secret_id: &str) -> Result<Option<String>, ApiError> {
+    state
+        .db
+        .vm_with_disk_key_secret(secret_id)
+        .await
+        .map_err(|e| {
+            tracing::warn!("vault db error: {e}");
+            err(StatusCode::INTERNAL_SERVER_ERROR, "database error")
+        })
+}
+
+/// A VM's disk passphrase is read with operator rights on that VM.
+async fn require_disk_key_access(
+    state: &AppState,
+    claims: &Claims,
+    secret_id: &str,
+) -> Result<(), ApiError> {
+    if let Some(vm_id) = disk_key_vm(state, secret_id).await? {
+        crate::api::authz::require_vm_role(&state.db, claims, &vm_id, "operator").await?;
+    }
+    Ok(())
+}
+
+/// A VM's disk passphrase never changes or goes while the VM exists: the
+/// disk's LUKS header only opens with it.
+async fn refuse_disk_key_change(state: &AppState, secret_id: &str) -> Result<(), ApiError> {
+    if let Some(vm_id) = disk_key_vm(state, secret_id).await? {
+        return Err(err(
+            StatusCode::CONFLICT,
+            &format!(
+                "this secret is the disk passphrase of VM {vm_id}; changing or deleting it \
+                 would lock the VM's disk (it goes when the VM is destroyed)"
+            ),
+        ));
+    }
+    Ok(())
+}
+
 fn vault_sealed() -> ApiError {
     err(
         StatusCode::SERVICE_UNAVAILABLE,
@@ -177,7 +216,7 @@ fn open_legacy(key: &[u8; 32], blob: &[u8]) -> anyhow::Result<Vec<u8>> {
         .map_err(|_| anyhow::anyhow!("decryption failed"))
 }
 
-fn encrypt_value(
+pub(crate) fn encrypt_value(
     key: &[u8; 32],
     secret_id: &str,
     version: i64,
@@ -429,6 +468,7 @@ async fn get_secret(
     if let Some(pid) = secret.project_id.as_deref() {
         crate::api::authz::require_project_role(&state.db, &claims, pid, "operator").await?;
     }
+    require_disk_key_access(&state, &claims, &id).await?;
 
     let (version, encrypted) = state
         .db
@@ -523,6 +563,7 @@ async fn delete_secret(
         .get_secret(&id)
         .await
         .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Secret '{}' not found", id)))?;
+    refuse_disk_key_change(&state, &id).await?;
 
     let deleted = state.db.delete_secret(&id).await.map_err(|e| {
         err(StatusCode::INTERNAL_SERVER_ERROR, {
@@ -606,6 +647,7 @@ async fn get_version(
     if let Some(pid) = secret.project_id.as_deref() {
         crate::api::authz::require_project_role(&state.db, &claims, pid, "operator").await?;
     }
+    require_disk_key_access(&state, &claims, &id).await?;
 
     let encrypted = state
         .db
@@ -679,6 +721,7 @@ async fn rotate_secret(
         .get_secret(&id)
         .await
         .map_err(|_| err(StatusCode::NOT_FOUND, &format!("Secret '{}' not found", id)))?;
+    refuse_disk_key_change(&state, &id).await?;
 
     // SECURITY: enforce tenant isolation before rotating (writing) the value.
     if let Some(pid) = secret.project_id.as_deref() {

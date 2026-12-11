@@ -12,6 +12,7 @@ pub mod authz;
 pub mod backup;
 pub mod console;
 pub mod crypto;
+pub mod disk_keys;
 pub mod dr_api;
 pub mod drs_api;
 pub mod error;

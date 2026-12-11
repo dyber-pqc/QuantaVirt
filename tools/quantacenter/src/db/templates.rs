@@ -322,6 +322,12 @@ impl Database {
         created_by: Option<&str>,
     ) -> Result<(crate::db::vms::Vm, Vec<String>)> {
         let source = self.get_vm(source_vm_id).await?;
+        // A clone would need its own passphrase and a copy of the encrypted
+        // disk; refuse rather than hand out an unencrypted copy.
+        anyhow::ensure!(
+            !source.encrypted_disk,
+            "VM {source_vm_id} has an encrypted disk; cloning it is not supported"
+        );
         let host_id = req
             .host_id
             .as_deref()
@@ -355,6 +361,7 @@ impl Database {
                     cloud_init_hostname: None,
                     cloud_init_ssh_keys: None,
                     port_forwards: None,
+                    encrypted_disk: false,
                 },
             )
             .await?;
@@ -482,6 +489,7 @@ impl Database {
                     cloud_init_hostname: None,
                     cloud_init_ssh_keys: None,
                     port_forwards: None,
+                    encrypted_disk: false,
                 },
             )
             .await?;
@@ -597,6 +605,7 @@ mod tests {
                 cloud_init_hostname: None,
                 cloud_init_ssh_keys: None,
                 port_forwards: None,
+                encrypted_disk: false,
             },
         )
         .await

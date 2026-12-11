@@ -30,6 +30,11 @@ pub struct Vm {
     pub cloud_init_ssh_keys: Option<Vec<String>>,
     /// Project (tenant) that owns this VM — used for authorization scoping.
     pub project_id: Option<String>,
+    /// The VM's disk is a qcow2 with LUKS encryption, its passphrase in the
+    /// vault (`disk_key_secret_id`).
+    pub encrypted_disk: bool,
+    /// Vault secret holding the disk passphrase.
+    pub disk_key_secret_id: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -52,6 +57,11 @@ pub struct CreateVm {
     /// Port forwarding rules for user-mode networking.
     #[serde(default)]
     pub port_forwards: Option<Vec<PortForwardRequest>>,
+    /// Give the VM an encrypted disk (needs `disk_size_gb` and an unsealed
+    /// vault): QuantaCenter generates its passphrase, keeps it in the vault
+    /// and wraps it to each host's ML-KEM-768 key when the VM runs there.
+    #[serde(default)]
+    pub encrypted_disk: bool,
 }
 
 /// A port forwarding request from the API.
@@ -71,6 +81,7 @@ fn map_vm(row: &tokio_postgres::Row) -> Vm {
     let cloud_init_ssh_keys_json: Option<String> = row.get(13);
     let cloud_init_ssh_keys: Option<Vec<String>> =
         cloud_init_ssh_keys_json.and_then(|s| serde_json::from_str(&s).ok());
+    let disk_key_secret_id: Option<String> = row.get(15);
     Vm {
         id: row.get(0),
         name: row.get(1),
@@ -87,12 +98,15 @@ fn map_vm(row: &tokio_postgres::Row) -> Vm {
         cloud_init_hostname,
         cloud_init_ssh_keys,
         project_id: row.get(14),
+        encrypted_disk: disk_key_secret_id.is_some(),
+        disk_key_secret_id,
     }
 }
 
 const VM_COLS: &str = "id, name, host_id, state, vcpus, memory_mb, \
     pqc_enabled, created_at, started_at, iso_path, disk_size_gb, \
-    gpu_device, cloud_init_hostname, cloud_init_ssh_keys, project_id";
+    gpu_device, cloud_init_hostname, cloud_init_ssh_keys, project_id, \
+    disk_key_secret_id";
 
 impl Database {
     pub async fn insert_vm(&self, id: &str, host_id: Option<&str>, req: &CreateVm) -> Result<Vm> {
@@ -125,6 +139,31 @@ impl Database {
             )
             .await?;
         self.get_vm(id).await
+    }
+
+    /// Record the vault secret holding the VM's disk passphrase.
+    pub async fn set_vm_disk_key_secret(&self, id: &str, secret_id: &str) -> Result<()> {
+        let client = self.pool.get().await?;
+        let n = client
+            .execute(
+                "UPDATE vms SET disk_key_secret_id = $2 WHERE id = $1",
+                &[&id, &secret_id],
+            )
+            .await?;
+        anyhow::ensure!(n == 1, "VM {id} not found");
+        Ok(())
+    }
+
+    /// The VM whose disk passphrase is this vault secret, if any.
+    pub async fn vm_with_disk_key_secret(&self, secret_id: &str) -> Result<Option<String>> {
+        let client = self.pool.get().await?;
+        let row = client
+            .query_opt(
+                "SELECT id FROM vms WHERE disk_key_secret_id = $1",
+                &[&secret_id],
+            )
+            .await?;
+        Ok(row.map(|r| r.get(0)))
     }
 
     pub async fn get_vm(&self, id: &str) -> Result<Vm> {

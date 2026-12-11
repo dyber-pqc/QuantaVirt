@@ -38,10 +38,34 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/:id/stop", post(stop_vm))
 }
 
+fn vm_error(status: StatusCode, error: impl Into<String>) -> (StatusCode, Json<ErrorResponse>) {
+    (
+        status,
+        Json(ErrorResponse {
+            error: error.into(),
+        }),
+    )
+}
+
 async fn create_vm(
     State(state): State<Arc<AppState>>,
+    Extension(claims): Extension<Claims>,
     Json(req): Json<CreateVm>,
 ) -> Result<(StatusCode, Json<crate::db::vms::Vm>), (StatusCode, Json<ErrorResponse>)> {
+    if req.encrypted_disk {
+        if req.disk_size_gb.unwrap_or(0) <= 0 {
+            return Err(vm_error(
+                StatusCode::BAD_REQUEST,
+                "encrypted_disk needs disk_size_gb: the host creates the encrypted disk",
+            ));
+        }
+        if state.vault_key.is_none() {
+            return Err(vm_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "encrypted_disk needs the vault, which holds the disk passphrase, and it is sealed",
+            ));
+        }
+    }
     // Pick a host via the scheduler (optional — VM can be created without one)
     let host_id: Option<String> = if let Some(ref hid) = req.host_id {
         Some(hid.clone())
@@ -53,7 +77,28 @@ async fn create_vm(
 
     let id = uuid::Uuid::new_v4().to_string();
     match state.db.insert_vm(&id, host_id.as_deref(), &req).await {
-        Ok(vm) => {
+        Ok(mut vm) => {
+            if req.encrypted_disk {
+                match crate::api::disk_keys::create_passphrase(
+                    &state.db,
+                    crate::api::disk_keys::vault_key(&state),
+                    &id,
+                    vm.project_id.as_deref(),
+                    &claims.username,
+                )
+                .await
+                {
+                    Ok(secret_id) => {
+                        vm.encrypted_disk = true;
+                        vm.disk_key_secret_id = Some(secret_id);
+                    }
+                    Err(e) => {
+                        let _ = state.db.delete_vm(&id).await;
+                        tracing::error!("VM {}: {}", req.name, e);
+                        return Err(vm_error(StatusCode::INTERNAL_SERVER_ERROR, e));
+                    }
+                }
+            }
             let host_label = host_id.as_deref().unwrap_or("none");
             let _ = state
                 .db
@@ -62,8 +107,15 @@ async fn create_vm(
                     &id,
                     "created",
                     Some(&format!(
-                        "host={}, vcpus={}, mem={}MB",
-                        host_label, req.vcpus, req.memory_mb
+                        "host={}, vcpus={}, mem={}MB{}",
+                        host_label,
+                        req.vcpus,
+                        req.memory_mb,
+                        if req.encrypted_disk {
+                            ", encrypted disk"
+                        } else {
+                            ""
+                        }
                     )),
                 )
                 .await;
@@ -131,7 +183,13 @@ async fn get_vm(
 
 /// Body for registering a VM with a host agent (`POST /api/v1/vms`), used
 /// when starting a VM and when preparing a migration destination.
-pub(crate) fn agent_register_body(id: &str, vm: &crate::db::vms::Vm) -> serde_json::Value {
+/// `wrapped_disk_key`: the disk passphrase sealed to that host
+/// (`disk_keys::wrap_for_host`), for a VM with an encrypted disk.
+pub(crate) fn agent_register_body(
+    id: &str,
+    vm: &crate::db::vms::Vm,
+    wrapped_disk_key: Option<&str>,
+) -> serde_json::Value {
     // Default boot order: cdrom first if ISO attached, else disk first.
     // boot_order is not persisted on the VM, so infer from iso_path.
     let boot_order_str = if vm.iso_path.is_some() { "dcn" } else { "cdn" };
@@ -147,6 +205,7 @@ pub(crate) fn agent_register_body(id: &str, vm: &crate::db::vms::Vm) -> serde_js
         "gpu_passthrough": vm.gpu_device,
         "cloud_init_hostname": vm.cloud_init_hostname,
         "cloud_init_ssh_keys": vm.cloud_init_ssh_keys,
+        "wrapped_disk_key": wrapped_disk_key,
     })
 }
 
@@ -204,14 +263,42 @@ async fn start_vm(
         }
     };
 
+    // An encrypted disk only opens on a host its passphrase was wrapped to:
+    // fail the start rather than report a VM running that is not.
+    if vm.encrypted_disk && effective_host_id.is_none() {
+        return Err(vm_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "no online host to start the VM's encrypted disk on",
+        ));
+    }
+
     // Register VM with host agent, then start it
     if let Some(ref host_id) = effective_host_id {
-        if let Ok(host) = state.db.get_host(host_id).await {
+        let host = match state.db.get_host(host_id).await {
+            Ok(h) => Some(h),
+            Err(e) if vm.encrypted_disk => {
+                return Err(vm_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("host {host_id}: {e}"),
+                ))
+            }
+            Err(_) => None,
+        };
+        if let Some(host) = host {
             let client = &state.agent_http;
+            let wrapped = crate::api::disk_keys::wrap_for_host(&state, &vm, &host)
+                .await
+                .map_err(|e| {
+                    tracing::error!("VM {}: encrypted disk: {}", id, e);
+                    vm_error(
+                        StatusCode::BAD_GATEWAY,
+                        format!("cannot unlock the VM's encrypted disk on this host: {e}"),
+                    )
+                })?;
 
             // Step 1: Register the VM with the agent (so it knows about it)
             let register_url = format!("{}/api/v1/vms", host.address);
-            let register_body = agent_register_body(&id, &vm);
+            let register_body = agent_register_body(&id, &vm, wrapped.as_deref());
             match client.post(&register_url).json(&register_body).send().await {
                 Ok(resp) if resp.status().is_success() || resp.status() == 409 => {
                     tracing::info!("VM {} registered with host {}", id, host.name);
@@ -233,6 +320,32 @@ async fn start_vm(
             match client.post(&start_url).send().await {
                 Ok(resp) if resp.status().is_success() => {
                     tracing::info!("VM {} started on host {}", id, host.name);
+                }
+                // An encrypted VM that did not start is reported as such:
+                // the usual reason is that its disk did not open.
+                Ok(resp) if vm.encrypted_disk => {
+                    let status = resp.status();
+                    let body = resp.text().await.unwrap_or_default();
+                    tracing::error!(
+                        "VM {} did not start on host {}: {} {}",
+                        id,
+                        host.name,
+                        status,
+                        body
+                    );
+                    return Err(vm_error(
+                        StatusCode::BAD_GATEWAY,
+                        format!(
+                            "host {} did not start the VM: HTTP {status}: {body}",
+                            host.name
+                        ),
+                    ));
+                }
+                Err(e) if vm.encrypted_disk => {
+                    return Err(vm_error(
+                        StatusCode::BAD_GATEWAY,
+                        format!("cannot reach host {} to start the VM: {e}", host.name),
+                    ));
                 }
                 Ok(resp) => {
                     tracing::warn!(
@@ -355,9 +468,32 @@ async fn destroy_vm(
     {
         return Err(vm_forbidden(sc));
     }
+    let disk_key = state
+        .db
+        .get_vm(&id)
+        .await
+        .ok()
+        .and_then(|vm| vm.disk_key_secret_id);
     match state.db.delete_vm(&id).await {
         Ok(true) => {
             let _ = state.db.insert_event("vm", &id, "destroyed", None).await;
+            // The disk is gone with the VM; so is its passphrase.
+            if let Some(secret_id) = disk_key {
+                match state.db.delete_secret(&secret_id).await {
+                    Ok(_) => {
+                        let _ = state
+                            .db
+                            .insert_event(
+                                "secret",
+                                &secret_id,
+                                "deleted",
+                                Some(&format!("name={}", crate::api::disk_keys::secret_name(&id))),
+                            )
+                            .await;
+                    }
+                    Err(e) => tracing::warn!("VM {}: disk passphrase not deleted: {}", id, e),
+                }
+            }
             tracing::info!("VM destroyed: {}", id);
             Ok(StatusCode::NO_CONTENT)
         }

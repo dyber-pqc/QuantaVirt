@@ -21,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     QEMU once the VM runs.
   - New crate `quantavirt-secret-wrap` implements the format (HPKE with
     ML-KEM-768, checked against the draft-ietf-hpke-pq test vector).
+  - QuantaCenter: create a VM with `"encrypted_disk": true`. It keeps a
+    random passphrase per VM in the vault (readable only with operator
+    rights on the VM; it can't be rotated or deleted while the VM exists),
+    and wraps it to the host's key on every start and migration. A start
+    whose disk does not open fails instead of reporting the VM running.
   - Needs QuantaVirt QEMU 11.1.4-2. See "Encrypted VM Disks" in
     `docs/admin_guide/security.md`.
 - **QuantaCenter API keys can be limited to a role and given an expiry.**

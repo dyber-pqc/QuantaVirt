@@ -381,9 +381,30 @@ a key file that group or others can read). Its public key is at
 The seed is the only thing that opens this host's disks: back it up as you
 would a root CA key. A host that loses it cannot start its encrypted VMs.
 
-**Wrapping a passphrase.** Seal the passphrase to that public key with the
-VM's id as context, for example with the keytool, which also generates the
-passphrase:
+**With QuantaCenter.** Create the VM with `"encrypted_disk": true` and a
+`disk_size_gb` (`POST /api/v1/vms`; the vault must be unsealed).
+QuantaCenter then:
+
+- generates a random passphrase (32 bytes) and keeps it in its vault as
+  the secret `vm-disk-key/<vm-id>`, linked to the VM. Reading it needs
+  operator rights on that VM. It cannot be rotated or deleted while the VM
+  exists, because the disk only opens with it. It is deleted with the VM;
+- each time it starts the VM on a host, or registers it on the destination
+  of a live migration, fetches that host's key from
+  `GET /api/v1/host/disk-key` over the agent's X25519MLKEM768 TLS, wraps
+  the passphrase to it for the VM's id, and sends the result as
+  `wrapped_disk_key`. The VM's events record each wrap with the host key's
+  fingerprint (`disk_key_wrapped`);
+- reports the start as failed (502), not the VM as running, when the
+  host has no disk key, the vault is sealed, or the agent cannot open the
+  disk.
+
+Hosts never store the passphrase in clear, and the vault never sends it
+to a host unwrapped. Cloning a VM with an encrypted disk is refused.
+
+**Without QuantaCenter.** Seal the passphrase to the host's public key
+with the VM's id as context, for example with the keytool, which also
+generates the passphrase:
 
 ```sh
 curl -sH "Authorization: Bearer $TOKEN" https://host:8089/api/v1/host/disk-key > host.json
@@ -416,15 +437,16 @@ disk on the host. A passphrase wrapped for another VM id, another host or
 a changed blob does not open: QEMU exits and the start fails with
 `Unable to unwrap secret 'qv-disk0-key'`.
 
-**Limits.** Local qcow2 disks only (no Ceph RBD yet). Live migration needs
-the passphrase wrapped to the destination host's key when the VM is
-registered there. Backups taken through the agent read the guest's disk
-through QEMU and so contain plaintext; encrypt the backup target
-(QuantaProtect does). QuantaCenter does not yet create and wrap
-passphrases itself: use the keytool, or the `quantavirt-secret-wrap`
-crate. CI boots an encrypted VM through the agent and checks that the
-guest's data is not in the image in clear, survives a restart, and does
-not open under another VM id (`scripts/testing/agent-qemu-e2e.sh`).
+**Limits.** Local qcow2 disks only (no Ceph RBD yet). Live migration moves
+memory and device state, so the disk must be on shared storage; the
+destination gets the passphrase wrapped to its own key. HA recovery does
+not move disks either. Backups taken through the agent read the guest's
+disk through QEMU and so contain plaintext; encrypt the backup target
+(QuantaProtect does). QuantaCenter trusts the key an agent reports, as it
+trusts the agent: the agent's TLS certificate is what authenticates it.
+CI boots an encrypted VM through the agent and checks that the guest's
+data is not in the image in clear, survives a restart, and does not open
+under another VM id (`scripts/testing/agent-qemu-e2e.sh`).
 
 ## Firewall Rules
 

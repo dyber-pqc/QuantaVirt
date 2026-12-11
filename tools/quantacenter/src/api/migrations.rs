@@ -242,9 +242,18 @@ async fn migrate(state: &AppState, vm: &Vm, src: &Host, dst: &Host) -> Result<St
     )
     .await?;
 
+    // An encrypted disk opens on the destination with the passphrase
+    // wrapped to the destination's own key.
+    let wrapped = crate::api::disk_keys::wrap_for_host(state, vm, dst)
+        .await
+        .map_err(|e| format!("encrypted disk: {e}"))?;
     let resp = http
         .post(format!("{}/api/v1/vms", dst.address))
-        .json(&crate::api::vms::agent_register_body(&vm.id, vm))
+        .json(&crate::api::vms::agent_register_body(
+            &vm.id,
+            vm,
+            wrapped.as_deref(),
+        ))
         .send()
         .await
         .map_err(|e| format!("register VM on destination: {e}"))?;
