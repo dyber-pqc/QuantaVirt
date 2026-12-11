@@ -9,6 +9,14 @@ use super::Database;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
+/// A host's own agent credentials (see migration 025).
+#[derive(Debug, Clone, PartialEq)]
+pub struct HostAgentCredentials {
+    pub address: String,
+    pub agent_token: Option<String>,
+    pub tls_pin: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Host {
     pub id: String,
@@ -190,6 +198,72 @@ impl Database {
             .execute("DELETE FROM hosts WHERE id = $1", &[&id])
             .await?;
         Ok(rows > 0)
+    }
+
+    /// This host's own agent token and TLS pin, by host id.
+    pub async fn get_host_agent_credentials(
+        &self,
+        id: &str,
+    ) -> Result<Option<HostAgentCredentials>> {
+        let client = self.pool.get().await?;
+        let row = client
+            .query_opt(
+                "SELECT address, agent_token, tls_pin FROM hosts WHERE id = $1",
+                &[&id],
+            )
+            .await?;
+        Ok(row.map(|r| HostAgentCredentials {
+            address: r.get(0),
+            agent_token: r.get(1),
+            tls_pin: r.get(2),
+        }))
+    }
+
+    /// Per-host agent credentials of every host that has any.
+    pub async fn list_host_agent_credentials(&self) -> Result<Vec<HostAgentCredentials>> {
+        let client = self.pool.get().await?;
+        let rows = client
+            .query(
+                "SELECT address, agent_token, tls_pin FROM hosts \
+                 WHERE agent_token IS NOT NULL OR tls_pin IS NOT NULL",
+                &[],
+            )
+            .await?;
+        Ok(rows
+            .iter()
+            .map(|r| HostAgentCredentials {
+                address: r.get(0),
+                agent_token: r.get(1),
+                tls_pin: r.get(2),
+            })
+            .collect())
+    }
+
+    /// The agent token a heartbeat naming this host must carry, if the host
+    /// has its own. `Ok(None)` for unknown hosts and hosts without one.
+    pub async fn get_host_agent_token_by_name(&self, name: &str) -> Result<Option<String>> {
+        let client = self.pool.get().await?;
+        let row = client
+            .query_opt("SELECT agent_token FROM hosts WHERE name = $1", &[&name])
+            .await?;
+        Ok(row.and_then(|r| r.get::<_, Option<String>>(0)))
+    }
+
+    /// Set (or, with None, clear) a host's agent token and TLS pin.
+    pub async fn set_host_agent_credentials(
+        &self,
+        id: &str,
+        agent_token: Option<&str>,
+        tls_pin: Option<&str>,
+    ) -> Result<bool> {
+        let client = self.pool.get().await?;
+        let n = client
+            .execute(
+                "UPDATE hosts SET agent_token = $1, tls_pin = $2 WHERE id = $3",
+                &[&agent_token, &tls_pin, &id],
+            )
+            .await?;
+        Ok(n == 1)
     }
 
     pub async fn get_host_by_name(&self, name: &str) -> Result<Option<Host>> {

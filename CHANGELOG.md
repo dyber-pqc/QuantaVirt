@@ -8,6 +8,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **Per-host agent tokens and TLS certificate pins in QuantaCenter.**
+  - Every host used one shared agent token, so taking over one host gave
+    root-level API access to every other host's agent.
+  - Admins can now give each host its own token, matching that agent's
+    `[auth] token`, and pin its certificate's SHA-256 fingerprint with
+    `PUT /api/v1/hosts/{id}/agent-credentials`.
+  - QuantaCenter then sends only that host's token to its address, and
+    trusts only the pinned certificate there. That host's heartbeats are
+    accepted only with its own token; the shared one is refused.
+  - A pin that can't be used blocks requests to that host instead of
+    falling back to the unpinned client.
+  - New hosts still register with the shared token.
+  - Agents need no change.
+  - Migration: `025_host_agent_credentials.sql`.
+  - Setup steps are in `docs/admin_guide/security.md`.
 - **A host agent can no longer take over another host's identity in
   QuantaCenter.**
   - Every agent holds the shared agent token, and a heartbeat naming an

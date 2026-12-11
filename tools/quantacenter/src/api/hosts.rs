@@ -24,6 +24,148 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/:id", get(get_host).delete(deregister_host))
         .route("/:id/maintenance", put(toggle_maintenance))
         .route("/:id/address", put(change_host_address))
+        .route(
+            "/:id/agent-credentials",
+            get(get_agent_credentials).put(set_agent_credentials),
+        )
+}
+
+/// Shortest per-host agent token accepted.
+const MIN_AGENT_TOKEN_LEN: usize = 32;
+
+#[derive(Debug, Deserialize)]
+pub struct AgentCredentialsRequest {
+    /// This host's own agent token (its agent's `[auth] token`). Absent or
+    /// null: none, so the shared `[agent] token` is used.
+    #[serde(default)]
+    pub agent_token: Option<String>,
+    /// SHA-256 fingerprint of the agent's TLS certificate (the agent logs
+    /// it at startup). Absent or null: verify with `[agent] ca_cert`.
+    #[serde(default)]
+    pub tls_pin: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AgentCredentialsStatus {
+    pub host_id: String,
+    pub has_agent_token: bool,
+    pub tls_pin: Option<String>,
+}
+
+/// GET /api/v1/hosts/:id/agent-credentials — whether the host has its own
+/// agent token (never the token itself) and its TLS pin (admin only).
+async fn get_agent_credentials(
+    State(state): State<Arc<AppState>>,
+    Extension(claims): Extension<Claims>,
+    Path(id): Path<String>,
+) -> Result<Json<AgentCredentialsStatus>, (StatusCode, Json<ErrorResponse>)> {
+    let fail = |code: StatusCode, msg: String| (code, Json(ErrorResponse { error: msg }));
+    require_role(&claims, "admin")
+        .map_err(|(code, _)| fail(code, "Host agent credentials require the admin role".into()))?;
+    match state.db.get_host_agent_credentials(&id).await {
+        Ok(Some(c)) => Ok(Json(AgentCredentialsStatus {
+            host_id: id,
+            has_agent_token: c.agent_token.is_some(),
+            tls_pin: c.tls_pin,
+        })),
+        Ok(None) => Err(fail(
+            StatusCode::NOT_FOUND,
+            format!("Host '{}' not found", id),
+        )),
+        Err(e) => Err(fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("DB error: {}", e),
+        )),
+    }
+}
+
+/// PUT /api/v1/hosts/:id/agent-credentials — set this host's own agent token
+/// and TLS certificate pin (admin only). Both are replaced: omit one to
+/// clear it.
+async fn set_agent_credentials(
+    State(state): State<Arc<AppState>>,
+    Extension(claims): Extension<Claims>,
+    Path(id): Path<String>,
+    Json(req): Json<AgentCredentialsRequest>,
+) -> Result<Json<AgentCredentialsStatus>, (StatusCode, Json<ErrorResponse>)> {
+    let fail = |code: StatusCode, msg: String| (code, Json(ErrorResponse { error: msg }));
+    require_role(&claims, "admin")
+        .map_err(|(code, _)| fail(code, "Host agent credentials require the admin role".into()))?;
+    let token = match req.agent_token.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(t) if t.len() < MIN_AGENT_TOKEN_LEN || t.chars().any(char::is_whitespace) => {
+            return Err(fail(
+                StatusCode::BAD_REQUEST,
+                format!(
+                    "agent_token must be at least {MIN_AGENT_TOKEN_LEN} characters with no spaces \
+                     (e.g. openssl rand -hex 32)"
+                ),
+            ))
+        }
+        Some(t) => Some(t.to_string()),
+    };
+    let pin = match req.tls_pin.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(p) => Some(quantavirt_tls::format_fingerprint(
+            &quantavirt_tls::parse_fingerprint(p).map_err(|e| fail(StatusCode::BAD_REQUEST, e))?,
+        )),
+    };
+    match state
+        .db
+        .set_host_agent_credentials(&id, token.as_deref(), pin.as_deref())
+        .await
+    {
+        Ok(true) => {}
+        Ok(false) => {
+            return Err(fail(
+                StatusCode::NOT_FOUND,
+                format!("Host '{}' not found", id),
+            ))
+        }
+        Err(e) => {
+            return Err(fail(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("DB error: {}", e),
+            ))
+        }
+    }
+    state.agent_http.refresh_hosts(&state.db).await;
+    let _ = state
+        .db
+        .insert_event(
+            "host",
+            &id,
+            "agent_credentials_changed",
+            Some(&format!(
+                "own token: {}, TLS pin: {}, by {}",
+                if token.is_some() { "set" } else { "none" },
+                pin.as_deref().unwrap_or("none"),
+                claims.username
+            )),
+        )
+        .await;
+    tracing::warn!(
+        "Agent credentials of host {} changed by {} (own token: {}, pin: {})",
+        id,
+        claims.username,
+        token.is_some(),
+        pin.as_deref().unwrap_or("none")
+    );
+    Ok(Json(AgentCredentialsStatus {
+        host_id: id,
+        has_agent_token: token.is_some(),
+        tls_pin: pin,
+    }))
+}
+
+/// Constant-time equality for tokens.
+fn token_matches(provided: &[u8], expected: &[u8]) -> bool {
+    provided.len() == expected.len()
+        && provided
+            .iter()
+            .zip(expected.iter())
+            .fold(0u8, |acc, (a, b)| acc | (a ^ b))
+            == 0
 }
 
 /// Agent addresses as compared on heartbeats: trailing slashes ignored.
@@ -84,6 +226,8 @@ async fn change_host_address(
                 format!("DB error: {}", e),
             )
         })?;
+    // Per-host credentials follow the host to its new address.
+    state.agent_http.refresh_hosts(&state.db).await;
     let _ = state
         .db
         .insert_event(
@@ -238,12 +382,26 @@ pub async fn receive_heartbeat_public(
     headers: HeaderMap,
     body: Json<HeartbeatRequest>,
 ) -> Result<Json<HeartbeatResponse>, (StatusCode, Json<ErrorResponse>)> {
-    // SECURITY: authenticate the agent with the shared token before accepting a
-    // heartbeat. Heartbeats can auto-register a host and change its stored
-    // address, so an unauthenticated one is an SSRF / host-hijack vector.
-    let expected = match &state.agent_token {
-        Some(t) => t.as_bytes(),
-        None => {
+    // SECURITY: authenticate the agent before accepting a heartbeat.
+    // Heartbeats can auto-register a host, so an unauthenticated one is an
+    // SSRF / host-hijack vector. A host with its own agent token
+    // (hosts.agent_token) is only accepted with that token; other hosts, and
+    // new ones registering, with the shared [agent] token.
+    let own = match state.db.get_host_agent_token_by_name(&body.node_name).await {
+        Ok(t) => t,
+        Err(e) => {
+            tracing::error!("heartbeat: cannot look up host credentials: {e:#}");
+            return Err((
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(ErrorResponse {
+                    error: "cannot verify the agent right now".to_string(),
+                }),
+            ));
+        }
+    };
+    let expected = match (own.as_deref(), state.agent_token.as_deref()) {
+        (Some(t), _) | (None, Some(t)) => t.as_bytes(),
+        (None, None) => {
             tracing::error!("agent token not configured; rejecting heartbeat");
             return Err((
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -259,14 +417,7 @@ pub async fn receive_heartbeat_public(
         .and_then(|s| s.strip_prefix("Bearer "))
         .map(|s| s.as_bytes())
         .unwrap_or(&[]);
-    // Constant-time comparison.
-    let authed = provided.len() == expected.len()
-        && provided
-            .iter()
-            .zip(expected.iter())
-            .fold(0u8, |acc, (a, b)| acc | (a ^ b))
-            == 0;
-    if !authed {
+    if !token_matches(provided, expected) {
         return Err((
             StatusCode::UNAUTHORIZED,
             Json(ErrorResponse {
@@ -563,5 +714,112 @@ mod tests {
                 .await
                 .is_err()
         );
+    }
+
+    #[tokio::test]
+    async fn host_with_own_token_rejects_the_shared_one() {
+        let db = Database::connect_test().await.unwrap();
+        let state = Arc::new(AppState {
+            db: db.clone(),
+            auth_config: Default::default(),
+            rate_limit_config: Default::default(),
+            rate_limiter: crate::api::rate_limit::RateLimiter::new(Default::default()),
+            vault_key: None,
+            tls_enabled: false,
+            pqc_tls_available: false,
+            tls_kex_algorithm: String::new(),
+            service_registry: Arc::new(crate::services::ServiceRegistry::new()),
+            agent_http: crate::agent::client::AgentHttp::new(&Default::default()).unwrap(),
+            agent_token: Some("shared-token".into()),
+        });
+        let bearer = |t: &str| {
+            let mut h = HeaderMap::new();
+            h.insert(
+                axum::http::header::AUTHORIZATION,
+                format!("Bearer {t}").parse().unwrap(),
+            );
+            h
+        };
+        let send = |t: &'static str| {
+            let state = state.clone();
+            async move {
+                receive_heartbeat_public(State(state), bearer(t), Json(beat("https://node-1:8443")))
+                    .await
+            }
+        };
+
+        // Registers with the shared token.
+        let id = send("shared-token").await.unwrap().0.host_id;
+        assert_eq!(
+            send("wrong").await.err().unwrap().0,
+            StatusCode::UNAUTHORIZED
+        );
+
+        let own = "0123456789abcdef0123456789abcdef-node-1";
+        let set = |role: &str, token: Option<&str>, pin: Option<&str>| {
+            set_agent_credentials(
+                State(state.clone()),
+                Extension(claims(role)),
+                Path(id.clone()),
+                Json(AgentCredentialsRequest {
+                    agent_token: token.map(Into::into),
+                    tls_pin: pin.map(Into::into),
+                }),
+            )
+        };
+        assert_eq!(
+            set("operator", Some(own), None).await.err().unwrap().0,
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            set("admin", Some("short"), None).await.err().unwrap().0,
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            set("admin", Some(own), Some("nope")).await.err().unwrap().0,
+            StatusCode::BAD_REQUEST
+        );
+        let pin = "ab".repeat(32);
+        let status = set("admin", Some(own), Some(&pin)).await.unwrap().0;
+        assert!(status.has_agent_token);
+        assert_eq!(status.tls_pin.as_deref(), Some(&*["AB"; 32].join(":")));
+
+        // The shared token no longer speaks for node-1; its own token does.
+        assert_eq!(
+            send("shared-token").await.err().unwrap().0,
+            StatusCode::UNAUTHORIZED
+        );
+        let own_headers = bearer(own);
+        assert!(receive_heartbeat_public(
+            State(state.clone()),
+            own_headers,
+            Json(beat("https://node-1:8443"))
+        )
+        .await
+        .is_ok());
+        // New hosts still register with the shared token.
+        let mut b = beat("https://node-2:8443");
+        b.node_name = "node-2".into();
+        assert!(
+            receive_heartbeat_public(State(state.clone()), bearer("shared-token"), Json(b))
+                .await
+                .is_ok()
+        );
+
+        // GET reports the token's presence, never its value.
+        let got = get_agent_credentials(
+            State(state.clone()),
+            Extension(claims("admin")),
+            Path(id.clone()),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert!(got.has_agent_token);
+        assert!(!serde_json::to_string(&got).unwrap().contains(own));
+
+        // Cleared: the shared token works again.
+        assert!(!set("admin", None, None).await.unwrap().0.has_agent_token);
+        assert!(send("shared-token").await.is_ok());
     }
 }

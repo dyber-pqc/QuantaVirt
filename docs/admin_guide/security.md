@@ -281,6 +281,44 @@ baseline_file = "/etc/quantavirt/attestation/baseline.json"
 on_failure = "alert"   # "alert", "quarantine", "shutdown"
 ```
 
+## QuantaCenter and Host Agents: Per-Host Tokens and TLS Pins
+
+Each agent accepts one bearer token (`[auth] token` in `agent.toml`) and sends
+the same token on its heartbeats. By default every host uses the same token,
+QuantaCenter's `[agent] token`. Anyone who takes over one host then holds
+the token for every other host's agent, which runs as root.
+
+Give each host its own token, and pin its agent's certificate:
+
+1. Generate a token on the host (`openssl rand -hex 32`) and set it as
+   `[auth] token` in that host's `agent.toml`. Restart the agent; it logs its
+   certificate's SHA-256 fingerprint at startup.
+2. Tell QuantaCenter both (admin):
+
+   ```bash
+   curl -X PUT -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+     https://quantacenter:8443/api/v1/hosts/$HOST_ID/agent-credentials \
+     -d '{"agent_token": "<the host token>", "tls_pin": "AB:CD:...:EF"}'
+   ```
+
+From then on, for that host:
+
+- QuantaCenter sends only that host's token to its address. If a pin is
+  set, it accepts only the certificate with that fingerprint; `[agent]
+  ca_cert` and `insecure_skip_verify` no longer apply to it.
+- A heartbeat naming the host is accepted only with that host's own token.
+  The shared token is refused.
+
+New hosts still register with the shared token. Once every host has its
+own, you can rotate the shared one, or remove it if you register hosts
+yourself (`POST /api/v1/hosts`) and set their credentials before they start
+heartbeating.
+
+`GET .../agent-credentials` reports whether a host has its own token, never
+the token itself, plus its pin. A `PUT` replaces both: leave one out to clear
+it. Tokens are stored in QuantaCenter's database, as the shared token is in
+its config file.
+
 ## Host Agent: Host Paths, VNC Console and QEMU Sandbox
 
 The host agent (`quantavirt-agent`, `/etc/quantavirt/agent.toml`) runs as

@@ -323,6 +323,12 @@ impl Database {
             .batch_execute(sql_024)
             .await
             .context("Failed to run migration 024_audit_chain")?;
+        // Per-host agent token and TLS certificate pin
+        let sql_025 = include_str!("../../migrations/025_host_agent_credentials.sql");
+        client
+            .batch_execute(sql_025)
+            .await
+            .context("Failed to run migration 025_host_agent_credentials")?;
         Ok(())
     }
 

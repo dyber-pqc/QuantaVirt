@@ -219,6 +219,30 @@ local IP it detects. If that IP changes, as it can under DHCP, the host's
 heartbeats are refused until an admin moves it. Give hosts a stable
 address, or set `[server] host` to it.
 
+### Host Agent Credentials
+
+```
+GET /api/v1/hosts/:id/agent-credentials
+PUT /api/v1/hosts/:id/agent-credentials
+Authorization: Bearer <token>   (admin)
+```
+
+```json
+{ "agent_token": "<this host's agent [auth] token, 32+ chars>",
+  "tls_pin": "AB:CD:...:EF" }
+```
+
+Sets this host's own agent token and the SHA-256 fingerprint of its agent's
+TLS certificate.
+- **Token:** QuantaCenter presents it, instead of the shared `[agent]
+  token`, on every call to this host. It is also the only token accepted on
+  this host's heartbeats.
+- **Pin:** with a pin set, the agent is trusted by that fingerprint alone.
+
+A `PUT` replaces both values; leave one out to clear it. Both calls answer
+`{ "host_id", "has_agent_token", "tls_pin" }`, and the token itself is never
+returned.
+
 ### Toggle Maintenance Mode
 
 ```

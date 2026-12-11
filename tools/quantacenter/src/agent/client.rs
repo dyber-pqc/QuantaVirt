@@ -16,10 +16,37 @@
 //     required (quantavirt_tls::pqc), in every verification mode. The rustls
 //     config is passed to reqwest preconfigured: reqwest's own rustls setup
 //     would use the ring provider, which has no ML-KEM.
+//   * uses a host's own agent token and TLS pin (hosts.agent_token /
+//     hosts.tls_pin, set with PUT /api/v1/hosts/:id/agent-credentials) for
+//     requests to that host's address, chosen by the URL's origin. A host
+//     with a pin is trusted by that certificate fingerprint alone; a pin
+//     that does not parse makes every request to that host fail.
 
 use crate::config::AgentConfig;
+use crate::db::hosts::HostAgentCredentials;
 use quantavirt_tls::ServerTrust;
+use std::collections::HashMap;
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
+
+/// `scheme://host:port` of an agent URL, the key for per-host credentials.
+pub fn agent_origin(url: &str) -> Option<String> {
+    let u = reqwest::Url::parse(url.trim()).ok()?;
+    let origin = u.origin();
+    origin.is_tuple().then(|| origin.ascii_serialization())
+}
+
+/// Credentials for one host, as used on the wire.
+#[derive(Clone)]
+struct HostEntry {
+    token: Option<String>,
+    pin: Option<String>,
+    /// Client trusting only `pin`, when there is one.
+    client: Option<reqwest::Client>,
+    /// A pin is set but no client for it could be built: refuse requests
+    /// rather than use the unpinned client.
+    blocked: bool,
+}
 
 /// How agent certificates are checked: the configured CA (plus the public
 /// roots, as before), else nothing if insecure_skip_verify, else the
@@ -60,6 +87,8 @@ fn agent_trust(cfg: &AgentConfig) -> ServerTrust {
 pub struct AgentHttp {
     client: reqwest::Client,
     token: Option<String>,
+    timeout: Duration,
+    hosts: Arc<RwLock<HashMap<String, HostEntry>>>,
 }
 
 impl AgentHttp {
@@ -97,30 +126,123 @@ impl AgentHttp {
             .build()
             .map_err(|e| anyhow::anyhow!("failed to build host-agent HTTP client: {e}"))?;
 
-        Ok(Self { client, token })
+        Ok(Self {
+            client,
+            token,
+            timeout: Duration::from_secs(cfg.timeout_secs),
+            hosts: Arc::new(RwLock::new(HashMap::new())),
+        })
     }
 
-    fn auth(&self, rb: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
-        match &self.token {
+    /// Client trusting exactly the certificate with fingerprint `pin`. A pin
+    /// that does not parse gives a client that trusts nothing.
+    fn pinned_client(&self, pin: &str) -> Option<reqwest::Client> {
+        let fps = match quantavirt_tls::parse_fingerprint(pin) {
+            Ok(fp) => vec![fp],
+            Err(e) => {
+                tracing::error!("host-agent TLS pin {pin:?}: {e}; requests to that host will fail");
+                Vec::new()
+            }
+        };
+        let tls = quantavirt_tls::pqc::client_config(
+            quantavirt_tls::PqcMode::Required,
+            ServerTrust::Pinned(fps),
+        )
+        .map_err(|e| tracing::error!("pinned host-agent TLS config: {e}"))
+        .ok()?;
+        reqwest::Client::builder()
+            .timeout(self.timeout)
+            .use_preconfigured_tls(tls)
+            .build()
+            .map_err(|e| tracing::error!("pinned host-agent client: {e}"))
+            .ok()
+    }
+
+    /// Replace the per-host credentials (from the hosts table). Clients for
+    /// unchanged pins are kept.
+    pub fn sync_hosts(&self, creds: &[HostAgentCredentials]) {
+        let old = self.hosts.read().map(|m| m.clone()).unwrap_or_default();
+        let mut next = HashMap::new();
+        for c in creds {
+            let Some(origin) = agent_origin(&c.address) else {
+                tracing::warn!(
+                    "host address {:?} is not a URL; its credentials are unused",
+                    c.address
+                );
+                continue;
+            };
+            let client = match (&c.tls_pin, old.get(&origin)) {
+                (None, _) => None,
+                (Some(pin), Some(e)) if e.pin.as_deref() == Some(pin.as_str()) && !e.blocked => {
+                    e.client.clone()
+                }
+                (Some(pin), _) => self.pinned_client(pin),
+            };
+            next.insert(
+                origin,
+                HostEntry {
+                    token: c.agent_token.clone(),
+                    pin: c.tls_pin.clone(),
+                    blocked: c.tls_pin.is_some() && client.is_none(),
+                    client,
+                },
+            );
+        }
+        if let Ok(mut m) = self.hosts.write() {
+            *m = next;
+        }
+    }
+
+    /// Load per-host credentials from the database.
+    pub async fn refresh_hosts(&self, db: &crate::db::Database) {
+        match db.list_host_agent_credentials().await {
+            Ok(creds) => self.sync_hosts(&creds),
+            Err(e) => tracing::warn!("could not load per-host agent credentials: {e:#}"),
+        }
+    }
+
+    /// Client and token for a request to `url`; `None` = refuse it.
+    fn route(&self, url: &str) -> Option<(reqwest::Client, Option<String>)> {
+        let entry = agent_origin(url).and_then(|o| self.hosts.read().ok()?.get(&o).cloned());
+        match entry {
+            Some(e) if e.blocked => None,
+            Some(e) => Some((
+                e.client.unwrap_or_else(|| self.client.clone()),
+                e.token.or_else(|| self.token.clone()),
+            )),
+            None => Some((self.client.clone(), self.token.clone())),
+        }
+    }
+
+    fn request(&self, method: reqwest::Method, url: impl AsRef<str>) -> reqwest::RequestBuilder {
+        let url = url.as_ref();
+        let Some((client, token)) = self.route(url) else {
+            // A URL reqwest refuses: send() fails without connecting.
+            return self
+                .client
+                .request(method, "blocked:host-agent-tls-pin-unusable");
+        };
+        let rb = client.request(method, url);
+        match token {
             Some(t) => rb.bearer_auth(t),
             None => rb,
         }
     }
 
-    pub fn get(&self, url: impl reqwest::IntoUrl) -> reqwest::RequestBuilder {
-        self.auth(self.client.get(url))
+    pub fn get(&self, url: impl AsRef<str>) -> reqwest::RequestBuilder {
+        self.request(reqwest::Method::GET, url)
     }
 
-    pub fn post(&self, url: impl reqwest::IntoUrl) -> reqwest::RequestBuilder {
-        self.auth(self.client.post(url))
+    pub fn post(&self, url: impl AsRef<str>) -> reqwest::RequestBuilder {
+        self.request(reqwest::Method::POST, url)
     }
 
-    pub fn put(&self, url: impl reqwest::IntoUrl) -> reqwest::RequestBuilder {
-        self.auth(self.client.put(url))
+    pub fn put(&self, url: impl AsRef<str>) -> reqwest::RequestBuilder {
+        self.request(reqwest::Method::PUT, url)
     }
 
-    pub fn delete(&self, url: impl reqwest::IntoUrl) -> reqwest::RequestBuilder {
-        self.auth(self.client.delete(url))
+    pub fn delete(&self, url: impl AsRef<str>) -> reqwest::RequestBuilder {
+        self.request(reqwest::Method::DELETE, url)
     }
 }
 
@@ -265,5 +387,108 @@ mod tests {
             .send()
             .await;
         assert!(res.is_err(), "ring-provider client accepted: {res:?}");
+    }
+
+    fn creds(address: &str, token: Option<&str>, pin: Option<&str>) -> HostAgentCredentials {
+        HostAgentCredentials {
+            address: address.into(),
+            agent_token: token.map(Into::into),
+            tls_pin: pin.map(Into::into),
+        }
+    }
+
+    #[test]
+    fn origin_ignores_path_and_default_port() {
+        assert_eq!(
+            agent_origin("https://node-1:8443/api/v1/x").as_deref(),
+            Some("https://node-1:8443")
+        );
+        assert_eq!(
+            agent_origin("https://node-1:443/").as_deref(),
+            Some("https://node-1")
+        );
+        assert_eq!(agent_origin("not a url"), None);
+    }
+
+    #[test]
+    fn per_host_token_only_for_that_host() {
+        let cfg = AgentConfig {
+            token: Some("shared".into()),
+            ..AgentConfig::default()
+        };
+        let http = AgentHttp::new(&cfg).unwrap();
+        http.sync_hosts(&[creds("https://node-1:8443", Some("own-token"), None)]);
+        assert_eq!(
+            http.route("https://node-1:8443/api/v1/vms")
+                .unwrap()
+                .1
+                .as_deref(),
+            Some("own-token")
+        );
+        assert_eq!(
+            http.route("https://node-2:8443/api/v1/vms")
+                .unwrap()
+                .1
+                .as_deref(),
+            Some("shared")
+        );
+        // Cleared again: back to the shared token.
+        http.sync_hosts(&[]);
+        assert_eq!(
+            http.route("https://node-1:8443/").unwrap().1.as_deref(),
+            Some("shared")
+        );
+    }
+
+    #[tokio::test]
+    async fn pinned_host_is_trusted_by_fingerprint_only() {
+        let (port, pem) = required_server().await;
+        let fp = quantavirt_tls::fingerprint_pem(&pem).unwrap();
+        let address = format!("https://127.0.0.1:{port}");
+        // The default client checks CA roots, which a self-signed agent
+        // certificate does not pass.
+        let http = AgentHttp::new(&AgentConfig {
+            timeout_secs: 5,
+            ..AgentConfig::default()
+        })
+        .unwrap();
+        assert!(http.get(format!("{address}/health")).send().await.is_err());
+
+        // Pinned to its fingerprint: accepted.
+        let pin = quantavirt_tls::format_fingerprint(&fp);
+        http.sync_hosts(&[creds(&address, None, Some(&pin))]);
+        let body = http
+            .get(format!("{address}/health"))
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert!(body.contains("MLKEM"), "{body}");
+
+        // Pinned to another certificate: refused.
+        let mut other = fp;
+        other[0] ^= 1;
+        http.sync_hosts(&[creds(
+            &address,
+            None,
+            Some(&quantavirt_tls::format_fingerprint(&other)),
+        )]);
+        assert!(http.get(format!("{address}/health")).send().await.is_err());
+
+        // A pin that does not parse fails closed, never unpinned.
+        let insecure_http = AgentHttp::new(&insecure()).unwrap();
+        assert!(insecure_http
+            .get(format!("{address}/health"))
+            .send()
+            .await
+            .is_ok());
+        insecure_http.sync_hosts(&[creds(&address, None, Some("not-a-pin"))]);
+        assert!(insecure_http
+            .get(format!("{address}/health"))
+            .send()
+            .await
+            .is_err());
     }
 }

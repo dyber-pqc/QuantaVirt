@@ -30,6 +30,8 @@ pub async fn poll_all_hosts(
     _config: &PollerConfig,
     agent: &super::client::AgentHttp,
 ) {
+    // Pick up per-host agent credentials and address changes.
+    agent.refresh_hosts(db).await;
     let hosts = match db.list_hosts().await {
         Ok(h) => h,
         Err(e) => {

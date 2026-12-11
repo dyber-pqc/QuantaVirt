@@ -255,6 +255,7 @@ async fn main() -> Result<()> {
     let service_registry = Arc::new(services::ServiceRegistry::new());
     // Shared authenticated client for all QuantaCenter -> host-agent calls.
     let agent_http = agent::client::AgentHttp::new(&cfg.agent)?;
+    agent_http.refresh_hosts(&database).await;
     let agent_token = cfg
         .agent
         .token
