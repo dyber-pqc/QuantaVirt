@@ -8,6 +8,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **QuantaCenter API keys can be limited to a role and given an expiry.**
+  - Before, every key acted with its owner's full role and never expired.
+    The `permissions` column existed but was never set or read.
+  - `POST /api/v1/users/{id}/api-keys` now takes an optional `role`
+    (`viewer`, `operator` or `admin`; at most the caller's own role) and an
+    optional `expires_in_days`.
+  - A key acts with the lower of its cap and its owner's current role. A
+    request made with a read-only key therefore cannot create a broader
+    key.
+  - A key whose `permissions` this version doesn't recognise is refused,
+    not treated as unrestricted.
+  - Keys created before this change keep acting with their owner's role.
+  - `docs/API_REFERENCE.md` wrongly said keys go in an `X-API-Key` header.
+    They go in `Authorization: Bearer`, and it now says so.
 - **`install.sh` requires a valid release signature.**
   - It used to fall back to the checksum alone when cosign was missing.
     That checksum comes from the same place as the tarball, so it doesn't

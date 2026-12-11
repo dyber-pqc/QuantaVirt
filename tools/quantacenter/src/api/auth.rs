@@ -204,7 +204,20 @@ pub async fn auth_middleware(
                 Err(_) => {
                     // Try as API key
                     match state.db.validate_api_key(token).await {
-                        Ok(Some((user_id, _permissions, role))) => {
+                        Ok(Some((user_id, permissions, user_role))) => {
+                            let Some(role) =
+                                crate::db::users::api_key_effective_role(&permissions, &user_role)
+                            else {
+                                tracing::warn!(
+                                    "Refusing an API key of user {user_id}: unrecognised permissions {permissions:?}"
+                                );
+                                return Err((
+                                    StatusCode::UNAUTHORIZED,
+                                    Json(serde_json::json!({
+                                        "error": "Invalid or expired token"
+                                    })),
+                                ));
+                            };
                             let user = state.db.get_user(&user_id).await.ok();
                             let username = user.map(|u| u.username).unwrap_or_default();
                             request.extensions_mut().insert(Claims {
@@ -246,7 +259,7 @@ pub async fn auth_middleware(
 // ---------------------------------------------------------------------------
 
 /// Role hierarchy: admin > operator > viewer
-fn role_level(role: &str) -> u8 {
+pub(crate) fn role_level(role: &str) -> u8 {
     match role {
         "admin" => 3,
         "operator" => 2,

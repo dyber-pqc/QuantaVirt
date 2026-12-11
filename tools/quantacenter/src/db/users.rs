@@ -75,7 +75,41 @@ pub struct ApiKeyCreated {
     pub name: String,
     pub prefix: String,
     pub key: String, // full raw key, shown ONCE
+    /// Highest role the key acts with (never above its owner's current role).
+    pub role: String,
+    pub expires_at: Option<String>,
     pub created_at: String,
+}
+
+/// Roles an API key can be capped at, lowest first.
+pub const API_KEY_ROLES: [&str; 3] = ["viewer", "operator", "admin"];
+
+fn role_rank(role: &str) -> Option<usize> {
+    API_KEY_ROLES.iter().position(|r| *r == role)
+}
+
+/// The `permissions` value stored for a key capped at `role`.
+pub fn api_key_permissions(role: &str) -> Result<String> {
+    if role_rank(role).is_none() {
+        bail!("unknown role {role:?}");
+    }
+    Ok(serde_json::to_string(&[format!("role:{role}")])?)
+}
+
+/// The role a request made with an API key acts with: the lower of the
+/// key's cap and the owner's current role, so demoting the owner also limits
+/// their keys. `[]` (keys from before caps existed) means the owner's role.
+/// Anything this version does not understand refuses the key (`None`)
+/// rather than ignoring a restriction.
+pub fn api_key_effective_role(permissions: &str, user_role: &str) -> Option<String> {
+    let user_rank = role_rank(user_role)?;
+    let entries: Vec<String> = serde_json::from_str(permissions).ok()?;
+    let mut rank = user_rank;
+    for entry in &entries {
+        let cap = role_rank(entry.strip_prefix("role:")?)?;
+        rank = rank.min(cap);
+    }
+    Some(API_KEY_ROLES[rank].to_string())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -382,7 +416,10 @@ impl Database {
         id: &str,
         user_id: &str,
         name: &str,
+        role: &str,
+        expires_at: Option<&str>,
     ) -> Result<ApiKeyCreated> {
+        let permissions = api_key_permissions(role)?;
         let raw_key = generate_api_key();
         let key_hash = sha256_hex(&raw_key);
         let prefix = &raw_key[..12]; // "qvk_" + 8 hex chars
@@ -390,9 +427,17 @@ impl Database {
         let client = self.pool.get().await?;
         client
             .execute(
-                "INSERT INTO api_keys (id, user_id, name, key_hash, prefix) \
-                 VALUES ($1, $2, $3, $4, $5)",
-                &[&id, &user_id, &name, &key_hash.as_str(), &prefix],
+                "INSERT INTO api_keys (id, user_id, name, key_hash, prefix, permissions, expires_at) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7)",
+                &[
+                    &id,
+                    &user_id,
+                    &name,
+                    &key_hash.as_str(),
+                    &prefix,
+                    &permissions.as_str(),
+                    &expires_at,
+                ],
             )
             .await?;
 
@@ -406,6 +451,8 @@ impl Database {
             name: name.to_string(),
             prefix: prefix.to_string(),
             key: raw_key,
+            role: role.to_string(),
+            expires_at: expires_at.map(str::to_string),
             created_at,
         })
     }
@@ -745,11 +792,12 @@ mod tests {
         // Create API key
         let key_id = uuid::Uuid::new_v4().to_string();
         let created = db
-            .insert_api_key(&key_id, &user_id, "ci-deploy")
+            .insert_api_key(&key_id, &user_id, "ci-deploy", "admin", None)
             .await
             .unwrap();
         assert!(created.key.starts_with("qvk_"));
         assert_eq!(created.name, "ci-deploy");
+        assert_eq!(created.role, "admin");
 
         // List keys
         let keys = db.list_api_keys(&user_id).await.unwrap();
@@ -759,14 +807,69 @@ mod tests {
         // Validate key
         let result = db.validate_api_key(&created.key).await.unwrap();
         assert!(result.is_some());
-        let (uid, _perms, role) = result.unwrap();
+        let (uid, perms, role) = result.unwrap();
         assert_eq!(uid, user_id);
         assert_eq!(role, "admin");
+        assert_eq!(
+            api_key_effective_role(&perms, &role).as_deref(),
+            Some("admin")
+        );
+
+        // A key capped at viewer acts as viewer for an admin owner.
+        let viewer_id = uuid::Uuid::new_v4().to_string();
+        let viewer = db
+            .insert_api_key(&viewer_id, &user_id, "read-only", "viewer", None)
+            .await
+            .unwrap();
+        let (_, perms, role) = db.validate_api_key(&viewer.key).await.unwrap().unwrap();
+        assert_eq!(
+            api_key_effective_role(&perms, &role).as_deref(),
+            Some("viewer")
+        );
+
+        // An expired key is refused.
+        let old_id = uuid::Uuid::new_v4().to_string();
+        let old = db
+            .insert_api_key(
+                &old_id,
+                &user_id,
+                "expired",
+                "admin",
+                Some("2001-01-01T00:00:00Z"),
+            )
+            .await
+            .unwrap();
+        assert!(db.validate_api_key(&old.key).await.unwrap().is_none());
 
         // Revoke key
         assert!(db.delete_api_key(&key_id).await.unwrap());
         let result = db.validate_api_key(&created.key).await.unwrap();
         assert!(result.is_none());
+    }
+
+    #[test]
+    fn api_key_effective_role_caps_and_fails_closed() {
+        // Legacy keys: the owner's role.
+        assert_eq!(
+            api_key_effective_role("[]", "operator").as_deref(),
+            Some("operator")
+        );
+        // The lower of cap and owner role.
+        assert_eq!(
+            api_key_effective_role(r#"["role:viewer"]"#, "admin").as_deref(),
+            Some("viewer")
+        );
+        assert_eq!(
+            api_key_effective_role(r#"["role:admin"]"#, "viewer").as_deref(),
+            Some("viewer")
+        );
+        // Unknown scopes, unknown roles and bad JSON refuse the key.
+        assert_eq!(api_key_effective_role(r#"["vms:write"]"#, "admin"), None);
+        assert_eq!(api_key_effective_role(r#"["role:root"]"#, "admin"), None);
+        assert_eq!(api_key_effective_role("not json", "admin"), None);
+        assert_eq!(api_key_effective_role("[]", "superuser"), None);
+        assert_eq!(api_key_permissions("viewer").unwrap(), r#"["role:viewer"]"#);
+        assert!(api_key_permissions("root").is_err());
     }
 
     #[tokio::test]

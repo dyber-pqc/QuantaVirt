@@ -100,12 +100,28 @@ Authorization: Bearer <token>
 
 ### API Key Authentication
 
-Include the API key in the `X-API-Key` header as an alternative to JWT:
+Send an API key where a JWT would go:
 
 ```
 GET /api/v1/vms
-X-API-Key: qvk_a1b2c3d4e5f6...
+Authorization: Bearer qvk_a1b2c3d4e5f6...
 ```
+
+Create one with `POST /api/v1/users/{id}/api-keys` (your own account, or
+any account as an admin). The key is in the response once and is never
+shown again:
+
+```json
+{ "name": "ci-deploy", "role": "viewer", "expires_in_days": 90 }
+```
+
+- `role` (optional): the highest role the key acts with: `viewer`,
+  `operator` or `admin`. It defaults to your own role and cannot be higher.
+  A key never acts above its owner's *current* role, so demoting a user also
+  limits their keys.
+- `expires_in_days` (optional, 1-3650): omit for a key that does not expire.
+
+Give automation the lowest role that does the job, and an expiry.
 
 ---
 

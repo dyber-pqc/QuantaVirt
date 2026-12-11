@@ -311,7 +311,18 @@ async fn change_password(
 #[derive(Debug, Deserialize)]
 pub struct CreateApiKeyRequest {
     pub name: String,
+    /// Highest role the key may act with: viewer, operator or admin. At most
+    /// the caller's own role; defaults to it. The key never acts above its
+    /// owner's current role either.
+    #[serde(default)]
+    pub role: Option<String>,
+    /// Days until the key stops working (1-3650). Omit for no expiry.
+    #[serde(default)]
+    pub expires_in_days: Option<u32>,
 }
+
+/// Maximum lifetime accepted for `expires_in_days`.
+const API_KEY_MAX_DAYS: u32 = 3650;
 
 async fn create_api_key(
     State(state): State<Arc<AppState>>,
@@ -327,10 +338,39 @@ async fn create_api_key(
         ));
     }
 
+    // Cap the key's role. A key cannot be given more than the caller has
+    // right now: otherwise a request made with a read-only key could mint an
+    // unrestricted one for the same account.
+    let role = req.role.clone().unwrap_or_else(|| claims.role.clone());
+    if !crate::db::users::API_KEY_ROLES.contains(&role.as_str()) {
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "role must be viewer, operator or admin",
+        ));
+    }
+    if crate::api::auth::role_level(&role) > crate::api::auth::role_level(&claims.role) {
+        return Err(err(
+            StatusCode::FORBIDDEN,
+            "Cannot create an API key with a higher role than your own",
+        ));
+    }
+    let expires_at = match req.expires_in_days {
+        None => None,
+        Some(d) if (1..=API_KEY_MAX_DAYS).contains(&d) => {
+            Some((chrono::Utc::now() + chrono::Duration::days(i64::from(d))).to_rfc3339())
+        }
+        Some(_) => {
+            return Err(err(
+                StatusCode::BAD_REQUEST,
+                &format!("expires_in_days must be between 1 and {API_KEY_MAX_DAYS}"),
+            ))
+        }
+    };
+
     let key_id = uuid::Uuid::new_v4().to_string();
     let created = state
         .db
-        .insert_api_key(&key_id, &user_id, &req.name)
+        .insert_api_key(&key_id, &user_id, &req.name, &role, expires_at.as_deref())
         .await
         .map_err(|e| {
             err(
