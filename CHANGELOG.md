@@ -506,7 +506,74 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   list a `.deb` package, which is not built. The published v1.5.0 notes were
   corrected the same way.
 
+### Fixed
+- **AArch64 hypervisor code (`hypervisor/arch/aarch64`).** It had never run
+  against real hardware or an emulator. Writing tests for it found these
+  bugs:
+  - World switch (`el2_entry.S`). It used wrong `vcpu_state_t` offsets and
+    saved guest x0/x1 through a garbage pointer. It also did not save the
+    host's registers or load VTCR_EL2. It is replaced by `el2_vcpu_run()`,
+    a single call that saves the host, runs the guest until it exits, and
+    returns. The offsets are checked against the C struct at build time.
+  - EL2 setup. The default VTCR_EL2 was invalid (T0SZ 16 with start level
+    0b00), CPTR_EL2 cleared its RES1 bits, and MDCR_EL2.HPMN ignored
+    PMCR_EL0.N. VHE and Secure EL2 were read from the wrong ID fields.
+  - Exits. An HVC no longer steps the guest's PC, since ELR_EL2 is already
+    past it; a trapped SMC still steps. MMIO loads are sign- or
+    zero-extended and truncated as the instruction would. Aborts the
+    hypervisor cannot emulate (no ISV, stage-1 walk, external abort) are
+    refused.
+  - Stage 2. Mapping over a block, or a block over a table, is refused, and
+    so are misaligned or level-0 blocks. Changing a mapping uses
+    break-before-make. TLB invalidation now targets the VM's VMID, not
+    whichever VMID was loaded.
+  - vGIC.
+    - Interrupt state: a disabled interrupt now stays pending, and a
+      level-triggered one fires again after EOI while its line is high.
+    - List registers: each interrupt is in at most one LR, LRs are filled
+      in priority order, and the hypervisor asks for an exit
+      (ICH_HCR_EL2.UIE) when there are more pending interrupts than LRs.
+    - Distributor registers: GICD_TYPER, GICD_IROUTER and byte access to
+      GICD_IPRIORITYR are now correct.
+  - SMMUv3.
+    - Encodings: the STE Config, MTCFG/MemAttr and S2TTB fields, the
+      context descriptor's valid bit (it overlapped T0SZ), the
+      CFGI_ALL/TLBI_NH_ALL opcodes and TLBI_S2_IPA's address were wrong.
+    - Queues: the command and event queues ignored the wrap bit.
+    - Alignment: the stream table and queues were not aligned to their
+      size, so the SMMU read the wrong STE.
+    - Waits on the SMMU now time out.
+
 ### Testing
+- **AArch64 coverage.** The AArch64 code now has unit, boot and fuzz tests
+  in CI, as the x86_64 code does.
+  - Host unit tests run the real sources on the CI host with hardware
+    access stubbed out (`tests/unit/test_aarch64_*`, 339 checks). They
+    cover:
+    - stage-2 table build, walk, permissions, blocks and pages, faults
+      and dirty logging;
+    - vGIC pending/active state, priorities and list registers;
+    - ESR_EL2 decoding by exception class and MMIO emulation;
+    - the SMMUv3 stream table, context descriptors and queues.
+  - A boot test, in the new `AArch64` CI workflow, runs the hypervisor at
+    EL2 under QEMU with GICv3. It enters an EL1 guest under stage 2, which
+    makes HVC and SMC PSCI calls, writes to an emulated UART and test
+    device, and hits a stage-2 permission fault that the hypervisor fixes.
+    The guest also reads and writes a 2 MiB block, and takes and completes
+    a virtual SPI through the vGIC.
+  - A second run adds QEMU's SMMUv3 and the `edu` PCI device. edu's DMA is
+    translated through a VM's stage-2 tables. A DMA to an unmapped IOVA
+    raises a translation fault event, and after the device is detached its
+    DMA no longer reaches memory.
+  - The workflow builds with GCC and with LLVM, both with `-Werror`.
+  - Two new fuzz harnesses cover the exit decoder (`fuzz_aarch64_exit`) and
+    the stage-2 tables (`fuzz_aarch64_stage2`).
+  - Not covered yet:
+    - booting an operating system as the guest;
+    - more than one vCPU;
+    - redistributor (SGI/PPI) and timer emulation;
+    - running on ARM hardware. The test runs with the EL2 MMU off, which
+      is safe only under QEMU's TCG.
 - UEFI Secure Boot in CI (`uefi-secure-boot`). OVMF has Secure Boot on and
   a throwaway key enrolled. A signed `qvboot.efi` boots the hypervisor
   through to its guest self-tests, and firmware refuses an unsigned

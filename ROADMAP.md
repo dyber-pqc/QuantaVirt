@@ -61,7 +61,8 @@ and finishing the data-protection stack.
 - [x] Verified software-only operation (no QUAC100 accelerator required)
 - [x] SLH-DSA (FIPS 205) sign/verify exposed through the keystore
 - [x] Backup scheduling, retention enforcement, and S3 target end-to-end coverage
-- [ ] Expanded aarch64 test coverage to parity with x86_64
+- [x] Expanded aarch64 test coverage to parity with x86_64: host unit tests (stage 2, vGIC, ESR decode, SMMUv3), a QEMU boot test at EL2 with an EL1 guest, an SMMUv3 DMA passthrough test, and fuzzing of exit decoding and stage 2
+- [ ] aarch64: boot an OS guest, SMP vCPUs, redistributor and timer emulation, and run on ARM hardware (EL2 MMU on)
 - [x] Side-channel mitigations on VM entry/exit: IBPB, IBRS, L1D flush/VERW, retpolines, Retbleed return thunks (untrained on AMD Zen 1/2 and Hygon), RSB fill on every exit
 - [x] SRSO (Inception) mitigation for AMD Zen 3/4 (safe-RET or IBPB on VM exit)
 - [ ] Side-channel mitigations validated on affected hardware (AMD Zen 1/2, Intel Skylake-era)
