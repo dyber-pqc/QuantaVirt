@@ -9,9 +9,14 @@
 //     (-mfunction-return=thunk-extern, variant "thunk"), and with GCC's
 //     inline retpoline-style return thunk (-mfunction-return=thunk, variant
 //     "inline", for reference);
-//   - per VM exit: one call to the untraining sequence (thunk build only);
-//   - for reference, a 32-entry RSB fill (Linux's FILL_RETURN_BUFFER on VM
-//     exit), which the hypervisor does not do today.
+//   - per return with the SRSO safe-RET thunk in place, as boot patches it
+//     on affected AMD CPUs (variants "srso" and "srso_alias": the same
+//     instructions; the aliased pair's 2 MiB placement is the kernel linker
+//     script's and only matters on Zen 3/4);
+//   - per VM exit: one call to each untraining sequence (Retbleed, SRSO,
+//     SRSO alias; thunk build only);
+//   - a 32-entry RSB fill (Linux's FILL_RETURN_BUFFER), which the
+//     hypervisor does on every VM exit.
 // Results are TSC ticks (the unit of the hypervisor's [BENCH] lines), the
 // minimum over repetitions, which filters out interrupts and migrations.
 //
@@ -21,6 +26,10 @@
 //   gcc -O2 -mno-red-zone -fcf-protection=none -DVARIANT='"thunk"' -DHAVE_UNTRAIN -mfunction-return=thunk-extern \
 //       bench.c retbleed.o -o bench-thunk
 //   gcc -O2 -mno-red-zone -fcf-protection=none -DVARIANT='"inline"' -mfunction-return=thunk bench.c -o bench-inline
+//   nasm -f elf64 -DQV_BENCH_SRSO_THUNK ../../../boot/common/retbleed.asm -o retbleed-srso.o
+//   gcc -O2 -mno-red-zone -fcf-protection=none -DVARIANT='"srso"' -mfunction-return=thunk-extern \
+//       bench.c retbleed-srso.o -o bench-srso
+//   (and the same with -DQV_BENCH_SRSO_ALIAS_THUNK for bench-srso_alias)
 
 #include <stdint.h>
 #include <stdio.h>
@@ -113,6 +122,27 @@ static uint64_t run_untrain(void)
     uint64_t t1 = tsc_end();
     return t1 - t0;
 }
+
+/* The SRSO untraining routines, called as the VM-exit path does (from
+ * assembly: qv_srso_untrain writes RAX). Each returns through its own
+ * safe RET. */
+static uint64_t run_srso_untrain(void)
+{
+    uint64_t t0 = tsc_begin();
+    for (int i = 0; i < ITERS; i++)
+        __asm__ volatile("call qv_srso_untrain" ::: "rax", "memory");
+    uint64_t t1 = tsc_end();
+    return t1 - t0;
+}
+
+static uint64_t run_srso_alias_untrain(void)
+{
+    uint64_t t0 = tsc_begin();
+    for (int i = 0; i < ITERS; i++)
+        __asm__ volatile("call qv_srso_alias_untrain" ::: "memory");
+    uint64_t t1 = tsc_end();
+    return t1 - t0;
+}
 #endif
 
 /* 32 CALLs whose return addresses are dropped (RSB stuffing), as Linux's
@@ -165,6 +195,9 @@ int main(void)
     /* The untraining call's own CALL is included; its RET is the thunk's. */
     double untrain = min_ticks_per(run_untrain, (double)ITERS);
     printf("ubench_untrain_call_tsc=%.3f\n", untrain);
+    printf("ubench_srso_untrain_call_tsc=%.3f\n", min_ticks_per(run_srso_untrain, (double)ITERS));
+    printf("ubench_srso_alias_untrain_call_tsc=%.3f\n",
+           min_ticks_per(run_srso_alias_untrain, (double)ITERS));
 #endif
     return 0;
 }

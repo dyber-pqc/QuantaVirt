@@ -93,6 +93,12 @@ void mitigations_on_vmexit(void);
 void mitigations_forget_guest(const void *guest);
 void mitigations_bench_ibpb(void);
 
+/* Kernel, BSP, after mitigations_init() and before any guest runs: run the
+ * VM-exit return hygiene with every untraining, and C code with each SRSO
+ * safe-RET return thunk patched in, then restore the chosen ones. Prints
+ * the "[SPEC] self-test:" lines; 0 when all passed. */
+int mitigations_return_selftest(void);
+
 /* Detected hardware capabilities (MITIGATION_CAP_*) */
 uint32_t mitigations_get_capabilities(void);
 

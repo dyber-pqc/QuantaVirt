@@ -39,6 +39,7 @@ set(KERNEL_ASM_SOURCES
     ${CMAKE_SOURCE_DIR}/boot/common/handlers.asm
     ${CMAKE_SOURCE_DIR}/boot/common/svm_asm.asm
     ${CMAKE_SOURCE_DIR}/boot/common/retbleed.asm
+    ${CMAKE_SOURCE_DIR}/boot/common/cpu_safe.asm
     ${CMAKE_SOURCE_DIR}/hypervisor/arch/x86_64/interrupts/handlers.asm
     ${CMAKE_SOURCE_DIR}/hypervisor/arch/x86_64/trampoline.asm
 )

@@ -540,6 +540,18 @@ static void page_fault_handler(interrupt_frame_t *frame)
  */
 static void gpf_handler(interrupt_frame_t *frame)
 {
+    /* qv_rdmsr_safe / qv_wrmsr_safe (boot/common/cpu_safe.asm): an MSR the
+     * CPU does not have. Resume at their fault exit, which returns -1. */
+    {
+        extern char qv_msr_safe_rd_insn[], qv_msr_safe_wr_insn[];
+        extern char qv_msr_safe_fault[];
+        if (frame->rip == (uint64_t)(uintptr_t)qv_msr_safe_rd_insn ||
+            frame->rip == (uint64_t)(uintptr_t)qv_msr_safe_wr_insn) {
+            frame->rip = (uint64_t)(uintptr_t)qv_msr_safe_fault;
+            return;
+        }
+    }
+
     kprintf("\n!!! GENERAL PROTECTION FAULT !!!\n");
     kprintf("Error Code: 0x%016lx\n", frame->error_code);
     
@@ -1480,22 +1492,12 @@ void kernel_main(uint32_t magic, void *mbi)
         mitigations_init();
 
         /* Every VM exit starts in qv_vmexit_return_hygiene (RSB fill, then
-         * Retbleed untraining where chosen) while the guest's registers are
-         * still live: check it leaves all of them alone, with the
-         * untraining both off and on, before any guest runs. */
-        {
-            extern int qv_vmexit_hygiene_selftest(void);
-            extern uint8_t qv_retbleed_untrain_on;
-            uint8_t chosen = qv_retbleed_untrain_on;
-            qv_retbleed_untrain_on = 0;
-            int plain = qv_vmexit_hygiene_selftest();
-            qv_retbleed_untrain_on = 1;
-            int untrain = qv_vmexit_hygiene_selftest();
-            qv_retbleed_untrain_on = chosen;
-            kprintf("[SPEC] self-test: VM-exit return hygiene keeps the guest's "
-                    "registers: %s\n",
-                    (plain == 0 && untrain == 0) ? "PASSED" : "FAILED");
-        }
+         * IBPB and Retbleed or SRSO untraining where chosen) while the
+         * guest's registers are still live, and every return may go
+         * through an SRSO safe-RET thunk: run each variant on this CPU
+         * before any guest does, whatever was chosen (security/side_channel/
+         * mitigations_init.c). Prints the "[SPEC] self-test:" lines. */
+        mitigations_return_selftest();
 
         /* Initialize TSS/GDT (must be before interrupts for IST support) */
         ret = init_tss();

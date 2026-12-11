@@ -33,6 +33,15 @@ def main():
     ret_inline = u["ubench_inline_call_return_tsc"] - plain if plain is not None else None
     untrain = u.get("ubench_untrain_call_tsc")
 
+    def extra(variant):
+        v = u.get(f"ubench_{variant}_call_return_tsc")
+        return None if v is None or plain is None else v - plain
+
+    ret_srso = extra("srso")
+    ret_srso_alias = extra("srso_alias")
+    srso_untrain = u.get("ubench_srso_untrain_call_tsc")
+    srso_alias_untrain = u.get("ubench_srso_alias_untrain_call_tsc")
+
     hv = defaultdict(list)
     for row in csv.reader(read("hv.csv").splitlines()):
         if len(row) == 4:
@@ -61,24 +70,37 @@ def main():
     print(f"| one call + return, plain | {ticks(plain, '{:.2f}')} |")
     print(f"| extra per return, shared thunk (`-mfunction-return=thunk-extern`) | {ticks(ret_thunk, '{:+.2f}')} |")
     print(f"| extra per return, inline thunk (`-mfunction-return=thunk`, reference) | {ticks(ret_inline, '{:+.2f}')} |")
-    print(f"| one untraining call | {ticks(untrain)}{ns(untrain)} |")
+    print(f"| extra per return, SRSO safe-RET thunk (boot-patched JMP + CALL/RET) | {ticks(ret_srso, '{:+.2f}')} |")
+    print(f"| extra per return, SRSO safe-RET thunk, aliased copy (Zen 3/4) | {ticks(ret_srso_alias, '{:+.2f}')} |")
+    print(f"| one untraining call (Retbleed) | {ticks(untrain)}{ns(untrain)} |")
+    print(f"| one untraining call (SRSO) | {ticks(srso_untrain)}{ns(srso_untrain)} |")
+    print(f"| one untraining call (SRSO alias) | {ticks(srso_alias_untrain)}{ns(srso_alias_untrain)} |")
     print(f"| 32-entry RSB fill (reference) | {ticks(u.get('ubench_plain_rsb_fill32_tsc'))}{ns(u.get('ubench_plain_rsb_fill32_tsc'))} |")
     print(f"| one IBPB (hypervisor under KVM, write passed through) | {ticks(ibpb, '{:.0f}')}{ns(ibpb)} |")
     print()
 
     print("### Added per VM exit\n")
-    print("| exit path | C returns per exit | thunk adds | IBPB per exit would add (lower bound) |")
-    print("|---|---|---|---|")
+    print("| exit path | C returns per exit | Retbleed thunk adds | SRSO safe RET adds | "
+          "SRSO safe RET, aliased, adds | IBPB per exit adds (lower bound) |")
+    print("|---|---|---|---|---|---|")
     per_exit = []
+    per_exit_srso = []
+
+    def cost(r, per_ret, once):
+        return None if per_ret is None or once is None else r * max(per_ret, 0.0) + once
     for (v, acc, k), xs in sorted(hv.items()):
         m = re.match(r"(svm|vmx)_(\w+)_returns_per_exit$", k)
         if v != "count" or not m:
             continue
         r = statistics.median(xs)
-        t = None if ret_thunk is None or untrain is None else r * max(ret_thunk, 0.0) + untrain
+        t = cost(r, ret_thunk, untrain)
+        ts = cost(r, ret_srso, srso_untrain)
+        ta = cost(r, ret_srso_alias, srso_alias_untrain)
         if t is not None:
             per_exit.append(t)
+        per_exit_srso += [x for x in (ts, ta) if x is not None]
         print(f"| {m.group(1).upper()} {m.group(2)} | {r:.1f} | {ticks(t, '{:.0f}')}{ns(t)} "
+              f"| {ticks(ts, '{:.0f}')}{ns(ts)} | {ticks(ta, '{:.0f}')}{ns(ta)} "
               f"| {ticks(ibpb, '{:.0f}')}{ns(ibpb)} |")
     print()
 
@@ -90,6 +112,10 @@ def main():
         thunk_ms = exits * t / mhz / 1000
         print(f"- thunk, at the costliest exit path above: {thunk_ms:.3f} ms "
               f"({thunk_ms / 10 / boot_s:.4f}% of the boot)")
+        if per_exit_srso:
+            srso_ms = exits * max(per_exit_srso) / mhz / 1000
+            print(f"- SRSO safe RET (AMD Zen 1-4 only), at the costliest exit path: "
+                  f"{srso_ms:.3f} ms ({srso_ms / 10 / boot_s:.4f}%)")
         if ibpb:
             ibpb_ms = exits * ibpb / mhz / 1000
             print(f"- ibpb: at least {ibpb_ms:.3f} ms ({ibpb_ms / 10 / boot_s:.4f}%), "

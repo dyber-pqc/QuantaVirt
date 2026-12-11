@@ -8,9 +8,10 @@
 # therefore measured in parts, each where it can be measured cleanly:
 #
 #   1. Native, in user space (scripts/testing/retbleed-microbench): one C
-#      return with and without the return thunk, one call of the untraining
-#      sequence (the same boot/common/retbleed.asm), an RSB fill for
-#      reference, and the TSC frequency.
+#      return with and without the return thunk, and with the SRSO
+#      safe-RET thunk in place as boot patches it on affected AMD CPUs; one
+#      call of each untraining sequence (Retbleed, SRSO, SRSO alias; the
+#      same boot/common/retbleed.asm), an RSB fill, and the TSC frequency.
 #   2. In the hypervisor (QV_RETBLEED=count build): how many C returns each
 #      VM-exit path executes - VMX under KVM, SVM under TCG (the counts do
 #      not depend on the accelerator). The same boots time one IBPB: KVM
@@ -22,7 +23,7 @@
 #      exits, so they show only that all the builds work.
 #
 # Per-exit cost: returns per exit x extra cost per return + one untraining
-# call (thunk); for comparison, one IBPB (a lower bound for IBPB on every
+# call (Retbleed thunk, or SRSO safe RET); for comparison, one IBPB (a lower bound for IBPB on every
 # exit: the predictors it flushes must refill). Guest-boot cost: exits per
 # boot x per-exit cost. On the runner (not affected) the thunk build skips
 # the untraining at boot, so its nested round trips do not include it.
@@ -78,10 +79,23 @@ jobs:
             -mfunction-return=thunk-extern bench.c retbleed.o -o bench-thunk
           gcc-13 -O2 -mno-red-zone -fcf-protection=none -DVARIANT='"inline"' -mfunction-return=thunk \
             bench.c -o bench-inline
+          # SRSO: __x86_return_thunk built as the JMP boot patches in on
+          # affected AMD CPUs (to the safe-RET thunk, or its aliased copy).
+          nasm -f elf64 -DQV_BENCH_SRSO_THUNK ../../../boot/common/retbleed.asm -o retbleed-srso.o
+          nasm -f elf64 -DQV_BENCH_SRSO_ALIAS_THUNK ../../../boot/common/retbleed.asm -o retbleed-srso_alias.o
+          for v in srso srso_alias; do
+            gcc-13 -O2 -mno-red-zone -fcf-protection=none -DVARIANT="\"$v\"" \
+              -mfunction-return=thunk-extern bench.c retbleed-$v.o -o bench-$v
+          done
           echo "bench-thunk: $(objdump -d bench-thunk | grep -c 'jmp.*<__x86_return_thunk>') return-thunk jumps"
+          # The SRSO variants' returns must really go through the safe RET.
+          objdump -d bench-srso --disassemble=__x86_return_thunk | grep -q 'jmp.*<qv_srso_return_thunk>' \
+            || { echo "::error::bench-srso: __x86_return_thunk does not jump to qv_srso_return_thunk"; exit 1; }
+          objdump -d bench-srso_alias --disassemble=__x86_return_thunk | grep -q 'jmp.*<qv_srso_alias_return_thunk>' \
+            || { echo "::error::bench-srso_alias: __x86_return_thunk does not jump to qv_srso_alias_return_thunk"; exit 1; }
           : > "$GITHUB_WORKSPACE/ubench.txt"
           for r in 1 2 3; do
-            for v in plain thunk inline; do
+            for v in plain thunk inline srso srso_alias; do
               taskset -c 1 ./bench-$v | tee -a "$GITHUB_WORKSPACE/ubench.txt"
             done
           done
@@ -167,7 +181,7 @@ jobs:
             sed -nE 's/.*\[BENCH\] ([a-z0-9_]+)=([0-9.]+).*/\1 \2/p' "$log" \
               | while read -r k val; do echo "$v,$acc,$k,$val"; done >> hv.csv
             echo "== $v ($acc): $(grep -c '\[BENCH\]' "$log") bench lines"
-            grep -E '\[SPEC\] retbleed|\[BENCH\]|Benchmark .*FAIL' "$log" | sed 's/^/    /'
+            grep -E '\[SPEC\] (retbleed|srso|self-test)|\[BENCH\]|Benchmark .*FAIL' "$log" | sed 's/^/    /'
           }
           : > hv.csv
           if [ -w /dev/kvm ]; then

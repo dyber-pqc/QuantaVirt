@@ -16,6 +16,27 @@
 [BITS 64]
 [DEFAULT REL]
 
+; Returns go through the kernel's return thunk (boot/common/retbleed.asm),
+; as the C code's do, so boot's SRSO safe-RET patch covers them too.
+%ifdef QV_RETBLEED_THUNK
+%define QV_RET_THUNK
+%elifdef QV_RETBLEED_COUNT
+%define QV_RET_THUNK
+%endif
+
+%macro QV_RET 0
+%ifdef QV_RET_THUNK
+    jmp __x86_return_thunk
+%else
+    ret
+%endif
+    int3
+%endmacro
+
+%ifdef QV_RET_THUNK
+extern __x86_return_thunk
+%endif
+
 ; ===========================================================================
 ; External References
 ; ===========================================================================
@@ -229,8 +250,9 @@ svm_vmrun_asm:
     mov rax, [rel g_svm_host_vmsave_pa]
     vmload
     ; Before the first RET after the guest ran: fill the RSB and, where boot
-    ; chose it, untrain the return thunk (boot/common/retbleed.asm). GIF is
-    ; still 0, so no interrupt handler runs first. Touches only RFLAGS.
+    ; chose them, IBPB and untrain the return thunk (Retbleed or SRSO,
+    ; boot/common/retbleed.asm). GIF is still 0, so no interrupt handler
+    ; runs first. Touches only RFLAGS.
     call qv_vmexit_return_hygiene
 
     ; -----------------------------------------------------------------------
@@ -352,7 +374,7 @@ svm_vmrun_asm:
     pop rbx
     
     pop rbp
-    ret
+    QV_RET
 
 
 ; ===========================================================================
@@ -380,7 +402,7 @@ svm_vmrun_raw:
     vmrun
     
     pop rbp
-    ret
+    QV_RET
 
 
 ; ===========================================================================
@@ -400,7 +422,7 @@ svm_vmrun_raw:
 svm_vmsave:
     mov rax, rdi
     vmsave
-    ret
+    QV_RET
 
 
 ; ===========================================================================
@@ -420,7 +442,7 @@ svm_vmsave:
 svm_vmload:
     mov rax, rdi
     vmload
-    ret
+    QV_RET
 
 
 ; ===========================================================================
@@ -436,7 +458,7 @@ svm_vmload:
 
 svm_stgi:
     stgi
-    ret
+    QV_RET
 
 
 ; ===========================================================================
@@ -452,7 +474,7 @@ svm_stgi:
 
 svm_clgi:
     clgi
-    ret
+    QV_RET
 
 
 ; ===========================================================================
@@ -474,7 +496,7 @@ svm_invlpga:
     mov rax, rdi        ; RAX = virtual address
     mov ecx, esi        ; ECX = ASID
     invlpga
-    ret
+    QV_RET
 
 
 ; ===========================================================================
@@ -495,7 +517,7 @@ global svm_skinit
 svm_skinit:
     mov eax, edi        ; EAX = SLB physical address (32-bit)
     skinit
-    ret
+    QV_RET
 
 
 section .note.GNU-stack noalloc noexec nowrite progbits

@@ -10,8 +10,9 @@
  * return thunk untrained on every VM exit and, where another hardware
  * thread can share the core's branch predictors, STIBP - Linux pairs
  * retbleed=unret with STIBP the same way. Zen 3 and later are not affected
- * by Retbleed (SRSO on Zen 3/4 is a separate issue). The Intel CPUs Retbleed
- * affects are covered by IBRS instead.
+ * by Retbleed. SRSO ("Inception", Zen 1-4) is chosen in srso_select.h; on
+ * Zen 1/2 its untraining replaces this one. The Intel CPUs Retbleed affects
+ * are covered by IBRS instead.
  */
 #ifndef QV_RETBLEED_SELECT_H
 #define QV_RETBLEED_SELECT_H

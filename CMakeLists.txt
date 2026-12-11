@@ -67,6 +67,9 @@ if(BUILD_KERNEL)
     # untrains it on each VM exit on affected CPUs only, with STIBP under
     # SMT (security/side_channel), as Linux's retbleed=unret. Elsewhere it
     # costs ~1.4 cycles per return. The RSB fill on VM exit is unconditional.
+    # SRSO (Inception, AMD Zen 1-4): boot points the same thunk at a
+    # safe-RET thunk, or IBPBs on every VM exit, as Linux chooses
+    # (security/side_channel/srso_select.h).
     #   thunk - the kernel
     #   count - measurement only: the thunk counts C returns, so the
     #           benchmarks report returns per VM exit (no untraining)

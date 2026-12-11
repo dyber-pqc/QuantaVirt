@@ -8,6 +8,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **Hypervisor: SRSO (Inception, CVE-2023-20569) mitigation for AMD Zen
+  1–4. Not yet validated on affected hardware.**
+  - On these CPUs a guest can train the branch predictor so that a host
+    return speculatively jumps to code the guest chose. The hypervisor now
+    detects this at boot and picks a mitigation the way Linux does
+    (`security/side_channel/srso_select.h`).
+  - Affected: AMD families 0x17 (Zen 1/2), 0x19 (Zen 3/4) and 0x1a, and
+    Hygon family 0x18, unless the CPU reports SRSO_NO.
+  - Zen 1/2 and Hygon with SMT on, and family 0x1a: boot switches the
+    return thunk to a "safe RET" sequence, and an SRSO untraining runs on
+    every VM exit. On Zen 1/2 this replaces the Retbleed untraining. Zen
+    1/2 with SMT off need nothing, as in Linux.
+  - Zen 3/4: the same, with Linux's aliased copy. The untraining entry sits
+    on a 2 MiB boundary and the safe return at an address the branch
+    predictor maps to the same entry. The linker script places both, which
+    adds up to about 3 MiB of padding to the kernel image on every CPU.
+  - CPUs affected only from guest to host (SRSO_USER_KERNEL_NO): the
+    BpSpecReduce bit where the CPU has it, otherwise IBPB on every VM exit.
+  - Microcode: every mitigation needs microcode that makes IBPB flush all
+    branch types. Where CPUID doesn't report it, the hypervisor checks on
+    bare metal as Linux does: family 0x17 with IBPB, or on family 0x19 and
+    later a test write of PRED_CMD.SBPB. Without that microcode the boot log
+    says `Vulnerable: Safe RET, no microcode` and prints a warning; the
+    safe-RET thunk is still applied. Unlike Linux, IBPB on exit is never
+    chosen without the microcode, since it would then not be a mitigation.
+  - The hand-written returns on the SVM exit path now go through the return
+    thunk too. The RSB fill on every VM exit stays.
+  - New boot log line: `[SPEC] srso:` with Linux's status, then the return
+    thunk, the untraining, IBPB on exit and BpSpecReduce. A new boot
+    self-test patches in each safe-RET thunk, runs C code and the exit
+    routine through it, then restores the chosen thunk. The exit routine
+    self-test now runs every untraining, and IBPB where the CPU has it. The
+    Security workflow requires both results on SVM and VMX.
+  - The return-thunk check now also inspects the linked kernel: the thunks'
+    bytes and alignment, the aliased pair's addresses, that the C code
+    references the thunks, and that the exit path's assembly has no bare
+    returns. The linker script asserts the layout as well.
+  - New unit test `test_srso_select` covers each affected family, SMT on
+    and off, microcode from CPUID, from the bare-metal checks or missing,
+    running under a hypervisor, SRSO_NO, SRSO_USER_KERNEL_NO and
+    BpSpecReduce. It also checks 1,176 combinations for consistent results.
+  - The Retbleed benchmark now also measures the safe-RET thunk per return
+    and both SRSO untraining calls.
+  - Not validated on affected hardware. CI runs on Intel and emulated CPUs
+    that SRSO does not affect, where only the self-test runs the SRSO code.
+    Hardware validation stays a separate roadmap item.
 - **Per-host agent tokens and TLS certificate pins in QuantaCenter.**
   - Every host used one shared agent token, so taking over one host gave
     root-level API access to every other host's agent.
@@ -202,12 +248,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A boot self-test runs the exit routine with every register set to a
     known value, with the untraining both off and on, and checks that
     nothing changed.
-  - The boot log shows `[SPEC] retbleed: thunk; untrain on VM exit: on|off`,
+  - The boot log shows `[SPEC] retbleed: thunk; untrain on VM exit: ...`,
     `[SPEC] RSB fill on VM exit: 32 entries` and the self-test result. The
     Security workflow requires all three on SVM and VMX.
-  - Not covered yet: SRSO (Inception) on AMD Zen 3/4, which needs a
-    safe-RET sequence or IBPB on VM exit. It is an open item on the
-    roadmap.
+  - SRSO (Inception) on AMD Zen 1–4 is covered by the entry above.
   - The retpoline check now also fails on any bare return outside the
     thunks.
   - Destroyed SVM vCPUs now free their slot. Before, the 16-entry table

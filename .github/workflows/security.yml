@@ -221,6 +221,8 @@ jobs:
             # Also: the kernel's stack protector is on, and the
             # unauthenticated COM2 debug monitor is off (no debug_monitor=1),
             # and the return thunks and the RSB fill on VM exit are built in.
+            # The emulated CPU is not affected by SRSO, so the plain thunk
+            # stays; the self-test still runs both SRSO safe-RET thunks.
             for t in "Test 12 PASSED: SVM unlisted-MSR WRMSR raised #GP" \
                      "Test 13 PASSED: SVM host-only MSR (VM_HSAVE_PA) read raised #GP" \
                      "Test 14 PASSED: SVM guest XMM state kept across exits, no host value leaked" \
@@ -230,6 +232,8 @@ jobs:
                      "[SPEC] retbleed: thunk; untrain on VM exit:" \
                      "[SPEC] RSB fill on VM exit: 32 entries" \
                      "[SPEC] self-test: VM-exit return hygiene keeps the guest's registers: PASSED" \
+                     "[SPEC] srso: Not affected; return thunk: plain; untrain on VM exit: off; IBPB on VM exit: off; BpSpecReduce: off" \
+                     "[SPEC] self-test: SRSO safe-RET return thunks (patched in, run, restored to plain): PASSED" \
                      "[DEBUG] COM2 debug monitor disabled"; do
               if ! grep -qF "$t" "$LOG"; then
                 echo "::error::${MEM}: required self-test output missing: $t"
@@ -312,6 +316,8 @@ jobs:
                    "[SPEC] retbleed: thunk; untrain on VM exit:" \
                    "[SPEC] RSB fill on VM exit: 32 entries" \
                    "[SPEC] self-test: VM-exit return hygiene keeps the guest's registers: PASSED" \
+                   "[SPEC] srso: Not affected; return thunk: plain; untrain on VM exit: off; IBPB on VM exit: off; BpSpecReduce: off" \
+                   "[SPEC] self-test: SRSO safe-RET return thunks (patched in, run, restored to plain): PASSED" \
                    "[DEBUG] COM2 debug monitor disabled"; do
             if ! grep -qF "$t" serial-bochs-vmx.log; then
               echo "::error::required self-test output missing: $t"

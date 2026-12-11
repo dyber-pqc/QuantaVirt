@@ -57,10 +57,24 @@ SECTIONS
         
         /* GNU linkonce sections */
         *(.gnu.linkonce.t.*)
-        
+
+        /* SRSO safe RET, aliased pair (AMD family 0x19, boot/common/
+         * retbleed.asm): the untraining entry on a 2 MiB boundary, the safe
+         * RET at the same address with bits 2, 8, 14 and 20 set, which Zen
+         * 3/4's branch predictor maps to the same entry (Linux's
+         * vmlinux.lds.S). Inside .text, so the padding is file content: the
+         * signed range __kernel_start..__trampoline_end stays one loaded
+         * segment (tools/pqc-sign) and hv_harden_memory keeps the pair
+         * executable. Costs up to ~3 MiB of padding; the layout does not
+         * depend on the CPU. The section names do not match *(.text.*). */
+        . = ALIGN(0x200000);
+        KEEP(*(.srso_alias_untrain))
+        . = qv_srso_alias_untrain + 0x104104;
+        KEEP(*(.srso_alias_safe))
+
         __text_end = .;
     }
-    
+
     /* ===================================================================== */
     /* Trampoline Code (AP startup, copied to <1MB at runtime) */
     /* ===================================================================== */
@@ -208,3 +222,13 @@ ASSERT(. - LOAD_ADDR < 32768 || __text_start - LOAD_ADDR < 32768,
 /* Ensure we don't exceed reasonable size for bootloader */
 ASSERT(__kernel_size < 64M,
        "Kernel image exceeds 64MB - check for bloat")
+
+/* ===========================================================================
+ * Return-thunk layout the SRSO and Retbleed mitigations depend on
+ * (boot/common/retbleed.asm; checked again by
+ * scripts/testing/check-kernel-retpoline.sh)
+ * =========================================================================== */
+ASSERT((qv_srso_safe_ret & 0x3f) == 0, "qv_srso_safe_ret must start a 64-byte line")
+ASSERT(qv_srso_untrain == qv_srso_safe_ret - 2, "qv_srso_untrain must be the MOVABS 2 bytes before qv_srso_safe_ret")
+ASSERT((qv_srso_alias_untrain & 0x1fffff) == 0, "qv_srso_alias_untrain must be 2 MiB aligned")
+ASSERT(qv_srso_alias_safe_ret == (qv_srso_alias_untrain | 0x104104), "SRSO alias pair must differ only in bits 2, 8, 14 and 20")
