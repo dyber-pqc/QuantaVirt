@@ -317,6 +317,12 @@ impl Database {
             .batch_execute(sql_023)
             .await
             .context("Failed to run migration 023_vm_disk_encryption")?;
+        // Tamper-evident audit log (hash chain)
+        let sql_024 = include_str!("../../migrations/024_audit_chain.sql");
+        client
+            .batch_execute(sql_024)
+            .await
+            .context("Failed to run migration 024_audit_chain")?;
         Ok(())
     }
 

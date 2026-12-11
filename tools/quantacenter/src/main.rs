@@ -185,6 +185,31 @@ async fn main() -> Result<()> {
         Err(e) => tracing::error!("Failed to bootstrap local auth provider: {}", e),
     }
 
+    // Check the audit log's hash chain in the background and log the head,
+    // so the service log records what the chain was at each start.
+    {
+        let db = database.clone();
+        tokio::spawn(async move {
+            match db.verify_audit_chain().await {
+                Ok(r) if r.intact => tracing::info!(
+                    target: "quantacenter::audit_chain",
+                    verified = r.verified_entries,
+                    unchained = r.unchained_entries,
+                    head_id = ?r.head_id,
+                    head_hash = r.head_hash.as_deref().unwrap_or("-"),
+                    "audit chain intact"
+                ),
+                Ok(r) => tracing::error!(
+                    target: "quantacenter::audit_chain",
+                    first_broken_id = ?r.first_broken_id,
+                    problem = r.problem.as_deref().unwrap_or(""),
+                    "AUDIT LOG TAMPERED: hash chain broken"
+                ),
+                Err(e) => tracing::warn!("Could not verify the audit chain: {e:#}"),
+            }
+        });
+    }
+
     // Derive vault master key (Phase 7C: Secrets Vault)
     let vault_key: Option<zeroize::Zeroizing<[u8; 32]>> = {
         let passphrase = cfg

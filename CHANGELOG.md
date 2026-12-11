@@ -8,6 +8,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **Tamper-evident QuantaCenter audit log.**
+  - Audit entries now form a SHA-256 hash chain. Each stores the previous
+    entry's hash and its own hash over every field. Inserts are serialised
+    with a Postgres advisory lock, so the chain follows id order.
+  - `GET /api/v1/audit/verify` (admin) reports the first entry that was
+    changed, removed or inserted out of order. QuantaCenter also checks the
+    chain at every start and logs `AUDIT LOG TAMPERED` if it is broken.
+  - Each new entry's hash also goes to the service log (target
+    `quantacenter::audit_chain`). A copy of that log kept elsewhere also
+    reveals a chain that was rewritten wholesale or cut short at its end.
+  - Entries from before this change are reported as unchained.
+    Migration: `024_audit_chain.sql`.
+  - `docs/admin_guide/security.md` described an `[audit]` config section,
+    ML-DSA-signed entries and a `quantavirt system audit verify` command,
+    none of which exist. It now describes the real audit log.
 - **Encrypted VM disks, with the passphrase sealed to the host's ML-KEM-768
   key.**
   - The agent creates a per-host ML-KEM-768 disk key

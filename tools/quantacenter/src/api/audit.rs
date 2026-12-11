@@ -32,6 +32,7 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/", get(query_audit))
         .route("/export", get(export_audit))
         .route("/stats", get(audit_stats))
+        .route("/verify", get(verify_audit_chain))
 }
 
 // ---------------------------------------------------------------------------
@@ -351,6 +352,21 @@ async fn audit_stats(
     Ok(Json(serde_json::json!({
         "total_entries": total,
     })))
+}
+
+/// GET /api/v1/audit/verify — check the audit log's hash chain (admin).
+async fn verify_audit_chain(
+    State(state): State<Arc<AppState>>,
+    Extension(claims): Extension<Claims>,
+) -> Result<Json<crate::db::audit::AuditChainReport>, ApiError> {
+    require_role(&claims, "admin")?;
+    let report = state.db.verify_audit_chain().await.map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("DB error: {}", e),
+        )
+    })?;
+    Ok(Json(report))
 }
 
 // ---------------------------------------------------------------------------

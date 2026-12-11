@@ -149,35 +149,44 @@ permissions = [
 
 ## Audit Log Setup
 
-### Enable Audit Logging
+QuantaCenter records every mutating API call (POST, PUT, PATCH, DELETE) in
+the `audit_log` table, with no setting needed. Each entry records who made
+the call, from which address, the request path and the response status.
+Where the handler supplies them, it also records the before and after
+values. Admins read it with `GET /api/v1/audit` and `GET /api/v1/audit/export`.
 
-```toml
-[audit]
-enabled = true
-log_file = "/var/log/quantavirt/audit.log"
-sign_entries = true              # Sign each entry with ML-DSA-44
-max_file_size_mb = 100
-rotation_count = 10
-```
+### Tamper evidence
 
-### Audit Events Captured
-
-| Event Category      | Examples                                       |
-|---------------------|------------------------------------------------|
-| Authentication      | Token creation, login attempts, failures       |
-| VM lifecycle        | Create, start, stop, destroy, migrate          |
-| Crypto operations   | Key generation, rotation, destruction          |
-| Security config     | RBAC changes, policy updates                   |
-| System changes      | Service start/stop, configuration reload       |
-
-### Verify Audit Log Integrity
+The entries form a SHA-256 hash chain. Each entry stores the hash of the
+entry before it, plus its own hash over that value and all its fields. If an
+entry is changed, removed or slipped in between others, the chain breaks
+from that entry on:
 
 ```bash
-quantavirt system audit verify --log /var/log/quantavirt/audit.log
+curl -s -H "Authorization: Bearer $TOKEN" https://quantacenter:8443/api/v1/audit/verify
 ```
 
-This verifies the ML-DSA-44 signature chain on each log entry and reports
-any tampering.
+```json
+{ "intact": true, "unchained_entries": 0, "verified_entries": 4182,
+  "head_id": 4182, "head_hash": "9f2c...", "first_broken_id": null, "problem": null }
+```
+
+QuantaCenter also checks the chain at every start. An intact chain logs
+`audit chain intact`; a broken one logs `AUDIT LOG TAMPERED` as an error.
+
+The chain only shows tampering. It does not stop it, and it has two limits:
+
+- **Rewriting the whole chain.** Someone with write access to the database
+  can rewrite the entire chain, or drop entries from its end, and it will
+  still check out.
+- **Your defence: keep a copy of the service log elsewhere.** Every new
+  entry also logs its id and hash to the service log, under target
+  `quantacenter::audit_chain`. Ship the journal to a host the database
+  administrators can't write to. Then compare `head_id` / `head_hash` from
+  `/verify` against what that log recorded for the same id.
+
+Entries written before the chain was added have no hash. They are counted
+in `unchained_entries` and must all come before the chained ones.
 
 ## Secure Boot Enablement
 
