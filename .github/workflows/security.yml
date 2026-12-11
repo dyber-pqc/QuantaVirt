@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        harness: [fuzz_virtio_devices, fuzz_insn_decode, fuzz_pt_walk]
+        harness: [fuzz_virtio_devices, fuzz_insn_decode, fuzz_pt_walk, fuzz_aarch64_exit, fuzz_aarch64_stage2]
     env:
       # push/PR: quick regression run; schedule: deep run; manual: as requested.
       FUZZ_SECONDS: ${{ github.event.inputs.fuzz_seconds || (github.event_name == 'schedule' && '1800') || '120' }}

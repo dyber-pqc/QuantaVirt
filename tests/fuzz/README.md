@@ -9,6 +9,12 @@ AddressSanitizer and UndefinedBehaviorSanitizer. The older programs in
 |---|---|---|
 | `fuzz_virtio_devices` | `boot/common/guest_virtio_{net,blk}.c`, `guest_mem_window.c`, `devices/virtio/virtio_{core,pci}.c`, `devices/bus/pci/pci_core.c`, `devices/common/pio.c` | Guest RAM contents (descriptor tables, rings, headers) and port I/O to every BAR of both devices |
 | `fuzz_insn_decode` | `boot/common/insn_decode.c` | Instruction bytes the MMIO exit handler decodes, in 16/32/64-bit mode |
+| `fuzz_pt_walk` | `boot/common/guest_pt_walk.c`, `guest_mem_window.c` | Guest CR3, page tables and the linear address walked |
+| `fuzz_aarch64_exit` | `hypervisor/arch/aarch64/el2/el2_exit.c` | ESR_EL2/FAR_EL2/HPFAR_EL2 and the guest register file at an AArch64 exit; checks PC stepping, data-abort decode and the exact register value an emulated load leaves |
+| `fuzz_aarch64_stage2` | `hypervisor/arch/aarch64/stage2/stage2.c` | A sequence of stage-2 page/block maps, unmaps and write-protects (and table-allocation failures); checks every translation against a shadow map and that destroy frees every table |
+
+The AArch64 harnesses run the code on the build host through
+`tests/unit/aarch64_host.h`, as the `tests/unit/test_aarch64_*` tests do.
 
 Guest RAM is a heap allocation, so any device access that escapes it is
 reported as a heap-buffer-overflow. That is the guest-to-host escape class.
