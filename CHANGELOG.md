@@ -452,8 +452,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     random.
 
 ### Added
-- **Nested Intel VMX: a guest hypervisor can run its own guests. Tested
-  under Bochs, not yet on real VT-x hardware.**
+- **Nested Intel VMX: a guest hypervisor can run its own guests. Not
+  tested on real VT-x hardware: CI emulates VMX with Bochs.**
+  - Nested VMX has only run under Bochs' software VMX (CI job `vmx-bochs`,
+    Haswell model with EPT and unrestricted guest). It has never run on an
+    Intel processor.
   - On the VMX path the hypervisor boots, a guest hypervisor (L1) can use
     VMXON, VMXOFF, VMCLEAR, VMPTRLD, VMPTRST, VMREAD, VMWRITE, VMLAUNCH,
     VMRESUME, INVEPT and INVVPID. Each gets its architectural result:
