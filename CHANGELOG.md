@@ -8,6 +8,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **A host agent can no longer take over another host's identity in
+  QuantaCenter.**
+  - Every agent holds the shared agent token, and a heartbeat naming an
+    existing host silently rewrote that host's stored address.
+  - A compromised host could therefore point QuantaCenter at itself for
+    any other host. It would then receive that host's VM operations and
+    console traffic, and the host disk keys QuantaCenter fetches. Disk
+    passphrases would be sealed to the attacker's key.
+  - A heartbeat that reports a different address for a registered host is
+    now refused (`409`) and recorded as a `heartbeat_refused` event.
+  - Admins move a host with the new `PUT /api/v1/hosts/{id}/address`.
+  - The API reference's heartbeat body was also wrong; it is corrected.
 - **Dependency policy enforced in CI (`deny.toml`, cargo-deny).**
   - Rust dependencies must come from crates.io (no git or other
     registries) and use an allowed license: permissive ones, plus MPL-2.0

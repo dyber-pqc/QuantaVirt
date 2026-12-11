@@ -6,10 +6,11 @@
 // ===========================================================================
 
 use super::AppState;
+use crate::api::auth::{require_role, Claims};
 use crate::db::hosts::CreateHost;
 use crate::db::pagination::PaginationParams;
 use axum::{
-    extract::{Path, Query, State},
+    extract::{Extension, Path, Query, State},
     http::{HeaderMap, StatusCode},
     routing::{get, post, put},
     Json, Router,
@@ -22,6 +23,93 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/", post(register_host).get(list_hosts))
         .route("/:id", get(get_host).delete(deregister_host))
         .route("/:id/maintenance", put(toggle_maintenance))
+        .route("/:id/address", put(change_host_address))
+}
+
+/// Agent addresses as compared on heartbeats: trailing slashes ignored.
+fn same_agent_address(a: &str, b: &str) -> bool {
+    a.trim_end_matches('/') == b.trim_end_matches('/')
+}
+
+/// Whether a heartbeat for an already registered host may be accepted.
+/// Its address must be the registered one: every agent holds the shared
+/// agent token, so a heartbeat is no proof of *which* host sent it, and
+/// moving a host's address would send that host's VM operations, and its
+/// VMs' disk passphrases sealed to whatever key the new address reports, to
+/// whoever answers there. An admin moves a host with
+/// PUT /api/v1/hosts/{id}/address.
+fn heartbeat_address_allowed(registered: &str, reported: &str) -> bool {
+    same_agent_address(registered, reported)
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ChangeAddressRequest {
+    pub address: String,
+}
+
+/// PUT /api/v1/hosts/:id/address — move a registered host to a new agent
+/// address (admin only).
+async fn change_host_address(
+    State(state): State<Arc<AppState>>,
+    Extension(claims): Extension<Claims>,
+    Path(id): Path<String>,
+    Json(req): Json<ChangeAddressRequest>,
+) -> Result<Json<crate::db::hosts::Host>, (StatusCode, Json<ErrorResponse>)> {
+    let fail = |code: StatusCode, msg: String| (code, Json(ErrorResponse { error: msg }));
+    require_role(&claims, "admin").map_err(|(code, _)| {
+        fail(
+            code,
+            "Changing a host's address requires the admin role".into(),
+        )
+    })?;
+    let address = req.address.trim().trim_end_matches('/').to_string();
+    if !address.starts_with("https://") || address.len() <= "https://".len() {
+        return Err(fail(
+            StatusCode::BAD_REQUEST,
+            "address must be the agent's https:// URL".into(),
+        ));
+    }
+    let host = state
+        .db
+        .get_host(&id)
+        .await
+        .map_err(|_| fail(StatusCode::NOT_FOUND, format!("Host '{}' not found", id)))?;
+    state
+        .db
+        .update_host_address(&id, &address)
+        .await
+        .map_err(|e| {
+            fail(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("DB error: {}", e),
+            )
+        })?;
+    let _ = state
+        .db
+        .insert_event(
+            "host",
+            &id,
+            "address_changed",
+            Some(&format!(
+                "{} -> {} by {}",
+                host.address, address, claims.username
+            )),
+        )
+        .await;
+    tracing::warn!(
+        "Host {} ({}) moved from {} to {} by {}",
+        host.name,
+        id,
+        host.address,
+        address,
+        claims.username
+    );
+    state.db.get_host(&id).await.map(Json).map_err(|e| {
+        fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("DB error: {}", e),
+        )
+    })
 }
 
 async fn register_host(
@@ -196,6 +284,37 @@ async fn receive_heartbeat(
     // Check if host already exists by name
     let host_id = match state.db.get_host_by_name(&req.node_name).await {
         Ok(Some(host)) => {
+            if !heartbeat_address_allowed(&host.address, &req.address) {
+                tracing::warn!(
+                    "Refused heartbeat for host {} ({}): it reports address {}, registered at {}",
+                    req.node_name,
+                    host.id,
+                    req.address,
+                    host.address
+                );
+                let _ = state
+                    .db
+                    .insert_event(
+                        "host",
+                        &host.id,
+                        "heartbeat_refused",
+                        Some(&format!(
+                            "reported address {} differs from registered {}",
+                            req.address, host.address
+                        )),
+                    )
+                    .await;
+                return Err((
+                    StatusCode::CONFLICT,
+                    Json(ErrorResponse {
+                        error: format!(
+                            "host '{}' is registered at {}; an admin must change its address \
+                             (PUT /api/v1/hosts/{}/address)",
+                            req.node_name, host.address, host.id
+                        ),
+                    }),
+                ));
+            }
             // Update existing host resources
             let _ = state
                 .db
@@ -209,8 +328,6 @@ async fn receive_heartbeat(
                     req.version.as_deref(),
                 )
                 .await;
-            // Also update address in case it changed
-            let _ = state.db.update_host_address(&host.id, &req.address).await;
             tracing::debug!("Heartbeat from {} ({})", req.node_name, host.id);
             host.id
         }
@@ -311,7 +428,140 @@ async fn toggle_maintenance(
     }
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 pub struct ErrorResponse {
     pub error: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::Database;
+
+    #[test]
+    fn heartbeat_address_must_match() {
+        assert!(heartbeat_address_allowed(
+            "https://h1:8443",
+            "https://h1:8443/"
+        ));
+        assert!(!heartbeat_address_allowed(
+            "https://h1:8443",
+            "https://evil:8443"
+        ));
+        assert!(!heartbeat_address_allowed(
+            "https://h1:8443",
+            "https://h1:8444"
+        ));
+    }
+
+    fn claims(role: &str) -> Claims {
+        Claims {
+            sub: "u".into(),
+            username: format!("test-{role}"),
+            role: role.into(),
+            exp: usize::MAX,
+            iat: 0,
+        }
+    }
+
+    fn beat(address: &str) -> HeartbeatRequest {
+        HeartbeatRequest {
+            node_name: "node-1".into(),
+            address: address.into(),
+            vcpus_total: 8,
+            vcpus_used: 0,
+            memory_mb: 1024,
+            memory_used: 0,
+            pqc_capable: true,
+            version: None,
+            vms_running: 0,
+            uptime_secs: 0,
+        }
+    }
+
+    #[tokio::test]
+    async fn heartbeat_cannot_move_a_host_but_an_admin_can() {
+        let db = Database::connect_test().await.unwrap();
+        let state = Arc::new(AppState {
+            db: db.clone(),
+            auth_config: Default::default(),
+            rate_limit_config: Default::default(),
+            rate_limiter: crate::api::rate_limit::RateLimiter::new(Default::default()),
+            vault_key: None,
+            tls_enabled: false,
+            pqc_tls_available: false,
+            tls_kex_algorithm: String::new(),
+            service_registry: Arc::new(crate::services::ServiceRegistry::new()),
+            agent_http: crate::agent::client::AgentHttp::new(&Default::default()).unwrap(),
+            agent_token: Some("t".into()),
+        });
+
+        // First heartbeat registers the host.
+        let id = receive_heartbeat(State(state.clone()), Json(beat("https://node-1:8443")))
+            .await
+            .unwrap()
+            .0
+            .host_id;
+        // Same address (trailing slash aside): accepted.
+        assert!(
+            receive_heartbeat(State(state.clone()), Json(beat("https://node-1:8443/")))
+                .await
+                .is_ok()
+        );
+
+        // Another holder of the shared token claims node-1 from elsewhere.
+        let (code, _) = receive_heartbeat(State(state.clone()), Json(beat("https://evil:8443")))
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(code, StatusCode::CONFLICT);
+        assert_eq!(
+            db.get_host(&id).await.unwrap().address,
+            "https://node-1:8443"
+        );
+
+        // Operators cannot move it; admins can, and only to an https URL.
+        let req = |a: &str| Json(ChangeAddressRequest { address: a.into() });
+        let (code, _) = change_host_address(
+            State(state.clone()),
+            Extension(claims("operator")),
+            Path(id.clone()),
+            req("https://node-1b:8443"),
+        )
+        .await
+        .err()
+        .unwrap();
+        assert_eq!(code, StatusCode::FORBIDDEN);
+        let (code, _) = change_host_address(
+            State(state.clone()),
+            Extension(claims("admin")),
+            Path(id.clone()),
+            req("http://node-1b:8443"),
+        )
+        .await
+        .err()
+        .unwrap();
+        assert_eq!(code, StatusCode::BAD_REQUEST);
+        let moved = change_host_address(
+            State(state.clone()),
+            Extension(claims("admin")),
+            Path(id.clone()),
+            req("https://node-1b:8443/"),
+        )
+        .await
+        .unwrap();
+        assert_eq!(moved.0.address, "https://node-1b:8443");
+
+        // Now the new address is the accepted one.
+        assert!(
+            receive_heartbeat(State(state.clone()), Json(beat("https://node-1b:8443")))
+                .await
+                .is_ok()
+        );
+        assert!(
+            receive_heartbeat(State(state.clone()), Json(beat("https://node-1:8443")))
+                .await
+                .is_err()
+        );
+    }
 }
