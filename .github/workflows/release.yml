@@ -376,8 +376,11 @@ jobs:
 
             ### Quick Install (Linux)
             ```bash
-            curl -fsSL https://raw.githubusercontent.com/dyber-pqc/quantavirt/main/installer/linux/install.sh | bash
+            curl -fsSL https://raw.githubusercontent.com/dyber-pqc/quantavirt/main/installer/linux/install.sh | sudo bash
             ```
+            The installer verifies `SHA256SUMS.sig` with
+            [cosign](https://docs.sigstore.dev/cosign/system_config/installation/),
+            which must be installed.
 
             ### PQC Features
             - ML-KEM (FIPS 203), ML-DSA (FIPS 204) and SLH-DSA (FIPS 205) from the

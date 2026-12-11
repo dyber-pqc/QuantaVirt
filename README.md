@@ -227,8 +227,13 @@ Health/Metrics: 39/39 PASSED
 ### Install (Linux)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/dyber-pqc/quantavirt/main/installer/linux/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/dyber-pqc/quantavirt/main/installer/linux/install.sh | sudo bash
 ```
+
+The installer verifies the release's Sigstore signature and needs
+[cosign](https://docs.sigstore.dev/cosign/system_config/installation/)
+installed; without it, it stops. Install cosign first, or pass
+`--no-signature-check` to install without verifying.
 
 ### Install (Windows)
 

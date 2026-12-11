@@ -19,6 +19,7 @@ LOG_DIR="/var/log/quantavirt"
 TLS_DIR="${CONFIG_DIR}/tls"
 SKIP_DB=false
 SKIP_TLS=false
+SKIP_SIGNATURE=false
 
 # ---------------------------------------------------------------------------
 # Color output helpers
@@ -43,8 +44,9 @@ while [[ $# -gt 0 ]]; do
         --version)  QUANTAVIRT_VERSION="$2"; shift 2 ;;
         --skip-db)  SKIP_DB=true; shift ;;
         --skip-tls) SKIP_TLS=true; shift ;;
+        --no-signature-check) SKIP_SIGNATURE=true; shift ;;
         --help|-h)
-            echo "Usage: $0 [--version VERSION] [--skip-db] [--skip-tls]"
+            echo "Usage: $0 [--version VERSION] [--skip-db] [--skip-tls] [--no-signature-check]"
             exit 0 ;;
         *) fatal "Unknown option: $1" ;;
     esac
@@ -139,20 +141,31 @@ download_release() {
         || fatal "Checksum verification FAILED for ${tarball} — refusing to install."
     ok "Checksum verified."
 
-    if command -v cosign >/dev/null 2>&1; then
+    # SHA256SUMS comes from the same place as the tarball, so the checksum
+    # alone proves nothing against a tampered release or mirror: the
+    # Sigstore signature is what ties it to this repository's release
+    # workflow, run for exactly this version's tag.
+    if [[ "${SKIP_SIGNATURE}" == true ]]; then
+        warn "--no-signature-check: NOT verifying the release signature. Anyone who"
+        warn "can change the release files or the download path can change what"
+        warn "gets installed as root."
+    elif ! command -v cosign >/dev/null 2>&1; then
+        fatal "cosign is required to verify the release signature. Install it" \
+              "(https://docs.sigstore.dev/cosign/system_config/installation/) and" \
+              "run this again, or pass --no-signature-check to install unverified."
+    else
+        local identity
+        identity="^https://github\.com/dyber-pqc/(?i:quantavirt)/\.github/workflows/release\.yml@refs/tags/v${QUANTAVIRT_VERSION//./\\.}\$"
         curl -fSL -o "${tmpdir}/SHA256SUMS.sig" "${base}/SHA256SUMS.sig" \
             && curl -fSL -o "${tmpdir}/SHA256SUMS.pem" "${base}/SHA256SUMS.pem" \
             && cosign verify-blob \
                 --certificate "${tmpdir}/SHA256SUMS.pem" \
                 --signature "${tmpdir}/SHA256SUMS.sig" \
-                --certificate-identity-regexp '^https://github.com/dyber-pqc/[^/]+/\.github/workflows/release\.yml@' \
+                --certificate-identity-regexp "${identity}" \
                 --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
                 "${tmpdir}/SHA256SUMS" \
-            && ok "Signature verified (Sigstore keyless)." \
+            && ok "Signature verified (Sigstore keyless, release.yml at v${QUANTAVIRT_VERSION})." \
             || fatal "Signature verification FAILED — refusing to install."
-    else
-        warn "cosign not installed — verified checksum only. Install cosign for full"
-        warn "supply-chain signature verification: https://docs.sigstore.dev/cosign/"
     fi
 
     info "Extracting..."

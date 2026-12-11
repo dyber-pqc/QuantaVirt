@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **`install.sh` requires a valid release signature.**
+  - It used to fall back to the checksum alone when cosign was missing.
+    That checksum comes from the same place as the tarball, so it doesn't
+    prove the release is genuine. The installer now stops unless cosign
+    is installed or you pass `--no-signature-check`, which prints a
+    warning.
+  - The signing identity is pinned to this repository's `release.yml`
+    at the exact `v<version>` tag. Before, any repository under
+    `dyber-pqc` was accepted.
 - **systemd sandboxing for the host agent and QuantaCenter.**
   - The agent's unit had none. It still runs as root, since it needs
     `/dev/kvm` and runs QEMU, but it now gets `NoNewPrivileges`.
@@ -17,7 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Kernel modules, tunables, logs and cgroups are protected, as are the
     clock and hostname. Namespaces, realtime scheduling and setuid are
     restricted, only the native system-call architecture is allowed, and
-    unneeded capabilities are dropped. New files default to mode 0077.
+    unneeded capabilities are dropped. Files it creates are private to
+    root (`UMask=0077`).
   - `quantacenterd` (already non-root) also gets private devices,
     restricted address families (UNIX, IPv4, IPv6), no capabilities, and
     the kernel and namespace protections.

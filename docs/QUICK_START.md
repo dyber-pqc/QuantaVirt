@@ -37,6 +37,11 @@ To specify a version or skip optional steps:
 sudo bash install.sh --version 1.2.0 --skip-db
 ```
 
+The installer verifies the release's Sigstore signature and needs
+[cosign](https://docs.sigstore.dev/cosign/system_config/installation/)
+installed; without it, it stops. Install cosign first, or pass
+`--no-signature-check` to install without verifying.
+
 ### RPM-based distributions
 
 ```bash
