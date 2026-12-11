@@ -302,14 +302,16 @@ jobs:
       - name: Boot under Bochs (Intel VMX + EPT)
         run: bash scripts/testing/bochs-vmx-boot.sh build-kernel/quantavirt.iso serial-bochs-vmx.log 2100
 
-      # Required by name: VMX guest MSR allow-list, XSETBV validation and the
-      # hypervisor's own page protections (NX, CR0.WP). The Haswell model has
-      # XSAVE, so the XSETBV test must run, not skip.
+      # Required by name: VMX guest MSR allow-list, XSETBV validation, nested
+      # VMX (an L1 hypervisor running an L2) and the hypervisor's own page
+      # protections (NX, CR0.WP). The Haswell model has XSAVE, EPT and
+      # unrestricted guest, so the XSETBV and nested tests must run, not skip.
       - name: Required VMX policy self-tests
         run: |
           rc=0
           for t in "Test 11 PASSED: VMX unlisted-MSR WRMSR raised #GP" \
                    "Test 12 PASSED: VMX XSETBV XCR0=3 accepted, XCR0=4 raised #GP" \
+                   "Test 13 PASSED: nested VMX: L1 ran L2 on EPT12, 5 reflected exits handled, INVEPT/INVVPID emulated" \
                    "[HARDEN] EFER.NXE=1 CR0.WP=1" \
                    "[HARDEN] stack protector: on" \
                    "[SPEC] retpoline: on" \

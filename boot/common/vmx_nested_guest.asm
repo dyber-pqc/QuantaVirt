@@ -1,0 +1,539 @@
+; ===========================================================================
+; QuantaVirt Hypervisor - Nested VMX self-test: the L1 guest hypervisor
+; File: boot/common/vmx_nested_guest.asm
+; Copyright (c) 2024 Dyber, Inc.
+; SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
+; ===========================================================================
+; A tiny guest hypervisor that VMX Test 13 (boot/common/vmx_guest_test.c)
+; copies to 0x20000 and runs as L1: 64-bit, paging on (identity map of the
+; first 16 MiB), CPL 0, on the nested VMX of boot/common/vmx_nested.c.
+;
+; It checks the VMX instructions' architectural results (VMsucceed,
+; VMfailInvalid, VMfailValid and its error number), launches a real-mode L2
+; on EPT12, and handles the L2 exits reflected to it:
+;   exit 1  VM-entry failure (invalid guest state, reason 0x80000021)
+;   exit 2  CPUID
+;   exit 3  HLT      (L1 remaps an EPT12 page, INVEPT, INVVPID)
+;   exit 4  EPT violation at L2 GPA 0x5000 (not mapped in EPT12)
+;   exit 5  HLT      (L2 read the page L1 mapped in exit 4)
+; Then VMCLEAR, VMXOFF and VMCALL 1. Any failure stores its step number
+; and executes HLT (VMX Test 13 then reports the step).
+;
+; The code is data to the hypervisor (.rodata): it runs only inside L1 and
+; uses no CALL/RET or indirect branches.
+; ===========================================================================
+
+bits 64
+default rel
+
+; L1 physical (= linear) layout
+L1_BASE         equ 0x20000         ; this code (< 8 KiB)
+HOST_STACK      equ 0x23000         ; HOST_RSP of VMCS12 (stack 0x22000-0x22FFF)
+VMXON_REGION    equ 0x23000
+VMCS12_REGION   equ 0x24000
+BAD_REGION      equ 0x25000         ; wrong revision
+EPT12_PML4      equ 0x26000
+EPT12_PDPT      equ 0x27000
+EPT12_PD        equ 0x28000
+EPT12_PT        equ 0x29000
+SCRATCH         equ 0x2E000         ; memory operands
+RESULT          equ 0x2F000         ; +0 magic, +4 step, +8 exits, +16 L2 RAX
+L2_BASE         equ 0x30000         ; L2 GPA 0 -> L1 0x30000
+
+; SCRATCH slots
+P_VMXON         equ SCRATCH + 0x00  ; 0x23000
+P_VMCS          equ SCRATCH + 0x08  ; 0x24000
+P_BADREV        equ SCRATCH + 0x10  ; 0x25000
+P_MISALIGNED    equ SCRATCH + 0x18  ; 0x23008
+P_VMPTRST       equ SCRATCH + 0x100
+P_MEMVAL        equ SCRATCH + 0x200 ; VMWRITE source
+P_MEMOUT        equ SCRATCH + 0x208 ; VMREAD destination
+D_INVEPT        equ SCRATCH + 0x300 ; { EPTP12, 0 }
+D_INVVPID1      equ SCRATCH + 0x320 ; { VPID 1, 0 }
+D_INVVPID0      equ SCRATCH + 0x340 ; { VPID 0, 0 }
+P_SPLIT         equ SCRATCH + 0xFFC ; 0x24000 across the page boundary
+
+RESULT_MAGIC    equ 0x5453454E      ; "NEST"
+NVMX_REVISION   equ 0x4E565831
+EPTP12          equ EPT12_PML4 | (3 << 3) | 6   ; 4-level walk, WB
+EPT_RWX_WB      equ 0x37
+
+; VMCS field encodings
+F_VPID          equ 0x0000
+F_POSTED_NV     equ 0x0002
+F_GUEST_ES_SEL  equ 0x0800
+F_HOST_ES_SEL   equ 0x0C00
+F_HOST_CS_SEL   equ 0x0C02
+F_HOST_SS_SEL   equ 0x0C04
+F_HOST_DS_SEL   equ 0x0C06
+F_HOST_TR_SEL   equ 0x0C0C
+F_EPTP          equ 0x201A
+F_GUEST_PHYS    equ 0x2400
+F_LINK_PTR      equ 0x2800
+F_PIN           equ 0x4000
+F_PROC          equ 0x4002
+F_EXIT_CTLS     equ 0x400C
+F_ENTRY_CTLS    equ 0x4012
+F_PROC2         equ 0x401E
+F_INSTR_ERROR   equ 0x4400
+F_EXIT_REASON   equ 0x4402
+F_EXIT_LEN      equ 0x440C
+F_GUEST_LIMIT   equ 0x4800          ; + 2 * segment (ES CS SS DS FS GS LDTR TR)
+F_GDTR_LIMIT    equ 0x4810
+F_IDTR_LIMIT    equ 0x4812
+F_GUEST_AR      equ 0x4814          ; + 2 * segment
+F_CR4_MASK      equ 0x6002
+F_CR4_SHADOW    equ 0x6006
+F_EXIT_QUAL     equ 0x6400
+F_GUEST_CR0     equ 0x6800
+F_GUEST_CR3     equ 0x6802
+F_GUEST_CR4     equ 0x6804
+F_GUEST_DR7     equ 0x681A
+F_GUEST_RSP     equ 0x681C
+F_GUEST_RIP     equ 0x681E
+F_GUEST_RFLAGS  equ 0x6820
+F_HOST_CR0      equ 0x6C00
+F_HOST_CR3      equ 0x6C02
+F_HOST_CR4      equ 0x6C04
+F_HOST_RSP      equ 0x6C14
+F_HOST_RIP      equ 0x6C16
+
+; ---------------------------------------------------------------------------
+; Helpers (macros: no CALL/RET)
+; ---------------------------------------------------------------------------
+
+%macro STEP 1
+    mov     dword [abs RESULT + 4], %1
+%endmacro
+
+; VMWRITE field, value; must VMsucceed
+%macro VMW 2
+    mov     edx, %1
+    mov     rax, %2
+    vmwrite rdx, rax
+    jbe     fail
+%endmacro
+
+; VMREAD field -> rax; must VMsucceed
+%macro VMR 1
+    mov     edx, %1
+    vmread  rax, rdx
+    jbe     fail
+%endmacro
+
+; The last VMX instruction must have failed with VMfailValid(n)
+%macro EXPECT_FAIL_VALID 1
+    jnz     fail
+    jc      fail
+    mov     edx, F_INSTR_ERROR
+    vmread  rax, rdx
+    jbe     fail
+    cmp     eax, %1
+    jne     fail
+%endmacro
+
+; rax = (desired | allowed0) & allowed1 from capability MSR %2
+%macro ADJ_CTL 2
+    mov     ecx, %2
+    rdmsr
+    or      eax, %1
+    and     eax, edx
+%endmacro
+
+section .rodata
+align 16
+
+global nvmx_test_l1_start
+global nvmx_test_l1_end
+global nvmx_test_l2_start
+global nvmx_test_l2_end
+
+nvmx_test_l1_start:
+    ; ---- Discovery -------------------------------------------------------
+    STEP    1                       ; CPUID.1:ECX.VMX
+    mov     eax, 1
+    xor     ecx, ecx
+    cpuid
+    bt      ecx, 5
+    jnc     fail
+
+    STEP    2                       ; IA32_FEATURE_CONTROL: locked, VMX on
+    mov     ecx, 0x3A
+    rdmsr
+    and     eax, 5
+    cmp     eax, 5
+    jne     fail
+
+    STEP    3                       ; IA32_VMX_BASIC: revision, 4 KiB region
+    mov     ecx, 0x480
+    rdmsr
+    cmp     eax, NVMX_REVISION
+    jne     fail
+    and     edx, 0x1FFF
+    cmp     edx, 0x1000
+    jne     fail
+
+    STEP    4                       ; CR4.VMXE
+    mov     rax, cr4
+    bts     rax, 13
+    mov     cr4, rax
+    mov     rax, cr4
+    bt      rax, 13
+    jnc     fail
+
+    ; ---- Memory ----------------------------------------------------------
+    STEP    5
+    cld
+    xor     eax, eax
+    mov     edi, VMXON_REGION       ; VMXON, VMCS12, bad region, EPT12
+    mov     ecx, (EPT12_PT + 0x1000 - VMXON_REGION) / 8
+    rep stosq
+    mov     edi, SCRATCH            ; scratch and result pages
+    mov     ecx, 0x2000 / 8
+    rep stosq
+    mov     edi, L2_BASE            ; L2 memory, 0x30000-0x35FFF
+    mov     ecx, 0x6000 / 8
+    rep stosq
+    STEP    5                       ; (the stores above cleared it)
+
+    mov     dword [abs VMXON_REGION], NVMX_REVISION
+    mov     dword [abs VMCS12_REGION], NVMX_REVISION
+    mov     dword [abs BAD_REGION], 0x12345678
+    mov     qword [abs P_VMXON], VMXON_REGION
+    mov     qword [abs P_VMCS], VMCS12_REGION
+    mov     qword [abs P_BADREV], BAD_REGION
+    mov     qword [abs P_MISALIGNED], VMXON_REGION + 8
+    mov     rax, VMCS12_REGION
+    mov     [abs P_SPLIT], rax
+    mov     qword [abs P_MEMVAL], 0x12345
+    mov     qword [abs D_INVEPT], EPTP12
+    mov     qword [abs D_INVVPID1], 1
+
+    ; EPT12: L2 0x0000-0x2FFF -> L1 0x30000-0x32FFF
+    mov     qword [abs EPT12_PML4], EPT12_PDPT | 7
+    mov     qword [abs EPT12_PDPT], EPT12_PD | 7
+    mov     qword [abs EPT12_PD], EPT12_PT | 7
+    mov     qword [abs EPT12_PT + 0 * 8], (L2_BASE + 0x0000) | EPT_RWX_WB
+    mov     qword [abs EPT12_PT + 1 * 8], (L2_BASE + 0x1000) | EPT_RWX_WB
+    mov     qword [abs EPT12_PT + 2 * 8], (L2_BASE + 0x2000) | EPT_RWX_WB
+    mov     word  [abs L2_BASE + 0x5000], 0x5A5A    ; mapped later, in exit 4
+
+    lea     rsi, [nvmx_test_l2_start]               ; L2 code -> L2 GPA 0x1000
+    mov     edi, L2_BASE + 0x1000
+    mov     ecx, nvmx_test_l2_end - nvmx_test_l2_start
+    rep movsb
+
+    ; ---- VMXON -----------------------------------------------------------
+    STEP    6                       ; misaligned region: VMfailInvalid
+    vmxon   [abs P_MISALIGNED]
+    jnc     fail
+    STEP    7                       ; wrong revision: VMfailInvalid
+    vmxon   [abs P_BADREV]
+    jnc     fail
+    STEP    8
+    vmxon   [abs P_VMXON]
+    jbe     fail
+    STEP    9                       ; VMXON in VMX root, no current VMCS
+    vmxon   [abs P_VMXON]
+    jnc     fail
+
+    ; ---- Current-VMCS pointer --------------------------------------------
+    STEP    10                      ; no current VMCS: VMPTRST stores -1
+    vmptrst [abs P_VMPTRST]
+    jbe     fail
+    cmp     qword [abs P_VMPTRST], -1
+    jne     fail
+    STEP    11
+    vmclear [abs P_VMCS]
+    jbe     fail
+    STEP    12                      ; operand split across two pages
+    vmptrld [abs P_SPLIT]
+    jbe     fail
+    STEP    13
+    vmptrst [abs P_VMPTRST]
+    jbe     fail
+    cmp     qword [abs P_VMPTRST], VMCS12_REGION
+    jne     fail
+    STEP    14                      ; VMPTRLD of the VMXON region
+    vmptrld [abs P_VMXON]
+    EXPECT_FAIL_VALID 10
+    STEP    15                      ; VMPTRLD with the wrong revision
+    vmptrld [abs P_BADREV]
+    EXPECT_FAIL_VALID 11
+    STEP    16                      ; VMCLEAR of a misaligned address
+    vmclear [abs P_MISALIGNED]
+    EXPECT_FAIL_VALID 2
+    STEP    17                      ; VMCLEAR of the VMXON region
+    vmclear [abs P_VMXON]
+    EXPECT_FAIL_VALID 3
+
+    ; ---- VMREAD / VMWRITE ------------------------------------------------
+    STEP    18                      ; read-only field
+    mov     edx, F_EXIT_REASON
+    xor     eax, eax
+    vmwrite rdx, rax
+    EXPECT_FAIL_VALID 13
+    STEP    19                      ; unsupported field
+    mov     edx, F_POSTED_NV
+    vmread  rax, rdx
+    EXPECT_FAIL_VALID 12
+    STEP    20                      ; memory operands, 16-bit field truncation
+    mov     edx, F_GUEST_ES_SEL
+    vmwrite rdx, [abs P_MEMVAL]
+    jbe     fail
+    vmread  [abs P_MEMOUT], rdx
+    jbe     fail
+    cmp     qword [abs P_MEMOUT], 0x2345
+    jne     fail
+    STEP    21                      ; VMRESUME of a clear VMCS
+    vmresume
+    EXPECT_FAIL_VALID 5
+    STEP    22                      ; VMCALL in VMX root operation
+    vmcall
+    EXPECT_FAIL_VALID 1
+
+    ; ---- VMCS12 ----------------------------------------------------------
+    STEP    23
+    ADJ_CTL 0x1, 0x481              ; pin: external-interrupt exiting
+    mov     r12d, eax
+    VMW     F_PIN, r12
+    ADJ_CTL (1 << 7) | (1 << 31), 0x482     ; proc: HLT, secondary
+    VMW     F_PROC, rax
+    ADJ_CTL (1 << 1) | (1 << 5) | (1 << 7), 0x48B  ; proc2: EPT, VPID, UG
+    VMW     F_PROC2, rax
+    ADJ_CTL (1 << 9), 0x483         ; exit: host address-space size
+    VMW     F_EXIT_CTLS, rax
+    ADJ_CTL 0, 0x484                ; entry: (L2 is not 64-bit)
+    VMW     F_ENTRY_CTLS, rax
+    VMW     F_VPID, 1
+    VMW     F_EPTP, EPTP12
+    VMW     F_LINK_PTR, -1
+    VMW     F_CR4_MASK, 0x2000      ; L1 owns CR4.VMXE, L2 reads 0
+    VMW     F_CR4_SHADOW, 0
+
+    ; Host state: this L1
+    mov     rbx, cr0
+    VMW     F_HOST_CR0, rbx
+    mov     rbx, cr3
+    VMW     F_HOST_CR3, rbx
+    mov     rbx, cr4
+    VMW     F_HOST_CR4, rbx
+    VMW     F_HOST_CS_SEL, 0x08
+    VMW     F_HOST_SS_SEL, 0x10
+    VMW     F_HOST_DS_SEL, 0x10
+    VMW     F_HOST_ES_SEL, 0x10
+    VMW     F_HOST_TR_SEL, 0x18
+    VMW     F_HOST_RSP, HOST_STACK
+    lea     rbx, [l1_exit_handler]
+    VMW     F_HOST_RIP, rbx
+
+    ; L2: real mode at 0000:1000 (unrestricted guest)
+    VMW     F_GUEST_CR0, 0x30       ; NE | ET
+    VMW     F_GUEST_CR3, 0
+    VMW     F_GUEST_CR4, 0x2000     ; VMXE (CR4_FIXED0), hidden by the mask
+    VMW     F_GUEST_DR7, 0x400
+    VMW     F_GUEST_RSP, 0xF00
+    VMW     F_GUEST_RIP, 0x1000
+    VMW     F_GUEST_RFLAGS, 0       ; bit 1 clear: invalid (fixed at exit 1)
+    xor     ebx, ebx                ; segments ES..TR: base/selector 0
+.seg:
+    lea     edx, [F_GUEST_LIMIT + rbx * 2]
+    mov     eax, 0xFFFF
+    vmwrite rdx, rax
+    jbe     fail
+    lea     edx, [F_GUEST_AR + rbx * 2]
+    mov     eax, 0x93               ; data, read/write, accessed
+    cmp     ebx, 1
+    jne     .notcs
+    mov     eax, 0x9B               ; CS: code, read, accessed
+.notcs:
+    cmp     ebx, 6
+    jne     .notldtr
+    mov     eax, 0x10000            ; LDTR unusable
+.notldtr:
+    cmp     ebx, 7
+    jne     .nottr
+    mov     eax, 0x8B               ; TR: busy TSS
+.nottr:
+    vmwrite rdx, rax
+    jbe     fail
+    inc     ebx
+    cmp     ebx, 8
+    jb      .seg
+    VMW     F_GDTR_LIMIT, 0xFFFF
+    VMW     F_IDTR_LIMIT, 0xFFFF
+
+    ; ---- VM-entry checks -------------------------------------------------
+    STEP    24                      ; pin control L0 does not allow
+    mov     rax, r12
+    or      eax, 1 << 7             ; process posted interrupts
+    VMW     F_PIN, rax
+    vmlaunch
+    EXPECT_FAIL_VALID 7
+    VMW     F_PIN, r12
+    STEP    25                      ; host CS selector 0
+    VMW     F_HOST_CS_SEL, 0
+    vmlaunch
+    EXPECT_FAIL_VALID 8
+    VMW     F_HOST_CS_SEL, 0x08
+    STEP    26                      ; guest RFLAGS bit 1 clear: entry failure
+    vmlaunch                        ; -> exit 1 at l1_exit_handler
+    jmp     fail
+
+launch_l2:
+    STEP    27
+    vmlaunch                        ; -> L2; exits come to l1_exit_handler
+    jmp     fail
+
+; ---------------------------------------------------------------------------
+; VM exits from L2 (RSP = HOST_STACK, RAX = L2's RAX)
+; ---------------------------------------------------------------------------
+l1_exit_handler:
+    mov     [abs RESULT + 16], rax
+    inc     dword [abs RESULT + 8]
+    mov     eax, [abs RESULT + 8]
+    cmp     eax, 1
+    je      exit_entry_failure
+    cmp     eax, 2
+    je      exit_cpuid
+    cmp     eax, 3
+    je      exit_hlt1
+    cmp     eax, 4
+    je      exit_ept_violation
+    cmp     eax, 5
+    je      exit_hlt2
+    STEP    99                      ; unexpected exit
+    jmp     fail
+
+exit_entry_failure:
+    STEP    30
+    VMR     F_EXIT_REASON
+    cmp     eax, 0x80000021
+    jne     fail
+    VMW     F_GUEST_RFLAGS, 2
+    jmp     launch_l2
+
+exit_cpuid:
+    STEP    31
+    VMR     F_EXIT_REASON
+    cmp     eax, 10                 ; CPUID
+    jne     fail
+    STEP    32                      ; VMLAUNCH of a launched VMCS
+    vmlaunch
+    EXPECT_FAIL_VALID 4
+    STEP    33
+    VMR     F_EXIT_LEN
+    mov     rbx, rax
+    VMR     F_GUEST_RIP
+    add     rax, rbx
+    VMW     F_GUEST_RIP, rax
+    vmresume
+    jmp     fail
+
+exit_hlt1:
+    STEP    40
+    VMR     F_EXIT_REASON
+    cmp     eax, 12                 ; HLT
+    jne     fail
+    VMR     F_GUEST_RIP
+    cmp     rax, 0x1008
+    jne     fail
+    STEP    41                      ; L2 wrote L2 GPA 0x2000 = L1 0x32000
+    cmp     word [abs L2_BASE + 0x2000], 0x1111
+    jne     fail
+    STEP    42                      ; remap L2 0x2000 -> L1 0x33000
+    mov     qword [abs EPT12_PT + 2 * 8], (L2_BASE + 0x3000) | EPT_RWX_WB
+    mov     ecx, 1
+    invept  rcx, [abs D_INVEPT]
+    jbe     fail
+    STEP    43                      ; INVEPT type 0 is not a type
+    xor     ecx, ecx
+    invept  rcx, [abs D_INVEPT]
+    EXPECT_FAIL_VALID 28
+    STEP    44
+    mov     ecx, 1
+    invvpid rcx, [abs D_INVVPID1]
+    jbe     fail
+    STEP    45                      ; single-context INVVPID of VPID 0
+    mov     ecx, 1
+    invvpid rcx, [abs D_INVVPID0]
+    EXPECT_FAIL_VALID 28
+    STEP    46
+    VMR     F_EXIT_LEN
+    mov     rbx, rax
+    VMR     F_GUEST_RIP
+    add     rax, rbx
+    VMW     F_GUEST_RIP, rax
+    vmresume
+    jmp     fail
+
+exit_ept_violation:
+    STEP    50
+    VMR     F_EXIT_REASON
+    cmp     eax, 48
+    jne     fail
+    VMR     F_GUEST_PHYS
+    cmp     rax, 0x5000
+    jne     fail
+    STEP    51                      ; a data read; EPT12 had no permissions
+    VMR     F_EXIT_QUAL
+    mov     rbx, rax
+    and     ebx, 7
+    cmp     ebx, 1
+    jne     fail
+    test    eax, 0x38
+    jnz     fail
+    STEP    52                      ; INVEPT took the old EPT02 mapping away
+    cmp     word [abs L2_BASE + 0x3000], 0x2222
+    jne     fail
+    cmp     word [abs L2_BASE + 0x2000], 0x1111
+    jne     fail
+    STEP    53                      ; map L2 0x5000 -> L1 0x35000, retry
+    mov     qword [abs EPT12_PT + 5 * 8], (L2_BASE + 0x5000) | EPT_RWX_WB
+    vmresume
+    jmp     fail
+
+exit_hlt2:
+    STEP    60
+    VMR     F_EXIT_REASON
+    cmp     eax, 12
+    jne     fail
+    VMR     F_GUEST_RIP
+    cmp     rax, 0x1012
+    jne     fail
+    STEP    61                      ; L2 read 0x5A5A through the new mapping
+    cmp     word [abs RESULT + 16], 0x5A5A
+    jne     fail
+    STEP    62
+    vmclear [abs P_VMCS]
+    jbe     fail
+    vmptrst [abs P_VMPTRST]
+    jbe     fail
+    cmp     qword [abs P_VMPTRST], -1
+    jne     fail
+    STEP    63
+    vmxoff
+    jbe     fail
+    STEP    64                      ; not in VMX operation: #UD would follow
+    mov     dword [abs RESULT], RESULT_MAGIC
+    mov     eax, 1
+    vmcall                          ; ordinary hypercall: test done
+    hlt
+
+fail:
+    hlt
+    jmp     fail
+
+; L2 (16-bit real mode), copied to L2 GPA 0x1000
+nvmx_test_l2_start:
+    db 0x0F, 0xA2                           ; 1000 cpuid
+    db 0xC7, 0x06, 0x00, 0x20, 0x11, 0x11   ; 1002 mov word [0x2000], 0x1111
+    db 0xF4                                 ; 1008 hlt
+    db 0xC7, 0x06, 0x00, 0x20, 0x22, 0x22   ; 1009 mov word [0x2000], 0x2222
+    db 0xA1, 0x00, 0x50                     ; 100F mov ax, [0x5000]
+    db 0xF4                                 ; 1012 hlt
+nvmx_test_l2_end:
+
+nvmx_test_l1_end:
+
+section .note.GNU-stack noalloc noexec nowrite progbits

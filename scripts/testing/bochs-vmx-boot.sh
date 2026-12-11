@@ -146,4 +146,12 @@ for t in "Test 7 PASSED: MMIO decode guest completed (immediate store 0x12345678
         exit 1
     fi
 done
+# Nested VMX (test 13): an L1 guest hypervisor ran an L2 on its own EPT and
+# handled the five exits reflected to it. It must have run, not skipped.
+NESTED="Test 13 PASSED: nested VMX: L1 ran L2 on EPT12, 5 reflected exits handled, INVEPT/INVVPID emulated"
+if ! grep -qF "$NESTED" "$LOG"; then
+    grep -E "Test 13|\[NVMX\]" "$LOG" | head -n 40
+    echo "::error::nested VMX self-test missing from the log: $NESTED"
+    exit 1
+fi
 echo "VMX guest self-tests passed under Bochs ($CPU_MODEL)."

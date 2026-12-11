@@ -1915,18 +1915,11 @@ static int vmx_test_virtio_init(void)
 #define LM_TEST_PD          0x12000ULL
 #define LM_TEST_CODE_VA     (0x40000000ULL + GUEST_CODE_ADDR)
 
-static int vmx_test_mmio_decode_long_mode(void)
+/* Identity page tables for a 64-bit test guest: PML4 -> PDPT -> PD with
+ * 2 MiB pages mapping 0-16 MiB; PDPT[0] maps it at VA 0 and PDPT[1] again
+ * at VA 1 GiB. */
+static void vmx_lm_page_tables(void)
 {
-    kprintf("\n========================================\n");
-    kprintf(" VMX Test 10: MMIO Decode Guest (64-bit, paged)\n");
-    kprintf("========================================\n");
-
-    const uint8_t *code;
-    size_t code_size;
-    device_get_mmio_test_guest64(&code, &code_size);  /* resets the device */
-
-    /* Guest page tables: PML4 -> PDPT -> PD with 2 MiB pages mapping
-     * 0-16 MiB; PDPT[0] maps it at VA 0 and PDPT[1] again at VA 1 GiB. */
     uint64_t *pml4 = (uint64_t *)(uintptr_t)LM_TEST_PML4;
     uint64_t *pdpt = (uint64_t *)(uintptr_t)LM_TEST_PDPT;
     uint64_t *pd   = (uint64_t *)(uintptr_t)LM_TEST_PD;
@@ -1936,19 +1929,11 @@ static int vmx_test_mmio_decode_long_mode(void)
     pdpt[1] = LM_TEST_PD | 0x3;
     for (uint64_t i = 0; i < 8; i++)
         pd[i] = (i << 21) | 0x83;                 /* P | RW | PS (2 MiB) */
+}
 
-    vmx_vcpu_t *vcpu = vmx_vcpu_create();
-    if (!vcpu) {
-        kprintf("FAILED: Could not create vCPU\n");
-        return -1;
-    }
-
-    if (vmx_vmcs_init(vcpu) != 0) {
-        kprintf("FAILED: VMCS init failed\n");
-        vmx_vcpu_destroy(vcpu);
-        return -1;
-    }
-
+/* A 64-bit, paged, CPL 0 guest on the current (initialized) VMCS. */
+static void vmx_lm_guest_state(void)
+{
     const vmx_caps_t *caps = vmx_get_caps();
 
     /* Paging on, PAE, EFER.LME|LMA, IA-32e mode guest entry control. */
@@ -1994,6 +1979,33 @@ static int vmx_test_mmio_decode_long_mode(void)
     vmwrite(VMCS_GUEST_GS_ACCESS_RIGHTS, 0xC093);
     vmwrite(VMCS_GUEST_TR_ACCESS_RIGHTS, 0x8B);    /* P, busy 64-bit TSS */
     vmwrite(VMCS_GUEST_RFLAGS, 0x2);               /* IF=0: no guest IDT */
+}
+
+static int vmx_test_mmio_decode_long_mode(void)
+{
+    kprintf("\n========================================\n");
+    kprintf(" VMX Test 10: MMIO Decode Guest (64-bit, paged)\n");
+    kprintf("========================================\n");
+
+    const uint8_t *code;
+    size_t code_size;
+    device_get_mmio_test_guest64(&code, &code_size);  /* resets the device */
+
+    vmx_lm_page_tables();
+
+    vmx_vcpu_t *vcpu = vmx_vcpu_create();
+    if (!vcpu) {
+        kprintf("FAILED: Could not create vCPU\n");
+        return -1;
+    }
+
+    if (vmx_vmcs_init(vcpu) != 0) {
+        kprintf("FAILED: VMCS init failed\n");
+        vmx_vcpu_destroy(vcpu);
+        return -1;
+    }
+
+    vmx_lm_guest_state();
 
     int result = vmx_run_guest_at(vcpu, code, code_size, LM_TEST_CODE_VA, 50);
 
@@ -2002,6 +2014,89 @@ static int vmx_test_mmio_decode_long_mode(void)
     kprintf("Test 10 %s: 64-bit MMIO decode guest %s (immediate store 0x%x)\n",
             passed ? "PASSED" : "FAILED",
             passed ? "completed" : "failed", stored);
+
+    vmx_vcpu_destroy(vcpu);
+    return passed ? 0 : -1;
+}
+
+/* ===========================================================================
+ * Test 13: nested VMX
+ * ===========================================================================
+ * L1 is the small guest hypervisor in boot/common/vmx_nested_guest.asm,
+ * copied to 0x20000 and run 64-bit on the page tables above. It checks the
+ * VMX instructions' results (VMfailInvalid / VMfailValid with the right
+ * error numbers, memory operands), launches a real-mode L2 on its own EPT
+ * (EPT12) and handles the exits reflected to it: a VM-entry failure, CPUID,
+ * HLT (after which it remaps an EPT12 page and runs INVEPT and INVVPID),
+ * an EPT violation it fixes by mapping the page, and a final HLT. Then
+ * VMCLEAR, VMXOFF and VMCALL 1. Its layout (0x20000-0x35FFF) is described
+ * in the .asm file; everything is inside the 1 MiB self-test window.
+ */
+extern const uint8_t nvmx_test_l1_start[];
+extern const uint8_t nvmx_test_l1_end[];
+
+#define NVMX_TEST_L1_ADDR       0x20000ULL
+#define NVMX_TEST_L1_MAX        0x2000ULL       /* stack page follows */
+#define NVMX_TEST_RESULT        0x2F000ULL
+#define NVMX_TEST_MAGIC         0x5453454EU     /* "NEST" */
+
+static int vmx_test_nested(void)
+{
+    kprintf("\n========================================\n");
+    kprintf(" VMX Test 13: Nested VMX (L1 hypervisor runs an L2)\n");
+    kprintf("========================================\n");
+
+    const vmx_caps_t *caps = vmx_get_caps();
+    if (!caps->ept_supported || !caps->unrestricted_guest) {
+        kprintf("Test 13 SKIPPED: nested VMX needs EPT and unrestricted guest\n");
+        return 0;
+    }
+
+    size_t size = (size_t)(nvmx_test_l1_end - nvmx_test_l1_start);
+    if (size > NVMX_TEST_L1_MAX) {
+        kprintf("Test 13 FAILED: L1 image is %u bytes\n", (unsigned)size);
+        return -1;
+    }
+    memcpy((void *)(uintptr_t)NVMX_TEST_L1_ADDR, nvmx_test_l1_start, size);
+    memset((void *)(uintptr_t)NVMX_TEST_RESULT, 0, 4096);
+    vmx_lm_page_tables();
+
+    vmx_vcpu_t *vcpu = vmx_vcpu_create();
+    if (!vcpu) {
+        kprintf("FAILED: Could not create vCPU\n");
+        return -1;
+    }
+    if (vmx_vmcs_init(vcpu) != 0 || nvmx_enable(vcpu) != 0) {
+        kprintf("FAILED: VMCS init / nested VMX enable failed\n");
+        vmx_vcpu_destroy(vcpu);
+        return -1;
+    }
+    vmx_lm_guest_state();
+
+    bool quiet = g_vmx_quiet;
+    g_vmx_quiet = true;
+    int result = vmx_run_guest_at(vcpu, NULL, 0, NVMX_TEST_L1_ADDR, 600);
+    g_vmx_quiet = quiet;
+
+    const volatile uint32_t *res = (const volatile uint32_t *)(uintptr_t)NVMX_TEST_RESULT;
+    nvmx_stats_t st;
+    nvmx_get_stats(vcpu, &st);
+    bool passed = result == VMX_TEST_HYPERCALL_EXIT && res[0] == NVMX_TEST_MAGIC &&
+                  res[2] == 5 && st.l2_entries >= 4 && st.reflected >= 5 &&
+                  st.ept02_fills >= 4 && st.ept02_flushes >= 2;
+
+    kprintf("[NVMX] L1 VMX instructions %llu, L2 entries %llu, L2 exits %llu, "
+            "reflected %llu, EPT02 fills %llu, EPT02 flushes %llu, INVVPIDs %llu\n",
+            (unsigned long long)st.l1_vmx_exits, (unsigned long long)st.l2_entries,
+            (unsigned long long)st.l2_exits, (unsigned long long)st.reflected,
+            (unsigned long long)st.ept02_fills, (unsigned long long)st.ept02_flushes,
+            (unsigned long long)st.invvpid);
+    if (passed)
+        kprintf("Test 13 PASSED: nested VMX: L1 ran L2 on EPT12, %u reflected "
+                "exits handled, INVEPT/INVVPID emulated\n", res[2]);
+    else
+        kprintf("Test 13 FAILED: nested VMX: L1 stopped at step %u after %u "
+                "L2 exits (result %d)\n", res[1], res[2], result);
 
     vmx_vcpu_destroy(vcpu);
     return passed ? 0 : -1;
@@ -2199,6 +2294,7 @@ int vmx_run_guest_tests(void)
     if (vmx_test_mmio_decode_long_mode() != 0) failures++;
     if (vmx_test_msr_unlisted_wrmsr() != 0) failures++;
     if (vmx_test_xsetbv_invalid() != 0) failures++;
+    if (vmx_test_nested() != 0) failures++;
 
     guest_mem_window_release(0);
 
