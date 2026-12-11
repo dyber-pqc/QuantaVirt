@@ -25,6 +25,7 @@
 
 #include <boot/types.h>
 #include <boot/vmx.h>
+#include <boot/vmx_nested.h>
 #include <boot/cpu.h>
 #include <boot/print.h>
 #include <boot/memory.h>
@@ -551,6 +552,11 @@ static bool vmx_msr_is_mtrr_range(uint32_t msr)
  * are neither readable nor writable. Returns false for #GP. */
 static bool vmx_guest_rdmsr(vmx_vcpu_t *vcpu, uint32_t msr, uint64_t *value)
 {
+    /* With nested VMX: IA32_FEATURE_CONTROL and the VMX capability MSRs */
+    int nested = nvmx_rdmsr(vcpu, msr, value);
+    if (nested != 0)
+        return nested > 0;
+
     switch (msr) {
     case GCP_MSR_EFER:          *value = vmx_guest_efer();                   return true;
 
@@ -846,7 +852,8 @@ static int vmx_emulate_cr_access(vmx_vcpu_t *vcpu)
         switch (cr_num) {
         case 0: {
             uint64_t new_cr0;
-            ok = gcp_cr0_write(cr0, val, efer, cr4, long64, &new_cr0);
+            ok = gcp_cr0_write(cr0, val, efer, cr4, long64, &new_cr0) &&
+                 nvmx_cr_write_ok(vcpu, 0, new_cr0);
             if (ok)
                 vmx_load_guest_cr0(vcpu, cr0, new_cr0);
             break;
@@ -861,10 +868,13 @@ static int vmx_emulate_cr_access(vmx_vcpu_t *vcpu)
         case 4: {
             const vmx_caps_t *caps = vmx_get_caps();
             ok = gcp_cr4_write(cr4, val, efer, vmread(VMCS_GUEST_CR3),
-                               gcp_host_caps()->cr4_supported);
+                               gcp_host_caps()->cr4_supported |
+                               nvmx_cr4_allowed(vcpu)) &&
+                 nvmx_cr_write_ok(vcpu, 4, val);
             if (ok) {
                 /* CR4_FIXED0 (VMXE) is set in the real CR4 and hidden by
-                 * the shadow; the guest itself may not set VMXE. */
+                 * the shadow; the guest may set VMXE only with nested VMX
+                 * (and in VMX operation may not clear it). */
                 vmwrite(VMCS_GUEST_CR4, (val | caps->cr4_fixed0) &
                                         caps->cr4_fixed1);
                 vmwrite(VMCS_CR4_READ_SHADOW, val);
@@ -909,7 +919,7 @@ static int vmx_emulate_cr_access(vmx_vcpu_t *vcpu)
     case 2: {                                   /* CLTS */
         uint64_t new_cr0;
         ok = gcp_cr0_write(cr0, cr0 & ~GCP_CR0_TS, efer, cr4, long64,
-                           &new_cr0);
+                           &new_cr0) && nvmx_cr_write_ok(vcpu, 0, new_cr0);
         if (ok)
             vmx_load_guest_cr0(vcpu, cr0, new_cr0);
         break;
@@ -920,7 +930,8 @@ static int vmx_emulate_cr_access(vmx_vcpu_t *vcpu)
         uint64_t src = (qual >> 16) & 0xF;
         uint64_t new_cr0;
         ok = gcp_cr0_write(cr0, (cr0 & ~0xFULL) | src | (cr0 & GCP_CR0_PE),
-                           efer, cr4, long64, &new_cr0);
+                           efer, cr4, long64, &new_cr0) &&
+             nvmx_cr_write_ok(vcpu, 0, new_cr0);
         if (ok)
             vmx_load_guest_cr0(vcpu, cr0, new_cr0);
         break;
@@ -944,6 +955,17 @@ static int vmx_test_handle_exit(vmx_vcpu_t *vcpu)
 
     g_vmx_stats.total_exits++;
 
+    /* Nested VMX: an exit while L2 runs is reflected to L1 or handled
+     * there; what is left (external interrupts, ports and MSRs L1 does
+     * not intercept, ...) is handled below on VMCS02. */
+    if (nvmx_in_l2(vcpu)) {
+        int r = nvmx_handle_l2_exit(vcpu);
+        if (r == NVMX_RES_CONTINUE)
+            return VMX_TEST_CONTINUE;
+        if (r == NVMX_RES_ERROR)
+            return VMX_TEST_ERROR;
+    }
+
     switch (reason) {
     case VMX_EXIT_HLT:
         g_vmx_stats.hlt_exits++;
@@ -963,6 +985,14 @@ static int vmx_test_handle_exit(vmx_vcpu_t *vcpu)
         cpuid_regs_t regs;
         cpuid(leaf, subleaf, &regs);
 
+        /* VMX is advertised only to a guest that has nested VMX. */
+        if (leaf == 1) {
+            if (nvmx_cpuid_vmx(vcpu))
+                regs.ecx |= (1u << 5);
+            else
+                regs.ecx &= ~(1u << 5);
+        }
+
         vcpu->rax = regs.eax;
         vcpu->rbx = regs.ebx;
         vcpu->rcx = regs.ecx;
@@ -977,6 +1007,9 @@ static int vmx_test_handle_exit(vmx_vcpu_t *vcpu)
 
     case VMX_EXIT_VMCALL:
         g_vmx_stats.vmcall_exits++;
+        /* In VMX operation VMCALL is L1's VMX instruction (VMfail). */
+        if (nvmx_handle_l1_exit(vcpu, reason) == NVMX_RES_CONTINUE)
+            return VMX_TEST_CONTINUE;
         if (!g_vmx_quiet)
             kprintf("  [EXIT] VMCALL hypercall=0x%x\n", (uint32_t)vcpu->rax);
         if (vcpu->rax == 1) {
@@ -1033,6 +1066,30 @@ static int vmx_test_handle_exit(vmx_vcpu_t *vcpu)
     case VMX_EXIT_XSETBV:
         vmx_emulate_xsetbv(vcpu);
         return VMX_TEST_CONTINUE;
+
+    /* VMX instructions: emulated with nested VMX, #UD without (CPUID does
+     * not report VMX then). */
+    case VMX_EXIT_VMCLEAR:
+    case VMX_EXIT_VMLAUNCH:
+    case VMX_EXIT_VMPTRLD:
+    case VMX_EXIT_VMPTRST:
+    case VMX_EXIT_VMREAD:
+    case VMX_EXIT_VMRESUME:
+    case VMX_EXIT_VMWRITE:
+    case VMX_EXIT_VMXOFF:
+    case VMX_EXIT_VMXON:
+    case VMX_EXIT_INVEPT:
+    case VMX_EXIT_INVVPID: {
+        int r = nvmx_handle_l1_exit(vcpu, reason);
+        if (r == NVMX_RES_ERROR)
+            return VMX_TEST_ERROR;
+        if (r == NVMX_RES_NOT_MINE) {
+            kprintf("  [EXIT] VMX instruction (reason %u) without nested VMX -> #UD\n",
+                    reason);
+            vmx_inject_ud();
+        }
+        return VMX_TEST_CONTINUE;
+    }
 
     case 0: {
         /* Exception or NMI — read VM-exit interruption info for details */
@@ -1106,8 +1163,9 @@ static int vmx_run_guest_at(vmx_vcpu_t *vcpu, const uint8_t *code,
     /* Clear exception bitmap — don't intercept any exceptions */
     vmwrite(VMCS_EXCEPTION_BITMAP, 0);
 
-    /* Copy guest code to physical 0x7C00 */
-    memcpy((void *)GUEST_CODE_ADDR, code, code_size);
+    /* Copy guest code to physical 0x7C00 (NULL: the caller placed it) */
+    if (code)
+        memcpy((void *)GUEST_CODE_ADDR, code, code_size);
 
     /* Set guest entry point (a paged guest may map 0x7C00 elsewhere) */
     vmwrite(VMCS_GUEST_RIP, entry_rip);
@@ -1123,6 +1181,8 @@ static int vmx_run_guest_at(vmx_vcpu_t *vcpu, const uint8_t *code,
 
     while (exit_count < max_exits) {
         long entry_result;
+        /* VMCS01's, or VMCS02's while a nested guest (L2) runs */
+        bool *launched_p = nvmx_launched_flag(vcpu);
 
         if (!vcpu->fpu_area && !(vcpu->fpu_area = guest_fpu_alloc())) {
             kprintf("  no memory for the guest FPU state\n");
@@ -1140,7 +1200,7 @@ static int vmx_run_guest_at(vmx_vcpu_t *vcpu, const uint8_t *code,
         __asm__ volatile("cli" ::: "memory");
         guest_fpu_enter(vcpu->fpu_area, vcpu->xcr0);
 
-        if (!vcpu->launched) {
+        if (!*launched_p) {
             __asm__ __volatile__ (
                 /* Save callee-saved regs */
                 "push %%rbx\n\t"
@@ -1240,7 +1300,7 @@ static int vmx_run_guest_at(vmx_vcpu_t *vcpu, const uint8_t *code,
                   "r8", "r9", "r10", "r11", "memory", "cc"
             );
             if (entry_result == 0)
-                vcpu->launched = true;
+                *launched_p = true;
         } else {
             __asm__ __volatile__ (
                 "push %%rbx\n\t"
@@ -1339,6 +1399,12 @@ static int vmx_run_guest_at(vmx_vcpu_t *vcpu, const uint8_t *code,
         mitigations_on_vmexit();
 
         if (entry_result < 0) {
+            if (nvmx_in_l2(vcpu)) {
+                /* Entering L2 failed: L1's VMLAUNCH/VMRESUME fails */
+                nvmx_entry_failed(vcpu);
+                exit_count++;
+                continue;
+            }
             uint64_t err = vmread(0x4400); /* VM_INSTRUCTION_ERROR */
             kprintf("  VM entry FAILED! Error %llu\n",
                     (unsigned long long)err);

@@ -840,6 +840,10 @@ typedef struct {
     /* x87/SSE/AVX state while the vCPU is not running (boot/guest_fpu.h);
      * allocated on the first VM entry. */
     void           *fpu_area;
+
+    /* Nested VMX state (boot/vmx_nested.h); NULL unless nvmx_enable()
+     * turned nested VMX on for this vCPU. */
+    void           *nested;
 } vmx_vcpu_t;
 
 /**

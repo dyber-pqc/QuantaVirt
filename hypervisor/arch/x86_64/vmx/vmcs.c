@@ -21,6 +21,7 @@
  */
 
 #include <boot/vmx.h>
+#include <boot/vmx_nested.h>
 #include <boot/cpu.h>
 #include <boot/mm.h>
 #include <boot/page_alloc.h>
@@ -162,6 +163,7 @@ void vmx_vcpu_destroy(vmx_vcpu_t *vcpu)
     }
 
     mitigations_forget_guest(vcpu);
+    nvmx_free(vcpu);                            /* nested VMX state, if any */
     guest_fpu_free(vcpu->fpu_area);
     vcpu->fpu_area = NULL;
     kprintf("[VMCS] Destroying vCPU %u\n", vcpu->vcpu_id);
