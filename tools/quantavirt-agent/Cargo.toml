@@ -29,6 +29,8 @@ quantavirt-tls = { path = "../quantavirt-tls" }
 # Disk passphrases sealed to the host's ML-KEM-768 key (QEMU secret_mlkem).
 quantavirt-secret-wrap = { path = "../quantavirt-secret-wrap" }
 base64 = "0.22"
+# Wipes the throwaway key of an encrypted disk's backup overlay.
+zeroize = "1"
 
 # Async runtime
 tokio = { version = "1.35", features = ["full"] }

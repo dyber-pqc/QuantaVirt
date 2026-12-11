@@ -301,8 +301,21 @@ pub fn due_assignments<'a>(
 
 /// Backup options for a job. `requested_type` is the `backups.type` the job
 /// was queued with: "full" forces a full, "incremental" means "incremental
-/// if the chain allows it".
-pub fn run_options(policy: Option<&QpPolicy>, requested_type: &str) -> RunOptions {
+/// if the chain allows it". A VM with an encrypted disk is always backed up
+/// encrypted, whatever its policy says: the agent serves the disk's
+/// plaintext, and the backup must not be the weaker copy. (Without a backup
+/// key, an encrypted backup fails rather than falling back.)
+pub fn run_options(
+    policy: Option<&QpPolicy>,
+    requested_type: &str,
+    encrypted_disk: bool,
+) -> RunOptions {
+    let mut opts = run_options_from(policy, requested_type);
+    opts.encrypt |= encrypted_disk;
+    opts
+}
+
+fn run_options_from(policy: Option<&QpPolicy>, requested_type: &str) -> RunOptions {
     let force_full = requested_type == "full";
     match policy {
         Some(p) => RunOptions {
@@ -691,7 +704,7 @@ impl<D: DiskSource> BackupScheduler<D> {
         let capture = self.disks.capture(&vm).await.context("read VM disk")?;
 
         let qp = policy.as_ref().map(to_qp_policy);
-        let opts = run_options(qp.as_ref(), &b.backup_type);
+        let opts = run_options(qp.as_ref(), &b.backup_type, vm.encrypted_disk);
         let mut job = BackupJob::new(&vm.id, &vm.name, &target_id);
         run_backup(
             target.as_ref(),
@@ -844,13 +857,15 @@ mod tests {
         p.compression = "none".into();
         p.retention_count = 0;
         let qp = to_qp_policy(&p);
-        let o = run_options(Some(&qp), "incremental");
+        let o = run_options(Some(&qp), "incremental", false);
         assert!(!o.force_full && !o.compress && !o.encrypt);
+        // An encrypted disk overrides a policy without encryption.
+        assert!(run_options(Some(&qp), "incremental", true).encrypt);
         assert_eq!(o.full_interval_days, 0);
         let r = o.retention.unwrap();
         assert_eq!((r.max_count, r.max_age_days), (None, Some(30)));
-        assert!(run_options(Some(&qp), "full").force_full);
-        let manual = run_options(None, "incremental");
+        assert!(run_options(Some(&qp), "full", false).force_full);
+        let manual = run_options(None, "incremental", false);
         assert!(manual.encrypt && manual.retention.is_none() && !manual.force_full);
     }
 

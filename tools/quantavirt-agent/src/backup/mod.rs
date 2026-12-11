@@ -115,6 +115,10 @@ const HELPER_NODE: &str = "qv-bk-src";
 const EXPORT_ID: &str = "qv-bk-export";
 const EXPORT_NAME: &str = "qv-bk";
 const FLEECE_FILE: &str = "backup-fleece.qcow2";
+/// QOM id of the secret holding the fleecing overlay's throwaway key.
+const FLEECE_SECRET: &str = "qv-bk-fleece-key";
+/// The key, briefly on disk (mode 0600) while qemu-img creates the overlay.
+const FLEECE_KEY_FILE: &str = "backup-fleece.key";
 const NBD_SOCKET: &str = "backup-nbd.sock";
 const HELPER_QMP: &str = "backup-qmp.sock";
 const HELPER_PID: &str = "backup-helper.pid";
@@ -387,6 +391,23 @@ pub fn find_disk_node_in(blocks: &Value, disk: &Path) -> Option<String> {
     }
 }
 
+/// Whether `node` (`query-named-block-nodes`) decrypts an encrypted image.
+/// Reads through it return plaintext, so whatever QEMU copies out of it
+/// (the fleecing overlay) must be encrypted too.
+pub fn node_encrypted_in(nodes: &Value, node: &str) -> bool {
+    nodes
+        .as_array()
+        .and_then(|a| {
+            a.iter()
+                .find(|n| n.get("node-name").and_then(|v| v.as_str()) == Some(node))
+        })
+        .map(|e| {
+            e.get("encrypted") == Some(&Value::Bool(true))
+                || e.pointer("/image/encrypted") == Some(&Value::Bool(true))
+        })
+        .unwrap_or(false)
+}
+
 /// Virtual size and dirty bitmaps of `node` (`query-named-block-nodes`).
 pub fn node_state_in(nodes: &Value, node: &str) -> Option<(u64, Vec<BitmapInfo>)> {
     let entry = nodes
@@ -412,9 +433,20 @@ async fn find_disk_node(q: &mut Qmp<Sock>, disk: &Path) -> Result<String, Backup
 }
 
 async fn node_state(q: &mut Qmp<Sock>, node: &str) -> Result<(u64, Vec<BitmapInfo>), BackupError> {
+    node_state_and_encryption(q, node)
+        .await
+        .map(|(s, b, _)| (s, b))
+}
+
+/// Size, bitmaps and whether the node decrypts (see `node_encrypted_in`).
+async fn node_state_and_encryption(
+    q: &mut Qmp<Sock>,
+    node: &str,
+) -> Result<(u64, Vec<BitmapInfo>, bool), BackupError> {
     let nodes = q.execute("query-named-block-nodes", None).await?;
-    node_state_in(&nodes, node)
-        .ok_or_else(|| BackupError::internal(format!("block node {} not found in QEMU", node)))
+    let (size, bitmaps) = node_state_in(&nodes, node)
+        .ok_or_else(|| BackupError::internal(format!("block node {} not found in QEMU", node)))?;
+    Ok((size, bitmaps, node_encrypted_in(&nodes, node)))
 }
 
 /// Poll `query` until no entry has `key == value` (or ~10 s pass).
@@ -478,6 +510,8 @@ pub struct Checkpoint {
     helper_node: bool,
     fleece_file: Option<PathBuf>,
     fleece_node: bool,
+    /// The overlay's key secret was added to QEMU (encrypted disks).
+    fleece_secret: bool,
     job: bool,
     nbd_server: bool,
     export: bool,
@@ -511,6 +545,7 @@ impl Checkpoint {
             helper_node: false,
             fleece_file: None,
             fleece_node: false,
+            fleece_secret: false,
             job: false,
             nbd_server: false,
             export: false,
@@ -557,7 +592,7 @@ impl Checkpoint {
             }
         };
 
-        let (size, bitmaps) = node_state(&mut q, &self.node).await?;
+        let (size, bitmaps, encrypted) = node_state_and_encryption(&mut q, &self.node).await?;
         self.size = size;
 
         let plan = if rotate && t.format == ImageFormat::Qcow2 {
@@ -584,22 +619,45 @@ impl Checkpoint {
             None
         };
 
-        // Running VM: temporary overlay for copy-before-write fleecing.
+        // Running VM: temporary overlay for copy-before-write fleecing. It
+        // receives the old content of blocks the guest rewrites, read
+        // through the disk node: plaintext, for an encrypted disk. So that
+        // overlay is LUKS-encrypted too, with a throwaway key that lives
+        // only in this QEMU and dies with the overlay.
         let fleece = if self.helper.is_none() {
             let file = t.vm_dir.join(FLEECE_FILE);
             let _ = std::fs::remove_file(&file);
             self.fleece_file = Some(file.clone());
-            create_fleece_image(&t.qemu_img, &file, size).await?;
-            q.execute(
-                "blockdev-add",
-                Some(json!({
-                    "driver": "qcow2",
-                    "node-name": FLEECE_NODE,
-                    "file": { "driver": "file", "filename": path_str(&file) },
-                    "backing": self.node,
-                })),
+            let key = if encrypted { Some(fleece_key()?) } else { None };
+            create_fleece_image(
+                &t.qemu_img,
+                &t.vm_dir,
+                &file,
+                size,
+                key.as_ref().map(|k| k.as_str()),
             )
             .await?;
+            let mut overlay = json!({
+                "driver": "qcow2",
+                "node-name": FLEECE_NODE,
+                "file": { "driver": "file", "filename": path_str(&file) },
+                "backing": self.node,
+            });
+            if let Some(key) = &key {
+                q.execute(
+                    "object-add",
+                    Some(json!({
+                        "qom-type": "secret",
+                        "id": FLEECE_SECRET,
+                        "data": key.as_str(),
+                        "format": "base64",
+                    })),
+                )
+                .await?;
+                self.fleece_secret = true;
+                overlay["encrypt"] = json!({ "format": "luks", "key-secret": FLEECE_SECRET });
+            }
+            q.execute("blockdev-add", Some(overlay)).await?;
             self.fleece_node = true;
             Some(FLEECE_NODE)
         } else {
@@ -764,6 +822,11 @@ impl Checkpoint {
                     tracing::warn!(vm_id = vm.as_str(), "removing fleecing node: {}", e);
                 }
             }
+            if self.fleece_secret {
+                let _ = q
+                    .execute("object-del", Some(json!({ "id": FLEECE_SECRET })))
+                    .await;
+            }
             if let Some(name) = &self.drop_bitmap {
                 if let Err(e) = q
                     .execute(
@@ -808,6 +871,7 @@ impl Checkpoint {
         if let Some(f) = &self.fleece_file {
             let _ = std::fs::remove_file(f);
         }
+        let _ = std::fs::remove_file(self.target.vm_dir.join(FLEECE_KEY_FILE));
         let _ = std::fs::remove_file(self.target.vm_dir.join(NBD_SOCKET));
     }
 }
@@ -838,17 +902,87 @@ async fn clear_leftovers(q: &mut Qmp<Sock>, t: &DiskTarget) {
     let _ = q
         .execute("blockdev-del", Some(json!({ "node-name": FLEECE_NODE })))
         .await;
+    let _ = q
+        .execute("object-del", Some(json!({ "id": FLEECE_SECRET })))
+        .await;
     let _ = std::fs::remove_file(t.vm_dir.join(FLEECE_FILE));
+    let _ = std::fs::remove_file(t.vm_dir.join(FLEECE_KEY_FILE));
 }
 
-async fn create_fleece_image(qemu_img: &str, file: &Path, size: u64) -> Result<(), BackupError> {
+/// A throwaway key for an encrypted disk's fleecing overlay: 32 random
+/// bytes, base64 (a QEMU `secret` with format=base64).
+fn fleece_key() -> Result<zeroize::Zeroizing<String>, BackupError> {
+    use base64::Engine;
+    let mut raw = zeroize::Zeroizing::new([0u8; 32]);
+    aws_lc_rs::rand::fill(&mut raw[..])
+        .map_err(|_| BackupError::internal("no randomness for the overlay key"))?;
+    Ok(zeroize::Zeroizing::new(
+        base64::engine::general_purpose::STANDARD.encode(&raw[..]),
+    ))
+}
+
+/// `qemu-img create` arguments for the fleecing overlay; with `key_file`,
+/// a qcow2 with LUKS encryption whose key qemu-img reads from that file.
+/// The key is random, so a long key derivation buys nothing: iter-time is
+/// kept short.
+pub fn fleece_create_args(file: &Path, size: u64, key_file: Option<&Path>) -> Vec<String> {
+    let mut args: Vec<String> = vec!["create".into(), "-q".into()];
+    if let Some(k) = key_file {
+        args.push("--object".into());
+        args.push(format!(
+            "secret,id={},file={},format=base64",
+            FLEECE_SECRET,
+            path_str(k).replace(',', ",,")
+        ));
+    }
+    args.extend(["-f".into(), "qcow2".into()]);
+    if key_file.is_some() {
+        args.push("-o".into());
+        args.push(format!(
+            "encrypt.format=luks,encrypt.key-secret={},encrypt.iter-time=10",
+            FLEECE_SECRET
+        ));
+    }
+    args.push(path_str(file));
+    args.push(size.to_string());
+    args
+}
+
+/// Write `key` to `path`, readable by the agent only.
+fn write_key_file(path: &Path, key: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let _ = std::fs::remove_file(path);
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    opts.open(path)?.write_all(key.as_bytes())
+}
+
+async fn create_fleece_image(
+    qemu_img: &str,
+    vm_dir: &Path,
+    file: &Path,
+    size: u64,
+    key: Option<&str>,
+) -> Result<(), BackupError> {
+    let key_file = vm_dir.join(FLEECE_KEY_FILE);
+    if let Some(k) = key {
+        write_key_file(&key_file, k)
+            .map_err(|e| BackupError::internal(format!("writing the overlay key: {}", e)))?;
+    }
+    let args = fleece_create_args(file, size, key.map(|_| key_file.as_path()));
     let out = tokio::process::Command::new(qemu_img)
-        .args(["create", "-q", "-f", "qcow2"])
-        .arg(file)
-        .arg(size.to_string())
+        .args(&args)
         .output()
-        .await
-        .map_err(|e| BackupError::internal(format!("running {}: {}", qemu_img, e)))?;
+        .await;
+    if key.is_some() {
+        let _ = std::fs::remove_file(&key_file);
+    }
+    let out = out.map_err(|e| BackupError::internal(format!("running {}: {}", qemu_img, e)))?;
     if !out.status.success() {
         return Err(BackupError::internal(format!(
             "qemu-img create {}: {}",

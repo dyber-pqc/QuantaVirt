@@ -120,7 +120,13 @@ fn block_of(offset: u64) -> u64 {
 }
 
 fn assert_no_leftovers(dir: &Path) {
-    for f in [FLEECE_FILE, NBD_SOCKET, HELPER_QMP, HELPER_PID] {
+    for f in [
+        FLEECE_FILE,
+        FLEECE_KEY_FILE,
+        NBD_SOCKET,
+        HELPER_QMP,
+        HELPER_PID,
+    ] {
         assert!(!dir.join(f).exists(), "{} left behind", f);
     }
 }
@@ -222,14 +228,26 @@ struct FakeVm {
 
 impl FakeVm {
     async fn start(dir: &Path, disk: &Path) -> Self {
+        Self::start_with(dir, disk, None).await
+    }
+
+    /// With `passphrase`, the disk is a qcow2 with LUKS encryption.
+    async fn start_with(dir: &Path, disk: &Path, passphrase: Option<&str>) -> Self {
         let qmp = dir.join("qmp.sock");
-        let child = Command::new("qemu-system-x86_64")
-            .args(["-machine", "none", "-nodefaults", "-display", "none"])
+        let mut cmd = Command::new("qemu-system-x86_64");
+        cmd.args(["-machine", "none", "-nodefaults", "-display", "none"]);
+        let mut drive = format!(
+            "file={},format=qcow2,if=none,id=drive0",
+            qemu_opt_escape(&path_str(disk))
+        );
+        if let Some(p) = passphrase {
+            cmd.arg("-object")
+                .arg(format!("secret,id=disk-key,data={p}"));
+            drive.push_str(",encrypt.format=luks,encrypt.key-secret=disk-key");
+        }
+        let child = cmd
             .arg("-drive")
-            .arg(format!(
-                "file={},format=qcow2,if=none,id=drive0",
-                qemu_opt_escape(&path_str(disk))
-            ))
+            .arg(drive)
             .arg("-qmp")
             .arg(format!("unix:{},server=on,wait=off", path_str(&qmp)))
             .spawn()
@@ -370,6 +388,113 @@ async fn running_vm_checkpoint_is_point_in_time_and_cleans_up() {
     assert_eq!(vm.qmp("query-block-jobs", None).await, json!([]));
     assert_no_leftovers(&dir);
 
+    vm.stop().await;
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Whether `data` holds `run` consecutive bytes equal to `byte`.
+fn has_run(data: &[u8], byte: u8, run: usize) -> bool {
+    let mut n = 0;
+    for b in data {
+        n = if *b == byte { n + 1 } else { 0 };
+        if n >= run {
+            return true;
+        }
+    }
+    false
+}
+
+async fn qom_objects(vm: &FakeVm) -> Vec<String> {
+    vm.qmp("qom-list", Some(json!({ "path": "/objects" })))
+        .await
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|o| o["name"].as_str().map(String::from))
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn encrypted_disk_fleeces_into_an_encrypted_overlay() {
+    if !enabled() {
+        return;
+    }
+    let dir = temp_dir("qemu-encrypted");
+    let disk = dir.join("disk0.qcow2");
+    let pass = "cXVhbnRhdmlydC10ZXN0LXBhc3NwaHJhc2U";
+    run(
+        "qemu-img",
+        &[
+            "create",
+            "-q",
+            "--object",
+            &format!("secret,id=disk-key,data={pass}"),
+            "-f",
+            "qcow2",
+            "-o",
+            "encrypt.format=luks,encrypt.key-secret=disk-key,encrypt.iter-time=10",
+            &path_str(&disk),
+            "4M",
+        ],
+    );
+    let vm = FakeVm::start_with(&dir, &disk, Some(pass)).await;
+    let t = target(&dir, &disk, Some(vm.qmp.clone()));
+    vm.write(0xaa, MIB).await;
+
+    let (cp, _) = Checkpoint::open(&t, false)
+        .await
+        .map_err(|e| e.message)
+        .unwrap();
+    // The overlay is a LUKS-encrypted qcow2; its key is only in QEMU.
+    let overlay = dir.join(FLEECE_FILE);
+    let info: Value = serde_json::from_str(&run(
+        "qemu-img",
+        &["info", "-U", "--output=json", &path_str(&overlay)],
+    ))
+    .unwrap();
+    assert_eq!(info["encrypted"], json!(true), "{info}");
+    assert_eq!(
+        info.pointer("/format-specific/data/encrypt/format"),
+        Some(&json!("luks")),
+        "{info}"
+    );
+    assert!(
+        !dir.join(FLEECE_KEY_FILE).exists(),
+        "overlay key left on disk"
+    );
+    assert!(qom_objects(&vm).await.iter().any(|o| o == FLEECE_SECRET));
+
+    // The guest overwrites the block: QEMU copies the old (plaintext) data
+    // into the overlay first. It must not be readable there.
+    vm.write(0xbb, MIB).await;
+    let data = read_all(&cp, 0, cp.size).await;
+    assert!(
+        data[MIB as usize..][..65536].iter().all(|b| *b == 0xaa),
+        "the read is still point-in-time"
+    );
+    let raw = std::fs::read(&overlay).unwrap();
+    assert!(
+        !has_run(&raw, 0xaa, 4096),
+        "the overlay holds the guest's old data in clear"
+    );
+    cp.close().await;
+    assert_no_leftovers(&dir);
+    assert!(!qom_objects(&vm).await.iter().any(|o| o == FLEECE_SECRET));
+
+    // Control: the same write into an unencrypted disk's overlay is plain.
+    // (Shows the check above would catch a plaintext overlay.)
+    vm.stop().await;
+    let plain = new_disk(&dir);
+    offline_write(&plain, 0xaa, MIB);
+    let vm = FakeVm::start(&dir, &plain).await;
+    let t = target(&dir, &plain, Some(vm.qmp.clone()));
+    let (cp, _) = Checkpoint::open(&t, false)
+        .await
+        .map_err(|e| e.message)
+        .unwrap();
+    vm.write(0xbb, MIB).await;
+    assert!(has_run(&std::fs::read(&overlay).unwrap(), 0xaa, 4096));
+    cp.close().await;
     vm.stop().await;
     let _ = std::fs::remove_dir_all(&dir);
 }

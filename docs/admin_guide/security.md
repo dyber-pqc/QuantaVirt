@@ -511,13 +511,32 @@ a changed blob does not open: QEMU exits and the start fails with
 **Limits.** Local qcow2 disks only (no Ceph RBD yet). Live migration moves
 memory and device state, so the disk must be on shared storage; the
 destination gets the passphrase wrapped to its own key. HA recovery does
-not move disks either. Backups taken through the agent read the guest's
-disk through QEMU and so contain plaintext; encrypt the backup target
-(QuantaProtect does). QuantaCenter trusts the key an agent reports, as it
+not move disks either. QuantaCenter trusts the key an agent reports, as it
 trusts the agent: the agent's TLS certificate is what authenticates it.
 CI boots an encrypted VM through the agent and checks that the guest's
 data is not in the image in clear, survives a restart, and does not open
 under another VM id (`scripts/testing/agent-qemu-e2e.sh`).
+
+**Backups.** The agent reads a disk for backup through QEMU, so the backup
+stream holds the guest's plaintext. QuantaCenter therefore always encrypts
+the backups of a VM with an encrypted disk, even when the protection
+policy has `encryption` off; with no backup key (`QUANTAPROTECT_BACKUP_KEY`)
+such a backup fails instead of being written in clear.
+
+While it reads a running VM, the agent keeps a temporary overlay in the
+VM's directory, into which QEMU copies the old content of every block the
+guest rewrites. For an encrypted disk that overlay is itself a qcow2 with
+LUKS encryption, under a random key that exists only in that QEMU and in
+the agent's memory for the length of the read: plaintext never reaches the
+host's disk. CI checks this against a real QEMU
+(`encrypted_disk_fleeces_into_an_encrypted_overlay`).
+
+An encrypted VM can be backed up only while it runs: when it is stopped,
+no host holds its passphrase, and the read fails. Third-party backup tools
+reading through `GET /api/v1/backup/vms/{id}/disks/{disk}/read` get the
+plaintext too; that needs operator rights on the VM, which also allow
+reading its passphrase. Restoring a backup to an encrypted disk is not
+implemented yet.
 
 ## Firewall Rules
 

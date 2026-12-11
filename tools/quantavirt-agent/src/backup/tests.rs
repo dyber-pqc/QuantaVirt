@@ -169,6 +169,55 @@ fn node_state_reads_size_and_bitmaps() {
 }
 
 #[test]
+fn node_encryption_is_read_from_the_node_or_its_image() {
+    let nodes = json!([
+        { "node-name": "enc", "encrypted": true, "image": { "virtual-size": 1 } },
+        { "node-name": "enc-image", "encrypted": false,
+          "image": { "virtual-size": 1, "encrypted": true } },
+        { "node-name": "plain", "encrypted": false, "image": { "virtual-size": 1 } }
+    ]);
+    assert!(node_encrypted_in(&nodes, "enc"));
+    assert!(node_encrypted_in(&nodes, "enc-image"));
+    assert!(!node_encrypted_in(&nodes, "plain"));
+    assert!(!node_encrypted_in(&nodes, "missing"));
+}
+
+#[test]
+fn fleece_overlay_is_encrypted_only_with_a_key() {
+    let file = Path::new("/vms/a/backup-fleece.qcow2");
+    assert_eq!(
+        fleece_create_args(file, 4096, None),
+        [
+            "create",
+            "-q",
+            "-f",
+            "qcow2",
+            "/vms/a/backup-fleece.qcow2",
+            "4096"
+        ]
+    );
+    let args = fleece_create_args(file, 4096, Some(Path::new("/vms/a,b/backup-fleece.key")));
+    assert_eq!(
+        args,
+        [
+            "create",
+            "-q",
+            "--object",
+            "secret,id=qv-bk-fleece-key,file=/vms/a,,b/backup-fleece.key,format=base64",
+            "-f",
+            "qcow2",
+            "-o",
+            "encrypt.format=luks,encrypt.key-secret=qv-bk-fleece-key,encrypt.iter-time=10",
+            "/vms/a/backup-fleece.qcow2",
+            "4096"
+        ]
+    );
+    let k = fleece_key().unwrap();
+    assert_eq!(k.len(), 44);
+    assert_ne!(*k, *fleece_key().unwrap());
+}
+
+#[test]
 fn checkpoint_transaction_rotates_and_fleeces_atomically() {
     let a = checkpoint_actions(
         "#block245",

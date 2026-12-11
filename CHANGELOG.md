@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **Backups of encrypted VM disks never leave plaintext behind.**
+  - The agent's temporary backup overlay (copy-before-write fleecing of a
+    running VM) held the old content of blocks the guest rewrote, in clear,
+    in the VM's directory. For an encrypted disk it is now a LUKS-encrypted
+    qcow2 under a random key that lives only in QEMU for the read. A real
+    QEMU test checks the overlay is encrypted and holds no plaintext.
+  - QuantaCenter always encrypts the backups of a VM with an encrypted disk,
+    even under a policy with encryption off. Without a backup key the
+    backup fails.
 - **QuantaCenter: only admins add hosts, and agent tokens never travel over
   plain http.**
   - `POST /api/v1/hosts` now requires the admin role (it was open to
