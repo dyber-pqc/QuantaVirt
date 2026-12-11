@@ -61,30 +61,29 @@ if(BUILD_KERNEL)
         add_compile_definitions(QV_RETPOLINE=1)
     endif()
 
-    # Retbleed (return-instruction speculation, AMD Zen 1/2): off by default
-    # while its cost is measured (.github/workflows/retbleed-bench.yml).
-    #   none  - no Retbleed-specific mitigation
-    #   thunk - every C RET goes through one return thunk, untrained on each
-    #           VM exit (boot/common/retbleed.asm), as Linux's retbleed=unret
-    #   ibpb  - IBPB on every VM exit (measurement build: issued from C after
-    #           the exit stub has returned, not before its first RET)
+    # Retbleed (return-instruction speculation, AMD Zen 1/1+/2 and Hygon).
+    #   thunk - (default) every C RET goes through one return thunk; boot
+    #           untrains it on each VM exit on affected CPUs only
+    #           (boot/common/retbleed.asm, security/side_channel), as Linux's
+    #           retbleed=unret. Elsewhere it costs ~1.4 cycles per return.
+    #   none  - plain RETs (for comparison; unsafe on affected CPUs)
     #   count - measurement only: return thunks that count C returns, so the
     #           benchmarks report returns per VM exit
-    set(QV_RETBLEED "none" CACHE STRING "Retbleed mitigation: none, thunk, ibpb or count")
-    set_property(CACHE QV_RETBLEED PROPERTY STRINGS none thunk ibpb count)
+    # Measured cost: .github/workflows/retbleed-bench.yml. The RSB fill on
+    # VM exit is in every build.
+    set(QV_RETBLEED "thunk" CACHE STRING "Retbleed mitigation: thunk, none or count")
+    set_property(CACHE QV_RETBLEED PROPERTY STRINGS thunk none count)
     set(QV_NASM_DEFINES "")
     if(QV_RETBLEED STREQUAL "thunk")
-        add_compile_options(-mfunction-return=thunk-extern)
+        add_compile_options(-mfunction-return=thunk-extern -fcf-protection=none)
         add_compile_definitions(QV_RETBLEED_THUNK=1)
         set(QV_NASM_DEFINES "-DQV_RETBLEED_THUNK")
-    elseif(QV_RETBLEED STREQUAL "ibpb")
-        add_compile_definitions(QV_RETBLEED_IBPB=1)
     elseif(QV_RETBLEED STREQUAL "count")
-        add_compile_options(-mfunction-return=thunk-extern)
+        add_compile_options(-mfunction-return=thunk-extern -fcf-protection=none)
         add_compile_definitions(QV_RETBLEED_COUNT=1)
         set(QV_NASM_DEFINES "-DQV_RETBLEED_COUNT")
     elseif(NOT QV_RETBLEED STREQUAL "none")
-        message(FATAL_ERROR "QV_RETBLEED must be none, thunk, ibpb or count (got '${QV_RETBLEED}')")
+        message(FATAL_ERROR "QV_RETBLEED must be thunk, none or count (got '${QV_RETBLEED}')")
     endif()
 else()
     # Hosted build (tests, tools)

@@ -55,6 +55,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     (`scripts/testing/check-kernel-retpoline.sh`). It fails on any indirect
     call or jump that does not go through a thunk.
   - The boot log must show `[SPEC] retpoline: on`.
+- **Hypervisor: Retbleed return thunks, and an RSB fill on every VM exit.**
+  - The kernel's C code is now built with `-mfunction-return=thunk-extern`
+    (CMake option `QV_RETBLEED`, `thunk` by default). Every C return goes
+    through one return thunk (`boot/common/retbleed.asm`).
+  - On CPUs Retbleed affects, the thunk is untrained on every VM exit,
+    before the first return after the guest ran. A guest therefore cannot
+    steer the hypervisor's returns through the branch target buffer. The
+    affected CPUs are AMD families 0x15–0x17 (including Zen 1, Zen 1+ and
+    Zen 2) and Hygon family 0x18, unless the CPU reports BTC_NO. Linux
+    uses the same test. The choice is made at boot.
+  - Every VM exit, on SVM and VMX, now starts by filling the return stack
+    buffer (RSB) with 32 harmless entries. Before, host returns could be
+    predicted from entries the guest left there. The fill also covers
+    Intel CPUs without enhanced IBRS (Skylake era): the host's next returns
+    cannot fall through to the branch target buffer before IBRS is set
+    again.
+  - Measured on the CI runner (Intel Xeon 6975P-C, which Retbleed does not
+    affect): the thunk adds 1.4 cycles per return, about 7–29 cycles per VM
+    exit where no untraining is needed. Untraining adds 18 cycles per exit
+    where it runs. Our exit paths make 5–21 returns each. The RSB fill
+    costs about 51 cycles (19 ns) per exit. IBPB on every exit would cost
+    about 490 cycles or more, so it is not used. The Retbleed benchmark
+    workflow reproduces these numbers.
+  - The boot log shows `[SPEC] retbleed: thunk; untrain on VM exit: on|off`
+    and `[SPEC] RSB fill on VM exit: 32 entries`. The Security workflow
+    requires both lines on SVM and VMX.
+  - The retpoline check now also fails on any bare return outside the
+    thunks.
+  - Destroyed SVM vCPUs now free their slot. Before, the 16-entry table
+    filled up after 16 vCPUs had been created, counting destroyed ones.
 - **Hypervisor (AMD): RDPID returns the guest's TSC_AUX.** SVM cannot
   intercept RDPID, and VMRUN does not switch TSC_AUX, so guests read the
   host's value. The guest's value is now loaded before VMRUN.

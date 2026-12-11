@@ -217,15 +217,12 @@ static const uint8_t guest_code_exit_bench[] = {
 /* Set while the benchmark guest runs, to keep per-exit logging out of it. */
 static bool g_vmx_quiet = false;
 
-/* Retbleed (QV_RETBLEED=thunk): untrain the return thunk at each VM-exit
- * landing, before the first RET after the guest ran (boot/common/retbleed.asm).
- * Interrupts are off after a VM exit; the call touches only RFLAGS. */
-#ifdef QV_RETBLEED_THUNK
-extern void qv_retbleed_untrain(void);
-#define QV_UNTRAIN_RET "call qv_retbleed_untrain\n\t"
-#else
-#define QV_UNTRAIN_RET ""
-#endif
+/* First thing at each VM-exit landing, before any RET after the guest ran:
+ * fill the RSB and, where boot chose it, untrain the Retbleed return thunk
+ * (boot/common/retbleed.asm). Interrupts are off after a VM exit; the call
+ * preserves every GPR (the guest's, at this point) and touches only RFLAGS. */
+extern void qv_vmexit_return_hygiene(void);
+#define QV_VMEXIT_RETURN_HYGIENE "call qv_vmexit_return_hygiene\n\t"
 
 static const uint8_t guest_code_loop[] = {
     0x66, 0xB9, 0x05, 0x00, 0x00, 0x00,  /* MOV ECX, 5 */
@@ -1192,7 +1189,7 @@ static int vmx_run_guest_at(vmx_vcpu_t *vcpu, const uint8_t *code,
                  * ========================================
                  */
                 "1:\n\t"
-                QV_UNTRAIN_RET
+                QV_VMEXIT_RETURN_HYGIENE
                 /* Save guest RAX, then load gprs ptr from static var */
                 "push %%rax\n\t"
                 "mov %[gprs_mem], %%rax\n\t"
@@ -1288,7 +1285,7 @@ static int vmx_run_guest_at(vmx_vcpu_t *vcpu, const uint8_t *code,
 
                 /* VM exit handler */
                 "1:\n\t"
-                QV_UNTRAIN_RET
+                QV_VMEXIT_RETURN_HYGIENE
                 "push %%rax\n\t"
                 "mov %[gprs_mem], %%rax\n\t"
 
@@ -3636,7 +3633,7 @@ int vmx_run_linux_guest(void *info)
                 "vmlaunch\n\t"
                 "jmp 3f\n\t"
                 "1:\n\t"
-                QV_UNTRAIN_RET
+                QV_VMEXIT_RETURN_HYGIENE
                 "push %%rax\n\t"
                 "mov %[gprs_mem], %%rax\n\t"
                 "mov %%rbx, 8(%%rax)\n\t"
@@ -3708,7 +3705,7 @@ int vmx_run_linux_guest(void *info)
                 "vmresume\n\t"
                 "jmp 3f\n\t"
                 "1:\n\t"
-                QV_UNTRAIN_RET
+                QV_VMEXIT_RETURN_HYGIENE
                 "push %%rax\n\t"
                 "mov %[gprs_mem], %%rax\n\t"
                 "mov %%rbx, 8(%%rax)\n\t"

@@ -72,9 +72,7 @@
 ; ===========================================================================
 
 global svm_vmrun_asm
-%ifdef QV_RETBLEED_THUNK
-extern qv_retbleed_untrain
-%endif
+extern qv_vmexit_return_hygiene
 
 ; Physical address of the page VMSAVE stores the host's FS/GS/TR/LDTR,
 ; KernelGsBase, STAR/LSTAR/CSTAR/SFMASK and SYSENTER_* in (svm.c).
@@ -230,12 +228,10 @@ svm_vmrun_asm:
     vmsave
     mov rax, [rel g_svm_host_vmsave_pa]
     vmload
-%ifdef QV_RETBLEED_THUNK
-    ; Retbleed: untrain the return thunk before the first RET after the
-    ; guest ran (GIF is still 0, so no interrupt handler runs first).
-    ; Touches only RFLAGS.
-    call qv_retbleed_untrain
-%endif
+    ; Before the first RET after the guest ran: fill the RSB and, where boot
+    ; chose it, untrain the return thunk (boot/common/retbleed.asm). GIF is
+    ; still 0, so no interrupt handler runs first. Touches only RFLAGS.
+    call qv_vmexit_return_hygiene
 
     ; -----------------------------------------------------------------------
     ; VM Exit occurred - we're back in host context

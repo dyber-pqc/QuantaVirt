@@ -39,8 +39,48 @@ static struct {
     mitigation_policy_t policy;
     uint64_t            host_spec_ctrl;
     const void         *last_guest;
+    uint32_t            family;         /* CPUID family, for the log */
+    bool                retbleed_cpu;   /* this CPU is affected by Retbleed */
     bool                initialized;
 } g_sc;
+
+/* Read by the VM-exit hygiene routine (boot/common/retbleed.asm): nonzero
+ * makes it untrain the return thunk on every exit. Written once, here. */
+uint8_t qv_retbleed_untrain_on;
+
+/* ===========================================================================
+ * Retbleed (return-instruction speculation)
+ * ===========================================================================
+ * The same test as Linux's X86_BUG_RETBLEED for AMD: AMD families 0x15-0x17
+ * (Bulldozer to Zen 2, which includes Zen 1/1+) and Hygon family 0x18,
+ * unless the CPU enumerates BTC_NO (CPUID 0x80000008 EBX[29]; hypervisors set
+ * it for guests on unaffected hosts). These get the return thunk untrained
+ * on every VM exit. The Intel parts Retbleed affects (Skylake generation,
+ * without enhanced IBRS) are covered by IBRS instead (ibrs_on_exit), with
+ * the RSB fill on exit keeping returns from reaching the branch target
+ * buffer before the exit hook sets it.
+ */
+#define CPUID_80000008_EBX_BTC_NO (1U << 29)
+
+static bool retbleed_amd_affected(uint32_t *family)
+{
+    uint32_t r[4];
+    bool amd, hygon;
+    uint32_t base, fam;
+
+    sc_cpuid(0, 0, r);
+    amd   = r[1] == 0x68747541U && r[3] == 0x69746E65U && r[2] == 0x444D4163U;
+    hygon = r[1] == 0x6F677948U && r[3] == 0x6E65476EU && r[2] == 0x656E6975U;
+
+    sc_cpuid(1, 0, r);
+    base = (r[0] >> 8) & 0xF;
+    fam = base == 0xF ? base + ((r[0] >> 20) & 0xFF) : base;
+    *family = fam;
+
+    if (!(amd && fam >= 0x15 && fam <= 0x17) && !(hygon && fam == 0x18))
+        return false;
+    return !(sc_cpuid_80000008_ebx() & CPUID_80000008_EBX_BTC_NO);
+}
 
 /* ===========================================================================
  * Initialization
@@ -87,6 +127,13 @@ int mitigations_init(void)
     p->verw = (caps & MITIGATION_CAP_MD_CLEAR) &&
               (!(caps & MITIGATION_CAP_MDS_NO) ||
                (!(caps & MITIGATION_CAP_TAA_NO) && !p->tsx_off));
+
+    /* Retbleed: untrain on every VM exit where the CPU is affected and the
+     * kernel was built with return thunks (QV_RETBLEED=thunk, the default). */
+    g_sc.retbleed_cpu = retbleed_amd_affected(&g_sc.family);
+#ifdef QV_RETBLEED_THUNK
+    qv_retbleed_untrain_on = g_sc.retbleed_cpu;
+#endif
 
     g_sc.host_spec_ctrl = (p->ibrs  ? SPEC_CTRL_IBRS  : 0) |
                           (p->stibp ? SPEC_CTRL_STIBP : 0) |
@@ -136,11 +183,6 @@ void mitigations_on_vmexit(void)
 {
     if (g_sc.policy.ibrs_on_exit)
         spectre_v2_write_spec_ctrl(g_sc.host_spec_ctrl);
-#ifdef QV_RETBLEED_IBPB
-    /* Retbleed measurement build: flush branch predictions on every exit. */
-    if (g_sc.caps & MITIGATION_CAP_IBPB)
-        spectre_v2_ibpb();
-#endif
 }
 
 /* Benchmark: cost of one IBPB on this CPU (TSC cycles, 1000 in a row).
@@ -205,13 +247,17 @@ void mitigations_print_status(void)
     SC_LOG("[SPEC] retpoline: off\n");
 #endif
 #if defined(QV_RETBLEED_THUNK)
-    SC_LOG("[SPEC] retbleed: thunk (return thunks, untrained on every VM exit)\n");
+    SC_LOG("[SPEC] retbleed: thunk; untrain on VM exit: %s (family 0x%x%s)\n",
+           qv_retbleed_untrain_on ? "on" : "off", (unsigned int)g_sc.family,
+           g_sc.retbleed_cpu ? ", affected" : ", not affected");
 #elif defined(QV_RETBLEED_COUNT)
     SC_LOG("[SPEC] retbleed: count (measurement build: return thunks count returns)\n");
-#elif defined(QV_RETBLEED_IBPB)
-    SC_LOG("[SPEC] retbleed: ibpb (IBPB on every VM exit)%s\n",
-           (c & MITIGATION_CAP_IBPB) ? "" : " - inactive, CPU has no IBPB");
 #else
-    SC_LOG("[SPEC] retbleed: none\n");
+    SC_LOG("[SPEC] retbleed: none (built without return thunks)%s\n",
+           g_sc.retbleed_cpu ? " - THIS CPU IS AFFECTED" : "");
+#endif
+#ifdef QUANTAVIRT_KERNEL
+    /* boot/common/retbleed.asm, called first on every SVM and VMX exit. */
+    SC_LOG("[SPEC] RSB fill on VM exit: 32 entries\n");
 #endif
 }
