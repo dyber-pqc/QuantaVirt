@@ -4,79 +4,83 @@
 # Copyright (c) 2024 Dyber, Inc.
 # SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
 # ===========================================================================
+#
+#   make                 build/out/libarch_aarch64.a
+#   make test            build/qv_test.elf, the EL2 boot test (test/)
+#   make run-test        boot it under qemu-system-aarch64
+#                        (scripts/testing/aarch64-boot-test.sh)
+#
+# GNU toolchain by default (CROSS_COMPILE=aarch64-linux-gnu-, as CI);
+# LLVM=1 uses clang/ld.lld/llvm-ar instead. Everything builds -Werror.
+#
+# The host unit tests for this code are in tests/unit/test_aarch64_*.c
+# (built by CMake with the rest of the unit tests).
+# ===========================================================================
 
-# Cross-compiler prefix for AArch64
 CROSS_COMPILE ?= aarch64-linux-gnu-
+LLVM ?= 0
 
+ifeq ($(LLVM),1)
+CC := clang --target=aarch64-none-elf
+LD := ld.lld
+AR := llvm-ar
+OBJCOPY := llvm-objcopy
+COMPILER_FLAGS :=
+else
 CC := $(CROSS_COMPILE)gcc
-AS := $(CROSS_COMPILE)as
 LD := $(CROSS_COMPILE)ld
+AR := $(CROSS_COMPILE)ar
 OBJCOPY := $(CROSS_COMPILE)objcopy
-OBJDUMP := $(CROSS_COMPILE)objdump
+# Keep gcc from turning loops into memset/memcpy calls.
+COMPILER_FLAGS := -fno-tree-loop-distribute-patterns
+endif
 
-# Directories
-SRCDIR := .
 BUILDDIR := build
 OUTDIR := $(BUILDDIR)/out
 
-# Subdirectories
-EL2_DIR := el2
-GIC_DIR := gic
-SMMU_DIR := smmu
-STAGE2_DIR := stage2
+# -mgeneral-regs-only: the hypervisor never touches FP/SIMD, so guest FP
+#   state stays live in hardware across exits (el2_entry.S).
+# -mstrict-align: the boot test runs with the EL2 MMU off, where every
+#   access is Device memory and must be aligned.
+CFLAGS := -std=gnu11 -march=armv8-a -mgeneral-regs-only -mstrict-align
+CFLAGS += -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie
+CFLAGS += -fno-common -fno-strict-aliasing
+CFLAGS += -Wall -Wextra -Werror -O2 -g $(COMPILER_FLAGS)
+CFLAGS += -Iinclude -Iel2 -Igic -Ismmu -Istage2
+CFLAGS += -MMD -MP
 
-# Compiler flags
-CFLAGS := -mcpu=cortex-a72 -march=armv8-a
-CFLAGS += -ffreestanding -fno-builtin -fno-stack-protector
-CFLAGS += -fno-pic -fno-pie -nostdlib
-CFLAGS += -Wall -Wextra -Werror -O2 -g
-CFLAGS += -I$(SRCDIR)/include -I$(SRCDIR)/../../include
-CFLAGS += -I$(SRCDIR)/el2 -I$(SRCDIR)/gic -I$(SRCDIR)/smmu -I$(SRCDIR)/stage2
+ASFLAGS := -march=armv8-a -g -Iel2 -Itest -MMD -MP
 
-# Assembler flags
-ASFLAGS := -mcpu=cortex-a72 -march=armv8-a -g
+LIB_SRCS := $(wildcard el2/*.c) $(wildcard el2/*.S) $(wildcard gic/*.c) \
+            $(wildcard smmu/*.c) $(wildcard stage2/*.c)
+TEST_SRCS := test/boot.S test/guest.S test/qv_test_main.c test/qv_test_smmu.c
 
-# Linker flags
-LDFLAGS := -nostdlib -static
+obj = $(patsubst %,$(BUILDDIR)/%.o,$(basename $(1)))
+LIB_OBJS := $(call obj,$(LIB_SRCS))
+TEST_OBJS := $(call obj,$(TEST_SRCS))
 
-# Source files
-EL2_SRCS := $(wildcard $(EL2_DIR)/*.c) $(wildcard $(EL2_DIR)/*.S)
-GIC_SRCS := $(wildcard $(GIC_DIR)/*.c)
-SMMU_SRCS := $(wildcard $(SMMU_DIR)/*.c)
-STAGE2_SRCS := $(wildcard $(STAGE2_DIR)/*.c)
+LIB := $(OUTDIR)/libarch_aarch64.a
+TEST_ELF := $(BUILDDIR)/qv_test.elf
 
-# Object files
-EL2_OBJS := $(patsubst %.c,$(BUILDDIR)/%.o,$(filter %.c,$(EL2_SRCS)))
-EL2_OBJS += $(patsubst %.S,$(BUILDDIR)/%.o,$(filter %.S,$(EL2_SRCS)))
-GIC_OBJS := $(patsubst %.c,$(BUILDDIR)/%.o,$(GIC_SRCS))
-SMMU_OBJS := $(patsubst %.c,$(BUILDDIR)/%.o,$(SMMU_SRCS))
-STAGE2_OBJS := $(patsubst %.c,$(BUILDDIR)/%.o,$(STAGE2_SRCS))
+.PHONY: all test run-test clean
 
-ALL_OBJS := $(EL2_OBJS) $(GIC_OBJS) $(SMMU_OBJS) $(STAGE2_OBJS)
+all: $(LIB)
 
-# Output library
-OUTPUT := $(OUTDIR)/libarch_aarch64.a
-
-# ===========================================================================
-# Targets
-# ===========================================================================
-
-.PHONY: all clean dirs
-
-all: dirs $(OUTPUT)
-	@echo "Built AArch64 architecture support"
-
-dirs:
-	@mkdir -p $(BUILDDIR)/$(EL2_DIR)
-	@mkdir -p $(BUILDDIR)/$(GIC_DIR)
-	@mkdir -p $(BUILDDIR)/$(SMMU_DIR)
-	@mkdir -p $(BUILDDIR)/$(STAGE2_DIR)
-	@mkdir -p $(OUTDIR)
-
-$(OUTPUT): $(ALL_OBJS)
+$(LIB): $(LIB_OBJS)
+	@mkdir -p $(dir $@)
+	rm -f $@
 	$(AR) rcs $@ $^
 
-# Pattern rules
+test: $(TEST_ELF)
+
+# boot.S first so _start leads .text.boot; the library objects are linked
+# directly (not through the archive) so nothing is silently dropped.
+$(TEST_ELF): $(TEST_OBJS) $(LIB_OBJS) test/linker.ld
+	$(LD) -nostdlib -static -T test/linker.ld -o $@ $(TEST_OBJS) $(LIB_OBJS)
+
+run-test: $(TEST_ELF)
+	../../../scripts/testing/aarch64-boot-test.sh $(TEST_ELF)
+
 $(BUILDDIR)/%.o: %.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
@@ -88,9 +92,4 @@ $(BUILDDIR)/%.o: %.S
 clean:
 	rm -rf $(BUILDDIR)
 
-# Dependencies
--include $(ALL_OBJS:.o=.d)
-
-$(BUILDDIR)/%.d: %.c
-	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -MM -MT '$(patsubst %.d,%.o,$@)' $< > $@
+-include $(LIB_OBJS:.o=.d) $(TEST_OBJS:.o=.d)
