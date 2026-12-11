@@ -43,13 +43,13 @@ fn new_passphrase() -> zeroize::Zeroizing<String> {
 }
 
 /// Generate the VM's disk passphrase, store it in the vault and link it to
-/// the VM. Returns the secret's id.
+/// the VM. Returns the secret's id. `created_by` is a user id.
 pub(crate) async fn create_passphrase(
     db: &Database,
     vault_key: Option<&[u8; 32]>,
     vm_id: &str,
     project_id: Option<&str>,
-    created_by: &str,
+    created_by: Option<&str>,
 ) -> Result<String, String> {
     let key =
         vault_key.ok_or("the vault is sealed; an encrypted disk keeps its passphrase there")?;
@@ -66,7 +66,7 @@ pub(crate) async fn create_passphrase(
         ),
         project_id,
         &blob,
-        Some(created_by),
+        created_by,
     )
     .await
     .map_err(|e| format!("cannot store the disk passphrase: {e}"))?;
@@ -249,10 +249,10 @@ mod tests {
         db.insert_vm("vm-enc", None, &req).await.unwrap();
         assert!(!db.get_vm("vm-enc").await.unwrap().encrypted_disk);
 
-        assert!(create_passphrase(&db, None, "vm-enc", None, "admin")
+        assert!(create_passphrase(&db, None, "vm-enc", None, None)
             .await
             .is_err());
-        let sid = create_passphrase(&db, Some(&vault), "vm-enc", None, "admin")
+        let sid = create_passphrase(&db, Some(&vault), "vm-enc", None, None)
             .await
             .unwrap();
         let vm = db.get_vm("vm-enc").await.unwrap();

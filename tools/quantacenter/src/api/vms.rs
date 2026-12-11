@@ -84,7 +84,7 @@ async fn create_vm(
                     crate::api::disk_keys::vault_key(&state),
                     &id,
                     vm.project_id.as_deref(),
-                    &claims.username,
+                    Some(&claims.sub),
                 )
                 .await
                 {
