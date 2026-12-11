@@ -219,7 +219,7 @@ fn fleece_overlay_is_encrypted_only_with_a_key() {
             "create",
             "-q",
             "--object",
-            "secret,id=qv-bk-fleece-key,file=/vms/a,,b/backup-fleece.key,format=base64",
+            "secret,id=qv-bk-fleece-key,file=/vms/a,,b/backup-fleece.key,format=raw",
             "-f",
             "qcow2",
             "-o",

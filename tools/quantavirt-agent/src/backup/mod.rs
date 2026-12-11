@@ -665,7 +665,7 @@ impl Checkpoint {
                         "qom-type": "secret",
                         "id": FLEECE_SECRET,
                         "data": key.as_str(),
-                        "format": "base64",
+                        "format": "raw",
                     })),
                 )
                 .await?;
@@ -924,8 +924,8 @@ async fn clear_leftovers(q: &mut Qmp<Sock>, t: &DiskTarget) {
     let _ = std::fs::remove_file(t.vm_dir.join(FLEECE_KEY_FILE));
 }
 
-/// A throwaway key for an encrypted disk's fleecing overlay: 32 random
-/// bytes, base64 (a QEMU `secret` with format=base64).
+/// A throwaway passphrase for an encrypted disk's fleecing overlay: 32
+/// random bytes as base64 text, used as is (LUKS passphrases must be UTF-8).
 fn fleece_key() -> Result<zeroize::Zeroizing<String>, BackupError> {
     use base64::Engine;
     let mut raw = zeroize::Zeroizing::new([0u8; 32]);
@@ -945,7 +945,7 @@ pub fn fleece_create_args(file: &Path, size: u64, key_file: Option<&Path>) -> Ve
     if let Some(k) = key_file {
         args.push("--object".into());
         args.push(format!(
-            "secret,id={},file={},format=base64",
+            "secret,id={},file={},format=raw",
             FLEECE_SECRET,
             path_str(k).replace(',', ",,")
         ));
