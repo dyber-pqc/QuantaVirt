@@ -95,6 +95,12 @@ pub struct AgentConfig {
     /// Timeout (seconds) for requests to host agents.
     #[serde(default = "default_agent_timeout")]
     pub timeout_secs: u64,
+    /// Let a heartbeat from an unknown host register it. Off by default:
+    /// the shared token then cannot add hosts, which QuantaCenter would
+    /// schedule VMs (and their disk passphrases) onto. An admin adds hosts
+    /// with POST /api/v1/hosts instead.
+    #[serde(default)]
+    pub auto_register: bool,
 }
 
 impl Default for AgentConfig {
@@ -104,6 +110,7 @@ impl Default for AgentConfig {
             ca_cert: None,
             insecure_skip_verify: false,
             timeout_secs: default_agent_timeout(),
+            auto_register: false,
         }
     }
 }

@@ -131,7 +131,7 @@ Give automation the lowest role that does the job, and an expiry.
 
 ```
 POST /api/v1/hosts
-Authorization: Bearer <token>
+Authorization: Bearer <token>   (admin)
 ```
 
 **Request body:**
@@ -139,12 +139,19 @@ Authorization: Bearer <token>
 {
   "name": "host-01",
   "address": "https://192.168.1.100:9443",
-  "total_vcpus": 64,
-  "total_memory_mb": 131072
+  "vcpus_total": 64,
+  "memory_mb": 131072,
+  "pqc_capable": true
 }
 ```
 
 **Response (201):** Host object.
+
+Requires the admin role. QuantaCenter sends the agent token, VM operations
+and disk passphrases to the address, so adding a host is as sensitive as
+moving one. `address` must be the agent's `https://` URL (a trailing slash
+is dropped). Use the address the agent reports in its heartbeats: see
+Heartbeat below.
 
 ### List Hosts
 
@@ -191,8 +198,11 @@ Sent by host agents, authenticated with the shared agent token
 }
 ```
 
-A heartbeat with a new `node_name` registers that host. A heartbeat for a
-registered host must report the address it is registered at. A different
+A heartbeat with an unregistered `node_name` is refused with
+`403 Forbidden`: an admin adds hosts with `POST /api/v1/hosts`. If
+QuantaCenter sets `[agent] auto_register = true`, such a heartbeat registers
+the host instead, provided its address is an `https://` URL. A heartbeat
+for a registered host must report the address it is registered at. A different
 address is refused with `409 Conflict`, and the refusal is recorded as a
 `heartbeat_refused` event.
 

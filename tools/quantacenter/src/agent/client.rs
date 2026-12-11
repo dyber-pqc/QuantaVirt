@@ -104,8 +104,10 @@ impl AgentHttp {
             "Host-agent client TLS: {}",
             quantavirt_tls::PqcMode::Required.describe()
         );
+        // https only: every request carries an agent token.
         let builder = reqwest::Client::builder()
             .timeout(Duration::from_secs(cfg.timeout_secs))
+            .https_only(true)
             .use_preconfigured_tls(tls);
 
         let token = cfg
@@ -152,6 +154,7 @@ impl AgentHttp {
         .ok()?;
         reqwest::Client::builder()
             .timeout(self.timeout)
+            .https_only(true)
             .use_preconfigured_tls(tls)
             .build()
             .map_err(|e| tracing::error!("pinned host-agent client: {e}"))
@@ -395,6 +398,26 @@ mod tests {
             agent_token: token.map(Into::into),
             tls_pin: pin.map(Into::into),
         }
+    }
+
+    #[tokio::test]
+    async fn token_is_never_sent_over_plain_http() {
+        // A listener that would see the request if one were sent.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let http = AgentHttp::new(&AgentConfig {
+            token: Some("secret".into()),
+            ..insecure()
+        })
+        .unwrap();
+        let err = http
+            .get(format!("http://127.0.0.1:{port}/health"))
+            .send()
+            .await
+            .unwrap_err();
+        assert!(err.is_builder(), "unexpected error: {err:?}");
+        let accepted = tokio::time::timeout(Duration::from_millis(200), listener.accept()).await;
+        assert!(accepted.is_err(), "client connected over plain http");
     }
 
     #[test]

@@ -56,6 +56,10 @@ token_expiry_hours = 24
 # token = ""
 # CA (or self-signed agent certificate) used to verify agents' TLS:
 # ca_cert = "/etc/quantavirt/agent-ca.pem"
+# Let a heartbeat from an unknown host register it. Off by default: an
+# admin adds hosts (POST /api/v1/hosts, `quantavirt host add`), and agents
+# of hosts not added are refused. Turn on only while setting up a cluster.
+# auto_register = false
 
 [logging]
 format = "json"

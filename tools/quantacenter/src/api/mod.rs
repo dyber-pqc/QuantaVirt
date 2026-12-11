@@ -75,9 +75,12 @@ pub struct AppState {
     pub service_registry: Arc<ServiceRegistry>,
     /// Shared, authenticated HTTP client for calling host agents.
     pub agent_http: crate::agent::client::AgentHttp,
-    /// Shared token that host agents must present on heartbeats (which can
-    /// register a host and set its address). `None` = fail closed.
+    /// Shared token that host agents must present on heartbeats (unless the
+    /// host has its own). `None` = fail closed.
     pub agent_token: Option<String>,
+    /// Whether a heartbeat from an unknown host registers it
+    /// (`[agent] auto_register`).
+    pub agent_auto_register: bool,
 }
 
 /// Build the full API router.

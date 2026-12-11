@@ -188,7 +188,7 @@ pub async fn get_permissions(Extension(claims): Extension<Claims>) -> Json<serde
                 "write": null
             },
             "hosts": {
-                "description": "Host registration, heartbeat, maintenance",
+                "description": "Host maintenance and removal (adding a host, changing its address and agent credentials: admin)",
                 "read": "viewer",
                 "write": "operator"
             },

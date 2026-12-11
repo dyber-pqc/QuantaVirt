@@ -309,10 +309,34 @@ From then on, for that host:
 - A heartbeat naming the host is accepted only with that host's own token.
   The shared token is refused.
 
-New hosts still register with the shared token. Once every host has its
-own, you can rotate the shared one, or remove it if you register hosts
-yourself (`POST /api/v1/hosts`) and set their credentials before they start
+Once every host has its own token, you can rotate the shared one, or
+remove it if you set each new host's credentials before its agent starts
 heartbeating.
+
+### Adding Hosts
+
+Only an admin adds a host (`POST /api/v1/hosts`, or `quantavirt host add`),
+and only at an `https://` address. QuantaCenter sends that address the agent
+token, VM operations and disk passphrases, so adding a host is as sensitive
+as moving one.
+
+A heartbeat from a host QuantaCenter doesn't know is refused with
+`403 Forbidden`. Any holder of the shared token could otherwise add a host
+of their own and have VMs, and the shared token itself, sent to it. To let
+agents register themselves, for example while setting up a cluster, set in
+`quantacenter.toml`:
+
+```toml
+[agent]
+auto_register = true
+```
+
+Turn it off again once the hosts are in. Hosts registered this way must
+still report an `https://` address.
+
+QuantaCenter never sends a request to a host agent over plain `http`: a host
+registered at an `http://` address before this release gets no requests.
+Move it to its `https://` address (`PUT /api/v1/hosts/{id}/address`).
 
 `GET .../agent-credentials` reports whether a host has its own token, never
 the token itself, plus its pin. A `PUT` replaces both: leave one out to clear

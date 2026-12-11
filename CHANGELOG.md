@@ -8,8 +8,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **QuantaCenter: only admins add hosts, and agent tokens never travel over
+  plain http.**
+  - `POST /api/v1/hosts` now requires the admin role (it was open to
+    operators) and an `https://` address. QuantaCenter sends that address
+    the agent token, VM operations and disk passphrases.
+  - A heartbeat from an unregistered host is refused with 403 instead of
+    registering it, so the shared agent token no longer adds hosts. The new
+    `[agent] auto_register = true` restores self-registration, still
+    https-only.
+  - QuantaCenter's host-agent client refuses `http://` URLs. Hosts
+    registered at an `http://` address get no requests until an admin moves
+    them (`PUT /api/v1/hosts/{id}/address`).
+  - A heartbeat that arrives while the database is unreachable is refused
+    with 503; before, it could register a duplicate host.
 - **Hypervisor: SRSO (Inception, CVE-2023-20569) mitigation for AMD Zen
-  1–4. Not yet validated on affected hardware.**
+  1â€“4. Not yet validated on affected hardware.**
   - On these CPUs a guest can train the branch predictor so that a host
     return speculatively jumps to code the guest chose. The hypervisor now
     detects this at boot and picks a mitigation the way Linux does
@@ -251,7 +265,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The boot log shows `[SPEC] retbleed: thunk; untrain on VM exit: ...`,
     `[SPEC] RSB fill on VM exit: 32 entries` and the self-test result. The
     Security workflow requires all three on SVM and VMX.
-  - SRSO (Inception) on AMD Zen 1–4 is covered by the entry above.
+  - SRSO (Inception) on AMD Zen 1â€“4 is covered by the entry above.
   - The retpoline check now also fails on any bare return outside the
     thunks.
   - Destroyed SVM vCPUs now free their slot. Before, the 16-entry table

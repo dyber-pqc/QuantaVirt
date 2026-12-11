@@ -173,6 +173,19 @@ fn same_agent_address(a: &str, b: &str) -> bool {
     a.trim_end_matches('/') == b.trim_end_matches('/')
 }
 
+/// A host agent address as stored: an https:// URL with a host part,
+/// without a trailing slash. QuantaCenter sends the agent token to this
+/// address, so plain http (token in cleartext) is refused.
+fn agent_address(raw: &str) -> Option<String> {
+    let address = raw.trim().trim_end_matches('/');
+    let rest = address.strip_prefix("https://")?;
+    let authority = rest.split('/').next().unwrap_or("");
+    if authority.is_empty() || authority.contains(char::is_whitespace) || authority.contains('@') {
+        return None;
+    }
+    Some(address.to_string())
+}
+
 /// Whether a heartbeat for an already registered host may be accepted.
 /// Its address must be the registered one: every agent holds the shared
 /// agent token, so a heartbeat is no proof of *which* host sent it, and
@@ -204,13 +217,12 @@ async fn change_host_address(
             "Changing a host's address requires the admin role".into(),
         )
     })?;
-    let address = req.address.trim().trim_end_matches('/').to_string();
-    if !address.starts_with("https://") || address.len() <= "https://".len() {
-        return Err(fail(
+    let address = agent_address(&req.address).ok_or_else(|| {
+        fail(
             StatusCode::BAD_REQUEST,
             "address must be the agent's https:// URL".into(),
-        ));
-    }
+        )
+    })?;
     let host = state
         .db
         .get_host(&id)
@@ -256,10 +268,27 @@ async fn change_host_address(
     })
 }
 
+/// POST /api/v1/hosts — add a host (admin only). QuantaCenter sends the
+/// agent token, VM operations and disk passphrases to the address given,
+/// so adding a host is as sensitive as moving one.
 async fn register_host(
     State(state): State<Arc<AppState>>,
-    Json(req): Json<CreateHost>,
+    Extension(claims): Extension<Claims>,
+    Json(mut req): Json<CreateHost>,
 ) -> Result<(StatusCode, Json<crate::db::hosts::Host>), (StatusCode, Json<ErrorResponse>)> {
+    let fail = |code: StatusCode, msg: String| (code, Json(ErrorResponse { error: msg }));
+    require_role(&claims, "admin")
+        .map_err(|(code, _)| fail(code, "Adding a host requires the admin role".into()))?;
+    req.name = req.name.trim().to_string();
+    if req.name.is_empty() {
+        return Err(fail(StatusCode::BAD_REQUEST, "name is required".into()));
+    }
+    req.address = agent_address(&req.address).ok_or_else(|| {
+        fail(
+            StatusCode::BAD_REQUEST,
+            "address must be the agent's https:// URL".into(),
+        )
+    })?;
     // Check for duplicate name
     if let Ok(Some(_)) = state.db.get_host_by_name(&req.name).await {
         return Err((
@@ -482,12 +511,49 @@ async fn receive_heartbeat(
             tracing::debug!("Heartbeat from {} ({})", req.node_name, host.id);
             host.id
         }
-        _ => {
-            // Auto-register new host from heartbeat
+        Err(e) => {
+            tracing::error!("heartbeat: cannot look up host {}: {e:#}", req.node_name);
+            return Err((
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(ErrorResponse {
+                    error: "cannot look up the host right now".to_string(),
+                }),
+            ));
+        }
+        Ok(None) if !state.agent_auto_register => {
+            // The shared token must not be enough to add a host: QuantaCenter
+            // would send it VMs, disk passphrases and that token.
+            tracing::warn!(
+                "Refused heartbeat from unregistered host {} ({}): auto-registration is off; \
+                 an admin adds hosts with POST /api/v1/hosts",
+                req.node_name,
+                req.address
+            );
+            return Err((
+                StatusCode::FORBIDDEN,
+                Json(ErrorResponse {
+                    error: format!(
+                        "host '{}' is not registered; an admin must add it \
+                         (POST /api/v1/hosts)",
+                        req.node_name
+                    ),
+                }),
+            ));
+        }
+        Ok(None) => {
+            // Auto-register new host from heartbeat ([agent] auto_register).
+            let Some(address) = agent_address(&req.address) else {
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    Json(ErrorResponse {
+                        error: "address must be the agent's https:// URL".to_string(),
+                    }),
+                ));
+            };
             let id = uuid::Uuid::new_v4().to_string();
             let create_req = CreateHost {
                 name: req.node_name.clone(),
-                address: req.address.clone(),
+                address,
                 vcpus_total: Some(req.vcpus_total),
                 memory_mb: Some(req.memory_mb),
                 pqc_capable: Some(req.pqc_capable),
@@ -615,6 +681,51 @@ mod tests {
         }
     }
 
+    fn test_state(db: &Database, token: &str, auto_register: bool) -> Arc<AppState> {
+        Arc::new(AppState {
+            db: db.clone(),
+            auth_config: Default::default(),
+            rate_limit_config: Default::default(),
+            rate_limiter: crate::api::rate_limit::RateLimiter::new(Default::default()),
+            vault_key: None,
+            tls_enabled: false,
+            pqc_tls_available: false,
+            tls_kex_algorithm: String::new(),
+            service_registry: Arc::new(crate::services::ServiceRegistry::new()),
+            agent_http: crate::agent::client::AgentHttp::new(&Default::default()).unwrap(),
+            agent_token: Some(token.into()),
+            agent_auto_register: auto_register,
+        })
+    }
+
+    fn new_host(name: &str, address: &str) -> Json<CreateHost> {
+        Json(CreateHost {
+            name: name.into(),
+            address: address.into(),
+            vcpus_total: Some(8),
+            memory_mb: Some(1024),
+            pqc_capable: Some(true),
+        })
+    }
+
+    #[test]
+    fn agent_address_is_https_only() {
+        assert_eq!(
+            agent_address(" https://h1:8443/ ").as_deref(),
+            Some("https://h1:8443")
+        );
+        for bad in [
+            "http://h1:8443",
+            "https://",
+            "https:///x",
+            "https://u:p@h1:8443",
+            "h1:8443",
+            "ftp://h1",
+        ] {
+            assert_eq!(agent_address(bad), None, "{bad}");
+        }
+    }
+
     fn beat(address: &str) -> HeartbeatRequest {
         HeartbeatRequest {
             node_name: "node-1".into(),
@@ -633,19 +744,7 @@ mod tests {
     #[tokio::test]
     async fn heartbeat_cannot_move_a_host_but_an_admin_can() {
         let db = Database::connect_test().await.unwrap();
-        let state = Arc::new(AppState {
-            db: db.clone(),
-            auth_config: Default::default(),
-            rate_limit_config: Default::default(),
-            rate_limiter: crate::api::rate_limit::RateLimiter::new(Default::default()),
-            vault_key: None,
-            tls_enabled: false,
-            pqc_tls_available: false,
-            tls_kex_algorithm: String::new(),
-            service_registry: Arc::new(crate::services::ServiceRegistry::new()),
-            agent_http: crate::agent::client::AgentHttp::new(&Default::default()).unwrap(),
-            agent_token: Some("t".into()),
-        });
+        let state = test_state(&db, "t", true);
 
         // First heartbeat registers the host.
         let id = receive_heartbeat(State(state.clone()), Json(beat("https://node-1:8443")))
@@ -719,19 +818,7 @@ mod tests {
     #[tokio::test]
     async fn host_with_own_token_rejects_the_shared_one() {
         let db = Database::connect_test().await.unwrap();
-        let state = Arc::new(AppState {
-            db: db.clone(),
-            auth_config: Default::default(),
-            rate_limit_config: Default::default(),
-            rate_limiter: crate::api::rate_limit::RateLimiter::new(Default::default()),
-            vault_key: None,
-            tls_enabled: false,
-            pqc_tls_available: false,
-            tls_kex_algorithm: String::new(),
-            service_registry: Arc::new(crate::services::ServiceRegistry::new()),
-            agent_http: crate::agent::client::AgentHttp::new(&Default::default()).unwrap(),
-            agent_token: Some("shared-token".into()),
-        });
+        let state = test_state(&db, "shared-token", false);
         let bearer = |t: &str| {
             let mut h = HeaderMap::new();
             h.insert(
@@ -748,8 +835,18 @@ mod tests {
             }
         };
 
-        // Registers with the shared token.
-        let id = send("shared-token").await.unwrap().0.host_id;
+        // An admin adds node-1; its agent then heartbeats with the shared token.
+        let id = register_host(
+            State(state.clone()),
+            Extension(claims("admin")),
+            new_host("node-1", "https://node-1:8443"),
+        )
+        .await
+        .unwrap()
+        .1
+         .0
+        .id;
+        assert_eq!(send("shared-token").await.unwrap().0.host_id, id);
         assert_eq!(
             send("wrong").await.err().unwrap().0,
             StatusCode::UNAUTHORIZED
@@ -797,14 +894,18 @@ mod tests {
         )
         .await
         .is_ok());
-        // New hosts still register with the shared token.
+        // Auto-registration is off: the shared token cannot add node-2.
         let mut b = beat("https://node-2:8443");
         b.node_name = "node-2".into();
-        assert!(
+        assert_eq!(
             receive_heartbeat_public(State(state.clone()), bearer("shared-token"), Json(b))
                 .await
-                .is_ok()
+                .err()
+                .unwrap()
+                .0,
+            StatusCode::FORBIDDEN
         );
+        assert!(db.get_host_by_name("node-2").await.unwrap().is_none());
 
         // GET reports the token's presence, never its value.
         let got = get_agent_credentials(
@@ -821,5 +922,63 @@ mod tests {
         // Cleared: the shared token works again.
         assert!(!set("admin", None, None).await.unwrap().0.has_agent_token);
         assert!(send("shared-token").await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn only_admins_add_hosts_and_only_at_https_addresses() {
+        let db = Database::connect_test().await.unwrap();
+        let state = test_state(&db, "t", true);
+        let add = |role: &str, name: &str, address: &str| {
+            register_host(
+                State(state.clone()),
+                Extension(claims(role)),
+                new_host(name, address),
+            )
+        };
+        assert_eq!(
+            add("operator", "node-1", "https://node-1:8443")
+                .await
+                .err()
+                .unwrap()
+                .0,
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            add("admin", "node-1", "http://node-1:8443")
+                .await
+                .err()
+                .unwrap()
+                .0,
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            add("admin", " ", "https://node-1:8443")
+                .await
+                .err()
+                .unwrap()
+                .0,
+            StatusCode::BAD_REQUEST
+        );
+        let host = add("admin", "node-1", "https://node-1:8443/")
+            .await
+            .unwrap()
+            .1
+             .0;
+        assert_eq!(host.address, "https://node-1:8443");
+        assert!(db.get_host_by_name("node-1").await.unwrap().is_some());
+
+        // With auto_register on, a heartbeat may add a host, but not at an
+        // http address.
+        let mut b = beat("http://node-2:8443");
+        b.node_name = "node-2".into();
+        assert_eq!(
+            receive_heartbeat(State(state.clone()), Json(b))
+                .await
+                .err()
+                .unwrap()
+                .0,
+            StatusCode::BAD_REQUEST
+        );
+        assert!(db.get_host_by_name("node-2").await.unwrap().is_none());
     }
 }
