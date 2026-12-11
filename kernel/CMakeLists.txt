@@ -18,7 +18,7 @@ function(nasm_assemble output_var)
         set(obj_file "${CMAKE_CURRENT_BINARY_DIR}/${asm_name}_${short_hash}.o")
         add_custom_command(
             OUTPUT ${obj_file}
-            COMMAND ${NASM_EXECUTABLE} -f elf64 -g -F dwarf
+            COMMAND ${NASM_EXECUTABLE} -f elf64 -g -F dwarf ${QV_NASM_DEFINES}
                     -o ${obj_file} ${asm_file}
             DEPENDS ${asm_file}
             COMMENT "NASM: ${asm_file}"
@@ -38,6 +38,7 @@ set(KERNEL_ASM_SOURCES
     ${CMAKE_SOURCE_DIR}/boot/multiboot/entry.asm
     ${CMAKE_SOURCE_DIR}/boot/common/handlers.asm
     ${CMAKE_SOURCE_DIR}/boot/common/svm_asm.asm
+    ${CMAKE_SOURCE_DIR}/boot/common/retbleed.asm
     ${CMAKE_SOURCE_DIR}/hypervisor/arch/x86_64/interrupts/handlers.asm
     ${CMAKE_SOURCE_DIR}/hypervisor/arch/x86_64/trampoline.asm
 )

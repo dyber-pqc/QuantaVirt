@@ -43,6 +43,7 @@
 #include <boot/guest_cpu_policy.h>
 #include <boot/guest_fpu.h>
 #include <side_channel/side_channel.h>
+#include <boot/retbleed.h>
 
 /* PIO dispatch (devices/common/pio.c) */
 extern uint32_t pio_read(void *pio, uint16_t port, int size);
@@ -215,6 +216,16 @@ static const uint8_t guest_code_exit_bench[] = {
 
 /* Set while the benchmark guest runs, to keep per-exit logging out of it. */
 static bool g_vmx_quiet = false;
+
+/* Retbleed (QV_RETBLEED=thunk): untrain the return thunk at each VM-exit
+ * landing, before the first RET after the guest ran (boot/common/retbleed.asm).
+ * Interrupts are off after a VM exit; the call touches only RFLAGS. */
+#ifdef QV_RETBLEED_THUNK
+extern void qv_retbleed_untrain(void);
+#define QV_UNTRAIN_RET "call qv_retbleed_untrain\n\t"
+#else
+#define QV_UNTRAIN_RET ""
+#endif
 
 static const uint8_t guest_code_loop[] = {
     0x66, 0xB9, 0x05, 0x00, 0x00, 0x00,  /* MOV ECX, 5 */
@@ -411,7 +422,7 @@ static int vmx_handle_ept_mmio(vmx_vcpu_t *vcpu, uint64_t gpa)
     }
 
     /* Only log MMIO for test guests (real mode), not Linux */
-    if (g_linux_guest_mem_base == 0) {
+    if (g_linux_guest_mem_base == 0 && !g_vmx_quiet) {
         kprintf("  [MMIO] %s size=%d reg=%d at GPA=0x%llx (insn_len=%d)\n",
                 decode.is_write ? "WRITE" : "READ",
                 decode.access_size, decode.reg_index,
@@ -969,7 +980,8 @@ static int vmx_test_handle_exit(vmx_vcpu_t *vcpu)
 
     case VMX_EXIT_VMCALL:
         g_vmx_stats.vmcall_exits++;
-        kprintf("  [EXIT] VMCALL hypercall=0x%x\n", (uint32_t)vcpu->rax);
+        if (!g_vmx_quiet)
+            kprintf("  [EXIT] VMCALL hypercall=0x%x\n", (uint32_t)vcpu->rax);
         if (vcpu->rax == 1) {
             kprintf("  [HYPERCALL] Guest requested exit\n");
             return VMX_TEST_HYPERCALL_EXIT;
@@ -985,12 +997,14 @@ static int vmx_test_handle_exit(vmx_vcpu_t *vcpu)
         bool is_out = !(qual & (1ULL << 3));
 
         if (is_out) {
-            kprintf("  [EXIT] OUT port=0x%x size=%u\n", port, size);
+            if (!g_vmx_quiet)
+                kprintf("  [EXIT] OUT port=0x%x size=%u\n", port, size);
             uint64_t mask = (size < 4) ? ((1ULL << (size * 8)) - 1) : 0xFFFFFFFF;
             uint32_t value = (uint32_t)(vcpu->rax & mask);
             pio_write(NULL, port, value, size);
         } else {
-            kprintf("  [EXIT] IN port=0x%x size=%u\n", port, size);
+            if (!g_vmx_quiet)
+                kprintf("  [EXIT] IN port=0x%x size=%u\n", port, size);
             uint32_t value = pio_read(NULL, port, size);
             uint64_t mask = (size < 4) ? ((1ULL << (size * 8)) - 1) : 0xFFFFFFFF;
             vcpu->rax = (vcpu->rax & ~mask) | (value & mask);
@@ -1053,9 +1067,10 @@ static int vmx_test_handle_exit(vmx_vcpu_t *vcpu)
     case VMX_EXIT_EPT_VIOLATION: {
         /* EPT violation — try MMIO dispatch */
         uint64_t gpa = vmread(VMCS_GUEST_PHYS_ADDR);
-        kprintf("  [EXIT] EPT violation at GPA=0x%llx RIP=0x%llx\n",
-                (unsigned long long)gpa,
-                (unsigned long long)vmread(VMCS_GUEST_RIP));
+        if (!g_vmx_quiet)
+            kprintf("  [EXIT] EPT violation at GPA=0x%llx RIP=0x%llx\n",
+                    (unsigned long long)gpa,
+                    (unsigned long long)vmread(VMCS_GUEST_RIP));
         return vmx_handle_ept_mmio(vcpu, gpa);
     }
 
@@ -1177,6 +1192,7 @@ static int vmx_run_guest_at(vmx_vcpu_t *vcpu, const uint8_t *code,
                  * ========================================
                  */
                 "1:\n\t"
+                QV_UNTRAIN_RET
                 /* Save guest RAX, then load gprs ptr from static var */
                 "push %%rax\n\t"
                 "mov %[gprs_mem], %%rax\n\t"
@@ -1272,6 +1288,7 @@ static int vmx_run_guest_at(vmx_vcpu_t *vcpu, const uint8_t *code,
 
                 /* VM exit handler */
                 "1:\n\t"
+                QV_UNTRAIN_RET
                 "push %%rax\n\t"
                 "mov %[gprs_mem], %%rax\n\t"
 
@@ -1495,6 +1512,94 @@ static int vmx_test_io(void)
     return passed ? 0 : -1;
 }
 
+/* Round-trip benchmark guests for the other hot exit paths (real mode):
+ * 1000 exits of one kind, then HLT. Hypercall: VMCALL with RAX=3 (no-op).
+ * PIO: OUT to port 0x80 (POST code, a registered no-op). MMIO: a 32-bit
+ * load from the MMIO test device at 0xA00000 in big real mode (EPT
+ * violation -> decode -> dispatch), as in VMX test 7. */
+static const uint8_t guest_code_bench_vmcall[] = {
+    0xBE, 0xE8, 0x03,                    /* MOV SI, 1000 */
+    /* loop: (offset 3) */
+    0x66, 0xB8, 0x03, 0x00, 0x00, 0x00,  /* MOV EAX, 3 */
+    0x0F, 0x01, 0xC1,                    /* VMCALL */
+    0x4E,                                /* DEC SI */
+    0x75, 0xF4,                          /* JNZ loop */
+    0xF4,                                /* HLT */
+};
+static const uint8_t guest_code_bench_pio[] = {
+    0xBE, 0xE8, 0x03,                    /* MOV SI, 1000 */
+    /* loop: (offset 3) */
+    0xE6, 0x80,                          /* OUT 0x80, AL */
+    0x4E,                                /* DEC SI */
+    0x75, 0xFB,                          /* JNZ loop */
+    0xF4,                                /* HLT */
+};
+static const uint8_t guest_code_bench_mmio[] = {
+    0xBE, 0xE8, 0x03,                    /* MOV SI, 1000 */
+    /* loop: (offset 3) */
+    0x67, 0x66, 0xA1, 0x00, 0x00, 0xA0, 0x00, /* mov eax, [0x00A00000] */
+    0x4E,                                /* DEC SI */
+    0x75, 0xF6,                          /* JNZ loop */
+    0xF4,                                /* HLT */
+};
+
+static int vmx_bench_one(const char *what, const uint8_t *code, size_t size, bool big_real)
+{
+    vmx_vcpu_t *vcpu = vmx_vcpu_create();
+    if (!vcpu) {
+        kprintf("FAILED: Could not create vCPU\n");
+        return -1;
+    }
+    if (vmx_vmcs_init(vcpu) != 0) {
+        kprintf("FAILED: VMCS init failed\n");
+        vmx_vcpu_destroy(vcpu);
+        return -1;
+    }
+    if (big_real) {
+        /* 4 GiB data segment limits, as in VMX test 7. */
+        vmwrite(VMCS_GUEST_DS_LIMIT, 0xFFFFFFFF);
+        vmwrite(VMCS_GUEST_DS_ACCESS_RIGHTS, 0x8093);
+        vmwrite(VMCS_GUEST_ES_LIMIT, 0xFFFFFFFF);
+        vmwrite(VMCS_GUEST_ES_ACCESS_RIGHTS, 0x8093);
+    }
+    g_vmx_quiet = true;
+    uint64_t r0 = qv_returns();
+    uint64_t t0 = rdtsc();
+    int result = vmx_run_guest(vcpu, code, size, EXIT_BENCH_ITERATIONS + 10);
+    uint64_t cycles = rdtsc() - t0;
+    uint64_t returns = qv_returns() - r0;
+    g_vmx_quiet = false;
+    vmx_vcpu_destroy(vcpu);
+
+    bool passed = (result == VMX_TEST_HALT);
+    if (passed) {
+        kprintf("[BENCH] vmx_%s_exit_roundtrip_cycles=%llu (avg of %d exits, TSC)\n", what,
+                (unsigned long long)(cycles / EXIT_BENCH_ITERATIONS), EXIT_BENCH_ITERATIONS);
+        QV_REPORT_RETURNS("vmx", what, returns, EXIT_BENCH_ITERATIONS);
+    }
+    kprintf("Benchmark vmx %s %s\n", what, passed ? "PASSED" : "FAILED");
+    return passed ? 0 : -1;
+}
+
+static int vmx_bench_exit_paths(void)
+{
+    kprintf("\n========================================\n");
+    kprintf(" VMX Benchmark: hypercall, PIO, MMIO round trips\n");
+    kprintf("========================================\n");
+    int failures = 0;
+    if (vmx_bench_one("hypercall", guest_code_bench_vmcall,
+                      sizeof(guest_code_bench_vmcall), false) != 0)
+        failures++;
+    if (vmx_bench_one("pio", guest_code_bench_pio,
+                      sizeof(guest_code_bench_pio), false) != 0)
+        failures++;
+    if (vmx_bench_one("mmio", guest_code_bench_mmio,
+                      sizeof(guest_code_bench_mmio), true) != 0)
+        failures++;
+    mitigations_bench_ibpb();
+    return failures ? -1 : 0;
+}
+
 /* Benchmark: CPUID exit round trip, averaged over 1000 exits. Real
  * numbers only on real hardware. */
 static int vmx_bench_exit_latency(void)
@@ -1516,17 +1621,21 @@ static int vmx_bench_exit_latency(void)
 
     uint64_t saved_cpuid = g_vmx_stats.cpuid_exits;
     g_vmx_quiet = true;
+    uint64_t r0 = qv_returns();
     uint64_t t0 = rdtsc();
     int result = vmx_run_guest(vcpu, guest_code_exit_bench,
                                sizeof(guest_code_exit_bench), EXIT_BENCH_ITERATIONS + 10);
     uint64_t cycles = rdtsc() - t0;
+    uint64_t returns = qv_returns() - r0;
     g_vmx_quiet = false;
     uint64_t exits = g_vmx_stats.cpuid_exits - saved_cpuid;
 
     bool passed = (result == VMX_TEST_HALT) && exits == EXIT_BENCH_ITERATIONS;
-    if (passed)
+    if (passed) {
         kprintf("[BENCH] vmx_cpuid_exit_roundtrip_cycles=%llu (avg of %d exits, TSC)\n",
                 (unsigned long long)(cycles / EXIT_BENCH_ITERATIONS), EXIT_BENCH_ITERATIONS);
+        QV_REPORT_RETURNS("vmx", "cpuid", returns, EXIT_BENCH_ITERATIONS);
+    }
     kprintf("Benchmark %s (%llu CPUID exits)\n", passed ? "PASSED" : "FAILED",
             (unsigned long long)exits);
     vmx_vcpu_destroy(vcpu);
@@ -2018,6 +2127,7 @@ int vmx_run_guest_tests(void)
     if (vmx_test_io() != 0) failures++;
     if (vmx_test_loop() != 0) failures++;
     if (vmx_bench_exit_latency() != 0) failures++;
+    if (vmx_bench_exit_paths() != 0) failures++;
     if (vmx_test_pci_discovery() != 0) failures++;
     if (vmx_test_mmio_decode() != 0) failures++;
     if (vmx_test_irq_injection() != 0) failures++;
@@ -3525,6 +3635,7 @@ int vmx_run_linux_guest(void *info)
                 "vmlaunch\n\t"
                 "jmp 3f\n\t"
                 "1:\n\t"
+                QV_UNTRAIN_RET
                 "push %%rax\n\t"
                 "mov %[gprs_mem], %%rax\n\t"
                 "mov %%rbx, 8(%%rax)\n\t"
@@ -3596,6 +3707,7 @@ int vmx_run_linux_guest(void *info)
                 "vmresume\n\t"
                 "jmp 3f\n\t"
                 "1:\n\t"
+                QV_UNTRAIN_RET
                 "push %%rax\n\t"
                 "mov %[gprs_mem], %%rax\n\t"
                 "mov %%rbx, 8(%%rax)\n\t"

@@ -136,6 +136,28 @@ void mitigations_on_vmexit(void)
 {
     if (g_sc.policy.ibrs_on_exit)
         spectre_v2_write_spec_ctrl(g_sc.host_spec_ctrl);
+#ifdef QV_RETBLEED_IBPB
+    /* Retbleed measurement build: flush branch predictions on every exit. */
+    if (g_sc.caps & MITIGATION_CAP_IBPB)
+        spectre_v2_ibpb();
+#endif
+}
+
+/* Benchmark: cost of one IBPB on this CPU (TSC cycles, 1000 in a row).
+ * Prints nothing if the CPU has no IBPB. */
+void mitigations_bench_ibpb(void)
+{
+    if (!(g_sc.caps & MITIGATION_CAP_IBPB))
+        return;
+    uint32_t lo, hi;
+    __asm__ volatile("lfence; rdtsc" : "=a"(lo), "=d"(hi) :: "memory");
+    uint64_t t0 = ((uint64_t)hi << 32) | lo;
+    for (int i = 0; i < 1000; i++)
+        spectre_v2_ibpb();
+    __asm__ volatile("lfence; rdtsc" : "=a"(lo), "=d"(hi) :: "memory");
+    uint64_t t1 = ((uint64_t)hi << 32) | lo;
+    SC_LOG("[BENCH] ibpb_cycles=%llu (avg of 1000, TSC)\n",
+           (unsigned long long)((t1 - t0) / 1000));
 }
 
 void mitigations_forget_guest(const void *guest)
@@ -181,5 +203,15 @@ void mitigations_print_status(void)
     SC_LOG("[SPEC] retpoline: on\n");
 #else
     SC_LOG("[SPEC] retpoline: off\n");
+#endif
+#if defined(QV_RETBLEED_THUNK)
+    SC_LOG("[SPEC] retbleed: thunk (return thunks, untrained on every VM exit)\n");
+#elif defined(QV_RETBLEED_COUNT)
+    SC_LOG("[SPEC] retbleed: count (measurement build: return thunks count returns)\n");
+#elif defined(QV_RETBLEED_IBPB)
+    SC_LOG("[SPEC] retbleed: ibpb (IBPB on every VM exit)%s\n",
+           (c & MITIGATION_CAP_IBPB) ? "" : " - inactive, CPU has no IBPB");
+#else
+    SC_LOG("[SPEC] retbleed: none\n");
 #endif
 }

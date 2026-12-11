@@ -91,6 +91,7 @@ void mitigations_on_vmexit(void);
 /* A vCPU is being destroyed: its address may be reused by another guest,
  * so the next entry on any CPU that last ran it must issue IBPB. */
 void mitigations_forget_guest(const void *guest);
+void mitigations_bench_ibpb(void);
 
 /* Detected hardware capabilities (MITIGATION_CAP_*) */
 uint32_t mitigations_get_capabilities(void);

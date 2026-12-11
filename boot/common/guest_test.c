@@ -20,6 +20,8 @@
 #include <boot/page_alloc.h>
 #include <boot/device_init.h>
 #include <boot/guest_mem_window.h>
+#include <boot/retbleed.h>
+#include <side_channel/side_channel.h>
 
 /* ===========================================================================
  * Guest Code Definitions
@@ -387,18 +389,144 @@ int svm_bench_exit_latency(void)
     load_guest_code(vcpu, guest_code_exit_bench, sizeof(guest_code_exit_bench));
 
     g_vmexit_quiet = true;
+    uint64_t r0 = qv_returns();
     uint64_t t0 = rdtsc();
     vmexit_result_t result = run_guest_loop(vcpu, EXIT_BENCH_ITERATIONS + 10);
     uint64_t cycles = rdtsc() - t0;
+    uint64_t returns = qv_returns() - r0;
     g_vmexit_quiet = false;
 
     bool passed = (result == VMEXIT_HALT);
-    if (passed)
+    if (passed) {
         kprintf("[BENCH] svm_cpuid_exit_roundtrip_cycles=%llu (avg of %d exits, TSC)\n",
                 (unsigned long long)(cycles / EXIT_BENCH_ITERATIONS), EXIT_BENCH_ITERATIONS);
+        QV_REPORT_RETURNS("svm", "cpuid", returns, EXIT_BENCH_ITERATIONS);
+    }
     kprintf("Benchmark %s\n", passed ? "PASSED" : "FAILED: guest did not halt");
     svm_vcpu_destroy(vcpu);
     return passed ? 0 : -1;
+}
+
+/* Round-trip benchmark guests for the other hot exit paths: 1000 exits of
+ * one kind, then HLT. Hypercall: HYPERCALL_INFO (no side effects). PIO:
+ * OUT to port 0x80 (POST code, a registered no-op). MMIO: a 64-bit load
+ * from the MMIO test device at 0xA00000 (NPT fault -> decode -> dispatch). */
+static const uint8_t guest_code_bench_vmmcall[] = {
+    0xBE, 0xE8, 0x03,                    /* MOV SI, 1000 */
+    /* loop: (offset 3) */
+    0x66, 0xB8, 0x03, 0x00, 0x00, 0x00,  /* MOV EAX, HYPERCALL_INFO */
+    0x0F, 0x01, 0xD9,                    /* VMMCALL */
+    0x4E,                                /* DEC SI */
+    0x75, 0xF4,                          /* JNZ loop */
+    0xF4,                                /* HLT */
+};
+static const uint8_t guest_code_bench_pio[] = {
+    0xBE, 0xE8, 0x03,                    /* MOV SI, 1000 */
+    /* loop: (offset 3) */
+    0xE6, 0x80,                          /* OUT 0x80, AL */
+    0x4E,                                /* DEC SI */
+    0x75, 0xFB,                          /* JNZ loop */
+    0xF4,                                /* HLT */
+};
+static const uint8_t guest_code_bench_mmio64[] = {
+    0xB9, 0xE8, 0x03, 0x00, 0x00,        /* mov ecx, 1000 */
+    /* loop: (offset 5) */
+    0x8B, 0x04, 0x25, 0x00, 0x00, 0xA0, 0x00, /* mov eax, [0xA00000] */
+    0xFF, 0xC9,                          /* dec ecx */
+    0x75, 0xF5,                          /* jnz loop */
+    0xF4,                                /* hlt */
+};
+
+static int svm_bench_report(const char *what, vmexit_result_t result, uint64_t cycles,
+                            uint64_t returns)
+{
+    bool passed = (result == VMEXIT_HALT);
+    if (passed) {
+        kprintf("[BENCH] svm_%s_exit_roundtrip_cycles=%llu (avg of %d exits, TSC)\n", what,
+                (unsigned long long)(cycles / EXIT_BENCH_ITERATIONS), EXIT_BENCH_ITERATIONS);
+        QV_REPORT_RETURNS("svm", what, returns, EXIT_BENCH_ITERATIONS);
+    }
+    kprintf("Benchmark svm %s %s\n", what, passed ? "PASSED" : "FAILED: guest did not halt");
+    return passed ? 0 : -1;
+}
+
+/* Hypercall and PIO round trips (real mode, no NPT, like the CPUID one). */
+static int svm_bench_realmode(const char *what, const uint8_t *code, size_t size)
+{
+    extern bool g_vmexit_quiet;
+    svm_vcpu_t *vcpu = svm_vcpu_create();
+    if (!vcpu) {
+        kprintf("FAILED: Could not create vCPU\n");
+        return -1;
+    }
+    svm_vmcb_init(vcpu);
+    load_guest_code(vcpu, code, size);
+    g_vmexit_quiet = true;
+    uint64_t r0 = qv_returns();
+    uint64_t t0 = rdtsc();
+    vmexit_result_t result = run_guest_loop(vcpu, EXIT_BENCH_ITERATIONS + 10);
+    uint64_t cycles = rdtsc() - t0;
+    uint64_t returns = qv_returns() - r0;
+    g_vmexit_quiet = false;
+    svm_vcpu_destroy(vcpu);
+    return svm_bench_report(what, result, cycles, returns);
+}
+
+/* MMIO round trip: long mode with NPT, set up as in SVM test 7. */
+static int svm_bench_mmio(void)
+{
+    extern bool g_vmexit_quiet;
+    extern svm_vcpu_t *svm_vcpu_create_with_npt(uint32_t guest_mem_kb);
+    svm_vcpu_t *vcpu = svm_vcpu_create_with_npt(8192);
+    if (!vcpu) {
+        kprintf("FAILED: Could not create NPT vCPU\n");
+        return -1;
+    }
+    if (!vcpu->use_npt) {
+        kprintf("Benchmark svm mmio SKIPPED: no NPT\n");
+        svm_vcpu_destroy(vcpu);
+        return 0;
+    }
+    svm_vmcb_init(vcpu);
+    uint8_t *gmem = (uint8_t *)(uintptr_t)vcpu->npt->guest_memory_base;
+    uint64_t *pml4 = (uint64_t *)(gmem + 0x10000);
+    uint64_t *pdpt = (uint64_t *)(gmem + 0x11000);
+    uint64_t *pd   = (uint64_t *)(gmem + 0x12000);
+    memset(pml4, 0, 3 * 4096);
+    pml4[0] = 0x11000 | 0x3;
+    pdpt[0] = 0x12000 | 0x3;
+    for (uint64_t i = 0; i < 8; i++)
+        pd[i] = (i << 21) | 0x83;
+    load_guest_code(vcpu, guest_code_bench_mmio64, sizeof(guest_code_bench_mmio64));
+    svm_vmcb_setup_long_mode(vcpu, GUEST_CODE_ADDR, 0x7000, 0x10000);
+    vcpu->vmcb->state.rflags = 0x2;
+    g_vmexit_quiet = true;
+    uint64_t r0 = qv_returns();
+    uint64_t t0 = rdtsc();
+    vmexit_result_t result = run_guest_loop(vcpu, EXIT_BENCH_ITERATIONS + 10);
+    uint64_t cycles = rdtsc() - t0;
+    uint64_t returns = qv_returns() - r0;
+    g_vmexit_quiet = false;
+    svm_vcpu_destroy(vcpu);
+    return svm_bench_report("mmio", result, cycles, returns);
+}
+
+static int svm_bench_exit_paths(void)
+{
+    kprintf("\n========================================\n");
+    kprintf(" SVM Benchmark: hypercall, PIO, MMIO round trips\n");
+    kprintf("========================================\n");
+    int failures = 0;
+    if (svm_bench_realmode("hypercall",
+                           guest_code_bench_vmmcall, sizeof(guest_code_bench_vmmcall)) != 0)
+        failures++;
+    if (svm_bench_realmode("pio",
+                           guest_code_bench_pio, sizeof(guest_code_bench_pio)) != 0)
+        failures++;
+    if (svm_bench_mmio() != 0)
+        failures++;
+    mitigations_bench_ibpb();
+    return failures ? -1 : 0;
 }
 
 /**
@@ -984,6 +1112,7 @@ int svm_run_guest_tests(void)
     if (svm_test_io_guest() != 0) failures++;
     if (svm_test_loop_guest() != 0) failures++;
     if (svm_bench_exit_latency() != 0) failures++;
+    if (svm_bench_exit_paths() != 0) failures++;
     if (svm_test_pci_discovery() != 0) failures++;
     if (svm_test_mmio_decode() != 0) failures++;
     if (svm_test_irq_injection() != 0) failures++;

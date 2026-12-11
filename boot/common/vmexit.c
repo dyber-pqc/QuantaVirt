@@ -586,7 +586,7 @@ vmexit_result_t handle_exit_ioio(svm_vcpu_t *vcpu)
 
     uint16_t port = (uint16_t)((exitinfo1 >> 16) & 0xFFFF);
 
-    if (!vcpu->linux_guest) {
+    if (!vcpu->linux_guest && !g_vmexit_quiet) {
         kprintf("  [EXIT] %s port=0x%x size=%d%s%s\n",
                 is_in ? "IN" : "OUT",
                 port, size,
@@ -932,7 +932,8 @@ vmexit_result_t handle_exit_vmmcall(svm_vcpu_t *vcpu)
     /* Get hypercall number from RAX */
     uint64_t call_nr = vmcb->state.rax;
     
-    kprintf("  [EXIT] VMMCALL hypercall=0x%llx\n", (unsigned long long)call_nr);
+    if (!g_vmexit_quiet)
+        kprintf("  [EXIT] VMMCALL hypercall=0x%llx\n", (unsigned long long)call_nr);
     
     /* Advance past VMMCALL instruction (3 bytes: 0F 01 D9) */
     vmexit_advance_rip(vcpu, 3);
@@ -1119,7 +1120,7 @@ static vmexit_result_t handle_npf_mmio(svm_vcpu_t *vcpu, uint64_t gpa)
         return VMEXIT_ERROR;
     }
 
-    if (!vcpu->linux_guest) {
+    if (!vcpu->linux_guest && !g_vmexit_quiet) {
         kprintf("  [MMIO] %s size=%d reg=%d at GPA=0x%llx (insn_len=%d)\n",
                 decode.is_write ? "WRITE" : "READ",
                 decode.access_size, decode.reg_index,
@@ -1202,7 +1203,7 @@ vmexit_result_t handle_exit_npf(svm_vcpu_t *vcpu)
     uint64_t error = vmcb->control.exit_info_1;
     uint64_t gpa = vmcb->control.exit_info_2;
 
-    if (!vcpu->linux_guest) {
+    if (!vcpu->linux_guest && !g_vmexit_quiet) {
         kprintf("  [EXIT] Nested Page Fault at GPA=0x%llx\n",
                 (unsigned long long)gpa);
         kprintf("         Error: P=%d W=%d U=%d RSVD=%d ID=%d\n",

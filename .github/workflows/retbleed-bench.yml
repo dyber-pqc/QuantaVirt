@@ -1,108 +1,185 @@
 # ===========================================================================
-# Retbleed mitigation cost: the hypervisor's exit paths with and without
-# return thunks, timed on the runner's real CPU.
+# Retbleed mitigation cost, measured on the runner's CPU.
 #
-# Started by hand (workflow_dispatch). The hypervisor is booted under KVM
-# with -cpu host, so its own code (exit handlers, dispatch, the mitigation
-# sequences) runs natively on the runner's CPU, and the guest's exits are
-# nested ones handled by the runner's KVM. Absolute round-trip numbers
-# therefore include the nested-virtualization cost of the runner; the
-# difference between builds is what the mitigation adds. Without KVM the
-# job falls back to TCG and says so: TCG numbers measure the emulator.
+# Started by hand (workflow_dispatch); one job, so every number comes from
+# the same machine. The runner is itself a VM, so the hypervisor can only
+# run nested there, where one guest exit costs the runner's KVM far more
+# than any mitigation does (and varies by more between boots). The cost is
+# therefore measured in parts, each where it can be measured cleanly:
+#
+#   1. Native, in user space (scripts/testing/retbleed-microbench): one C
+#      return with and without the return thunk, one call of the untraining
+#      sequence (the same boot/common/retbleed.asm), an RSB fill for
+#      reference, and the TSC frequency.
+#   2. In the hypervisor (QV_RETBLEED=count build): how many C returns each
+#      VM-exit path executes - VMX under KVM, SVM under TCG (the counts do
+#      not depend on the accelerator). The same boots time one IBPB: KVM
+#      passes a guest's IBPB writes through, so that number is native.
+#   3. A Linux boot to /init (the runner's kernel, a busybox initrd) under
+#      the runner's KVM: how many VM exits a guest boot takes.
+#   4. The none / thunk / ibpb hypervisor builds, booted nested once each:
+#      their round trips are reported, but are dominated by the nested
+#      exits, so they show only that all the builds work.
+#
+# Per-exit cost: returns per exit x extra cost per return + one untraining
+# call (thunk), or one IBPB (ibpb, a lower bound: the predictors it flushes
+# must refill). Guest-boot cost: exits per boot x per-exit cost.
 # ===========================================================================
 name: Retbleed benchmark
 
 on:
   workflow_dispatch:
-    inputs:
-      runs:
-        description: "Boots per variant"
-        default: "5"
 
 permissions:
   contents: read
 
 jobs:
   bench:
-    name: Exit-path cost (${{ matrix.retbleed }})
+    name: Retbleed mitigation cost
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        retbleed: [none]
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Runner CPU and virtualization
         run: |
-          lscpu | grep -E 'Model name|Vendor ID|CPU family|Model:|Stepping|Flags' | cut -c1-400
-          grep -H . /sys/devices/system/cpu/vulnerabilities/* || true
-          ls -l /dev/kvm || echo "no /dev/kvm"
-          cat /sys/module/kvm_intel/parameters/nested 2>/dev/null && echo "(kvm_intel nested)" || true
-          cat /sys/module/kvm_amd/parameters/nested 2>/dev/null && echo "(kvm_amd nested)" || true
+          {
+            echo "## Runner"
+            echo '```'
+            lscpu | grep -E 'Model name|Vendor ID|CPU family|Model:|Stepping|^CPU\(s\)|Hypervisor vendor'
+            echo "kernel: $(uname -r)"
+            ls -l /dev/kvm 2>/dev/null || echo "no /dev/kvm"
+            for m in kvm_intel kvm_amd; do
+              [ -r /sys/module/$m/parameters/nested ] && echo "$m nested=$(cat /sys/module/$m/parameters/nested)"
+            done
+            echo "--- the runner kernel's view of this CPU ---"
+            grep -H . /sys/devices/system/cpu/vulnerabilities/{retbleed,spec_rstack_overflow,spectre_v2} | sed 's|.*/||'
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          lscpu | sed -n 's/^Model name: *//p' > cpu.txt
 
       - name: Install dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake nasm gcc-13 libssl-dev uuid-dev \
-            grub-pc-bin grub-common xorriso mtools qemu-system-x86
+            grub-pc-bin grub-common xorriso mtools qemu-system-x86 \
+            busybox-static cpio
           sudo chmod 666 /dev/kvm 2>/dev/null || true
 
-      - name: Build signing tools and a one-off signing key
+      # ---- 1. native microbenchmark ---------------------------------------
+      - name: Microbenchmark (native)
+        working-directory: scripts/testing/retbleed-microbench
+        run: |
+          nasm -f elf64 ../../../boot/common/retbleed.asm -o retbleed.o
+          gcc-13 -O2 -mno-red-zone -DVARIANT='"plain"' bench.c -o bench-plain
+          gcc-13 -O2 -mno-red-zone -DVARIANT='"thunk"' -DHAVE_UNTRAIN \
+            -mfunction-return=thunk-extern bench.c retbleed.o -o bench-thunk
+          gcc-13 -O2 -mno-red-zone -DVARIANT='"inline"' -mfunction-return=thunk \
+            bench.c -o bench-inline
+          echo "bench-thunk: $(objdump -d bench-thunk | grep -c 'jmp.*<__x86_return_thunk>') return-thunk jumps"
+          : > "$GITHUB_WORKSPACE/ubench.txt"
+          for r in 1 2 3; do
+            for v in plain thunk inline; do
+              taskset -c 1 ./bench-$v | tee -a "$GITHUB_WORKSPACE/ubench.txt"
+            done
+          done
+
+      # ---- 3. exits in a Linux boot under the runner's KVM ----------------
+      - name: Linux guest (the runner's kernel, busybox /init)
+        run: |
+          sudo cp "/boot/vmlinuz-$(uname -r)" vmlinuz
+          sudo chmod 644 vmlinuz
+          mkdir -p initrd/bin initrd/dev initrd/proc initrd/sys
+          cp /bin/busybox initrd/bin/busybox
+          printf '%s\n' '#!/bin/busybox sh' '/bin/busybox echo QV-BENCH-INIT' \
+            '/bin/busybox poweroff -f' > initrd/init
+          chmod +x initrd/init
+          (cd initrd && find . | cpio -o -H newc --quiet) | gzip -9 > initrd.img
+          ls -l vmlinuz initrd.img
+
+      - name: Exits in a Linux boot (runner KVM)
+        run: |
+          : > linuxboot.txt
+          [ -w /dev/kvm ] || { echo "no KVM, skipped"; exit 0; }
+          sudo mount -t debugfs none /sys/kernel/debug 2>/dev/null || true
+          exits() { sudo cat /sys/kernel/debug/kvm/exits 2>/dev/null || echo 0; }
+          for r in 1 2 3; do
+            e0=$(exits); t0=$(date +%s.%N)
+            timeout 120 qemu-system-x86_64 -machine q35 -enable-kvm -cpu host -m 1G -smp 1 \
+              -kernel vmlinuz -initrd initrd.img \
+              -append "console=ttyS0 panic=-1 quiet" \
+              -serial stdio -display none -no-reboot -monitor none </dev/null > lboot.log 2>&1 || true
+            t1=$(date +%s.%N); e1=$(exits)
+            grep -q QV-BENCH-INIT lboot.log && ok=1 || ok=0
+            echo "linux_boot_exits=$((e1 - e0)) linux_boot_seconds=$(awk -v a=$t0 -v b=$t1 'BEGIN{print b-a}') reached_init=$ok" \
+              | tee -a linuxboot.txt
+          done
+          tail -5 lboot.log
+
+      # ---- 2 and 4. hypervisor builds -------------------------------------
+      - name: Build the hypervisor (none, thunk, ibpb, count)
         run: |
           make -C tools/pqc-sign CC=gcc-13
           mkdir -p "$RUNNER_TEMP/qvkey"
           tools/pqc-sign/pqc-keygen --output-dir "$RUNNER_TEMP/qvkey"
-
-      - name: Build kernel (retbleed=${{ matrix.retbleed }})
-        run: |
-          cmake -B build-kernel \
-            -DCMAKE_C_COMPILER=gcc-13 \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DBUILD_KERNEL=ON \
-            -DQV_BOOT_PUBKEY="$RUNNER_TEMP/qvkey/boot_pk.bin"
-          cmake --build build-kernel --parallel --target quantavirt-mb.elf
-          QV_SIGN_KEY="$RUNNER_TEMP/qvkey/boot_sk.bin" \
-            bash scripts/testing/create-test-iso.sh build-kernel
-          rm -rf "$RUNNER_TEMP/qvkey"
-
-      - name: Boot and collect [BENCH] lines
-        run: |
-          if [ -w /dev/kvm ]; then
-            ACCEL="-enable-kvm -cpu host,+rdrand"
-            echo "accel=kvm" | tee -a bench.txt
-          else
-            ACCEL="-cpu qemu64,+svm,+npt,+rdrand"
-            echo "accel=tcg (numbers measure the emulator)" | tee -a bench.txt
-          fi
-          for i in $(seq 1 "${{ inputs.runs || 5 }}"); do
-            LOG="serial-$i.log"
-            : > "$LOG"
-            qemu-system-x86_64 -machine q35 $ACCEL -m 1G \
-              -cdrom build-kernel/quantavirt.iso \
-              -serial "file:$LOG" -display none -no-reboot &
-            PID=$!
-            for _ in $(seq 1 240); do
-              if grep -qE "All guest execution tests passed!|guest test\(s\) failed|PANIC|Triple fault" "$LOG"; then
-                sleep 2; break
-              fi
-              kill -0 "$PID" 2>/dev/null || break
-              sleep 1
-            done
-            kill "$PID" 2>/dev/null || true
-            wait "$PID" 2>/dev/null || true
-            echo "--- boot $i ---"
-            grep -E '^\[(BENCH|SPEC)\]|Using (VMX|SVM)|guest test|PANIC|Triple' "$LOG" | tee -a bench.txt || true
+          for v in none thunk ibpb count; do
+            cmake -B "build-$v" \
+              -DCMAKE_C_COMPILER=gcc-13 \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DBUILD_KERNEL=ON \
+              -DQV_RETBLEED=$v \
+              -DQV_BOOT_PUBKEY="$RUNNER_TEMP/qvkey/boot_pk.bin"
+            cmake --build "build-$v" --parallel --target quantavirt-mb.elf
+            QV_SIGN_KEY="$RUNNER_TEMP/qvkey/boot_sk.bin" \
+              bash scripts/testing/create-test-iso.sh "build-$v"
           done
-          echo "--- last log tail ---"; tail -n 60 "$LOG"
+          rm -rf "$RUNNER_TEMP/qvkey"
+          # The thunk build must route the kernel's C returns through the thunk.
+          for v in none thunk; do
+            echo "$v: $(objdump -d build-$v/kernel/quantavirt-mb.elf | grep -c 'jmp.*<__x86_return_thunk>') return-thunk jumps"
+          done
+          [ "$(objdump -d build-thunk/kernel/quantavirt-mb.elf | grep -c 'jmp.*<__x86_return_thunk>')" -gt 1000 ] \
+            || { echo "::error::thunk build does not use the return thunk"; exit 1; }
+
+      - name: Boot the hypervisor builds
+        run: |
+          boot() {  # variant accel-name accel-args timeout
+            local v=$1 acc=$2 args=$3 log="serial-$1-$2.log"
+            ( timeout "$4" qemu-system-x86_64 -machine q35 $args -m 2G \
+                -cdrom "build-$v/quantavirt.iso" \
+                -serial stdio -display none -no-reboot -monitor none </dev/null \
+              | while IFS= read -r line; do
+                  printf '%s\n' "$line"
+                  case "$line" in
+                    *"All guest execution tests passed"*|*"guest test(s) failed"*|*PANIC*|*"Triple fault"*)
+                      pkill -f "build-$v/quantavirt.iso" ;;
+                  esac
+                done ) > "$log" 2>&1 || true
+            sed -nE 's/.*\[BENCH\] ([a-z0-9_]+)=([0-9.]+).*/\1 \2/p' "$log" \
+              | while read -r k val; do echo "$v,$acc,$k,$val"; done >> hv.csv
+            echo "== $v ($acc): $(grep -c '\[BENCH\]' "$log") bench lines"
+            grep -E '\[SPEC\] retbleed|\[BENCH\]|Benchmark .*FAIL' "$log" | sed 's/^/    /'
+          }
+          : > hv.csv
+          if [ -w /dev/kvm ]; then
+            for v in count none thunk ibpb; do
+              boot $v kvm "-enable-kvm -cpu host,+rdrand" 900
+            done
+          fi
+          boot count tcg "-cpu qemu64,+svm,+npt,+rdrand" 900
+
+      - name: Summarize
+        run: python3 scripts/testing/retbleed-microbench/summarize.py | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Upload results
         if: always()
         uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
         with:
-          name: retbleed-bench-${{ matrix.retbleed }}
+          name: retbleed-bench
           path: |
-            bench.txt
+            cpu.txt
+            ubench.txt
+            linuxboot.txt
+            hv.csv
             serial-*.log
           retention-days: 30
