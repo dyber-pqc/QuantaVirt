@@ -174,6 +174,8 @@ irq_stub_%1:
 ; Text Section
 ; ===========================================================================
 
+FXSAVE_AREA equ 512
+
 section .text
 
 ; ===========================================================================
@@ -202,14 +204,26 @@ isr_common_stub:
     ;   - RIP + CS + RFLAGS + RSP + SS: 40 bytes
     ; This is 16-byte aligned, so no further alignment needed.
     
+    ; Save the interrupted code's x87/SSE state. The kernel is compiled
+    ; with SSE (GCC uses XMM registers for copies and zeroing), and so are
+    ; the C handlers, so without this an interrupt corrupted whatever XMM
+    ; values the interrupted code held. 512 bytes keeps RSP 16-byte
+    ; aligned, as FXSAVE requires. AVX and wider state is not touched by
+    ; the hypervisor (no -mavx), so FXSAVE covers everything it uses.
+    sub rsp, FXSAVE_AREA
+    fxsave64 [rsp]
+
     ; Pass pointer to interrupt frame as first argument (rdi)
-    mov rdi, rsp
+    lea rdi, [rsp + FXSAVE_AREA]
     
     ; Call C handler
     ; void interrupt_handler(interrupt_frame_t *frame)
     ; Note: We don't need to save RSP because we don't modify it,
     ; and the C function follows AMD64 ABI (callee-saved registers preserved)
     call interrupt_handler
+
+    fxrstor64 [rsp]
+    add rsp, FXSAVE_AREA
     
     ; Restore all general purpose registers
     ; RSP is still pointing to our frame since we didn't modify it

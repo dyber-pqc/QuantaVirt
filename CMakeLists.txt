@@ -44,6 +44,22 @@ if(BUILD_KERNEL)
         -Wno-unused-parameter
     )
     add_compile_definitions(QUANTAVIRT_KERNEL)
+
+    # Retpolines (Spectre v2): every indirect call and jump in C code goes
+    # through a thunk that the indirect branch predictor cannot steer. This
+    # covers CPUs where IBRS is missing or not enabled on every exit
+    # (security/side_channel). -fcf-protection is off because GCC cannot
+    # combine it with -mindirect-branch, and the hypervisor does not enable
+    # CET. Checked in CI by scripts/testing/check-kernel-retpoline.sh.
+    option(QV_RETPOLINE "Build the kernel with retpolines" ON)
+    if(QV_RETPOLINE AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
+        add_compile_options(
+            -mindirect-branch=thunk
+            -mindirect-branch-register
+            -fcf-protection=none
+        )
+        add_compile_definitions(QV_RETPOLINE=1)
+    endif()
 else()
     # Hosted build (tests, tools)
     add_compile_options(

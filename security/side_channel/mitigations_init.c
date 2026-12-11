@@ -177,4 +177,9 @@ void mitigations_print_status(void)
            (c & MITIGATION_CAP_TAA_NO) != 0,
            (c & MITIGATION_CAP_RDCL_NO) != 0,
            (c & MITIGATION_CAP_L1D_FLUSH) != 0);
+#ifdef QV_RETPOLINE
+    SC_LOG("[SPEC] retpoline: on\n");
+#else
+    SC_LOG("[SPEC] retpoline: off\n");
+#endif
 }

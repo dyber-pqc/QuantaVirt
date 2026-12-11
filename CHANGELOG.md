@@ -23,6 +23,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - New self-test (SVM Test 14): the host overwrites XMM0 and XMM1 after
     every exit, and the guest must still read its own values. The Security
     workflow requires this test.
+- **Hypervisor: interrupts no longer corrupt the host's SSE registers.**
+  The C interrupt handlers are compiled with SSE but the entry stub saved
+  only the general-purpose registers. So an interrupt could change XMM
+  values in the code it interrupted, for example in the middle of a
+  memory copy. The stub now saves and restores x87/SSE state with
+  FXSAVE/FXRSTOR.
+- **Hypervisor: retpolines.** The kernel's C code is built with
+  `-mindirect-branch=thunk -mindirect-branch-register` (CMake option
+  `QV_RETPOLINE`, on by default). This protects indirect branches on CPUs
+  where IBRS is missing or not re-armed on every exit. `-fcf-protection`
+  is now off in kernel builds, because GCC cannot combine it with
+  retpolines; the hypervisor does not enable CET.
+  - The Security workflow disassembles the kernel's libraries
+    (`scripts/testing/check-kernel-retpoline.sh`). It fails on any indirect
+    call or jump that does not go through a thunk.
+  - The boot log must show `[SPEC] retpoline: on`.
 - **Hypervisor (AMD): RDPID returns the guest's TSC_AUX.** SVM cannot
   intercept RDPID, and VMRUN does not switch TSC_AUX, so guests read the
   host's value. The guest's value is now loaded before VMRUN.

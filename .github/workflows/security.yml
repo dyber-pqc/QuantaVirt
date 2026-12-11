@@ -165,6 +165,7 @@ jobs:
         run: |
           ELF=$(find build-kernel -name quantavirt-mb.elf | head -n1)
           bash scripts/testing/check-kernel-link.sh "$ELF" build-kernel
+          bash scripts/testing/check-kernel-retpoline.sh build-kernel
 
       - name: Create signed ISO
         run: |
@@ -224,6 +225,7 @@ jobs:
                      "Test 14 PASSED: SVM guest XMM state kept across exits, no host value leaked" \
                      "[HARDEN] EFER.NXE=1 CR0.WP=1" \
                      "[HARDEN] stack protector: on" \
+                     "[SPEC] retpoline: on" \
                      "[DEBUG] COM2 debug monitor disabled"; do
               if ! grep -qF "$t" "$LOG"; then
                 echo "::error::${MEM}: required self-test output missing: $t"
