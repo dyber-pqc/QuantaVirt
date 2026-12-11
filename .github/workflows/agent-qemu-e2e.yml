@@ -21,9 +21,9 @@ permissions:
 env:
   # The QuantaVirt QEMU release under test. The tarball's SHA-256 is pinned
   # here, not read from the release, so a replaced asset fails the job.
-  QEMU_TAG: quantavirt-v11.1.4-1
-  QEMU_TARBALL: quantavirt-qemu-11.1.4-d4c2a6cfd49e-ubuntu24.04-x86_64.tar.xz
-  QEMU_SHA256: bffafd7d6df113b6f4fb5df4e5c5aaa82bb1512615f2b7c89cc593edbbd19a68
+  QEMU_TAG: quantavirt-v11.1.4-2
+  QEMU_TARBALL: quantavirt-qemu-11.1.4-b356f75d6e47-ubuntu24.04-x86_64.tar.xz
+  QEMU_SHA256: 0bd9b1a09a8305171a2008453c51b92ffa7584940f37c6317650146c40328a34
 
 jobs:
   boot:
