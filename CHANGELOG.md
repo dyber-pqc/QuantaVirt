@@ -8,6 +8,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **Hypervisor: guest FPU/SSE/AVX state is saved and restored.**
+  - Neither VMRUN nor VM entry switches the x87/SSE/AVX registers, and the
+    hypervisor is compiled with SSE. So host code between two exits could
+    overwrite a guest's XMM registers, and a guest could read whatever host
+    values were left in them. This included other guests' values, since
+    vCPUs share one physical CPU.
+  - Each vCPU now has its own save area (XSAVE with every feature the CPU
+    supports, or FXSAVE where XSAVE is missing). The guest's state and XCR0
+    are loaded right before entry and saved right after the exit, and the
+    registers are then reset. This runs with interrupts held: inside CLGI on
+    AMD, with RFLAGS.IF clear on Intel.
+  - The switch code is built with `-mgeneral-regs-only`.
+  - New self-test (SVM Test 14): the host overwrites XMM0 and XMM1 after
+    every exit, and the guest must still read its own values. The Security
+    workflow requires this test.
+- **Hypervisor (AMD): RDPID returns the guest's TSC_AUX.** SVM cannot
+  intercept RDPID, and VMRUN does not switch TSC_AUX, so guests read the
+  host's value. The guest's value is now loaded before VMRUN.
 - **Browser console: single-use console tickets.**
   - The GUI used to put the login token in the noVNC URL. That exposed the
     token to browser history and proxy logs, and it did not work anyway:

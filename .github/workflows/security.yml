@@ -221,6 +221,7 @@ jobs:
             # unauthenticated COM2 debug monitor is off (no debug_monitor=1).
             for t in "Test 12 PASSED: SVM unlisted-MSR WRMSR raised #GP" \
                      "Test 13 PASSED: SVM host-only MSR (VM_HSAVE_PA) read raised #GP" \
+                     "Test 14 PASSED: SVM guest XMM state kept across exits, no host value leaked" \
                      "[HARDEN] EFER.NXE=1 CR0.WP=1" \
                      "[HARDEN] stack protector: on" \
                      "[DEBUG] COM2 debug monitor disabled"; do

@@ -32,6 +32,14 @@ set_source_files_properties(
     ${CMAKE_CURRENT_SOURCE_DIR}/common/stack_protector.c
     PROPERTIES COMPILE_OPTIONS "-fno-stack-protector")
 
+# Guest FPU switching (boot/common/guest_fpu.c) runs while the x87/SSE/AVX
+# registers hold guest state, so the compiler must not use them there.
+if(BUILD_KERNEL)
+    set_source_files_properties(
+        ${CMAKE_CURRENT_SOURCE_DIR}/common/guest_fpu.c
+        PROPERTIES COMPILE_OPTIONS "-mgeneral-regs-only")
+endif()
+
 # COM2 debug monitor (boot/common/debug_monitor.c): it dumps vCPU registers
 # and guest memory to whoever is on COM2 / serial-over-LAN, unauthenticated.
 # Built only into Debug builds (or with -DQV_DEBUG_MONITOR=ON), and even then

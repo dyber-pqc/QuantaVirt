@@ -76,6 +76,8 @@ global svm_vmrun_asm
 ; Physical address of the page VMSAVE stores the host's FS/GS/TR/LDTR,
 ; KernelGsBase, STAR/LSTAR/CSTAR/SFMASK and SYSENTER_* in (svm.c).
 extern g_svm_host_vmsave_pa
+extern guest_fpu_svm_enter
+extern guest_fpu_svm_exit
 global svm_vmsave
 global svm_vmload
 global svm_stgi
@@ -140,6 +142,16 @@ svm_vmrun_asm:
     ; This prevents physical interrupts during guest entry/exit
     ; -----------------------------------------------------------------------
     clgi
+
+    ; -----------------------------------------------------------------------
+    ; Load the guest's x87/SSE/AVX state and XCR0 (boot/common/guest_fpu.c).
+    ; Here, with GIF clear, so no interrupt handler runs host SSE code on
+    ; the guest's registers before VMRUN. RSP is 16-byte aligned (return
+    ; address + 7 pushes). The call clobbers caller-saved registers only;
+    ; RDI (the vcpu) is reloaded from the stack.
+    ; -----------------------------------------------------------------------
+    call guest_fpu_svm_enter
+    mov rdi, [rsp]
 
     ; -----------------------------------------------------------------------
     ; Swap the state VMRUN does not: FS, GS, TR, LDTR (hidden parts),
@@ -299,7 +311,15 @@ svm_vmrun_asm:
     
     ; Pop the saved VMCB PA (we don't need it anymore)
     pop rax
-    
+
+    ; -----------------------------------------------------------------------
+    ; Save the guest's x87/SSE/AVX state and reset the registers before
+    ; STGI lets host interrupt handlers run. The guest GPRs are already
+    ; stored; [rsp] is the vcpu pointer again, RSP 16-byte aligned.
+    ; -----------------------------------------------------------------------
+    call guest_fpu_svm_exit
+    mov rdi, [rsp]
+
     ; -----------------------------------------------------------------------
     ; Set Global Interrupt Flag (STGI)
     ; Re-enable physical interrupt delivery

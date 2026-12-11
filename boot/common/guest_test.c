@@ -871,6 +871,88 @@ static int svm_test_msr_host_only_rdmsr_gp(void)
     return passed ? 0 : -1;
 }
 
+/**
+ * Test 14: guest x87/SSE state survives VM exits and never sees host values
+ * (boot/common/guest_fpu.c).
+ *
+ * The guest puts 0x12345678 in XMM0 and leaves XMM1 at its initial 0,
+ * exits on CPUID, then stores XMM0 and XMM1 to 0x7E00/0x7E04 and exits by
+ * hypercall. After every exit the host writes all-ones into XMM0 and XMM1,
+ * as any host SSE code could. The guest must read back 0x12345678 and 0.
+ *
+ * Real mode, CR4.OSFXSR set in the VMCB:
+ *   0x7C00  mov eax, 0x12345678
+ *   0x7C06  movd xmm0, eax
+ *   0x7C0A  mov eax, 0
+ *   0x7C10  cpuid                       ; exit
+ *   0x7C12  movd eax, xmm0
+ *   0x7C16  movd ebx, xmm1
+ *   0x7C1A  mov [0x7E00], eax
+ *   0x7C1E  mov [0x7E04], ebx
+ *   0x7C23  mov eax, 1; vmmcall; hlt
+ */
+static const uint8_t guest_code_fpu_isolation[] = {
+    0x66, 0xB8, 0x78, 0x56, 0x34, 0x12,
+    0x66, 0x0F, 0x6E, 0xC0,
+    0x66, 0xB8, 0x00, 0x00, 0x00, 0x00,
+    0x0F, 0xA2,
+    0x66, 0x0F, 0x7E, 0xC0,
+    0x66, 0x0F, 0x7E, 0xCB,
+    0x66, 0xA3, 0x00, 0x7E,
+    0x66, 0x89, 0x1E, 0x04, 0x7E,
+    0x66, 0xB8, 0x01, 0x00, 0x00, 0x00,
+    0x0F, 0x01, 0xD9,
+    0xF4,
+};
+#define FPU_TEST_OUT_ADDR   0x7E00
+
+static int svm_test_fpu_isolation(void)
+{
+    volatile uint32_t *out = (volatile uint32_t *)(uintptr_t)FPU_TEST_OUT_ADDR;
+    vmexit_result_t result = VMEXIT_ERROR;
+    int i;
+
+    kprintf("\n========================================\n");
+    kprintf(" SVM Test 14: guest FPU/SSE state isolation\n");
+    kprintf("========================================\n");
+
+    svm_vcpu_t *vcpu = svm_vcpu_create();
+    if (!vcpu) {
+        kprintf("FAILED: Could not create vCPU\n");
+        return -1;
+    }
+    svm_vmcb_init(vcpu);
+    vcpu->vmcb->state.cr4 |= (1ULL << 9);       /* CR4.OSFXSR */
+    load_guest_code(vcpu, guest_code_fpu_isolation,
+                    sizeof(guest_code_fpu_isolation));
+    out[0] = 0xDEADDEADu;
+    out[1] = 0xDEADDEADu;
+
+    for (i = 0; i < 10; i++) {
+        svm_vmrun(vcpu);
+        __asm__ volatile("pcmpeqd %%xmm0, %%xmm0\n\t"
+                         "pcmpeqd %%xmm1, %%xmm1" ::: "xmm0", "xmm1");
+        result = svm_handle_exit(vcpu);
+        if (result != VMEXIT_CONTINUE)
+            break;
+    }
+
+    bool kept = out[0] == 0x12345678u;
+    bool clean = out[1] == 0;
+    bool passed = result == VMEXIT_HYPERCALL_EXIT && kept && clean;
+    kprintf("  XMM0=0x%x (want 0x12345678), XMM1=0x%x (want 0)\n",
+            (unsigned int)out[0], (unsigned int)out[1]);
+    if (passed)
+        kprintf("Test 14 PASSED: SVM guest XMM state kept across exits, "
+                "no host value leaked\n");
+    else
+        kprintf("Test 14 FAILED: SVM guest XMM state %s, host value %s\n",
+                kept ? "kept" : "lost", clean ? "not leaked" : "leaked");
+
+    svm_vcpu_destroy(vcpu);
+    return passed ? 0 : -1;
+}
+
 int svm_run_guest_tests(void)
 {
     int failures = 0;
@@ -910,6 +992,7 @@ int svm_run_guest_tests(void)
     if (svm_test_net_loopback() != 0) failures++;
     if (svm_test_msr_unknown_wrmsr_gp() != 0) failures++;
     if (svm_test_msr_host_only_rdmsr_gp() != 0) failures++;
+    if (svm_test_fpu_isolation() != 0) failures++;
 
     guest_mem_window_release(0);
 

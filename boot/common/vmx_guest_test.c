@@ -41,6 +41,7 @@
 #include <boot/guest_mem_window.h>
 #include <boot/guest_pt_walk.h>
 #include <boot/guest_cpu_policy.h>
+#include <boot/guest_fpu.h>
 #include <side_channel/side_channel.h>
 
 /* PIO dispatch (devices/common/pio.c) */
@@ -757,9 +758,9 @@ static void vmx_emulate_msr(vmx_vcpu_t *vcpu, bool is_write)
 }
 
 /* XSETBV exit. The guest's XCR0 is kept in vcpu->xcr0 and loaded into the
- * hardware register before the next VM entry (gcp_guest_xcr0_load); the
- * hypervisor runs with CR4.OSXSAVE=0 (VM exit restores HOST_CR4) and never
- * uses XSAVE-managed state, so the guest's XCR0 cannot affect it. */
+ * hardware register before the next VM entry (guest_fpu_enter); the
+ * hypervisor runs with CR4.OSXSAVE=0 (VM exit restores HOST_CR4) and uses
+ * only x87/SSE, which do not depend on XCR0. */
 static void vmx_emulate_xsetbv(vmx_vcpu_t *vcpu)
 {
     uint32_t index = (uint32_t)vcpu->rcx;
@@ -1111,12 +1112,21 @@ static int vmx_run_guest_at(vmx_vcpu_t *vcpu, const uint8_t *code,
     while (exit_count < max_exits) {
         long entry_result;
 
-        /* The guest's XCR0 (VM entry does not switch XCR0) */
-        gcp_guest_xcr0_load(vcpu->xcr0);
+        if (!vcpu->fpu_area && !(vcpu->fpu_area = guest_fpu_alloc())) {
+            kprintf("  no memory for the guest FPU state\n");
+            return VMX_TEST_ERROR;
+        }
 
         /* Side channels: IBPB on vCPU switch, L1D flush (L1TF) or VERW
-         * (MDS), last thing before VMLAUNCH/VMRESUME */
+         * (MDS) */
         mitigations_on_vmentry(vcpu, true);
+
+        /* The guest's x87/SSE/AVX state and XCR0 (VM entry switches
+         * neither). Interrupts stay off from here to the exit, which
+         * clears RFLAGS.IF anyway: a handler would run SSE code on the
+         * guest's registers. External interrupts still exit the guest. */
+        __asm__ volatile("cli" ::: "memory");
+        guest_fpu_enter(vcpu->fpu_area, vcpu->xcr0);
 
         if (!vcpu->launched) {
             __asm__ __volatile__ (
@@ -1309,7 +1319,9 @@ static int vmx_run_guest_at(vmx_vcpu_t *vcpu, const uint8_t *code,
             );
         }
 
-        /* First thing after the exit (or failed entry): host SPEC_CTRL */
+        /* First thing after the exit (or failed entry): save the guest's
+         * FPU state and reset the registers, then the host SPEC_CTRL */
+        guest_fpu_exit(vcpu->fpu_area);
         mitigations_on_vmexit();
 
         if (entry_result < 0) {
@@ -3464,12 +3476,21 @@ int vmx_run_linux_guest(void *info)
         g_vmentry_msr_load[4].value = vcpu->msr_kernel_gs_base;
         g_vmentry_msr_load[VMX_MSR_AREA_TSC_AUX].value = vcpu->msr_tsc_aux;
 
-        /* The guest's XCR0 (VM entry does not switch XCR0) */
-        gcp_guest_xcr0_load(vcpu->xcr0);
+        if (!vcpu->fpu_area && !(vcpu->fpu_area = guest_fpu_alloc())) {
+            kprintf("  no memory for the guest FPU state\n");
+            return -1;
+        }
 
         /* Side channels: IBPB on vCPU switch, L1D flush (L1TF) or VERW
-         * (MDS), last thing before VMLAUNCH/VMRESUME */
+         * (MDS) */
         mitigations_on_vmentry(vcpu, true);
+
+        /* The guest's x87/SSE/AVX state and XCR0 (VM entry switches
+         * neither). Interrupts stay off from here to the exit, which
+         * clears RFLAGS.IF anyway: a handler would run SSE code on the
+         * guest's registers. External interrupts still exit the guest. */
+        __asm__ volatile("cli" ::: "memory");
+        guest_fpu_enter(vcpu->fpu_area, vcpu->xcr0);
 
         if (!vcpu->launched) {
             __asm__ __volatile__ (
@@ -3613,7 +3634,9 @@ int vmx_run_linux_guest(void *info)
             );
         }
 
-        /* First thing after the exit (or failed entry): host SPEC_CTRL */
+        /* First thing after the exit (or failed entry): save the guest's
+         * FPU state and reset the registers, then the host SPEC_CTRL */
+        guest_fpu_exit(vcpu->fpu_area);
         mitigations_on_vmexit();
 
         /* Read back guest MSR values from VM-exit MSR-store area */

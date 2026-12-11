@@ -925,6 +925,10 @@ typedef struct {
     uint32_t        lapic_lvt_error;      /* LVT Error */
     uint32_t        lapic_esr;            /* Error status register */
     uint32_t        lapic_tpr;            /* Task priority register */
+
+    /* x87/SSE/AVX state while the vCPU is not running (boot/guest_fpu.h);
+     * allocated on the first svm_vmrun(). */
+    void           *fpu_area;
 } svm_vcpu_t;
 
 /**

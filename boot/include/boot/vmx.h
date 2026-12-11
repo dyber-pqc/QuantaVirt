@@ -836,6 +836,10 @@ typedef struct {
     /* EPT guest memory tracking */
     uint64_t        guest_memory_base;  /* HPA of guest memory */
     uint64_t        guest_memory_size;  /* Size in bytes */
+
+    /* x87/SSE/AVX state while the vCPU is not running (boot/guest_fpu.h);
+     * allocated on the first VM entry. */
+    void           *fpu_area;
 } vmx_vcpu_t;
 
 /**

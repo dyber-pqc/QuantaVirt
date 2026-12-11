@@ -15,6 +15,7 @@
 #include <boot/page_alloc.h>
 #include <boot/memory.h>
 #include <boot/guest_cpu_policy.h>
+#include <boot/guest_fpu.h>
 #include <side_channel/side_channel.h>
 
 /* Assembly routine for VMRUN - defined in svm_asm.asm */
@@ -323,7 +324,8 @@ void svm_vmcb_init(svm_vcpu_t *vcpu)
      * of its choosing, SKINIT reinitialises the CPU. SVM is hidden from
      * guests (CPUID), so all of them get #UD (svm_handle_exit).
      * XSETBV: validated and kept per vCPU (handle_exit_xsetbv).
-     * RDTSCP: returns the guest's TSC_AUX, which is not in the VMCB. */
+     * RDTSCP: returns the guest's TSC_AUX, which is not in the VMCB
+     * (svm_vmrun also loads it into the register, for RDPID). */
     vmcb->control.intercept_misc2 = SVM_INTERCEPT_VMRUN |
                                     SVM_INTERCEPT_VMMCALL |
                                     SVM_INTERCEPT_VMLOAD |
@@ -557,6 +559,9 @@ void svm_vcpu_destroy(svm_vcpu_t *vcpu)
 
     /* A later vCPU may reuse this address: make its first entry IBPB */
     mitigations_forget_guest(vcpu);
+
+    guest_fpu_free(vcpu->fpu_area);
+    vcpu->fpu_area = NULL;
 
     /* Free NPT context if present */
     if (vcpu->npt) {
@@ -895,6 +900,44 @@ void svm_inject_interrupt(svm_vcpu_t *vcpu, uint8_t vector)
  * ===========================================================================
  */
 
+/* TSC_AUX: neither VMRUN nor VMLOAD switches it, and RDPID reads it with no
+ * intercept available, so without this a guest read the host's value.
+ * RDTSCP stays intercepted (vmexit.c); RDPID needs the real register to
+ * hold the guest's value. The hypervisor never reads TSC_AUX itself, so the
+ * guest value is written before VMRUN when it differs from what the
+ * register holds and is left there after the exit. Only the BSP runs
+ * guests, so one cached value is enough (like the IBPB slot in
+ * security/side_channel). */
+#define SVM_MSR_TSC_AUX 0xC0000103
+
+static void svm_load_guest_tsc_aux(const svm_vcpu_t *vcpu)
+{
+    static int8_t has_tsc_aux = -1;             /* -1: not checked yet */
+    static uint64_t loaded = ~0ULL;             /* never a valid value */
+    uint64_t value = (uint32_t)vcpu->msr_tsc_aux;
+
+    if (has_tsc_aux < 0) {
+        cpuid_regs_t r;
+        bool rdtscp = false, rdpid = false;
+
+        cpuid(0x80000000, 0, &r);
+        if (r.eax >= 0x80000001) {
+            cpuid(0x80000001, 0, &r);
+            rdtscp = (r.edx & (1U << 27)) != 0;
+        }
+        cpuid(0, 0, &r);
+        if (r.eax >= 7) {
+            cpuid(7, 0, &r);
+            rdpid = (r.ecx & (1U << 22)) != 0;
+        }
+        has_tsc_aux = (rdtscp || rdpid) ? 1 : 0;
+    }
+    if (!has_tsc_aux || value == loaded)
+        return;
+    wrmsr(SVM_MSR_TSC_AUX, value);
+    loaded = value;
+}
+
 uint64_t svm_vmrun(svm_vcpu_t *vcpu)
 {
     uint64_t exit_code;
@@ -910,9 +953,18 @@ uint64_t svm_vmrun(svm_vcpu_t *vcpu)
         return SVM_EXIT_INVALID;
     }
 
-    /* The guest's XCR0 (set by XSETBV, validated in handle_exit_xsetbv).
-     * VMRUN does not switch XCR0. */
-    gcp_guest_xcr0_load(vcpu->xcr0);
+    /* VMRUN switches neither the x87/SSE/AVX registers nor XCR0:
+     * svm_vmrun_asm loads both from here (guest_fpu_svm_enter) and saves
+     * them again (guest_fpu_svm_exit) while GIF is clear. */
+    if (!vcpu->fpu_area) {
+        vcpu->fpu_area = guest_fpu_alloc();
+        if (!vcpu->fpu_area) {
+            kprintf("SVM: no memory for the guest FPU state, refusing VMRUN\n");
+            return SVM_EXIT_INVALID;
+        }
+    }
+
+    svm_load_guest_tsc_aux(vcpu);
 
     /* Save host CR3 for potential use during exit handling */
     __asm__ volatile("mov %%cr3, %0" : "=r"(vcpu->host_cr3));

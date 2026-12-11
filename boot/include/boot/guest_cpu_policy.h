@@ -164,12 +164,15 @@ bool gcp_cr4_write(uint64_t old_cr4, uint64_t new_cr4, uint64_t efer,
 bool gcp_cr3_write(uint64_t new_cr3, uint64_t efer, uint64_t cr4,
                    uint64_t *out);
 
-/* Load @xcr0 (a value that passed gcp_xsetbv_valid) into the hardware XCR0
- * before entering a guest. The hypervisor itself runs with CR4.OSXSAVE=0,
- * so it never executes XSAVE-managed instructions and does not depend on
- * XCR0; CR4.OSXSAVE is set only for the XSETBV and cleared again. A value
- * of 0 means "never set" and loads the reset value, 1 (x87). No-op if the
- * host has no XSAVE or the value is already loaded. */
+/* Load @xcr0 (a value that passed gcp_xsetbv_valid) into the hardware XCR0.
+ * The hypervisor runs with CR4.OSXSAVE=0 and uses only x87/SSE, which do
+ * not depend on XCR0; CR4.OSXSAVE is set only for the XSETBV and cleared
+ * again. A value of 0 means "never set" and loads the reset value, 1 (x87).
+ * No-op if the host has no XSAVE or the value is already loaded. Guest
+ * entries load XCR0 through guest_fpu_enter() (boot/guest_fpu.h). */
 void gcp_guest_xcr0_load(uint64_t xcr0);
+
+/* The XCR0 value in the hardware register (0 = not known). */
+extern uint64_t g_gcp_loaded_xcr0;
 
 #endif /* BOOT_GUEST_CPU_POLICY_H */

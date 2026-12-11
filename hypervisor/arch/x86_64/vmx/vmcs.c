@@ -155,12 +155,15 @@ void vmx_vcpu_destroy(vmx_vcpu_t *vcpu)
     /* security/side_channel: a later vCPU may reuse this address, so its
      * first VM entry must still issue IBPB */
     extern void mitigations_forget_guest(const void *guest);
+    extern void guest_fpu_free(void *area);     /* boot/guest_fpu.h */
 
     if (!vcpu) {
         return;
     }
 
     mitigations_forget_guest(vcpu);
+    guest_fpu_free(vcpu->fpu_area);
+    vcpu->fpu_area = NULL;
     kprintf("[VMCS] Destroying vCPU %u\n", vcpu->vcpu_id);
     
     /* Clear VMCS before freeing */

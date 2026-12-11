@@ -16,8 +16,9 @@
 static gcp_host_caps_t g_gcp_caps;
 static bool g_gcp_caps_ready;
 
-/* XCR0 value currently in the hardware register; 0 = not known. */
-static uint64_t g_gcp_loaded_xcr0;
+/* XCR0 value currently in the hardware register; 0 = not known. Also
+ * written by guest_fpu.c, which switches XCR0 around XSAVE/XRSTOR. */
+uint64_t g_gcp_loaded_xcr0;
 
 const gcp_host_caps_t *gcp_host_caps(void)
 {
