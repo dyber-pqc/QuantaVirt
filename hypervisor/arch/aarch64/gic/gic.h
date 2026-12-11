@@ -285,17 +285,29 @@
 #define VGIC_NR_SGIS 16
 #define VGIC_NR_PPIS 16
 
-/* Virtual interrupt state */
+/* vgic_irq_t.state bits */
+#define VGIC_STATE_PENDING 1
+#define VGIC_STATE_ACTIVE 2
+
+/* Virtual interrupt state.
+ *
+ * While an interrupt sits in a list register (lr >= 0) the LR is the
+ * authority for its pending/active state: vgic_sync_from_lrs() copies it
+ * back after the guest has run, vgic_sync_to_lrs() rewrites the LR from
+ * state before the guest runs again. An interrupt is in at most one LR.
+ */
 typedef struct {
     uint16_t intid;
     uint8_t priority;
-    uint8_t state;  /* 0=inactive, 1=pending, 2=active, 3=both */
+    uint8_t state;  /* VGIC_STATE_PENDING | VGIC_STATE_ACTIVE */
     uint8_t config; /* 0=level, 1=edge */
     uint8_t group;  /* 0 or 1 */
     uint8_t enabled;
-    uint8_t hw;        /* Hardware interrupt backing */
-    uint32_t hw_intid; /* Physical interrupt ID if hw=1 */
-    uint64_t target;   /* Target CPU affinity */
+    uint8_t hw;         /* Hardware interrupt backing */
+    int8_t lr;          /* list register holding it, or -1 */
+    uint8_t line_level; /* level-triggered: input line currently high */
+    uint32_t hw_intid;  /* Physical interrupt ID if hw=1 */
+    uint64_t target;    /* GICD_IROUTER (affinity; Aff0 picks the vCPU) */
 } vgic_irq_t;
 
 /* Per-vCPU GIC state */
@@ -321,7 +333,8 @@ typedef struct {
     /* Private interrupts (SGIs + PPIs) */
     vgic_irq_t private_irqs[VGIC_NR_PRIVATE_IRQS];
 
-    /* Pending list (for quick lookup) */
+    /* Pending interrupts that did not fit in the LRs at the last
+     * vgic_sync_to_lrs() (ICH_HCR_EL2.UIE is set while this is non-zero). */
     uint32_t pending_count;
 
 } vgic_cpu_t;
@@ -374,20 +387,21 @@ int vgic_sync_from_lrs(vgic_t *vgic, uint32_t vcpu_id);
 int vgic_sync_to_lrs(vgic_t *vgic, uint32_t vcpu_id);
 int vgic_populate_lr(vgic_t *vgic, uint32_t vcpu_id, vgic_irq_t *irq, int lr);
 
-/* MMIO emulation */
-int vgic_mmio_read(vgic_t *vgic, uint64_t addr, uint32_t *val, int size);
-int vgic_mmio_write(vgic_t *vgic, uint64_t addr, uint32_t val, int size);
-
-/* System register emulation */
-int vgic_sysreg_read(vgic_t *vgic, uint32_t vcpu_id, uint32_t reg,
-                     uint64_t *val);
-int vgic_sysreg_write(vgic_t *vgic, uint32_t vcpu_id, uint32_t reg,
-                      uint64_t val);
+/* MMIO emulation of the distributor (GICD). 0 = handled (including
+ * RAZ/WI), -1 = not a distributor address. size is 1, 2, 4 or 8. */
+int vgic_mmio_read(vgic_t *vgic, uint64_t addr, uint64_t *val, int size);
+int vgic_mmio_write(vgic_t *vgic, uint64_t addr, uint64_t val, int size);
 
 /* Maintenance interrupt handling */
 void vgic_handle_maint_irq(vgic_t *vgic, uint32_t vcpu_id);
 
 /* Hardware GIC access */
+void gic_hyp_init(void);
+void gic_cpu_init(void);
+uint32_t gic_get_num_lrs(void);
+uint32_t gic_get_num_pri_bits(void);
+void gic_write_lr(uint32_t lr, uint64_t val);
+uint64_t gic_read_lr(uint32_t lr);
 void gic_dist_enable(void);
 void gic_dist_disable(void);
 void gic_redist_wakeup(void);

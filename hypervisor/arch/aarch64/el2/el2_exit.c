@@ -5,37 +5,24 @@
  * SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
  * ===========================================================================
  * Handles VM exits (exceptions taken to EL2 from lower exception levels).
+ *
+ * Preferred return addresses, which decide who moves the guest PC:
+ *  - HVC: ELR_EL2 already points past the HVC. Never advance.
+ *  - SMC trapped by HCR_EL2.TSC, a trapped WFI/WFE, MSR/MRS, and a data
+ *    abort: ELR_EL2 points at the instruction. Advance past it once it
+ *    has been emulated (el2_skip_instr), or leave it to be retried.
  * ===========================================================================
  */
 
 #include "el2.h"
-
-/* ===========================================================================
- * System Register Access
- * ===========================================================================
- */
-
-#define read_sysreg(reg)                                                       \
-    ({                                                                         \
-        uint64_t __val;                                                        \
-        __asm__ volatile("mrs %0, " #reg : "=r"(__val));                       \
-        __val;                                                                 \
-    })
-
-#define write_sysreg(reg, val)                                                 \
-    do {                                                                       \
-        uint64_t __val = (val);                                                \
-        __asm__ volatile("msr " #reg ", %0" : : "r"(__val));                   \
-    } while (0)
-
-#define isb() __asm__ volatile("isb" ::: "memory")
+#include "../include/aarch64_hw.h"
 
 /* ===========================================================================
  * Exit Reason Decoding
  * ===========================================================================
  */
 
-static const char *ec_names[] __attribute__((unused)) = {
+static const char *const ec_names[] = {
     [ESR_EC_UNKNOWN] = "Unknown",
     [ESR_EC_WFx] = "WFI/WFE",
     [ESR_EC_CP15_32] = "MCR/MRC CP15",
@@ -80,16 +67,26 @@ static const char *ec_names[] __attribute__((unused)) = {
     [ESR_EC_BRK64] = "BRK (AArch64)",
 };
 
+const char *el2_ec_name(uint32_t ec) {
+    if (ec < sizeof(ec_names) / sizeof(ec_names[0]) && ec_names[ec]) {
+        return ec_names[ec];
+    }
+    return "Reserved";
+}
+
+
 static inline uint32_t esr_get_ec(uint64_t esr) {
     return (esr >> ESR_EC_SHIFT) & 0x3F;
 }
 
 static inline uint32_t esr_get_iss(uint64_t esr) { return esr & ESR_ISS_MASK; }
 
-static inline int esr_is_32bit(uint64_t esr) { return !(esr & ESR_IL); }
+void el2_skip_instr(vcpu_state_t *vcpu) {
+    vcpu->gp.pc += (vcpu->esr_el2 & ESR_IL) ? 4 : 2;
+}
 
 /* ===========================================================================
- * WFI/WFE Handling
+ * WFI/WFE Handling (only reached when HCR_EL2.TWI/TWE trap them)
  * ===========================================================================
  */
 
@@ -97,20 +94,15 @@ static int handle_wfx(vcpu_state_t *vcpu) {
     uint32_t iss = esr_get_iss(vcpu->esr_el2);
     int is_wfe = (iss & 0x1);
 
-    if (is_wfe) {
-        /* WFE - yield to scheduler */
-        vcpu->exit_reason = EXIT_REASON_WFx;
-        return 1; /* Exit to host for scheduling */
-    } else {
-        /* WFI - wait for interrupt */
-        if (vcpu->pending_events) {
-            /* Pending interrupt - continue immediately */
-            vcpu->gp.pc += 4; /* Skip WFI instruction */
-            return 0;
-        }
-        vcpu->exit_reason = EXIT_REASON_WFx;
-        return 1; /* Exit to host to wait for interrupt */
+    if (!is_wfe && vcpu->pending_events) {
+        /* WFI with an interrupt already pending: it completes at once. */
+        el2_skip_instr(vcpu);
+        return 0;
     }
+
+    /* Otherwise let the host schedule. The guest resumes at the WFx. */
+    vcpu->exit_reason = EXIT_REASON_WFx;
+    return 1;
 }
 
 /* ===========================================================================
@@ -142,12 +134,13 @@ static int handle_wfx(vcpu_state_t *vcpu) {
 #define PSCI_DISABLED -8
 #define PSCI_INVALID_ADDRESS -9
 
-static int handle_psci_call(vcpu_state_t *vcpu) {
+/*
+ * from_smc: the call was a trapped SMC, whose ELR_EL2 is the SMC itself;
+ * the guest is stepped past it once the call is answered here.
+ */
+static int handle_psci_call(vcpu_state_t *vcpu, int from_smc) {
     uint64_t func_id = vcpu->gp.x[0];
-    uint64_t arg1 = vcpu->gp.x[1];
-    uint64_t arg2 = vcpu->gp.x[2];
-    uint64_t arg3 = vcpu->gp.x[3];
-    int64_t ret = PSCI_NOT_SUPPORTED;
+    int64_t ret;
 
     switch (func_id) {
     case PSCI_VERSION:
@@ -155,35 +148,35 @@ static int handle_psci_call(vcpu_state_t *vcpu) {
         break;
 
     case PSCI_CPU_ON:
-    (void)arg1; (void)arg2; (void)arg3;
-        /* Request to power on a CPU */
-        /* arg1 = target CPU MPIDR, arg2 = entry point, arg3 = context */
+        /* x1 = target MPIDR, x2 = entry point, x3 = context: the host
+         * powers the vCPU on. */
+    case PSCI_SYSTEM_OFF:
+    case PSCI_SYSTEM_RESET:
+        if (from_smc)
+            el2_skip_instr(vcpu);
         vcpu->exit_reason = EXIT_REASON_HVC;
-        return 1; /* Let host handle CPU power on */
+        return 1;
 
     case PSCI_CPU_OFF:
+        if (from_smc)
+            el2_skip_instr(vcpu);
         vcpu->power_state = VCPU_POWER_OFF;
         vcpu->exit_reason = EXIT_REASON_HVC;
         return 1;
 
     case PSCI_AFFINITY_INFO:
-        /* Return affinity state of target CPU */
         ret = 0; /* ON */
         break;
 
-    case PSCI_SYSTEM_OFF:
-    case PSCI_SYSTEM_RESET:
-        vcpu->exit_reason = EXIT_REASON_HVC;
-        return 1; /* Let host handle system power */
-
     case PSCI_FEATURES:
-        /* Check if feature is supported */
-        switch (arg1) {
+        switch (vcpu->gp.x[1]) {
         case PSCI_VERSION:
         case PSCI_CPU_ON:
         case PSCI_CPU_OFF:
+        case PSCI_AFFINITY_INFO:
         case PSCI_SYSTEM_OFF:
         case PSCI_SYSTEM_RESET:
+        case PSCI_FEATURES:
             ret = PSCI_SUCCESS;
             break;
         default:
@@ -198,37 +191,34 @@ static int handle_psci_call(vcpu_state_t *vcpu) {
     }
 
     vcpu->gp.x[0] = (uint64_t)ret;
-    vcpu->gp.pc += 4;
+    if (from_smc)
+        el2_skip_instr(vcpu);
     return 0;
 }
 
 int el2_handle_hvc(vcpu_state_t *vcpu) {
-    uint32_t iss = esr_get_iss(vcpu->esr_el2);
-    uint16_t imm = iss & 0xFFFF;
+    uint16_t imm = esr_get_iss(vcpu->esr_el2) & 0xFFFF;
 
-    /* HVC #0 is typically used for PSCI */
+    /* HVC #0 is PSCI (SMCCC). */
     if (imm == 0) {
-        return handle_psci_call(vcpu);
+        return handle_psci_call(vcpu, 0);
     }
 
-    /* Other HVC calls - let host handle */
+    /* Other HVC immediates are for the host (ELR already past the HVC). */
     vcpu->exit_reason = EXIT_REASON_HVC;
     return 1;
 }
 
 int el2_handle_smc(vcpu_state_t *vcpu) {
-    /* SMC trapped to EL2 (TSC bit set in HCR_EL2) */
-    /* Typically forward to secure monitor or handle as PSCI */
-
+    /* SMC trapped to EL2 by HCR_EL2.TSC */
     uint64_t func_id = vcpu->gp.x[0];
 
-    /* Check if this is a PSCI call */
     if ((func_id & 0xFF000000) == 0x84000000 ||
         (func_id & 0xFF000000) == 0xC4000000) {
-        return handle_psci_call(vcpu);
+        return handle_psci_call(vcpu, 1);
     }
 
-    /* Unknown SMC - inject undefined instruction exception */
+    /* Anything else: the host decides (ELR still at the SMC). */
     vcpu->exit_reason = EXIT_REASON_SMC;
     return 1;
 }
@@ -238,16 +228,15 @@ int el2_handle_smc(vcpu_state_t *vcpu) {
  * ===========================================================================
  */
 
-/* System register encoding from ESR */
-#define SYS_OP0(esr) (((esr) >> 20) & 0x3)
-#define SYS_OP1(esr) (((esr) >> 14) & 0x7)
-#define SYS_CRN(esr) (((esr) >> 10) & 0xF)
-#define SYS_CRM(esr) (((esr) >> 1) & 0xF)
-#define SYS_OP2(esr) (((esr) >> 17) & 0x7)
-#define SYS_RT(esr) (((esr) >> 5) & 0x1F)
-#define SYS_DIR(esr) ((esr) & 0x1) /* 0=write, 1=read */
+/* System register encoding from the ISS of EC 0x18 */
+#define SYS_OP0(iss) (((iss) >> 20) & 0x3)
+#define SYS_OP2(iss) (((iss) >> 17) & 0x7)
+#define SYS_OP1(iss) (((iss) >> 14) & 0x7)
+#define SYS_CRN(iss) (((iss) >> 10) & 0xF)
+#define SYS_RT(iss) (((iss) >> 5) & 0x1F)
+#define SYS_CRM(iss) (((iss) >> 1) & 0xF)
+#define SYS_DIR(iss) ((iss) & 0x1) /* 1 = read (MRS), 0 = write (MSR) */
 
-/* Common system register IDs */
 #define SYSREG_ID(op0, op1, crn, crm, op2)                                     \
     (((op0) << 19) | ((op1) << 16) | ((crn) << 12) | ((crm) << 8) |            \
      ((op2) << 5))
@@ -255,73 +244,48 @@ int el2_handle_smc(vcpu_state_t *vcpu) {
 #define SYSREG_MIDR_EL1 SYSREG_ID(3, 0, 0, 0, 0)
 #define SYSREG_MPIDR_EL1 SYSREG_ID(3, 0, 0, 0, 5)
 #define SYSREG_REVIDR_EL1 SYSREG_ID(3, 0, 0, 0, 6)
-#define SYSREG_ID_PFR0_EL1 SYSREG_ID(3, 0, 0, 1, 0)
-#define SYSREG_ID_PFR1_EL1 SYSREG_ID(3, 0, 0, 1, 1)
 #define SYSREG_CNTPCT_EL0 SYSREG_ID(3, 3, 14, 0, 1)
 #define SYSREG_CNTVCT_EL0 SYSREG_ID(3, 3, 14, 0, 2)
 
-static uint64_t sysreg_encode(uint32_t esr) {
-    uint32_t op0 = SYS_OP0(esr);
-    uint32_t op1 = SYS_OP1(esr);
-    uint32_t crn = SYS_CRN(esr);
-    uint32_t crm = SYS_CRM(esr);
-    uint32_t op2 = SYS_OP2(esr);
-
-    return SYSREG_ID(op0, op1, crn, crm, op2);
+static uint64_t sysreg_encode(uint32_t iss) {
+    return SYSREG_ID(SYS_OP0(iss), SYS_OP1(iss), SYS_CRN(iss), SYS_CRM(iss),
+                     SYS_OP2(iss));
 }
 
-int el2_handle_sysreg(vcpu_state_t *vcpu, uint32_t esr) {
-    uint64_t reg_id = sysreg_encode(esr);
-    uint32_t rt = SYS_RT(esr);
-    int is_read = SYS_DIR(esr);
-    uint64_t val = 0;
+int el2_handle_sysreg(vcpu_state_t *vcpu, uint32_t iss) {
+    uint64_t reg_id = sysreg_encode(iss);
+    uint32_t rt = SYS_RT(iss);
+    uint64_t val;
 
-    if (is_read) {
-        /* MRS - Read system register */
-        switch (reg_id) {
-        case SYSREG_MIDR_EL1:
-            val = vcpu->vpidr_el2;
-            break;
-
-        case SYSREG_MPIDR_EL1:
-            val = vcpu->vmpidr_el2;
-            break;
-
-        case SYSREG_REVIDR_EL1:
-            val = 0; /* Implementation defined */
-            break;
-
-        case SYSREG_CNTPCT_EL0:
-        case SYSREG_CNTVCT_EL0:
-            /* Return virtual counter value */
-            val = read_sysreg(cntvct_el0);
-            break;
-
-        default:
-            /* Unknown register - exit to host */
-            vcpu->exit_reason = EXIT_REASON_SYSREG;
-            return 1;
-        }
-
-        /* Write value to destination register */
-        if (rt != 31) { /* Not XZR */
-            vcpu->gp.x[rt] = val;
-        }
-    } else {
-        /* MSR - Write system register */
-        if (rt != 31) {
-            val = vcpu->gp.x[rt];
-        }
-
-        switch (reg_id) {
-        /* Handle writable registers that need emulation */
-        default:
-            vcpu->exit_reason = EXIT_REASON_SYSREG;
-            return 1;
-        }
+    if (!SYS_DIR(iss)) {
+        /* MSR: no register is emulated for writes; the host decides. */
+        vcpu->exit_reason = EXIT_REASON_SYSREG;
+        return 1;
     }
 
-    vcpu->gp.pc += 4;
+    switch (reg_id) {
+    case SYSREG_MIDR_EL1:
+        val = vcpu->vpidr_el2;
+        break;
+    case SYSREG_MPIDR_EL1:
+        val = vcpu->vmpidr_el2;
+        break;
+    case SYSREG_REVIDR_EL1:
+        val = 0;
+        break;
+    case SYSREG_CNTPCT_EL0:
+    case SYSREG_CNTVCT_EL0:
+        val = read_sysreg(cntvct_el0);
+        break;
+    default:
+        vcpu->exit_reason = EXIT_REASON_SYSREG;
+        return 1;
+    }
+
+    if (rt != 31) { /* XZR discards */
+        vcpu->gp.x[rt] = val;
+    }
+    el2_skip_instr(vcpu);
     return 0;
 }
 
@@ -330,81 +294,83 @@ int el2_handle_sysreg(vcpu_state_t *vcpu, uint32_t esr) {
  * ===========================================================================
  */
 
-int el2_handle_inst_abort(vcpu_state_t *vcpu) {
-    uint32_t iss = esr_get_iss(vcpu->esr_el2);
-    uint32_t fsc = iss & ESR_DABT_DFSC_MASK;
-    uint64_t ipa;
+uint64_t el2_fault_ipa(uint64_t hpfar, uint64_t far) {
+    /* HPFAR_EL2.FIPA, bits [43:4], holds IPA[51:12]. */
+    return (((hpfar >> 4) & 0xFFFFFFFFFFULL) << 12) | (far & 0xFFF);
+}
 
-    /* Get faulting IPA from HPFAR_EL2 */
-    ipa = (vcpu->hpfar_el2 & 0xFFFFFFFFF0) << 8;
-    ipa |= (vcpu->far_el2 & 0xFFF);
+static int fsc_is_s2_fault(uint32_t fsc) {
+    return (fsc >= FSC_TRANS_L0 && fsc <= FSC_PERM_L3);
+}
 
-    /* Check fault type */
-    switch (fsc) {
-    case FSC_TRANS_L0:
-    case FSC_TRANS_L1:
-    case FSC_TRANS_L2:
-    case FSC_TRANS_L3:
-        /* Translation fault - page not mapped */
-        vcpu->exit_reason = EXIT_REASON_INST_ABORT;
-        return 1; /* Let host handle mapping */
-
-    case FSC_PERM_L0:
-    case FSC_PERM_L1:
-    case FSC_PERM_L2:
-    case FSC_PERM_L3:
-        /* Permission fault - execute on non-executable page */
-        vcpu->exit_reason = EXIT_REASON_INST_ABORT;
-        return 1;
-
-    default:
-        vcpu->exit_reason = EXIT_REASON_INST_ABORT;
-        return 1;
+int el2_decode_dabt(uint64_t esr, uint64_t far, uint64_t hpfar,
+                    el2_mmio_t *mmio) {
+    if (!mmio || esr_get_ec(esr) != ESR_EC_DABT_LOW) {
+        return -1;
     }
+
+    uint32_t iss = esr_get_iss(esr);
+    uint32_t fsc = iss & ESR_DABT_DFSC_MASK;
+
+    /* No syndrome (load/store pair, writeback, SIMD...), a fault on the
+     * stage-1 table walk, cache maintenance, an unknown FAR, or something
+     * other than a translation/access/permission fault: not emulatable. */
+    if (!(iss & ESR_DABT_ISV) || (iss & ESR_DABT_S1PTW) || (iss & ESR_DABT_CM) ||
+        (iss & ESR_DABT_FnV) || (iss & ESR_DABT_EA) || !fsc_is_s2_fault(fsc)) {
+        return -1;
+    }
+
+    mmio->ipa = el2_fault_ipa(hpfar, far);
+    mmio->size = (uint8_t)(1u << ((iss & ESR_DABT_SAS_MASK) >> ESR_DABT_SAS_SHIFT));
+    mmio->is_write = (iss & ESR_DABT_WnR) ? 1 : 0;
+    mmio->srt = (uint8_t)((iss & ESR_DABT_SRT_MASK) >> ESR_DABT_SRT_SHIFT);
+    mmio->sign_extend = (iss & ESR_DABT_SSE) ? 1 : 0;
+    mmio->sf = (iss & ESR_DABT_SF) ? 1 : 0;
+    mmio->fsc = (uint8_t)fsc;
+    return 0;
+}
+
+static uint64_t size_mask(uint8_t size) {
+    return size >= 8 ? ~0ULL : ((1ULL << (size * 8)) - 1);
+}
+
+uint64_t el2_mmio_store_value(const vcpu_state_t *vcpu, const el2_mmio_t *mmio) {
+    if (mmio->srt == 31) {
+        return 0; /* XZR/WZR */
+    }
+    return vcpu->gp.x[mmio->srt] & size_mask(mmio->size);
+}
+
+void el2_mmio_complete(vcpu_state_t *vcpu, const el2_mmio_t *mmio,
+                       uint64_t value) {
+    if (!mmio->is_write && mmio->srt != 31) {
+        value &= size_mask(mmio->size);
+        if (mmio->sign_extend && mmio->size < 8) {
+            uint64_t sign = 1ULL << (mmio->size * 8 - 1);
+            value = (value ^ sign) - sign;
+        }
+        if (!mmio->sf) {
+            value &= 0xFFFFFFFFULL; /* Wn: upper half written as zero */
+        }
+        vcpu->gp.x[mmio->srt] = value;
+    }
+    el2_skip_instr(vcpu);
+}
+
+int el2_handle_inst_abort(vcpu_state_t *vcpu) {
+    /* Translation, permission or other: the host maps or kills. */
+    vcpu->fault_ipa = el2_fault_ipa(vcpu->hpfar_el2, vcpu->far_el2);
+    vcpu->exit_reason = EXIT_REASON_INST_ABORT;
+    return 1;
 }
 
 int el2_handle_data_abort(vcpu_state_t *vcpu) {
-    uint32_t iss = esr_get_iss(vcpu->esr_el2);
-    uint32_t fsc = iss & ESR_DABT_DFSC_MASK;
-    int is_write = (iss & ESR_DABT_WnR) != 0;
-    int isv = (iss & ESR_DABT_ISV) != 0;
-    uint64_t ipa;
-
-    /* Get faulting IPA */
-    ipa = (vcpu->hpfar_el2 & 0xFFFFFFFFF0) << 8;
-    ipa |= (vcpu->far_el2 & 0xFFF);
-
-    /* Check fault type */
-    switch (fsc) {
-    case FSC_TRANS_L0:
-    case FSC_TRANS_L1:
-    case FSC_TRANS_L2:
-    (void)is_write; (void)isv;
-    case FSC_TRANS_L3:
-        /* Translation fault - need to map page or emulate MMIO */
-        vcpu->exit_reason = EXIT_REASON_DATA_ABORT;
-        return 1;
-
-    case FSC_PERM_L0:
-    case FSC_PERM_L1:
-    case FSC_PERM_L2:
-    case FSC_PERM_L3:
-        /* Permission fault - possibly dirty bit update or write protect */
-        vcpu->exit_reason = EXIT_REASON_DATA_ABORT;
-        return 1;
-
-    case FSC_ACCESS_L0:
-    case FSC_ACCESS_L1:
-    case FSC_ACCESS_L2:
-    case FSC_ACCESS_L3:
-        /* Access flag fault - set accessed bit */
-        vcpu->exit_reason = EXIT_REASON_DATA_ABORT;
-        return 1;
-
-    default:
-        vcpu->exit_reason = EXIT_REASON_DATA_ABORT;
-        return 1;
-    }
+    /* Unmapped (MMIO or not yet populated), write-protected (dirty
+     * logging) or access-flag: all decided by the host, which uses
+     * el2_decode_dabt() / el2_mmio_complete() for MMIO. */
+    vcpu->fault_ipa = el2_fault_ipa(vcpu->hpfar_el2, vcpu->far_el2);
+    vcpu->exit_reason = EXIT_REASON_DATA_ABORT;
+    return 1;
 }
 
 /* ===========================================================================
@@ -436,8 +402,7 @@ int el2_handle_sync(vcpu_state_t *vcpu) {
         return el2_handle_data_abort(vcpu);
 
     case ESR_EC_FP_ASIMD:
-        /* FP/SIMD access - enable and retry */
-        /* Clear CPTR_EL2.TFP to allow access */
+        /* FP/SIMD trapped by CPTR_EL2.TFP: the host switches FP state. */
         vcpu->exit_reason = EXIT_REASON_SYNC;
         return 1;
 
@@ -450,7 +415,7 @@ int el2_handle_sync(vcpu_state_t *vcpu) {
 
 int el2_handle_irq(vcpu_state_t *vcpu) {
     vcpu->exit_reason = EXIT_REASON_IRQ;
-    return 1; /* Always exit to host for IRQ handling */
+    return 1; /* physical interrupts are always the host's */
 }
 
 int el2_handle_fiq(vcpu_state_t *vcpu) {
@@ -463,20 +428,18 @@ int el2_handle_serror(vcpu_state_t *vcpu) {
     return 1;
 }
 
-/* Main exit handler called from assembly */
 int el2_handle_exit(vcpu_state_t *vcpu) {
-    uint64_t exit_type = vcpu->exit_reason;
-
-    switch (exit_type) {
-    case 0: /* Synchronous */
+    switch (vcpu->exit_reason) {
+    case EL2_EXC_SYNC:
         return el2_handle_sync(vcpu);
-    case 1: /* IRQ */
+    case EL2_EXC_IRQ:
         return el2_handle_irq(vcpu);
-    case 2: /* FIQ */
+    case EL2_EXC_FIQ:
         return el2_handle_fiq(vcpu);
-    case 3: /* SError */
+    case EL2_EXC_SERROR:
         return el2_handle_serror(vcpu);
     default:
-        return 1; /* Unknown - exit to host */
+        vcpu->exit_reason = EXIT_REASON_UNKNOWN;
+        return 1;
     }
 }

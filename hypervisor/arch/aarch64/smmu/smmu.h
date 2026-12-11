@@ -12,17 +12,8 @@
 #define QUANTAVIRT_AARCH64_SMMU_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
-
-/* Freestanding type definitions */
-#ifndef _SIZE_T_DEFINED
-#define _SIZE_T_DEFINED
-typedef unsigned long size_t;
-#endif
-
-#ifndef NULL
-#define NULL ((void *)0)
-#endif
 
 /* ===========================================================================
  * SMMU Architecture Constants
@@ -38,15 +29,7 @@ typedef unsigned long size_t;
 #define SMMU_MAX_STREAMS (1 << 16)
 #define SMMU_SID_MASK 0xFFFF
 
-/* Context descriptor constants */
-#define SMMU_CD_VALID (1ULL << 0)
-#define SMMU_CD_ASET (1ULL << 3) /* ASID size */
-#define SMMU_CD_S (1ULL << 2)    /* Stall */
-#define SMMU_CD_R (1ULL << 1)    /* Read */
-
-/* Stage 1 and Stage 2 configuration */
-#define SMMU_S1_TRANS_ENABLE (1 << 0)
-#define SMMU_S2_TRANS_ENABLE (1 << 1)
+/* Context descriptor fields: see CD_* below */
 
 /* ===========================================================================
  * SMMUv3 Register Definitions
@@ -153,17 +136,17 @@ typedef unsigned long size_t;
 
 /* Stream Table Base */
 #define STRTAB_BASE_RA (1ULL << 62)
-#define STRTAB_BASE_ADDR_MASK 0x0000FFFFFFFFF000ULL
+#define STRTAB_BASE_ADDR_MASK 0x000FFFFFFFFFFFC0ULL /* [51:6] */
 
 /* Stream Table Base Configuration */
-#define STRTAB_BASE_CFG_FMT_LINEAR 0
-#define STRTAB_BASE_CFG_FMT_2LEVEL 1
+#define STRTAB_BASE_CFG_FMT_LINEAR (0 << 16)
+#define STRTAB_BASE_CFG_FMT_2LEVEL (1 << 16)
 #define STRTAB_BASE_CFG_LOG2SIZE_SHIFT 0
 #define STRTAB_BASE_CFG_SPLIT_SHIFT 6
 
 /* Command Queue */
 #define CMDQ_BASE_RA (1ULL << 62)
-#define CMDQ_BASE_ADDR_MASK 0x0000FFFFFFFFF000ULL
+#define CMDQ_BASE_ADDR_MASK 0x000FFFFFFFFFFFE0ULL /* [51:5] */
 
 #define CMDQ_PROD_WR_MASK 0x7FFFF
 #define CMDQ_CONS_RD_MASK 0x7FFFF
@@ -171,7 +154,7 @@ typedef unsigned long size_t;
 
 /* Event Queue */
 #define EVTQ_BASE_WA (1ULL << 62)
-#define EVTQ_BASE_ADDR_MASK 0x0000FFFFFFFFF000ULL
+#define EVTQ_BASE_ADDR_MASK 0x000FFFFFFFFFFFE0ULL /* [51:5] */
 
 /* ===========================================================================
  * Stream Table Entry (STE) Structure
@@ -180,12 +163,16 @@ typedef unsigned long size_t;
 
 /* STE DWORD 0 */
 #define STE_VALID (1ULL << 0)
-#define STE_CONFIG_S1_TRANS (1ULL << 1)
-#define STE_CONFIG_S2_TRANS (1ULL << 2)
-#define STE_CONFIG_ABORT (0ULL << 1)
-#define STE_CONFIG_BYPASS (4ULL << 1)
+#define STE_CONFIG_SHIFT 1
+#define STE_CONFIG_MASK (7ULL << 1)
+/* STE.Config [3:1] */
+#define STE_CONFIG_S1_TRANS (5ULL << 1) /* 0b101: S1 translate, S2 bypass */
+#define STE_CONFIG_S2_TRANS (6ULL << 1) /* 0b110: S1 bypass, S2 translate */
+#define STE_CONFIG_NESTED (7ULL << 1)   /* 0b111: S1 and S2 translate */
+#define STE_CONFIG_ABORT (0ULL << 1)    /* 0b000: abort, no event */
+#define STE_CONFIG_BYPASS (4ULL << 1)   /* 0b100: S1 and S2 bypass */
 #define STE_S1CONTEXTPTR_SHIFT 6
-#define STE_S1CONTEXTPTR_MASK (0x3FFFFFFFFFFFFULL << 6)
+#define STE_S1CONTEXTPTR_MASK 0x000FFFFFFFFFFFC0ULL /* [51:6] */
 #define STE_S1CDMax_SHIFT 59
 #define STE_S1CDMax_MASK (0x1FULL << 59)
 #define STE_S1FMT_LINEAR (0ULL << 4)
@@ -210,8 +197,8 @@ typedef unsigned long size_t;
 #define STE_EATS_FULLATS (2ULL << 28)
 #define STE_STRW_NS_EL1 (0ULL << 30)
 #define STE_SHCFG_INCOMING (1ULL << 44)
-#define STE_MTCFG (1ULL << 46)
-#define STE_MEMATTR_OIWB (0xFULL << 48)
+#define STE_MTCFG (1ULL << 36)
+#define STE_MEMATTR_OIWB (0xFULL << 32)
 
 /* STE DWORD 2 (Stage 2) */
 #define STE_S2VMID_SHIFT 0
@@ -239,7 +226,7 @@ typedef unsigned long size_t;
 
 /* STE DWORD 3 */
 #define STE_S2TTB_SHIFT 4
-#define STE_S2TTB_MASK (0x0FFFFFFFFFFFFFFFULL << 4)
+#define STE_S2TTB_MASK 0x000FFFFFFFFFFFF0ULL /* [51:4] */
 
 /* ===========================================================================
  * Context Descriptor (CD) Structure
@@ -247,7 +234,7 @@ typedef unsigned long size_t;
  */
 
 /* CD DWORD 0 */
-#define CD_VALID (1ULL << 0)
+#define CD_VALID (1ULL << 31)
 #define CD_TCR_T0SZ_SHIFT 0
 #define CD_TCR_TG0_4K (0ULL << 6)
 #define CD_TCR_TG0_64K (1ULL << 6)
@@ -257,6 +244,8 @@ typedef unsigned long size_t;
 #define CD_TCR_SH0_ISH (3ULL << 12)
 #define CD_TCR_EPD0 (1ULL << 14)
 #define CD_TCR_EPD1 (1ULL << 30)
+#define CD_IPS_SHIFT 32 /* [34:32], TCR_ELx.IPS encoding */
+#define CD_AFFD (1ULL << 35)
 #define CD_AA64 (1ULL << 41)
 #define CD_S (1ULL << 44)
 #define CD_R (1ULL << 45)
@@ -266,7 +255,7 @@ typedef unsigned long size_t;
 
 /* CD DWORD 1 */
 #define CD_TTB0_SHIFT 4
-#define CD_TTB0_MASK (0x0FFFFFFFFFFFFFFFULL << 4)
+#define CD_TTB0_MASK 0x000FFFFFFFFFFFF0ULL /* [51:4] */
 
 /* ===========================================================================
  * Command Queue Commands
@@ -280,11 +269,11 @@ typedef unsigned long size_t;
 #define CMDQ_OP_CFGI_STE_RANGE 0x04
 #define CMDQ_OP_CFGI_CD 0x05
 #define CMDQ_OP_CFGI_CD_ALL 0x06
-#define CMDQ_OP_CFGI_ALL 0x07
+#define CMDQ_OP_CFGI_ALL 0x04 /* CFGI_STE_RANGE with Range = 31 */
 #define CMDQ_OP_TLBI_NH_ASID 0x11
 #define CMDQ_OP_TLBI_NH_VA 0x12
 #define CMDQ_OP_TLBI_NH_VAA 0x13
-#define CMDQ_OP_TLBI_NH_ALL 0x14
+#define CMDQ_OP_TLBI_NH_ALL 0x10
 #define CMDQ_OP_TLBI_S12_VMALL 0x28
 #define CMDQ_OP_TLBI_S2_IPA 0x2A
 #define CMDQ_OP_TLBI_NSNH_ALL 0x30
@@ -369,12 +358,15 @@ typedef struct {
     smmu_ste_t *strtab; /* Stream table */
     uint32_t strtab_entries;
 
-    /* Queues */
+    /* Queues. prod/cons are SMMU queue indexes: entry index in the low
+     * log2 bits, wrap flag in bit log2. */
     smmu_cmd_t *cmdq; /* Command queue */
+    uint8_t cmdq_log2; /* log2(entries) actually allocated */
     uint32_t cmdq_prod;
     uint32_t cmdq_cons;
 
     smmu_evt_t *evtq; /* Event queue */
+    uint8_t evtq_log2;
     uint32_t evtq_prod;
     uint32_t evtq_cons;
 
@@ -402,7 +394,7 @@ typedef struct {
 
 /* Hardware SMMU initialization */
 int smmu_init(smmu_device_t *smmu, uint64_t base);
-void smmu_enable(smmu_device_t *smmu);
+int smmu_enable(smmu_device_t *smmu);
 void smmu_disable(smmu_device_t *smmu);
 
 /* Stream Table management */
@@ -420,7 +412,9 @@ void smmu_ste_s1_s2(smmu_ste_t *ste, uint64_t cd_ptr, uint16_t vmid,
                     uint64_t s2_ttb, uint64_t s2_tcr);
 
 /* Context Descriptor management */
-void smmu_cd_init(smmu_cd_t *cd, uint16_t asid, uint64_t ttb, uint64_t tcr);
+/* ttb/tcr/mair as for TTBR0_EL1/TCR_EL1/MAIR_EL1 (TTB1 walks disabled) */
+void smmu_cd_init(smmu_cd_t *cd, uint16_t asid, uint64_t ttb, uint64_t tcr,
+                  uint64_t mair);
 
 /* Command Queue operations */
 int smmu_cmdq_init(smmu_device_t *smmu, uint32_t nr_entries);

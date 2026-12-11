@@ -9,61 +9,7 @@
  */
 
 #include "gic.h"
-
-/* ===========================================================================
- * System Register Access
- * ===========================================================================
- */
-
-#define read_sysreg(reg)                                                       \
-    ({                                                                         \
-        uint64_t __val;                                                        \
-        __asm__ volatile("mrs %0, " #reg : "=r"(__val));                       \
-        __val;                                                                 \
-    })
-
-#define write_sysreg(reg, val)                                                 \
-    do {                                                                       \
-        uint64_t __val = (val);                                                \
-        __asm__ volatile("msr " #reg ", %0" : : "r"(__val));                   \
-    } while (0)
-
-#define read_sysreg_s(reg)                                                     \
-    ({                                                                         \
-        uint64_t __val;                                                        \
-        __asm__ volatile("mrs %0, " reg : "=r"(__val));                        \
-        __val;                                                                 \
-    })
-
-#define write_sysreg_s(reg, val)                                               \
-    do {                                                                       \
-        uint64_t __val = (val);                                                \
-        __asm__ volatile("msr " reg ", %0" : : "r"(__val));                    \
-    } while (0)
-
-#define isb() __asm__ volatile("isb" ::: "memory")
-#define dsb(opt) __asm__ volatile("dsb " #opt ::: "memory")
-
-/* ===========================================================================
- * MMIO Access
- * ===========================================================================
- */
-
-static inline void mmio_write32(uint64_t addr, uint32_t val) {
-    *(volatile uint32_t *)addr = val;
-}
-
-static inline uint32_t mmio_read32(uint64_t addr) {
-    return *(volatile uint32_t *)addr;
-}
-
-static inline void mmio_write64(uint64_t addr, uint64_t val) {
-    *(volatile uint64_t *)addr = val;
-}
-
-static inline uint64_t mmio_read64(uint64_t addr) {
-    return *(volatile uint64_t *)addr;
-}
+#include "../include/aarch64_hw.h"
 
 /* ===========================================================================
  * GIC State
@@ -196,9 +142,10 @@ uint64_t gic_get_gicr_base(void) { return gic.gicr_base; }
  */
 
 static void gic_wait_rwp(void) {
-    /* Wait for Register Write Pending bit to clear */
-    while (mmio_read32(gic.gicd_base + GICD_CTLR) & GICD_CTLR_RWP) {
-        /* Spin */
+    /* Wait (bounded) for Register Write Pending to clear */
+    for (uint32_t i = 0; i < 1000000; i++) {
+        if (!(mmio_read32(gic.gicd_base + GICD_CTLR) & GICD_CTLR_RWP))
+            return;
     }
 }
 
@@ -247,8 +194,9 @@ void gic_redist_wakeup(void) {
     mmio_write32(gicr + GICR_WAKER, waker);
 
     /* Wait for ChildrenAsleep to clear */
-    while (mmio_read32(gicr + GICR_WAKER) & GICR_WAKER_CHILDREN_ASLEEP) {
-        /* Spin */
+    for (uint32_t i = 0; i < 1000000; i++) {
+        if (!(mmio_read32(gicr + GICR_WAKER) & GICR_WAKER_CHILDREN_ASLEEP))
+            break;
     }
 }
 
@@ -268,8 +216,8 @@ void gic_set_irq_priority(uint32_t intid, uint8_t priority) {
         uint32_t byte_offset = intid % 4;
 
         uint32_t val = mmio_read32(gicr + reg_offset);
-        val &= ~(0xFF << (byte_offset * 8));
-        val |= (priority << (byte_offset * 8));
+        val &= ~(0xFFu << (byte_offset * 8));
+        val |= ((uint32_t)priority << (byte_offset * 8));
         mmio_write32(gicr + reg_offset, val);
     } else {
         /* SPI - use distributor */
@@ -277,8 +225,8 @@ void gic_set_irq_priority(uint32_t intid, uint8_t priority) {
         uint32_t byte_offset = intid % 4;
 
         uint32_t val = mmio_read32(gic.gicd_base + reg_offset);
-        val &= ~(0xFF << (byte_offset * 8));
-        val |= (priority << (byte_offset * 8));
+        val &= ~(0xFFu << (byte_offset * 8));
+        val |= ((uint32_t)priority << (byte_offset * 8));
         mmio_write32(gic.gicd_base + reg_offset, val);
     }
 }
@@ -299,13 +247,13 @@ void gic_enable_irq(uint32_t intid) {
         uint32_t cpu_id = mpidr & 0xFF;
         uint64_t gicr = gic_get_redist_base(cpu_id) + GICR_SGI_BASE;
 
-        mmio_write32(gicr + GICR_ISENABLER0, 1 << intid);
+        mmio_write32(gicr + GICR_ISENABLER0, 1u << intid);
     } else {
         /* SPI */
         uint32_t reg_idx = intid / 32;
         uint32_t bit = intid % 32;
 
-        mmio_write32(gic.gicd_base + GICD_ISENABLER(reg_idx), 1 << bit);
+        mmio_write32(gic.gicd_base + GICD_ISENABLER(reg_idx), 1u << bit);
     }
 }
 
@@ -315,12 +263,12 @@ void gic_disable_irq(uint32_t intid) {
         uint32_t cpu_id = mpidr & 0xFF;
         uint64_t gicr = gic_get_redist_base(cpu_id) + GICR_SGI_BASE;
 
-        mmio_write32(gicr + GICR_ICENABLER0, 1 << intid);
+        mmio_write32(gicr + GICR_ICENABLER0, 1u << intid);
     } else {
         uint32_t reg_idx = intid / 32;
         uint32_t bit = intid % 32;
 
-        mmio_write32(gic.gicd_base + GICD_ICENABLER(reg_idx), 1 << bit);
+        mmio_write32(gic.gicd_base + GICD_ICENABLER(reg_idx), 1u << bit);
     }
 
     gic_wait_rwp();
@@ -332,12 +280,12 @@ void gic_set_irq_pending(uint32_t intid) {
         uint32_t cpu_id = mpidr & 0xFF;
         uint64_t gicr = gic_get_redist_base(cpu_id) + GICR_SGI_BASE;
 
-        mmio_write32(gicr + GICR_ISPENDR0, 1 << intid);
+        mmio_write32(gicr + GICR_ISPENDR0, 1u << intid);
     } else {
         uint32_t reg_idx = intid / 32;
         uint32_t bit = intid % 32;
 
-        mmio_write32(gic.gicd_base + GICD_ISPENDR(reg_idx), 1 << bit);
+        mmio_write32(gic.gicd_base + GICD_ISPENDR(reg_idx), 1u << bit);
     }
 }
 
@@ -347,12 +295,12 @@ void gic_clear_irq_pending(uint32_t intid) {
         uint32_t cpu_id = mpidr & 0xFF;
         uint64_t gicr = gic_get_redist_base(cpu_id) + GICR_SGI_BASE;
 
-        mmio_write32(gicr + GICR_ICPENDR0, 1 << intid);
+        mmio_write32(gicr + GICR_ICPENDR0, 1u << intid);
     } else {
         uint32_t reg_idx = intid / 32;
         uint32_t bit = intid % 32;
 
-        mmio_write32(gic.gicd_base + GICD_ICPENDR(reg_idx), 1 << bit);
+        mmio_write32(gic.gicd_base + GICD_ICPENDR(reg_idx), 1u << bit);
     }
 }
 
@@ -416,7 +364,7 @@ void gic_hyp_init(void) {
     write_sysreg_s(ICH_HCR_EL2, hcr);
 
     /* Set virtual PMR to allow all priorities */
-    uint64_t vmcr = 0xFF << ICH_VMCR_VPMR_SHIFT;
+    uint64_t vmcr = 0xFFULL << ICH_VMCR_VPMR_SHIFT;
     vmcr |= ICH_VMCR_VENG1; /* Enable virtual Group 1 */
     write_sysreg_s(ICH_VMCR_EL2, vmcr);
 

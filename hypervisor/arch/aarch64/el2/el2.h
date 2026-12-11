@@ -300,24 +300,40 @@ typedef struct {
     uint32_t fpcr;     /* FPCR */
 } vcpu_fp_regs_t;
 
-/* vCPU state */
+/* vCPU state.
+ *
+ * el2_entry.S reads and writes this structure by offset: the world-switch
+ * block (gp regs through host_regs) and the system registers it switches.
+ * Those offsets are in el2_offsets.h and checked against the C layout at
+ * the end of this header, so a change here that moves them fails to build.
+ */
 typedef struct vcpu_state {
-    vcpu_gp_regs_t gp;   /* General purpose registers */
-    vcpu_sys_regs_t sys; /* System registers */
-    vcpu_fp_regs_t fp;   /* FP/SIMD registers */
+    vcpu_gp_regs_t gp; /* General purpose registers, PC, PSTATE */
 
-    /* Hypervisor configuration */
+    /* Hypervisor configuration, loaded on every entry */
     uint64_t hcr_el2;    /* HCR_EL2 value */
     uint64_t vttbr_el2;  /* Stage 2 translation base */
     uint64_t vtcr_el2;   /* Stage 2 translation control */
     uint64_t vmpidr_el2; /* Virtualized MPIDR */
     uint64_t vpidr_el2;  /* Virtualized MIDR */
 
-    /* Exit information */
+    /* Exit information, saved on every exit. exit_reason is first the
+     * exception type the vector saw (EL2_EXC_*), then el2_handle_exit()
+     * replaces it with an EXIT_REASON_* for the host. */
     uint64_t exit_reason;
     uint64_t esr_el2;   /* Exception syndrome */
     uint64_t far_el2;   /* Fault address */
     uint64_t hpfar_el2; /* Hypervisor IPA fault address */
+
+    /* Host callee-saved registers x19-x30 and SP, kept by el2_vcpu_run()
+     * while the guest runs. */
+    uint64_t host_regs[14];
+
+    vcpu_sys_regs_t sys; /* EL1 system registers */
+    vcpu_fp_regs_t fp;   /* FP/SIMD registers */
+
+    /* Decoded by the abort handlers: IPA of the last stage-2 fault */
+    uint64_t fault_ipa;
 
     /* VMID */
     uint16_t vmid;
@@ -326,8 +342,24 @@ typedef struct vcpu_state {
     uint8_t power_state;
     uint8_t pending_events;
     uint32_t reserved;
-
 } vcpu_state_t;
+
+/* Exception types el2_entry.S stores in exit_reason before calling C */
+#define EL2_EXC_SYNC 0
+#define EL2_EXC_IRQ 1
+#define EL2_EXC_FIQ 2
+#define EL2_EXC_SERROR 3
+
+/* A data abort decoded for MMIO emulation (el2_decode_dabt) */
+typedef struct {
+    uint64_t ipa;        /* faulting IPA: page from HPFAR_EL2, offset from FAR */
+    uint8_t size;        /* access size in bytes: 1, 2, 4 or 8 */
+    uint8_t is_write;    /* store (1) or load (0) */
+    uint8_t srt;         /* transfer register, 31 = XZR/WZR */
+    uint8_t sign_extend; /* load sign-extends (LDRSB/LDRSH/LDRSW) */
+    uint8_t sf;          /* transfer register is 64-bit (Xn) */
+    uint8_t fsc;         /* data fault status code */
+} el2_mmio_t;
 
 /* Exit reasons */
 #define EXIT_REASON_SYNC 0
@@ -363,10 +395,11 @@ int vcpu_init(vcpu_state_t *vcpu, uint16_t vmid);
 int vcpu_reset(vcpu_state_t *vcpu);
 void vcpu_set_entry(vcpu_state_t *vcpu, uint64_t entry, uint64_t arg);
 
-/* World switch */
-void el2_enter_guest(vcpu_state_t *vcpu);
-void el2_exit_guest(vcpu_state_t *vcpu);
+/* Exit handling: 0 = handled, re-enter the guest; 1 = the host must act
+ * (exit_reason says why). */
 int el2_handle_exit(vcpu_state_t *vcpu);
+/* Name of an ESR_EL2 exception class, for logs. */
+const char *el2_ec_name(uint32_t ec);
 
 /* Exception handling */
 int el2_handle_sync(vcpu_state_t *vcpu);
@@ -383,15 +416,90 @@ int el2_handle_smc(vcpu_state_t *vcpu);
 int el2_handle_inst_abort(vcpu_state_t *vcpu);
 int el2_handle_data_abort(vcpu_state_t *vcpu);
 
+/* IPA of a stage-2 fault: HPFAR_EL2.FIPA (IPA[51:12]) plus FAR_EL2[11:0] */
+uint64_t el2_fault_ipa(uint64_t hpfar, uint64_t far);
+/* Decode a lower-EL data abort for emulation. 0 if it is a single load or
+ * store the hypervisor can emulate (ISV=1, a translation, access-flag or
+ * permission fault, not on a stage-1 walk or cache maintenance, FAR
+ * valid); -1 otherwise. */
+int el2_decode_dabt(uint64_t esr, uint64_t far, uint64_t hpfar,
+                    el2_mmio_t *mmio);
+/* The value a decoded store writes, truncated to its size (0 for XZR). */
+uint64_t el2_mmio_store_value(const vcpu_state_t *vcpu, const el2_mmio_t *mmio);
+/* Finish an emulated access: for a load, write value to the transfer
+ * register (sign- or zero-extended as the instruction would); then step
+ * the guest past the instruction. */
+void el2_mmio_complete(vcpu_state_t *vcpu, const el2_mmio_t *mmio,
+                       uint64_t value);
+/* Step the guest past the trapped instruction (ESR_EL2.IL: 4 or 2 bytes). */
+void el2_skip_instr(vcpu_state_t *vcpu);
+
 /* Timer virtualization */
 void el2_timer_init(void);
 void el2_timer_set_offset(vcpu_state_t *vcpu, uint64_t offset);
 
-/* Assembly helpers (in el2_entry.S) */
+/* Assembly (el2_entry.S) */
 extern void el2_vectors(void);
-extern void el2_switch_to_guest(vcpu_state_t *vcpu);
-extern void el2_switch_to_host(vcpu_state_t *vcpu);
-extern uint64_t el2_read_sysreg(uint32_t reg_id);
-extern void el2_write_sysreg(uint32_t reg_id, uint64_t val);
+/* Enter the guest; returns when it exits, with the exception type
+ * (EL2_EXC_*), guest state saved in *vcpu and the host's callee-saved
+ * registers restored. */
+extern uint64_t el2_vcpu_run(vcpu_state_t *vcpu);
+
+/* Called from the EL2 vectors for an exception taken at EL2 itself (a
+ * hypervisor bug); provided by whoever links the AArch64 code. */
+void el2_hyp_panic(uint64_t type, uint64_t esr, uint64_t elr, uint64_t far);
+
+/* ===========================================================================
+ * Layout checks for el2_entry.S
+ * ===========================================================================
+ */
+#include <stddef.h>
+#include "el2_offsets.h"
+
+#define EL2_CHECK_OFF(field, off)                                              \
+    _Static_assert(offsetof(vcpu_state_t, field) == (off),                     \
+                   "el2_offsets.h out of date: " #field)
+
+EL2_CHECK_OFF(gp.x[0], VCPU_GP_X0);
+EL2_CHECK_OFF(gp.x[30], VCPU_GP_X30);
+EL2_CHECK_OFF(gp.sp_el0, VCPU_GP_SP_EL0);
+EL2_CHECK_OFF(gp.sp_el1, VCPU_GP_SP_EL1);
+EL2_CHECK_OFF(gp.elr_el1, VCPU_GP_ELR_EL1);
+EL2_CHECK_OFF(gp.spsr_el1, VCPU_GP_SPSR_EL1);
+EL2_CHECK_OFF(gp.pc, VCPU_GP_PC);
+EL2_CHECK_OFF(gp.pstate, VCPU_GP_PSTATE);
+EL2_CHECK_OFF(hcr_el2, VCPU_HCR_EL2);
+EL2_CHECK_OFF(vttbr_el2, VCPU_VTTBR_EL2);
+EL2_CHECK_OFF(vtcr_el2, VCPU_VTCR_EL2);
+EL2_CHECK_OFF(vmpidr_el2, VCPU_VMPIDR_EL2);
+EL2_CHECK_OFF(vpidr_el2, VCPU_VPIDR_EL2);
+EL2_CHECK_OFF(exit_reason, VCPU_EXIT_REASON);
+EL2_CHECK_OFF(esr_el2, VCPU_ESR_EL2);
+EL2_CHECK_OFF(far_el2, VCPU_FAR_EL2);
+EL2_CHECK_OFF(hpfar_el2, VCPU_HPFAR_EL2);
+EL2_CHECK_OFF(host_regs, VCPU_HOST_REGS);
+EL2_CHECK_OFF(sys.sctlr_el1, VCPU_SYS_SCTLR_EL1);
+EL2_CHECK_OFF(sys.cpacr_el1, VCPU_SYS_CPACR_EL1);
+EL2_CHECK_OFF(sys.ttbr0_el1, VCPU_SYS_TTBR0_EL1);
+EL2_CHECK_OFF(sys.ttbr1_el1, VCPU_SYS_TTBR1_EL1);
+EL2_CHECK_OFF(sys.tcr_el1, VCPU_SYS_TCR_EL1);
+EL2_CHECK_OFF(sys.esr_el1, VCPU_SYS_ESR_EL1);
+EL2_CHECK_OFF(sys.afsr0_el1, VCPU_SYS_AFSR0_EL1);
+EL2_CHECK_OFF(sys.afsr1_el1, VCPU_SYS_AFSR1_EL1);
+EL2_CHECK_OFF(sys.far_el1, VCPU_SYS_FAR_EL1);
+EL2_CHECK_OFF(sys.mair_el1, VCPU_SYS_MAIR_EL1);
+EL2_CHECK_OFF(sys.vbar_el1, VCPU_SYS_VBAR_EL1);
+EL2_CHECK_OFF(sys.contextidr_el1, VCPU_SYS_CONTEXTIDR_EL1);
+EL2_CHECK_OFF(sys.tpidr_el0, VCPU_SYS_TPIDR_EL0);
+EL2_CHECK_OFF(sys.tpidrro_el0, VCPU_SYS_TPIDRRO_EL0);
+EL2_CHECK_OFF(sys.tpidr_el1, VCPU_SYS_TPIDR_EL1);
+EL2_CHECK_OFF(sys.amair_el1, VCPU_SYS_AMAIR_EL1);
+EL2_CHECK_OFF(sys.cntkctl_el1, VCPU_SYS_CNTKCTL_EL1);
+EL2_CHECK_OFF(sys.par_el1, VCPU_SYS_PAR_EL1);
+EL2_CHECK_OFF(sys.cntvoff_el2, VCPU_SYS_CNTVOFF_EL2);
+EL2_CHECK_OFF(sys.cntv_cval_el0, VCPU_SYS_CNTV_CVAL_EL0);
+EL2_CHECK_OFF(sys.cntv_ctl_el0, VCPU_SYS_CNTV_CTL_EL0);
+_Static_assert(sizeof(((vcpu_state_t *)0)->host_regs) >= VCPU_HOST_REGS_SIZE,
+               "host_regs too small for el2_vcpu_run");
 
 #endif /* QUANTAVIRT_AARCH64_EL2_H */

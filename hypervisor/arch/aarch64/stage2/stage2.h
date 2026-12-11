@@ -13,6 +13,7 @@
 #define QUANTAVIRT_AARCH64_STAGE2_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /* ===========================================================================
@@ -121,6 +122,24 @@
 #define S2_TABLE_APTABLE_MASK (3ULL << 61) /* AP limit */
 #define S2_TABLE_XNTABLE (1ULL << 60)      /* XN limit */
 #define S2_TABLE_PXNTABLE (1ULL << 59)     /* PXN limit */
+
+/* Every bit a leaf descriptor's attributes may use: lower attributes
+ * [11:2] and upper attributes [63:51]. s2_map_*() drop anything else from
+ * the attrs they are given, so a caller cannot corrupt the output address
+ * or the descriptor type. */
+#define S2_ATTR_MASK 0xFFF8000000000FFCULL
+
+/* Fault status codes s2_check_access() returns, as ESR_EL2.DFSC/IFSC
+ * would report them for a stage-2 fault at that level. */
+#define S2_FSC_NONE 0x00
+#define S2_FSC_TRANS(level) (0x04 + (level))
+#define S2_FSC_ACCESS(level) (0x08 + (level))
+#define S2_FSC_PERM(level) (0x0C + (level))
+
+/* Access types for s2_check_access() */
+#define S2_ACCESS_READ 0
+#define S2_ACCESS_WRITE 1
+#define S2_ACCESS_EXEC 2 /* instruction fetch at EL1 */
 
 /* ===========================================================================
  * Common Attribute Combinations
@@ -249,6 +268,11 @@ int s2_unprotect(s2_context_t *ctx, uint64_t ipa, uint64_t size);
 /* Address translation */
 int s2_translate(s2_context_t *ctx, uint64_t ipa, uint64_t *pa);
 int s2_walk(s2_context_t *ctx, uint64_t ipa, s2_desc_t **pte, int *level);
+/* Check an access the way the stage-2 MMU would: S2_FSC_NONE if allowed
+ * (and *pa set), otherwise the translation, access-flag or permission
+ * fault code for the level the walk stopped at. */
+uint32_t s2_check_access(s2_context_t *ctx, uint64_t ipa, int access,
+                         uint64_t *pa);
 
 /* TLB management */
 void s2_tlbi_vmid(s2_context_t *ctx);

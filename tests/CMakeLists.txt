@@ -24,6 +24,12 @@ foreach(test_source ${UNIT_TESTS})
     target_compile_definitions(test_${test_name} PRIVATE ${TEST_CFLAGS})
     add_test(NAME unit_${test_name} COMMAND test_${test_name})
     set_tests_properties(unit_${test_name} PROPERTIES LABELS "unit")
+    # The AArch64 tests compile hypervisor/arch/aarch64 sources on the build
+    # host (tests/unit/aarch64_host.h): hold them to the same -Werror as
+    # the cross build, so a warning there cannot hide behind the host build.
+    if(test_name MATCHES "^test_aarch64_")
+        target_compile_options(test_${test_name} PRIVATE -Werror)
+    endif()
 endforeach()
 
 # --- Integration Tests ---

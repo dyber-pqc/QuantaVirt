@@ -9,27 +9,8 @@
  */
 
 #include "el2.h"
-
-/* ===========================================================================
- * System Register Access Macros
- * ===========================================================================
- */
-
-#define read_sysreg(reg)                                                       \
-    ({                                                                         \
-        uint64_t __val;                                                        \
-        __asm__ volatile("mrs %0, " #reg : "=r"(__val));                       \
-        __val;                                                                 \
-    })
-
-#define write_sysreg(reg, val)                                                 \
-    do {                                                                       \
-        uint64_t __val = (val);                                                \
-        __asm__ volatile("msr " #reg ", %0" : : "r"(__val));                   \
-    } while (0)
-
-#define isb() __asm__ volatile("isb" ::: "memory")
-#define dsb(opt) __asm__ volatile("dsb " #opt ::: "memory")
+#include "../include/aarch64_hw.h"
+#include "../stage2/stage2.h"
 
 /* ===========================================================================
  * Feature Detection
@@ -49,6 +30,12 @@
 /* ID_AA64PFR0_EL1 fields */
 #define ID_AA64PFR0_EL2_SHIFT 8
 #define ID_AA64PFR0_GIC_SHIFT 24
+#define ID_AA64PFR0_SEL2_SHIFT 36
+
+/* ID_AA64MMFR1_EL1 fields */
+#define ID_AA64MMFR1_HAFDBS_SHIFT 0
+#define ID_AA64MMFR1_VMIDBITS_SHIFT 4
+#define ID_AA64MMFR1_VH_SHIFT 8
 
 /* Feature support structure */
 typedef struct {
@@ -79,17 +66,18 @@ int el2_check_support(void) {
     }
 
     el2_features.el2_supported = 1;
-    el2_features.el2_secure = (el2_field == 2); /* Secure EL2 */
+    /* FEAT_SEL2: EL2 can also be enabled in Secure state */
+    el2_features.el2_secure = ID_FIELD(pfr0, ID_AA64PFR0_SEL2_SHIFT, 4) >= 1;
 
-    /* Check VHE support (E2H) */
-    el2_features.vhe_supported = (el2_field >= 1);
+    /* FEAT_VHE (HCR_EL2.E2H): ID_AA64MMFR1_EL1.VH */
+    el2_features.vhe_supported = ID_FIELD(mmfr1, ID_AA64MMFR1_VH_SHIFT, 4) >= 1;
 
     /* Check GICv3 system register interface */
     uint64_t gic_field = ID_FIELD(pfr0, ID_AA64PFR0_GIC_SHIFT, 4);
     el2_features.gicv3_sysreg = (gic_field >= 1);
 
     /* Check physical address range */
-    el2_features.pa_range = ID_FIELD(mmfr0, ID_AA64MMFR0_PARANGE_SHIFT, 4);
+    el2_features.pa_range = (uint8_t)ID_FIELD(mmfr0, ID_AA64MMFR0_PARANGE_SHIFT, 4);
 
     /* Check supported granule sizes */
     uint64_t tgran4 = ID_FIELD(mmfr0, ID_AA64MMFR0_TGRAN4_SHIFT, 4);
@@ -101,11 +89,11 @@ int el2_check_support(void) {
     el2_features.tgran64k = (tgran64 == 0);
 
     /* Check VMID size support */
-    uint64_t vmid = ID_FIELD(mmfr1, 4, 4); /* VMIDBits field */
+    uint64_t vmid = ID_FIELD(mmfr1, ID_AA64MMFR1_VMIDBITS_SHIFT, 4);
     el2_features.vmid_16bit = (vmid >= 2);
 
     /* Check Hardware AF/DB support */
-    el2_features.hafdbs = ID_FIELD(mmfr1, 0, 4);
+    el2_features.hafdbs = (uint8_t)ID_FIELD(mmfr1, ID_AA64MMFR1_HAFDBS_SHIFT, 4);
 
     return 0;
 }
@@ -116,132 +104,64 @@ int el2_check_support(void) {
  */
 
 static void el2_init_hcr(void) {
-    uint64_t hcr = 0;
-
-    /* Enable Stage 2 translation */
-    hcr |= HCR_VM;
-
-    /* Route physical interrupts to EL2 */
-    hcr |= HCR_IMO; /* IRQ */
-    hcr |= HCR_FMO; /* FIQ */
-    hcr |= HCR_AMO; /* SError */
-
-    /* Enable 64-bit EL1 */
-    hcr |= HCR_RW;
-
-    /* Trap SMC instructions */
-    hcr |= HCR_TSC;
-
-    /* Trap WFI/WFE (optional, for scheduling) */
-    /* hcr |= HCR_TWI | HCR_TWE; */
-
-    /* Trap certain system register accesses for emulation */
-    hcr |= HCR_TVM;  /* Trap virtual memory controls */
-    hcr |= HCR_TRVM; /* Trap reads of VM controls */
-    hcr |= HCR_TID3; /* Trap ID register group 3 */
-
-    write_sysreg(hcr_el2, hcr);
+    /*
+     * No guest yet: EL1 is AArch64 and nothing else is enabled. Each vCPU
+     * loads its own HCR_EL2 (vcpu_init) in el2_vcpu_run().
+     */
+    write_sysreg(hcr_el2, HCR_RW);
     isb();
 }
 
+/* PARange encoding -> bits */
+static uint8_t pa_range_bits(uint8_t pa_range) {
+    static const uint8_t bits[] = {32, 36, 40, 42, 44, 48, 52};
+    return pa_range < sizeof(bits) ? bits[pa_range] : 48;
+}
+
 static void el2_init_vtcr(void) {
-    uint64_t vtcr = 0;
-
-    /* T0SZ: 48-bit address space (64 - 48 = 16) */
-    vtcr |= 16;
-
-    /* Starting level based on granule size */
-    /* For 4KB pages with 48-bit VA, start at level 0 */
-    vtcr |= (0ULL << VTCR_SL0_SHIFT);
-
-    /* Inner and outer cacheability: Write-back, read/write allocate */
-    vtcr |= (1ULL << 8);  /* IRGN0 = 01 */
-    vtcr |= (1ULL << 10); /* ORGN0 = 01 */
-
-    /* Shareability: Inner shareable */
-    vtcr |= (3ULL << 12); /* SH0 = 11 */
-
-    /* 4KB granule */
-    vtcr |= VTCR_TG0_4K;
-
-    /* Physical address size based on CPU support */
-    switch (el2_features.pa_range) {
-    case 0:
-        vtcr |= VTCR_PS_32BIT;
-        break;
-    case 1:
-        vtcr |= VTCR_PS_36BIT;
-        break;
-    case 2:
-        vtcr |= VTCR_PS_40BIT;
-        break;
-    case 3:
-        vtcr |= VTCR_PS_42BIT;
-        break;
-    case 4:
-        vtcr |= VTCR_PS_44BIT;
-        break;
-    case 5:
-        vtcr |= VTCR_PS_48BIT;
-        break;
-    default:
-        vtcr |= VTCR_PS_48BIT;
-        break;
+    /*
+     * A valid default for an IPA space as large as the PA space (at most
+     * 48 bits, 4 KiB granule). Each VM's stage-2 context computes its own
+     * (s2_make_vtcr), loaded on entry.
+     */
+    uint8_t ipa_bits = pa_range_bits(el2_features.pa_range);
+    if (ipa_bits > 48) {
+        ipa_bits = 48;
     }
+    uint64_t vtcr = s2_make_vtcr(ipa_bits, 0 /* 4 KiB */);
 
-    /* Enable 16-bit VMID if supported */
     if (el2_features.vmid_16bit) {
         vtcr |= VTCR_VS;
     }
-
-    /* Enable hardware access/dirty flag updates if supported */
-    if (el2_features.hafdbs >= 1) {
-        vtcr |= VTCR_HA;
-    }
-    if (el2_features.hafdbs >= 2) {
-        vtcr |= VTCR_HD;
-    }
-
-    /* Reserved bit that must be 1 */
-    vtcr |= VTCR_RES1;
 
     write_sysreg(vtcr_el2, vtcr);
     isb();
 }
 
+/* CPTR_EL2 (E2H=0) bits that are RES1, or that trap SVE (TZ, bit 8) and
+ * SME (TSM, bit 12), which guests are not given: 0x33FF, as Linux. */
+#define CPTR_EL2_NVHE_RES1 0x33FFULL
+
 static void el2_init_cptr(void) {
-    uint64_t cptr = 0;
-
-    /* Don't trap FP/SIMD access (allow guest to use) */
-    /* CPTR_EL2.TFP = 0 */
-
-    /* Don't trap CPACR_EL1 access */
-    /* CPTR_EL2.TCPAC = 0 */
-
-    write_sysreg(cptr_el2, cptr);
+    /* FP/SIMD (TFP) and CPACR_EL1 (TCPAC) are not trapped. The hypervisor
+     * itself is built -mgeneral-regs-only and never touches FP state, so
+     * a guest's FP/SIMD registers stay live in hardware across exits. */
+    write_sysreg(cptr_el2, CPTR_EL2_NVHE_RES1);
     isb();
 }
 
 static void el2_init_mdcr(void) {
-    uint64_t mdcr = 0;
-
-    /* Set HPMN to max available counters */
-    mdcr |= 0x1F; /* All counters */
-
-    /* Enable EL2 event counting */
-    mdcr |= MDCR_HPME;
-
-    /* Don't trap debug access (unless needed) */
-    /* mdcr |= MDCR_TDA; */
-
-    write_sysreg(mdcr_el2, mdcr);
+    /* HPMN: give EL1 every implemented counter (PMCR_EL0.N, bits [15:11]).
+     * HPME is left clear: EL2 keeps none for itself. */
+    uint64_t pmcr_n = (read_sysreg(pmcr_el0) >> 11) & 0x1F;
+    write_sysreg(mdcr_el2, pmcr_n & MDCR_HPMN_MASK);
     isb();
 }
 
 static void el2_init_vectors(void) {
     /* Set EL2 exception vectors */
     extern void el2_vectors(void);
-    write_sysreg(vbar_el2, (uint64_t)el2_vectors);
+    write_sysreg(vbar_el2, (uint64_t)(uintptr_t)el2_vectors);
     isb();
 }
 
@@ -251,8 +171,8 @@ static void el2_init_timer(void) {
 
     /* Enable timer access from EL1 */
     uint64_t cnthctl = 0;
-    cnthctl |= (1 << 0); /* EL1PCTEN - Physical counter */
-    cnthctl |= (1 << 1); /* EL1PCEN - Physical timer */
+    cnthctl |= (1u << 0); /* EL1PCTEN - Physical counter */
+    cnthctl |= (1u << 1); /* EL1PCEN - Physical timer */
     write_sysreg(cnthctl_el2, cnthctl);
 
     isb();
@@ -260,9 +180,7 @@ static void el2_init_timer(void) {
 
 int el2_init(void) {
     /* Check current exception level */
-    uint64_t current_el;
-    __asm__ volatile("mrs %0, CurrentEL" : "=r"(current_el));
-    current_el = (current_el >> 2) & 0x3;
+    uint64_t current_el = (read_sysreg(CurrentEL) >> 2) & 0x3;
 
     if (current_el != 2) {
         /* Not running at EL2 */
