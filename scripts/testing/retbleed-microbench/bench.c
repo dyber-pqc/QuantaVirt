@@ -16,11 +16,11 @@
 // minimum over repetitions, which filters out interrupts and migrations.
 //
 // Build (see .github/workflows/retbleed-bench.yml):
-//   gcc -O2 -mno-red-zone -DVARIANT='"plain"' bench.c -o bench-plain
+//   gcc -O2 -mno-red-zone -fcf-protection=none -DVARIANT='"plain"' bench.c -o bench-plain
 //   nasm -f elf64 ../../../boot/common/retbleed.asm -o retbleed.o
-//   gcc -O2 -mno-red-zone -DVARIANT='"thunk"' -DHAVE_UNTRAIN -mfunction-return=thunk-extern \
+//   gcc -O2 -mno-red-zone -fcf-protection=none -DVARIANT='"thunk"' -DHAVE_UNTRAIN -mfunction-return=thunk-extern \
 //       bench.c retbleed.o -o bench-thunk
-//   gcc -O2 -mno-red-zone -DVARIANT='"inline"' -mfunction-return=thunk bench.c -o bench-inline
+//   gcc -O2 -mno-red-zone -fcf-protection=none -DVARIANT='"inline"' -mfunction-return=thunk bench.c -o bench-inline
 
 #include <stdint.h>
 #include <stdio.h>
