@@ -101,8 +101,14 @@ jobs:
         run: |
           : > linuxboot.txt
           [ -w /dev/kvm ] || { echo "no KVM, skipped"; exit 0; }
-          sudo mount -t debugfs none /sys/kernel/debug 2>/dev/null || true
-          exits() { sudo cat /sys/kernel/debug/kvm/exits 2>/dev/null || echo 0; }
+          # Count VM exits with a histogram trigger on the kvm_exit tracepoint
+          # (keyed by exit reason; the total is the sum of the hit counts).
+          T=/sys/kernel/tracing
+          sudo test -d $T/events/kvm || T=/sys/kernel/debug/tracing
+          EV=$T/events/kvm/kvm_exit
+          sudo sh -c "echo 'hist:keys=exit_reason' > $EV/trigger" \
+            || { echo "::warning::no kvm_exit histogram trigger; exits not counted"; }
+          exits() { sudo cat $EV/hist 2>/dev/null | awk '/hitcount:/{for(i=1;i<=NF;i++) if($i=="hitcount:") s+=$(i+1)} END{print s+0}'; }
           for r in 1 2 3; do
             e0=$(exits); t0=$(date +%s.%N)
             timeout 120 qemu-system-x86_64 -machine q35 -enable-kvm -cpu host -m 1G -smp 1 \
@@ -114,6 +120,9 @@ jobs:
             echo "linux_boot_exits=$((e1 - e0)) linux_boot_seconds=$(awk -v a=$t0 -v b=$t1 'BEGIN{print b-a}') reached_init=$ok" \
               | tee -a linuxboot.txt
           done
+          echo "--- exit reasons over all boots ---"
+          sudo cat $EV/hist 2>/dev/null | grep hitcount | sort -t: -k3 -n -r | head -12 || true
+          sudo sh -c "echo '!hist:keys=exit_reason' > $EV/trigger" 2>/dev/null || true
           tail -5 lboot.log
 
       # ---- 2 and 4. hypervisor builds -------------------------------------
