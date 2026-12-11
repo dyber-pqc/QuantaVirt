@@ -77,7 +77,7 @@ static void test_pages(void) {
     CHECK(ctx.tables_allocated == 4, "root + L1 + L2 + L3 tables (%llu)",
           (unsigned long long)ctx.tables_allocated);
 
-    s2_desc_t d;
+    s2_desc_t d = 0;
     CHECK(walk_level(&ctx, ipa, &d) == S2_LEVEL_3, "walk ends at level 3");
     CHECK((d & S2_DESC_TYPE_MASK) == S2_DESC_PAGE, "page descriptor type");
     CHECK((d & S2_PAGE_ADDR_MASK) == pa, "output address");
@@ -145,8 +145,8 @@ static void test_blocks(void) {
     printf("\n[2 MiB and 1 GiB blocks]\n");
     s2_context_t ctx;
     int base = host_pages_live;
-    s2_desc_t d;
-    uint64_t out;
+    s2_desc_t d = 0;
+    uint64_t out = 0;
 
     s2_init(&ctx, 2, 40);
 

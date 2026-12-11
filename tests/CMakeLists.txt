@@ -28,7 +28,9 @@ foreach(test_source ${UNIT_TESTS})
     # host (tests/unit/aarch64_host.h): hold them to the same -Werror as
     # the cross build, so a warning there cannot hide behind the host build.
     if(test_name MATCHES "^test_aarch64_")
-        target_compile_options(test_${test_name} PRIVATE -Werror)
+        # (clang does not know the project's gcc-only -Wno-builtin-...)
+        target_compile_options(test_${test_name} PRIVATE -Werror
+            $<$<C_COMPILER_ID:Clang>:-Wno-unknown-warning-option>)
     endif()
 endforeach()
 

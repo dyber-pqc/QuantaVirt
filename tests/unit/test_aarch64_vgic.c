@@ -19,13 +19,11 @@
 
 static uint32_t fake_num_lrs = 4;
 static uint64_t fake_lr[16];
-static int fake_lr_writes;
 
 uint32_t gic_get_num_lrs(void) { return fake_num_lrs; }
 uint32_t gic_get_num_pri_bits(void) { return 5; }
 void gic_write_lr(uint32_t lr, uint64_t val) {
     fake_lr[lr] = val;
-    fake_lr_writes++;
 }
 uint64_t gic_read_lr(uint32_t lr) { return fake_lr[lr]; }
 
