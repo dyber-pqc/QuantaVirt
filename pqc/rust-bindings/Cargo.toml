@@ -1,5 +1,6 @@
 ﻿[package]
 name = "quantavirt-pqc"
+publish = false
 version.workspace = true
 edition.workspace = true
 

@@ -1,5 +1,6 @@
 ﻿[package]
 name = "quantavirt-cli"
+publish = false
 version.workspace = true
 edition.workspace = true
 description = "QuantaVirt Hypervisor CLI"

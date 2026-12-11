@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **Dependency policy enforced in CI (`deny.toml`, cargo-deny).**
+  - Rust dependencies must come from crates.io (no git or other
+    registries) and use an allowed license: permissive ones, plus MPL-2.0
+    and CDLA-Permissive-2.0 for Mozilla's root list.
+  - OpenSSL and native-tls are banned, so TLS stays on rustls with our
+    hybrid key-exchange policy. Wildcard versions are refused.
+  - A new Security job, "Dependency policy", fails on any violation. Known
+    vulnerabilities stay with `cargo audit`.
+  - All workspace crates are now `publish = false`.
 - **Tamper-evident QuantaCenter audit log.**
   - Audit entries now form a SHA-256 hash chain. Each stores the previous
     entry's hash and its own hash over every field. Inserts are serialised

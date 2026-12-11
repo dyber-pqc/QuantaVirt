@@ -1,5 +1,6 @@
 [package]
 name = "quantavirt-img"
+publish = false
 version.workspace = true
 edition.workspace = true
 description = "QuantaVirt Disk Image Tool"

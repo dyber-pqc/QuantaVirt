@@ -1,5 +1,6 @@
 [package]
 name = "quantaprotect"
+publish = false
 description = "QuantaProtect — PQC-encrypted backup and restore for QuantaVirt"
 version.workspace = true
 edition.workspace = true

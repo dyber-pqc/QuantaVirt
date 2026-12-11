@@ -1,5 +1,6 @@
 [package]
 name = "quantacenter"
+publish = false
 version.workspace = true
 edition.workspace = true
 description = "QuantaCenter — Multi-host orchestration daemon for QuantaVirt"

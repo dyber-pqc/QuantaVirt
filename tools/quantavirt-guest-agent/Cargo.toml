@@ -1,5 +1,6 @@
 [package]
 name = "quantavirt-guest-agent"
+publish = false
 version = "0.1.0"
 edition = "2021"
 authors = ["Dyber, Inc. <dev@dyber.org>"]

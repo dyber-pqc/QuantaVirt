@@ -1,5 +1,6 @@
 ﻿[package]
 name = "quantavirt-gui"
+publish = false
 version.workspace = true
 edition.workspace = true
 description = "QuantaVirt Hypervisor GUI"
