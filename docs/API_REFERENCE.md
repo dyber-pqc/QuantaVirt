@@ -214,6 +214,11 @@ Authorization: Bearer <token>   (admin)
 Moves a host to a new agent address (an `https://` URL). Requires the
 admin role; recorded as an `address_changed` event.
 
+An agent listening on `0.0.0.0` (the default `[server] host`) reports the
+local IP it detects. If that IP changes, as it can under DHCP, the host's
+heartbeats are refused until an admin moves it. Give hosts a stable
+address, or set `[server] host` to it.
+
 ### Toggle Maintenance Mode
 
 ```

@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A heartbeat that reports a different address for a registered host is
     now refused (`409`) and recorded as a `heartbeat_refused` event.
   - Admins move a host with the new `PUT /api/v1/hosts/{id}/address`.
+    A host whose detected IP changes (agent `[server] host = "0.0.0.0"`
+    under DHCP) needs this too; give hosts a stable address.
   - The API reference's heartbeat body was also wrong; it is corrected.
 - **Dependency policy enforced in CI (`deny.toml`, cargo-deny).**
   - Rust dependencies must come from crates.io (no git or other
