@@ -354,19 +354,106 @@ impl Database {
         Ok(row.map(|r| r.get::<usize, Vec<u8>>(0)))
     }
 
-    /// Get the encrypted blob for the current (latest) version.
-    pub async fn get_current_version_encrypted(&self, secret_id: &str) -> Result<Option<Vec<u8>>> {
+    /// Get the current (latest) version number and its encrypted blob.
+    pub async fn get_current_version_encrypted(
+        &self,
+        secret_id: &str,
+    ) -> Result<Option<(i64, Vec<u8>)>> {
         let client = self.pool.get().await?;
         let row = client
             .query_opt(
-                "SELECT sv.encrypted_value
+                "SELECT sv.version, sv.encrypted_value
              FROM secret_versions sv
              JOIN secrets s ON s.id = sv.secret_id AND sv.version = s.current_version
              WHERE sv.secret_id = $1",
                 &[&secret_id],
             )
             .await?;
-        Ok(row.map(|r| r.get::<usize, Vec<u8>>(0)))
+        Ok(row.map(|r| (r.get::<usize, i32>(0) as i64, r.get::<usize, Vec<u8>>(1))))
+    }
+
+    // -----------------------------------------------------------------------
+    // Vault key material (migration 022)
+    // -----------------------------------------------------------------------
+
+    /// The vault's KDF salt and check value. On first use, stores
+    /// `new_salt`; afterwards always returns the stored salt.
+    pub async fn vault_meta_get_or_create(
+        &self,
+        new_salt: &[u8],
+    ) -> Result<(Vec<u8>, Option<Vec<u8>>)> {
+        let client = self.pool.get().await?;
+        client
+            .execute(
+                "INSERT INTO vault_meta (id, kdf_salt) VALUES (1, $1)
+             ON CONFLICT (id) DO NOTHING",
+                &[&new_salt],
+            )
+            .await
+            .context("Failed to store the vault KDF salt")?;
+        let row = client
+            .query_one(
+                "SELECT kdf_salt, verifier FROM vault_meta WHERE id = 1",
+                &[],
+            )
+            .await
+            .context("Failed to read the vault KDF salt")?;
+        Ok((row.get(0), row.get(1)))
+    }
+
+    /// Store the vault check value, unless one is already stored.
+    pub async fn vault_set_verifier(&self, verifier: &[u8]) -> Result<()> {
+        let client = self.pool.get().await?;
+        client
+            .execute(
+                "UPDATE vault_meta SET verifier = $1 WHERE id = 1 AND verifier IS NULL",
+                &[&verifier],
+            )
+            .await
+            .context("Failed to store the vault check value")?;
+        Ok(())
+    }
+
+    /// Every secret version's (secret_id, version, encrypted blob).
+    pub async fn list_secret_version_blobs(&self) -> Result<Vec<(String, i64, Vec<u8>)>> {
+        let client = self.pool.get().await?;
+        let rows = client
+            .query(
+                "SELECT secret_id, version, encrypted_value FROM secret_versions
+             ORDER BY secret_id, version",
+                &[],
+            )
+            .await?;
+        Ok(rows
+            .iter()
+            .map(|r| {
+                (
+                    r.get::<usize, String>(0),
+                    r.get::<usize, i32>(1) as i64,
+                    r.get::<usize, Vec<u8>>(2),
+                )
+            })
+            .collect())
+    }
+
+    /// Replace one version's encrypted blob (re-encryption only).
+    pub async fn update_secret_version_blob(
+        &self,
+        secret_id: &str,
+        version: i64,
+        encrypted_value: &[u8],
+    ) -> Result<()> {
+        let client = self.pool.get().await?;
+        let version_i32 = version as i32;
+        client
+            .execute(
+                "UPDATE secret_versions SET encrypted_value = $1
+             WHERE secret_id = $2 AND version = $3",
+                &[&encrypted_value, &secret_id, &version_i32],
+            )
+            .await
+            .context("Failed to re-encrypt secret version")?;
+        Ok(())
     }
 
     /// List all versions of a secret (metadata only, no encrypted values).
@@ -565,7 +652,7 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(current, b"encrypted-v2");
+        assert_eq!(current, (2, b"encrypted-v2".to_vec()));
     }
 
     #[tokio::test]

@@ -194,27 +194,21 @@ async fn main() -> Result<()> {
             .or_else(|| std::env::var("QUANTACENTER_VAULT_KEY").ok());
         match passphrase {
             Some(ref pass) if !pass.is_empty() => {
-                // The salt is a fixed domain string (not secret), so all the
-                // strength comes from the passphrase — warn if it is weak.
                 if pass.len() < 12 {
                     tracing::warn!(
-                        "Vault passphrase is short (<12 chars). Use a high-entropy \
-                         passphrase — the KDF salt is a fixed domain string."
+                        "Vault passphrase is short (<12 chars); use a high-entropy passphrase"
                     );
                 }
-                // Derive a 256-bit key using Argon2id, held in a Zeroizing
-                // buffer so it is scrubbed from memory on drop.
-                let salt = b"QuantaCenter-Vault-v1";
-                let mut key = zeroize::Zeroizing::new([0u8; 32]);
-                match argon2::Argon2::default().hash_password_into(pass.as_bytes(), salt, &mut *key)
-                {
-                    Ok(()) => {
-                        tracing::info!("Vault unsealed — master key derived from passphrase");
+                // Argon2id with the installation's random salt; also
+                // re-encrypts secrets from before per-installation salts.
+                // A wrong passphrase leaves the vault sealed (fail closed).
+                match api::vault::unseal(&database, pass).await {
+                    Ok(key) => {
+                        tracing::info!("Vault unsealed");
                         Some(key)
                     }
                     Err(e) => {
-                        // Fail closed (seal) instead of panicking the daemon.
-                        tracing::error!("Vault key derivation failed ({e}); vault remains SEALED");
+                        tracing::error!("Vault remains SEALED: {e:#}");
                         None
                     }
                 }

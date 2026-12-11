@@ -5,8 +5,8 @@
 // SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
 //
 // Phase 7C: Encrypted secrets storage with AES-256-GCM encryption at rest.
-// The master key is derived from a passphrase via Argon2id and held in
-// memory. If no passphrase is configured, the vault is "sealed" — metadata
+// The master key is derived from a passphrase via Argon2id (with a random
+// per-installation salt) and held in memory; see "Vault cryptography". If no passphrase is configured, the vault is "sealed" — metadata
 // is visible but values cannot be encrypted or decrypted.
 //
 // Route prefix: /api/v1/secrets
@@ -59,69 +59,223 @@ fn vault_sealed() -> ApiError {
 }
 
 // ---------------------------------------------------------------------------
-// AES-256-GCM encryption helpers
+// Vault cryptography
 // ---------------------------------------------------------------------------
+//
+// Master key: Argon2id(passphrase, kdf_salt), where kdf_salt is 16 random
+// bytes stored once per installation (table vault_meta, migration 022).
+//
+// Secret version blob ("v2"): "QVv2" || nonce(12) || AES-256-GCM(value) || tag.
+// The associated data binds it to its secret ID and version, so a blob
+// copied to another secret or version does not decrypt.
+//
+// Before v2 the salt was the fixed string LEGACY_KDF_SALT on every
+// installation and blobs (nonce || ciphertext || tag) had no associated
+// data. unseal() re-encrypts such blobs once; nothing else reads them.
 
-/// Encrypt a plaintext value using AES-256-GCM.
-/// Returns: nonce(12) || ciphertext || tag(16)
-fn encrypt_value(master_key: &[u8; 32], plaintext: &[u8]) -> Result<Vec<u8>, ApiError> {
-    use aes_gcm::aead::{Aead, KeyInit};
-    use aes_gcm::{Aes256Gcm, Nonce};
+const BLOB_MAGIC: &[u8; 4] = b"QVv2";
+const LEGACY_KDF_SALT: &[u8] = b"QuantaCenter-Vault-v1";
+const KDF_SALT_LEN: usize = 16;
+const NONCE_LEN: usize = 12;
+const TAG_LEN: usize = 16;
+/// The check value is sealed as this pseudo secret; real IDs are UUIDs.
+const VERIFIER_ID: &str = "";
+const VERIFIER_PLAINTEXT: &[u8] = b"quantacenter-vault-verifier";
 
-    let cipher = Aes256Gcm::new_from_slice(master_key).map_err(|_| {
-        err(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Failed to initialize cipher",
-        )
-    })?;
+type VaultKey = zeroize::Zeroizing<[u8; 32]>;
 
-    // Generate random 96-bit nonce
-    let nonce_bytes: [u8; 12] = {
-        use rand::RngCore;
-        let mut buf = [0u8; 12];
-        rand::thread_rng().fill_bytes(&mut buf);
-        buf
-    };
-    let nonce = Nonce::from_slice(&nonce_bytes);
-
-    let ciphertext = cipher
-        .encrypt(nonce, plaintext)
-        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "Encryption failed"))?;
-
-    // Pack: nonce || ciphertext (includes tag)
-    let mut result = Vec::with_capacity(12 + ciphertext.len());
-    result.extend_from_slice(&nonce_bytes);
-    result.extend_from_slice(&ciphertext);
-    Ok(result)
+fn derive_key(passphrase: &str, salt: &[u8]) -> anyhow::Result<VaultKey> {
+    let mut key = zeroize::Zeroizing::new([0u8; 32]);
+    argon2::Argon2::default()
+        .hash_password_into(passphrase.as_bytes(), salt, &mut *key)
+        .map_err(|e| anyhow::anyhow!("vault key derivation failed: {e}"))?;
+    Ok(key)
 }
 
-/// Decrypt an encrypted blob: nonce(12) || ciphertext || tag(16).
-pub(crate) fn decrypt_value(master_key: &[u8; 32], encrypted: &[u8]) -> Result<Vec<u8>, ApiError> {
+fn blob_aad(secret_id: &str, version: i64) -> Vec<u8> {
+    let mut aad = Vec::with_capacity(32 + secret_id.len());
+    aad.extend_from_slice(b"quantacenter-vault-v2\0");
+    aad.extend_from_slice(secret_id.as_bytes());
+    aad.push(0);
+    aad.extend_from_slice(&version.to_be_bytes());
+    aad
+}
+
+fn is_legacy_blob(blob: &[u8]) -> bool {
+    !blob.starts_with(BLOB_MAGIC)
+}
+
+/// Encrypt a secret version's value (v2 format).
+fn seal(
+    key: &[u8; 32],
+    secret_id: &str,
+    version: i64,
+    plaintext: &[u8],
+) -> anyhow::Result<Vec<u8>> {
+    use aes_gcm::aead::{Aead, KeyInit, Payload};
+    use aes_gcm::{Aes256Gcm, Nonce};
+    use rand::RngCore;
+
+    let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| anyhow::anyhow!("bad vault key"))?;
+    let mut nonce = [0u8; NONCE_LEN];
+    rand::thread_rng().fill_bytes(&mut nonce);
+    let aad = blob_aad(secret_id, version);
+    let ct = cipher
+        .encrypt(
+            Nonce::from_slice(&nonce),
+            Payload {
+                msg: plaintext,
+                aad: &aad,
+            },
+        )
+        .map_err(|_| anyhow::anyhow!("encryption failed"))?;
+
+    let mut out = Vec::with_capacity(BLOB_MAGIC.len() + NONCE_LEN + ct.len());
+    out.extend_from_slice(BLOB_MAGIC);
+    out.extend_from_slice(&nonce);
+    out.extend_from_slice(&ct);
+    Ok(out)
+}
+
+/// Decrypt a v2 blob; fails for a legacy blob, a wrong key, or a blob that
+/// belongs to another secret or version.
+fn open(key: &[u8; 32], secret_id: &str, version: i64, blob: &[u8]) -> anyhow::Result<Vec<u8>> {
+    use aes_gcm::aead::{Aead, KeyInit, Payload};
+    use aes_gcm::{Aes256Gcm, Nonce};
+
+    if is_legacy_blob(blob) {
+        anyhow::bail!("secret is in the pre-v2 format and was not re-encrypted");
+    }
+    let body = &blob[BLOB_MAGIC.len()..];
+    if body.len() < NONCE_LEN + TAG_LEN {
+        anyhow::bail!("corrupt encrypted data: too short");
+    }
+    let (nonce, ct) = body.split_at(NONCE_LEN);
+    let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| anyhow::anyhow!("bad vault key"))?;
+    let aad = blob_aad(secret_id, version);
+    cipher
+        .decrypt(Nonce::from_slice(nonce), Payload { msg: ct, aad: &aad })
+        .map_err(|_| {
+            anyhow::anyhow!(
+                "decryption failed: wrong key, corrupt data, or a value moved from another secret"
+            )
+        })
+}
+
+/// Decrypt a pre-v2 blob (nonce || ciphertext || tag, no associated data).
+fn open_legacy(key: &[u8; 32], blob: &[u8]) -> anyhow::Result<Vec<u8>> {
     use aes_gcm::aead::{Aead, KeyInit};
     use aes_gcm::{Aes256Gcm, Nonce};
 
-    if encrypted.len() < 12 + 16 {
-        return Err(err(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Corrupt encrypted data: too short",
-        ));
+    if blob.len() < NONCE_LEN + TAG_LEN {
+        anyhow::bail!("corrupt encrypted data: too short");
+    }
+    let (nonce, ct) = blob.split_at(NONCE_LEN);
+    let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| anyhow::anyhow!("bad vault key"))?;
+    cipher
+        .decrypt(Nonce::from_slice(nonce), ct)
+        .map_err(|_| anyhow::anyhow!("decryption failed"))
+}
+
+fn encrypt_value(
+    key: &[u8; 32],
+    secret_id: &str,
+    version: i64,
+    plaintext: &[u8],
+) -> Result<Vec<u8>, ApiError> {
+    seal(key, secret_id, version, plaintext)
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "Encryption failed"))
+}
+
+/// Decrypt a stored secret version (used by the API and the backup scheduler).
+pub(crate) fn decrypt_value(
+    key: &[u8; 32],
+    secret_id: &str,
+    version: i64,
+    blob: &[u8],
+) -> Result<Vec<u8>, ApiError> {
+    open(key, secret_id, version, blob).map_err(|e| {
+        tracing::warn!("vault: secret {secret_id} version {version}: {e}");
+        err(StatusCode::INTERNAL_SERVER_ERROR, "Decryption failed")
+    })
+}
+
+/// Derive the vault key from the passphrase at startup.
+///
+/// Creates the installation's random KDF salt on first use, checks the
+/// passphrase against the stored check value, and re-encrypts any secret
+/// versions still in the pre-v2 format (fixed salt, no associated data).
+/// Fails, leaving the vault sealed, when the passphrase is wrong: it does
+/// not open the check value, or there are secrets and it opens none.
+pub(crate) async fn unseal(db: &crate::db::Database, passphrase: &str) -> anyhow::Result<VaultKey> {
+    let mut new_salt = [0u8; KDF_SALT_LEN];
+    {
+        use rand::RngCore;
+        rand::rngs::OsRng.fill_bytes(&mut new_salt);
+    }
+    let (salt, verifier) = db.vault_meta_get_or_create(&new_salt).await?;
+    if salt.len() < KDF_SALT_LEN {
+        anyhow::bail!("stored vault KDF salt is too short ({} bytes)", salt.len());
+    }
+    let key = derive_key(passphrase, &salt)?;
+
+    let mut proven = false;
+    if let Some(v) = &verifier {
+        open(&key, VERIFIER_ID, 0, v).map_err(|_| {
+            anyhow::anyhow!("the vault passphrase is not the one this vault was set up with")
+        })?;
+        proven = true;
     }
 
-    let (nonce_bytes, ciphertext) = encrypted.split_at(12);
-    let cipher = Aes256Gcm::new_from_slice(master_key).map_err(|_| {
-        err(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Failed to initialize cipher",
-        )
-    })?;
-    let nonce = Nonce::from_slice(nonce_bytes);
+    let blobs = db.list_secret_version_blobs().await?;
+    let (legacy, current): (Vec<_>, Vec<_>) =
+        blobs.into_iter().partition(|(_, _, b)| is_legacy_blob(b));
 
-    cipher.decrypt(nonce, ciphertext).map_err(|_| {
-        err(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Decryption failed — wrong master key or corrupt data",
-        )
-    })
+    if !legacy.is_empty() {
+        let legacy_key = derive_key(passphrase, LEGACY_KDF_SALT)?;
+        let (mut migrated, mut failed) = (0usize, 0usize);
+        for (id, version, blob) in &legacy {
+            match open_legacy(&legacy_key, blob) {
+                Ok(plain) => {
+                    let plain = zeroize::Zeroizing::new(plain);
+                    let sealed = seal(&key, id, *version, &plain)?;
+                    db.update_secret_version_blob(id, *version, &sealed).await?;
+                    migrated += 1;
+                }
+                Err(_) => failed += 1,
+            }
+        }
+        if migrated == 0 && !proven {
+            anyhow::bail!(
+                "the vault passphrase decrypts none of the {} existing secret version(s)",
+                legacy.len()
+            );
+        }
+        proven = proven || migrated > 0;
+        tracing::info!(
+            "Vault: re-encrypted {migrated} secret version(s) with the installation's \
+             salt and per-secret binding"
+        );
+        if failed > 0 {
+            tracing::error!(
+                "Vault: {failed} secret version(s) could not be decrypted with this \
+                 passphrase and stay unreadable"
+            );
+        }
+    }
+
+    if !proven {
+        if let Some((id, version, blob)) = current.first() {
+            open(&key, id, *version, blob).map_err(|_| {
+                anyhow::anyhow!("the vault passphrase does not decrypt the existing secrets")
+            })?;
+        }
+    }
+    if verifier.is_none() {
+        db.vault_set_verifier(&seal(&key, VERIFIER_ID, 0, VERIFIER_PLAINTEXT)?)
+            .await?;
+    }
+    Ok(key)
 }
 
 // ---------------------------------------------------------------------------
@@ -209,10 +363,9 @@ async fn create_secret(
         ));
     }
 
-    // Encrypt the value
-    let encrypted = encrypt_value(master_key, req.value.as_bytes())?;
-
+    // Encrypt the value, bound to the new secret's ID and version 1
     let id = uuid::Uuid::new_v4().to_string();
+    let encrypted = encrypt_value(master_key, &id, 1, req.value.as_bytes())?;
     let secret = state
         .db
         .insert_secret(
@@ -277,7 +430,7 @@ async fn get_secret(
         crate::api::authz::require_project_role(&state.db, &claims, pid, "operator").await?;
     }
 
-    let encrypted = state
+    let (version, encrypted) = state
         .db
         .get_current_version_encrypted(&id)
         .await
@@ -289,7 +442,7 @@ async fn get_secret(
         })?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "No version data found"))?;
 
-    let decrypted = decrypt_value(master_key, &encrypted)?;
+    let decrypted = decrypt_value(master_key, &id, version, &encrypted)?;
     let value = String::from_utf8(decrypted).map_err(|_| {
         err(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -471,7 +624,7 @@ async fn get_version(
             )
         })?;
 
-    let decrypted = decrypt_value(master_key, &encrypted)?;
+    let decrypted = decrypt_value(master_key, &id, version, &encrypted)?;
     let value = String::from_utf8(decrypted).map_err(|_| {
         err(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -537,7 +690,7 @@ async fn rotate_secret(
     }
 
     let new_version = secret.current_version + 1;
-    let encrypted = encrypt_value(master_key, req.value.as_bytes())?;
+    let encrypted = encrypt_value(master_key, &id, new_version, req.value.as_bytes())?;
 
     state
         .db
@@ -587,69 +740,133 @@ async fn rotate_secret(
 mod tests {
     use super::*;
 
-    #[test]
-    fn test_encrypt_decrypt_roundtrip() {
-        let key = [0x42u8; 32];
-        let plaintext = b"super-secret-password-123!";
-        let encrypted = encrypt_value(&key, plaintext).unwrap();
-        // Must be nonce(12) + plaintext.len() + tag(16)
-        assert_eq!(encrypted.len(), 12 + plaintext.len() + 16);
+    const KEY: [u8; 32] = [0x42; 32];
 
-        let decrypted = decrypt_value(&key, &encrypted).unwrap();
-        assert_eq!(decrypted, plaintext);
+    #[test]
+    fn roundtrip() {
+        let blob = seal(&KEY, "s1", 1, b"super-secret").unwrap();
+        assert!(blob.starts_with(BLOB_MAGIC));
+        assert_eq!(blob.len(), 4 + NONCE_LEN + 12 + TAG_LEN);
+        assert_eq!(open(&KEY, "s1", 1, &blob).unwrap(), b"super-secret");
     }
 
     #[test]
-    fn test_wrong_key_fails() {
-        let key1 = [0x42u8; 32];
-        let key2 = [0x43u8; 32];
-        let plaintext = b"secret";
-        let encrypted = encrypt_value(&key1, plaintext).unwrap();
-
-        let result = decrypt_value(&key2, &encrypted);
-        assert!(result.is_err());
+    fn wrong_key_fails() {
+        let blob = seal(&KEY, "s1", 1, b"secret").unwrap();
+        assert!(open(&[0x43; 32], "s1", 1, &blob).is_err());
     }
 
     #[test]
-    fn test_empty_plaintext() {
-        // Edge case: empty plaintext should still encrypt/decrypt
-        let key = [0xAAu8; 32];
-        let plaintext = b"";
-        let encrypted = encrypt_value(&key, plaintext).unwrap();
-        assert_eq!(encrypted.len(), 12 + 0 + 16); // nonce + empty + tag
-
-        let decrypted = decrypt_value(&key, &encrypted).unwrap();
-        assert_eq!(decrypted, plaintext);
-    }
-
-    #[test]
-    fn test_large_value() {
-        let key = [0xBBu8; 32];
-        let plaintext: Vec<u8> = (0..65536).map(|i| (i % 256) as u8).collect();
-        let encrypted = encrypt_value(&key, &plaintext).unwrap();
-        let decrypted = decrypt_value(&key, &encrypted).unwrap();
-        assert_eq!(decrypted, plaintext);
-    }
-
-    #[test]
-    fn test_corrupt_data_too_short() {
-        let key = [0xCCu8; 32];
-        let result = decrypt_value(&key, &[0u8; 10]); // Too short
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn test_each_encryption_unique_nonce() {
-        let key = [0xDDu8; 32];
-        let plaintext = b"same-data";
-        let enc1 = encrypt_value(&key, plaintext).unwrap();
-        let enc2 = encrypt_value(&key, plaintext).unwrap();
-        // Same plaintext, different nonces → different ciphertexts
-        assert_ne!(enc1, enc2);
-        // But both decrypt to same value
-        assert_eq!(
-            decrypt_value(&key, &enc1).unwrap(),
-            decrypt_value(&key, &enc2).unwrap()
+    fn blob_is_bound_to_secret_and_version() {
+        let blob = seal(&KEY, "s1", 2, b"secret").unwrap();
+        assert!(
+            open(&KEY, "s2", 2, &blob).is_err(),
+            "moved to another secret"
         );
+        assert!(
+            open(&KEY, "s1", 1, &blob).is_err(),
+            "moved to another version"
+        );
+        assert!(open(&KEY, "s1", 2, &blob).is_ok());
+    }
+
+    #[test]
+    fn empty_and_large_values() {
+        let blob = seal(&KEY, "s", 1, b"").unwrap();
+        assert_eq!(open(&KEY, "s", 1, &blob).unwrap(), b"");
+        let big: Vec<u8> = (0..65536).map(|i| (i % 256) as u8).collect();
+        let blob = seal(&KEY, "s", 1, &big).unwrap();
+        assert_eq!(open(&KEY, "s", 1, &blob).unwrap(), big);
+    }
+
+    #[test]
+    fn corrupt_and_legacy_blobs_are_rejected() {
+        assert!(open(&KEY, "s", 1, b"QVv2short").is_err());
+        assert!(open(&KEY, "s", 1, &[0u8; 40]).is_err());
+    }
+
+    #[test]
+    fn unique_nonces() {
+        let a = seal(&KEY, "s", 1, b"same").unwrap();
+        let b = seal(&KEY, "s", 1, b"same").unwrap();
+        assert_ne!(a, b);
+    }
+
+    /// A pre-v2 blob, as the old code wrote it.
+    fn legacy_seal(key: &[u8; 32], plaintext: &[u8]) -> Vec<u8> {
+        use aes_gcm::aead::{Aead, KeyInit};
+        use aes_gcm::{Aes256Gcm, Nonce};
+        let nonce = [7u8; NONCE_LEN];
+        let ct = Aes256Gcm::new_from_slice(key)
+            .unwrap()
+            .encrypt(Nonce::from_slice(&nonce), plaintext)
+            .unwrap();
+        [nonce.as_slice(), &ct].concat()
+    }
+
+    #[test]
+    fn legacy_blob_opens_only_through_open_legacy() {
+        let blob = legacy_seal(&KEY, b"old");
+        assert!(is_legacy_blob(&blob));
+        assert_eq!(open_legacy(&KEY, &blob).unwrap(), b"old");
+        assert!(open(&KEY, "s", 1, &blob).is_err());
+    }
+
+    #[test]
+    fn salt_changes_the_key() {
+        let a = derive_key("passphrase", &[1u8; 16]).unwrap();
+        let b = derive_key("passphrase", &[2u8; 16]).unwrap();
+        assert_ne!(*a, *b);
+    }
+
+    // Database-backed (PostgreSQL, like the other db tests).
+
+    #[tokio::test]
+    async fn unseal_migrates_legacy_secrets_and_checks_the_passphrase() {
+        let db = crate::db::Database::connect_test().await.unwrap();
+        let legacy_key = derive_key("correct horse", LEGACY_KDF_SALT).unwrap();
+        db.insert_secret(
+            "s1",
+            "old",
+            "",
+            None,
+            &legacy_seal(&legacy_key, b"v1"),
+            None,
+        )
+        .await
+        .unwrap();
+
+        // Wrong passphrase: nothing decrypts, the vault stays sealed.
+        assert!(unseal(&db, "wrong").await.is_err());
+
+        // Right passphrase: re-encrypted with the installation salt, bound
+        // to s1/1, and the check value is stored.
+        let key = unseal(&db, "correct horse").await.unwrap();
+        let (version, blob) = db
+            .get_current_version_encrypted("s1")
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(!is_legacy_blob(&blob));
+        assert_eq!(open(&key, "s1", version, &blob).unwrap(), b"v1");
+        assert_ne!(*key, *legacy_key, "the fixed salt is no longer used");
+
+        // Restart: same key; a wrong passphrase now fails the check value.
+        let again = unseal(&db, "correct horse").await.unwrap();
+        assert_eq!(*again, *key);
+        assert!(unseal(&db, "wrong").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn unseal_fresh_vault_sets_check_value() {
+        let db = crate::db::Database::connect_test().await.unwrap();
+        let key = unseal(&db, "first passphrase").await.unwrap();
+        let (_, verifier) = db.vault_meta_get_or_create(&[0u8; 16]).await.unwrap();
+        let verifier = verifier.expect("check value stored");
+        assert_eq!(
+            open(&key, VERIFIER_ID, 0, &verifier).unwrap(),
+            VERIFIER_PLAINTEXT
+        );
+        assert!(unseal(&db, "other passphrase").await.is_err());
     }
 }

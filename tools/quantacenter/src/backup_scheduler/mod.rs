@@ -720,12 +720,12 @@ impl<D: DiskSource> BackupScheduler<D> {
                 .vault_key
                 .as_ref()
                 .context("backup target credentials are in the vault, but the vault is sealed")?;
-            let enc = self
+            let (version, enc) = self
                 .db
                 .get_current_version_encrypted(secret_id)
                 .await?
                 .with_context(|| format!("credential secret {} not found", secret_id))?;
-            let plain = crate::api::vault::decrypt_value(key, &enc)
+            let plain = crate::api::vault::decrypt_value(key, secret_id, version, &enc)
                 .map_err(|_| anyhow::anyhow!("cannot decrypt credential secret {}", secret_id))?;
             #[derive(serde::Deserialize)]
             struct S3Keys {

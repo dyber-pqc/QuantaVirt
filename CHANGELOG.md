@@ -23,6 +23,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - New self-test (SVM Test 14): the host overwrites XMM0 and XMM1 after
     every exit, and the guest must still read its own values. The Security
     workflow requires this test.
+- **QuantaCenter vault: per-installation salt and per-secret binding.**
+  - The vault key used to be derived with the same fixed Argon2id salt on
+    every installation, so one precomputed attack worked against all of
+    them. It now uses 16 random bytes created once per installation (table
+    `vault_meta`, migration 022).
+  - Secret values were encrypted with no associated data, so someone with
+    database write access could copy one secret's ciphertext over
+    another's, or over an older version, and it would decrypt. Ciphertexts
+    are now bound to their secret ID and version.
+  - A check value is stored with the salt, so a wrong passphrase now leaves
+    the vault sealed at startup. Before, the error appeared on the first
+    secret read.
+  - **Upgrade:** on the first start with the passphrase, QuantaCenter
+    re-encrypts existing secrets in the new format and logs how many it
+    converted. Older QuantaCenter versions cannot read them afterwards, so
+    take a database backup first if you may need to downgrade.
 - **Hypervisor: interrupts no longer corrupt the host's SSE registers.**
   The C interrupt handlers are compiled with SSE but the entry stub saved
   only the general-purpose registers. So an interrupt could change XMM

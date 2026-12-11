@@ -305,6 +305,12 @@ impl Database {
             .batch_execute(sql_021)
             .await
             .context("Failed to run migration 021_backup_scheduler")?;
+        // Vault: per-installation KDF salt and passphrase check value
+        let sql_022 = include_str!("../../migrations/022_vault_v2.sql");
+        client
+            .batch_execute(sql_022)
+            .await
+            .context("Failed to run migration 022_vault_v2")?;
         Ok(())
     }
 
