@@ -12,6 +12,7 @@
 
 #include "side_channel.h"
 #include "sc_x86.h"
+#include "retbleed_select.h"
 
 #include <stddef.h>
 
@@ -39,8 +40,7 @@ static struct {
     mitigation_policy_t policy;
     uint64_t            host_spec_ctrl;
     const void         *last_guest;
-    uint32_t            family;         /* CPUID family, for the log */
-    bool                retbleed_cpu;   /* this CPU is affected by Retbleed */
+    retbleed_choice_t   retbleed;
     bool                initialized;
 } g_sc;
 
@@ -51,35 +51,37 @@ uint8_t qv_retbleed_untrain_on;
 /* ===========================================================================
  * Retbleed (return-instruction speculation)
  * ===========================================================================
- * The same test as Linux's X86_BUG_RETBLEED for AMD: AMD families 0x15-0x17
- * (Bulldozer to Zen 2, which includes Zen 1/1+) and Hygon family 0x18,
- * unless the CPU enumerates BTC_NO (CPUID 0x80000008 EBX[29]; hypervisors set
- * it for guests on unaffected hosts). These get the return thunk untrained
- * on every VM exit. The Intel parts Retbleed affects (Skylake generation,
- * without enhanced IBRS) are covered by IBRS instead (ibrs_on_exit), with
- * the RSB fill on exit keeping returns from reaching the branch target
- * buffer before the exit hook sets it.
+ * The choice itself is retbleed_select() (retbleed_select.h, unit-tested);
+ * this reads the CPUID values it needs.
  */
-#define CPUID_80000008_EBX_BTC_NO (1U << 29)
-
-static bool retbleed_amd_affected(uint32_t *family)
+static retbleed_choice_t retbleed_detect(uint32_t caps)
 {
+    retbleed_cpu_t c = { 0 };
     uint32_t r[4];
-    bool amd, hygon;
-    uint32_t base, fam;
+    uint32_t max_ext;
 
     sc_cpuid(0, 0, r);
-    amd   = r[1] == 0x68747541U && r[3] == 0x69746E65U && r[2] == 0x444D4163U;
-    hygon = r[1] == 0x6F677948U && r[3] == 0x6E65476EU && r[2] == 0x656E6975U;
+    c.amd   = r[1] == 0x68747541U && r[3] == 0x69746E65U && r[2] == 0x444D4163U;
+    c.hygon = r[1] == 0x6F677948U && r[3] == 0x6E65476EU && r[2] == 0x656E6975U;
 
     sc_cpuid(1, 0, r);
-    base = (r[0] >> 8) & 0xF;
-    fam = base == 0xF ? base + ((r[0] >> 20) & 0xFF) : base;
-    *family = fam;
+    c.leaf1_eax = r[0];
+    c.leaf1_ebx = r[1];
+    c.leaf1_edx = r[3];
 
-    if (!(amd && fam >= 0x15 && fam <= 0x17) && !(hygon && fam == 0x18))
-        return false;
-    return !(sc_cpuid_80000008_ebx() & CPUID_80000008_EBX_BTC_NO);
+    sc_cpuid(0x80000000U, 0, r);
+    max_ext = r[0];
+    if (max_ext >= 0x80000001U) {
+        sc_cpuid(0x80000001U, 0, r);
+        c.ext1_ecx = r[2];
+    }
+    c.ext8_ebx = sc_cpuid_80000008_ebx();
+    if (max_ext >= 0x8000001EU && (c.ext1_ecx & RETBLEED_CPUID_80000001_ECX_TOPOEXT)) {
+        sc_cpuid(0x8000001EU, 0, r);
+        c.ext1e_ebx = r[1];
+    }
+    c.has_stibp = (caps & MITIGATION_CAP_STIBP) != 0;
+    return retbleed_select(&c);
 }
 
 /* ===========================================================================
@@ -128,12 +130,15 @@ int mitigations_init(void)
               (!(caps & MITIGATION_CAP_MDS_NO) ||
                (!(caps & MITIGATION_CAP_TAA_NO) && !p->tsx_off));
 
-    /* Retbleed: untrain on every VM exit where the CPU is affected and the
-     * kernel was built with return thunks (QV_RETBLEED=thunk, the default). */
-    g_sc.retbleed_cpu = retbleed_amd_affected(&g_sc.family);
+    /* Retbleed: on affected CPUs, untrain the return thunk on every VM exit
+     * (the kernel is built with return thunks) and, with SMT, set STIBP so
+     * a sibling thread cannot train this core's predictors either. */
+    g_sc.retbleed = retbleed_detect(caps);
 #ifdef QV_RETBLEED_THUNK
-    qv_retbleed_untrain_on = g_sc.retbleed_cpu;
+    qv_retbleed_untrain_on = g_sc.retbleed.affected;
 #endif
+    if (g_sc.retbleed.stibp)
+        p->stibp = true;
 
     g_sc.host_spec_ctrl = (p->ibrs  ? SPEC_CTRL_IBRS  : 0) |
                           (p->stibp ? SPEC_CTRL_STIBP : 0) |
@@ -247,14 +252,17 @@ void mitigations_print_status(void)
     SC_LOG("[SPEC] retpoline: off\n");
 #endif
 #if defined(QV_RETBLEED_THUNK)
-    SC_LOG("[SPEC] retbleed: thunk; untrain on VM exit: %s (family 0x%x%s)\n",
-           qv_retbleed_untrain_on ? "on" : "off", (unsigned int)g_sc.family,
-           g_sc.retbleed_cpu ? ", affected" : ", not affected");
+    SC_LOG("[SPEC] retbleed: thunk; untrain on VM exit: %s (family 0x%x, %s; "
+           "smt=%d stibp=%d)\n",
+           qv_retbleed_untrain_on ? "on" : "off",
+           (unsigned int)g_sc.retbleed.family,
+           g_sc.retbleed.affected ? "affected" : "not affected",
+           g_sc.retbleed.smt, g_sc.retbleed.stibp);
 #elif defined(QV_RETBLEED_COUNT)
     SC_LOG("[SPEC] retbleed: count (measurement build: return thunks count returns)\n");
 #else
-    SC_LOG("[SPEC] retbleed: none (built without return thunks)%s\n",
-           g_sc.retbleed_cpu ? " - THIS CPU IS AFFECTED" : "");
+    SC_LOG("[SPEC] retbleed: none (hosted build, no return thunks)%s\n",
+           g_sc.retbleed.affected ? " - THIS CPU IS AFFECTED" : "");
 #endif
 #ifdef QUANTAVIRT_KERNEL
     /* boot/common/retbleed.asm, called first on every SVM and VMX exit. */

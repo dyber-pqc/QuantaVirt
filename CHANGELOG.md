@@ -56,15 +56,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     call or jump that does not go through a thunk.
   - The boot log must show `[SPEC] retpoline: on`.
 - **Hypervisor: Retbleed return thunks, and an RSB fill on every VM exit.**
-  - The kernel's C code is now built with `-mfunction-return=thunk-extern`
-    (CMake option `QV_RETBLEED`, `thunk` by default). Every C return goes
-    through one return thunk (`boot/common/retbleed.asm`).
+  - The kernel's C code is now always built with
+    `-mfunction-return=thunk-extern`. Every C return goes through one
+    return thunk (`boot/common/retbleed.asm`). GCC's inline return thunk is
+    not used, because it costs about 22 cycles per return.
   - On CPUs Retbleed affects, the thunk is untrained on every VM exit,
     before the first return after the guest ran. A guest therefore cannot
     steer the hypervisor's returns through the branch target buffer. The
     affected CPUs are AMD families 0x15–0x17 (including Zen 1, Zen 1+ and
     Zen 2) and Hygon family 0x18, unless the CPU reports BTC_NO. Linux
-    uses the same test. The choice is made at boot.
+    uses the same test. The choice is made at boot
+    (`security/side_channel/retbleed_select.h`).
+  - On those CPUs, STIBP is also set when SMT is on, so a sibling thread
+    cannot train the core's predictors. Linux does the same with
+    retbleed=unret. A new unit test (`test_retbleed_select`) covers the
+    choice for each CPU family, BTC_NO and SMT.
   - Every VM exit, on SVM and VMX, now starts by filling the return stack
     buffer (RSB) with 32 harmless entries. Before, host returns could be
     predicted from entries the guest left there. The fill also covers
@@ -78,9 +84,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     costs about 51 cycles (19 ns) per exit. IBPB on every exit would cost
     about 490 cycles or more, so it is not used. The Retbleed benchmark
     workflow reproduces these numbers.
-  - The boot log shows `[SPEC] retbleed: thunk; untrain on VM exit: on|off`
-    and `[SPEC] RSB fill on VM exit: 32 entries`. The Security workflow
-    requires both lines on SVM and VMX.
+  - A boot self-test runs the exit routine with every register set to a
+    known value, with the untraining both off and on, and checks that
+    nothing changed.
+  - The boot log shows `[SPEC] retbleed: thunk; untrain on VM exit: on|off`,
+    `[SPEC] RSB fill on VM exit: 32 entries` and the self-test result. The
+    Security workflow requires all three on SVM and VMX.
+  - Not covered yet: SRSO (Inception) on AMD Zen 3/4, which needs a
+    safe-RET sequence or IBPB on VM exit. It is an open item on the
+    roadmap.
   - The retpoline check now also fails on any bare return outside the
     thunks.
   - Destroyed SVM vCPUs now free their slot. Before, the 16-entry table

@@ -62,17 +62,17 @@ if(BUILD_KERNEL)
     endif()
 
     # Retbleed (return-instruction speculation, AMD Zen 1/1+/2 and Hygon).
-    #   thunk - (default) every C RET goes through one return thunk; boot
-    #           untrains it on each VM exit on affected CPUs only
-    #           (boot/common/retbleed.asm, security/side_channel), as Linux's
-    #           retbleed=unret. Elsewhere it costs ~1.4 cycles per return.
-    #   none  - plain RETs (for comparison; unsafe on affected CPUs)
-    #   count - measurement only: return thunks that count C returns, so the
-    #           benchmarks report returns per VM exit
-    # Measured cost: .github/workflows/retbleed-bench.yml. The RSB fill on
-    # VM exit is in every build.
-    set(QV_RETBLEED "thunk" CACHE STRING "Retbleed mitigation: thunk, none or count")
-    set_property(CACHE QV_RETBLEED PROPERTY STRINGS thunk none count)
+    # Every C RET always goes through one return thunk
+    # (-mfunction-return=thunk-extern, boot/common/retbleed.asm); boot
+    # untrains it on each VM exit on affected CPUs only, with STIBP under
+    # SMT (security/side_channel), as Linux's retbleed=unret. Elsewhere it
+    # costs ~1.4 cycles per return. The RSB fill on VM exit is unconditional.
+    #   thunk - the kernel
+    #   count - measurement only: the thunk counts C returns, so the
+    #           benchmarks report returns per VM exit (no untraining)
+    # Measured cost: .github/workflows/retbleed-bench.yml.
+    set(QV_RETBLEED "thunk" CACHE STRING "Return thunk: thunk, or count (measurement only)")
+    set_property(CACHE QV_RETBLEED PROPERTY STRINGS thunk count)
     set(QV_NASM_DEFINES "")
     if(QV_RETBLEED STREQUAL "thunk")
         add_compile_options(-mfunction-return=thunk-extern -fcf-protection=none)
@@ -82,8 +82,8 @@ if(BUILD_KERNEL)
         add_compile_options(-mfunction-return=thunk-extern -fcf-protection=none)
         add_compile_definitions(QV_RETBLEED_COUNT=1)
         set(QV_NASM_DEFINES "-DQV_RETBLEED_COUNT")
-    elseif(NOT QV_RETBLEED STREQUAL "none")
-        message(FATAL_ERROR "QV_RETBLEED must be thunk, none or count (got '${QV_RETBLEED}')")
+    else()
+        message(FATAL_ERROR "QV_RETBLEED must be thunk or count (got '${QV_RETBLEED}')")
     endif()
 else()
     # Hosted build (tests, tools)

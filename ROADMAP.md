@@ -62,6 +62,9 @@ and finishing the data-protection stack.
 - [x] SLH-DSA (FIPS 205) sign/verify exposed through the keystore
 - [x] Backup scheduling, retention enforcement, and S3 target end-to-end coverage
 - [ ] Expanded aarch64 test coverage to parity with x86_64
+- [x] Side-channel mitigations on VM entry/exit: IBPB, IBRS, L1D flush/VERW, retpolines, Retbleed return thunks (untrained on AMD Zen 1/2 and Hygon), RSB fill on every exit
+- [ ] SRSO (Inception) mitigation for AMD Zen 3/4 (safe-RET or IBPB on VM exit)
+- [ ] Side-channel mitigations validated on affected hardware (AMD Zen 1/2, Intel Skylake-era)
 
 ## v1.6.0 — Nested Virtualization
 

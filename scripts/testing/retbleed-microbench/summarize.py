@@ -99,12 +99,12 @@ def main():
     keys = sorted({k for (v, a, k) in hv if k.endswith("roundtrip_cycles") and a == "kvm"})
     if keys:
         print("### Nested round trips (dominated by the runner's nested KVM)\n")
-        print("| metric | none | thunk | count |\n|---|---|---|---|")
+        print("| metric | thunk | count |\n|---|---|---|")
         for k in keys:
             def cell(v):
                 xs = hv.get((v, "kvm", k))
                 return f"{statistics.median(xs):.0f}" if xs else "-"
-            print(f"| {k} | {cell('none')} | {cell('thunk')} | {cell('count')} |")
+            print(f"| {k} | {cell('thunk')} | {cell('count')} |")
 
 
 if __name__ == "__main__":

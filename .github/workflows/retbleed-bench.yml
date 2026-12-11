@@ -17,7 +17,7 @@
 #      passes a guest's IBPB writes through, so that number is native.
 #   3. A Linux boot to /init (the runner's kernel, a busybox initrd) under
 #      the runner's KVM: how many VM exits a guest boot takes.
-#   4. The none / thunk hypervisor builds, booted nested once each:
+#   4. The thunk and count hypervisor builds, booted nested once each:
 #      their round trips are reported, but are dominated by the nested
 #      exits, so they show only that all the builds work.
 #
@@ -128,12 +128,12 @@ jobs:
           tail -5 lboot.log
 
       # ---- 2 and 4. hypervisor builds -------------------------------------
-      - name: Build the hypervisor (none, thunk, count)
+      - name: Build the hypervisor (thunk, count)
         run: |
           make -C tools/pqc-sign CC=gcc-13
           mkdir -p "$RUNNER_TEMP/qvkey"
           tools/pqc-sign/pqc-keygen --output-dir "$RUNNER_TEMP/qvkey"
-          for v in none thunk count; do
+          for v in thunk count; do
             cmake -B "build-$v" \
               -DCMAKE_C_COMPILER=gcc-13 \
               -DCMAKE_BUILD_TYPE=Release \
@@ -146,9 +146,7 @@ jobs:
           done
           rm -rf "$RUNNER_TEMP/qvkey"
           # The thunk build must route the kernel's C returns through the thunk.
-          for v in none thunk; do
-            echo "$v: $(objdump -d build-$v/kernel/quantavirt-mb.elf | grep -c 'jmp.*<__x86_return_thunk>') return-thunk jumps"
-          done
+          echo "thunk: $(objdump -d build-thunk/kernel/quantavirt-mb.elf | grep -c 'jmp.*<__x86_return_thunk>') return-thunk jumps"
           [ "$(objdump -d build-thunk/kernel/quantavirt-mb.elf | grep -c 'jmp.*<__x86_return_thunk>')" -gt 1000 ] \
             || { echo "::error::thunk build does not use the return thunk"; exit 1; }
 
@@ -173,7 +171,7 @@ jobs:
           }
           : > hv.csv
           if [ -w /dev/kvm ]; then
-            for v in count none thunk; do
+            for v in count thunk; do
               boot $v kvm "-enable-kvm -cpu host,+rdrand" 900
             done
           fi

@@ -9,7 +9,7 @@
 # from inline assembly or a file built without the flag, and is a branch a
 # guest could steer by training the indirect branch predictor.
 #
-# With QV_RETBLEED=thunk (the default) or count, the C code is also built
+# The C code is also always built
 # with -mfunction-return=thunk-extern: every return is a JMP to
 # __x86_return_thunk (boot/common/retbleed.asm), which is untrained on VM
 # exit on CPUs Retbleed affects. A bare RET bypasses that.
@@ -17,8 +17,8 @@
 # Usage: check-kernel-retpoline.sh <kernel build dir>
 # Disassembles the kernel's static libraries (the C code; the NASM files
 # hold 16/32-bit code that objdump cannot decode as 64-bit) and fails on any
-# indirect call/jmp outside the retpoline thunks and, in return-thunk
-# builds, on any RET outside the thunks.
+# indirect call/jmp outside the retpoline thunks and on any RET outside the
+# thunks.
 
 set -euo pipefail
 
@@ -31,8 +31,9 @@ if [ "${#libs[@]}" -eq 0 ]; then
     exit 1
 fi
 
-retbleed=$(sed -n 's/^QV_RETBLEED:[A-Z]*=//p' "$BUILD_DIR/CMakeCache.txt" 2>/dev/null || true)
-dis=$("$OBJDUMP" -d --no-show-raw-insn "${libs[@]}")
+# -r: in unlinked objects a jump to __x86_return_thunk shows only as its
+# relocation.
+dis=$("$OBJDUMP" -dr --no-show-raw-insn "${libs[@]}")
 
 echo "== Indirect branches outside retpoline thunks (${#libs[@]} libraries)"
 bad=$(printf '%s\n' "$dis" | awk '
@@ -61,11 +62,7 @@ if [ "$thunks" -eq 0 ]; then
 fi
 echo "   none; $thunks retpoline thunk symbol(s)"
 
-if [ "$retbleed" = "none" ]; then
-    echo "== Returns: not checked (QV_RETBLEED=none, built without return thunks)"
-    exit 0
-fi
-echo "== Returns outside the return thunk (QV_RETBLEED=${retbleed:-thunk})"
+echo "== Returns outside the return thunk"
 rets=$(printf '%s\n' "$dis" | awk '
     /^In archive / { next }
     /^[^ ]+:[ \t]+file format/ { obj = $1; next }
@@ -79,14 +76,14 @@ rets=$(printf '%s\n' "$dis" | awk '
         printf "%s %s: %s\n", obj, fn, $0
     }
 ')
-jumps=$(printf '%s\n' "$dis" | grep -cE 'jmp +[0-9a-f]* *<__x86_return_thunk' || true)
+jumps=$(printf '%s\n' "$dis" | grep -cE 'R_X86_64_(PLT|PC)32[[:space:]]+__x86_return_thunk' || true)
 if [ -n "$rets" ]; then
     echo "$rets"
     echo "::error::$(echo "$rets" | wc -l) bare return(s) outside the return thunk"
     exit 1
 fi
 if [ "$jumps" -eq 0 ]; then
-    echo "::error::no jumps to __x86_return_thunk: was the kernel built with QV_RETBLEED=thunk?"
+    echo "::error::no jumps to __x86_return_thunk: was the kernel built with -mfunction-return=thunk-extern?"
     exit 1
 fi
 echo "   none; $jumps return-thunk jump(s)"

@@ -1479,6 +1479,24 @@ void kernel_main(uint32_t magic, void *mbi)
          * policy chosen here). Prints "[SPEC] mitigations: ...". */
         mitigations_init();
 
+        /* Every VM exit starts in qv_vmexit_return_hygiene (RSB fill, then
+         * Retbleed untraining where chosen) while the guest's registers are
+         * still live: check it leaves all of them alone, with the
+         * untraining both off and on, before any guest runs. */
+        {
+            extern int qv_vmexit_hygiene_selftest(void);
+            extern uint8_t qv_retbleed_untrain_on;
+            uint8_t chosen = qv_retbleed_untrain_on;
+            qv_retbleed_untrain_on = 0;
+            int plain = qv_vmexit_hygiene_selftest();
+            qv_retbleed_untrain_on = 1;
+            int untrain = qv_vmexit_hygiene_selftest();
+            qv_retbleed_untrain_on = chosen;
+            kprintf("[SPEC] self-test: VM-exit return hygiene keeps the guest's "
+                    "registers: %s\n",
+                    (plain == 0 && untrain == 0) ? "PASSED" : "FAILED");
+        }
+
         /* Initialize TSS/GDT (must be before interrupts for IST support) */
         ret = init_tss();
         if (ret != 0) {

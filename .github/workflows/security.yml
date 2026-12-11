@@ -229,6 +229,7 @@ jobs:
                      "[SPEC] retpoline: on" \
                      "[SPEC] retbleed: thunk; untrain on VM exit:" \
                      "[SPEC] RSB fill on VM exit: 32 entries" \
+                     "[SPEC] self-test: VM-exit return hygiene keeps the guest's registers: PASSED" \
                      "[DEBUG] COM2 debug monitor disabled"; do
               if ! grep -qF "$t" "$LOG"; then
                 echo "::error::${MEM}: required self-test output missing: $t"
@@ -310,6 +311,7 @@ jobs:
                    "[SPEC] retpoline: on" \
                    "[SPEC] retbleed: thunk; untrain on VM exit:" \
                    "[SPEC] RSB fill on VM exit: 32 entries" \
+                   "[SPEC] self-test: VM-exit return hygiene keeps the guest's registers: PASSED" \
                    "[DEBUG] COM2 debug monitor disabled"; do
             if ! grep -qF "$t" serial-bochs-vmx.log; then
               echo "::error::required self-test output missing: $t"

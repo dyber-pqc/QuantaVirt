@@ -62,6 +62,89 @@ qv_vmexit_return_hygiene:
     ret
     int3
 
+; int qv_vmexit_hygiene_selftest(void): 0 when qv_vmexit_return_hygiene left
+; every general register, RSP and the stack contents it was called with
+; unchanged (the VM-exit paths rely on that: the guest's registers are live
+; when they call it); 1 otherwise. Half the values are negative, so a
+; clobbered upper half is caught too.
+section .bss
+selftest_rsp: resq 1
+section .text
+global qv_vmexit_hygiene_selftest
+qv_vmexit_hygiene_selftest:
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r15
+    push qword 0x2468ACE            ; a stack word that must survive
+    mov [rel selftest_rsp], rsp
+    mov rax, 1589641216
+    mov rbx, -4215
+    mov rcx, 1589641762
+    mov rdx, -4453
+    mov rsi, 1589642308
+    mov rdi, -4691
+    mov rbp, 1589642854
+    mov r8, -4929
+    mov r9, 1589643400
+    mov r10, -5167
+    mov r11, 1589643946
+    mov r12, -5405
+    mov r13, 1589644492
+    mov r14, -5643
+    mov r15, 1589645038
+    call qv_vmexit_return_hygiene
+    cmp rsp, [rel selftest_rsp]
+    jne .fail
+    cmp qword [rsp], 0x2468ACE
+    jne .fail
+    cmp rax, 1589641216
+    jne .fail
+    cmp rbx, -4215
+    jne .fail
+    cmp rcx, 1589641762
+    jne .fail
+    cmp rdx, -4453
+    jne .fail
+    cmp rsi, 1589642308
+    jne .fail
+    cmp rdi, -4691
+    jne .fail
+    cmp rbp, 1589642854
+    jne .fail
+    cmp r8, -4929
+    jne .fail
+    cmp r9, 1589643400
+    jne .fail
+    cmp r10, -5167
+    jne .fail
+    cmp r11, 1589643946
+    jne .fail
+    cmp r12, -5405
+    jne .fail
+    cmp r13, 1589644492
+    jne .fail
+    cmp r14, -5643
+    jne .fail
+    cmp r15, 1589645038
+    jne .fail
+    xor eax, eax
+    jmp .done
+.fail:
+    mov rsp, [rel selftest_rsp]
+    mov eax, 1
+.done:
+    add rsp, 8
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    ret
+
 %ifdef QV_RETBLEED_COUNT
 
 section .bss
