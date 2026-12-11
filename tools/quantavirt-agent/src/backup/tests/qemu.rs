@@ -440,6 +440,11 @@ async fn encrypted_disk_fleeces_into_an_encrypted_overlay() {
     let vm = FakeVm::start_with(&dir, &disk, Some(pass)).await;
     let t = target(&dir, &disk, Some(vm.qmp.clone()));
     vm.write(0xaa, MIB).await;
+    // The drive is found by its image path although QEMU reports its file
+    // as a json: spec (encrypt.* options).
+    let blocks = vm.qmp("query-block", None).await;
+    eprintln!("query-block: {blocks}");
+    assert!(find_disk_node_in(&blocks, &disk).is_some(), "{blocks}");
 
     let (cp, _) = Checkpoint::open(&t, false)
         .await

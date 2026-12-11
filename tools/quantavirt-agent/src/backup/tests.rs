@@ -143,6 +143,22 @@ fn disk_node_is_found_by_file_then_by_the_only_fixed_drive() {
         { "removable": false, "inserted": { "file": "/b", "node-name": "n2" } }
     ]);
     assert_eq!(find_disk_node_in(&two, Path::new("/c")), None, "ambiguous");
+    // An encrypted drive's file is a json: spec around the image path.
+    let enc = json!([
+        { "removable": true, "inserted": { "file": "/iso", "node-name": "cd" } },
+        { "removable": false, "inserted": { "file": "/a", "node-name": "n1" } },
+        { "removable": false, "inserted": {
+            "file": "json:{\"encrypt.key-secret\": \"qv-disk0-key\", \"encrypt.format\": \"luks\", \"driver\": \"qcow2\", \"file\": {\"driver\": \"file\", \"filename\": \"/vms/e/disk0.qcow2\"}}",
+            "node-name": "enc" } }
+    ]);
+    assert_eq!(
+        find_disk_node_in(&enc, Path::new("/vms/e/disk0.qcow2")).as_deref(),
+        Some("enc")
+    );
+    assert_eq!(
+        find_disk_node_in(&enc, Path::new("/vms/e/other.qcow2")),
+        None
+    );
     assert_eq!(find_disk_node_in(&json!({}), Path::new("/a")), None);
 }
 

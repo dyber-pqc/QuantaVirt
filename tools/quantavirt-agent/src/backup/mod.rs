@@ -365,6 +365,21 @@ fn path_str(p: &Path) -> String {
 // QMP helpers
 // ---------------------------------------------------------------------------
 
+/// The image file of a `query-block` entry. A drive opened with options
+/// a plain filename cannot express (an encrypted disk's `encrypt.*`) is
+/// reported as `json:{..., "file": {"driver": "file", "filename": ...}}`.
+fn inserted_file(e: &Value) -> Option<String> {
+    let file = e.pointer("/inserted/file")?.as_str()?;
+    match file.strip_prefix("json:") {
+        None => Some(file.to_string()),
+        Some(spec) => serde_json::from_str::<Value>(spec)
+            .ok()?
+            .pointer("/file/filename")?
+            .as_str()
+            .map(String::from),
+    }
+}
+
 /// Node name of the VM's disk in a running QEMU (`query-block`): the entry
 /// whose file is the disk image, else the only non-removable drive.
 pub fn find_disk_node_in(blocks: &Value, disk: &Path) -> Option<String> {
@@ -377,7 +392,7 @@ pub fn find_disk_node_in(blocks: &Value, disk: &Path) -> Option<String> {
     let want = path_str(disk);
     if let Some(e) = entries
         .iter()
-        .find(|e| e.pointer("/inserted/file").and_then(|v| v.as_str()) == Some(want.as_str()))
+        .find(|e| inserted_file(e).as_deref() == Some(want.as_str()))
     {
         return node(e);
     }
