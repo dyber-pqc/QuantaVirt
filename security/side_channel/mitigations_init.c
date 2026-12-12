@@ -447,7 +447,15 @@ int mitigations_return_selftest(void)
 #ifdef QV_RETBLEED_THUNK
     uint8_t untrain = qv_ret_untrain, ibpb = qv_ibpb_on_vmexit;
     bool has_ibpb = (g_sc.caps & MITIGATION_CAP_IBPB) != 0;
+    uint8_t keep = g_thunk_now;
+    int tf = 0;
 
+    /* The Retbleed untraining (TEST BL, 0xCC) runs the RET byte of the
+     * plain __x86_return_thunk; with an SRSO thunk patched in (AMD Zen 3
+     * and later) that byte is the patch's JMP, so the variants below run
+     * with the plain thunk, as the boot never combines the two. */
+    if (!spec_ret_thunk_set(QV_THUNK_PLAIN))
+        tf = 1;
     qv_ibpb_on_vmexit = 0;
     for (uint8_t m = QV_UNTRAIN_NONE; m <= QV_UNTRAIN_SRSO_ALIAS; m++) {
         qv_ret_untrain = m;
@@ -468,9 +476,7 @@ int mitigations_return_selftest(void)
     {
         static const uint8_t thunks[2]   = { QV_THUNK_SRSO, QV_THUNK_SRSO_ALIAS };
         static const uint8_t untrains[2] = { QV_UNTRAIN_SRSO, QV_UNTRAIN_SRSO_ALIAS };
-        uint8_t keep = g_thunk_now;
         uint64_t want = sc_ret_chain(24);
-        int tf = 0;
 
         for (int i = 0; i < 2; i++) {
             if (!spec_ret_thunk_set(thunks[i]) ||
