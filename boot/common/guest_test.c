@@ -21,6 +21,7 @@
 #include <boot/device_init.h>
 #include <boot/guest_mem_window.h>
 #include <boot/retbleed.h>
+#include <boot/svm_nested.h>
 #include <side_channel/side_channel.h>
 
 /* ===========================================================================
@@ -1081,6 +1082,216 @@ static int svm_test_fpu_isolation(void)
     return passed ? 0 : -1;
 }
 
+/* ===========================================================================
+ * Tests 15-16: nested SVM (boot/common/svm_nested.c)
+ * ===========================================================================
+ * The guest is a small hypervisor (boot/common/svm_nested_guest.asm) that
+ * runs its own guest with VMRUN; see that file for what each step checks.
+ */
+extern const uint8_t nsvm_test_l1_start[], nsvm_test_l1_end[];
+extern const uint8_t nsvm_test_l2_start[], nsvm_test_l2_end[];
+extern const uint8_t nsvm_smp_start[], nsvm_smp_end[];
+extern const uint8_t nsvm_smp_l2_start[], nsvm_smp_l2_end[];
+
+#define NSVM_T_L1_ADDR      0x20000         /* L1 code */
+#define NSVM_T_L1_MAX       0xC000          /* below its stack and GDT */
+#define NSVM_T_L2_ADDR      0x51000         /* L1 address of L2's 0x1000 */
+#define NSVM_T_L2_MAX       0x2000
+#define NSVM_T_RESULT       0x2E000
+#define NSVM_T_MAGIC        0x4D56534EU     /* "NSVM" */
+#define NSVM_SMP_L2_ADDR    0x30000
+#define NSVM_SMP_BASE       0x60000
+#define NSVM_SMP_MAGIC      0x504D5353U     /* "SSMP" */
+#define NSVM_SMP_ROUNDS     8
+
+/* An NPT vCPU running a 64-bit L1 at NSVM_T_L1_ADDR on page tables at
+ * 0x10000 (2 MiB pages, identity, 16 MiB; RAM is the first 8 MiB). */
+static uint8_t *nsvm_test_l1_setup(svm_vcpu_t *vcpu, uint64_t rsp)
+{
+    uint8_t *gmem = (uint8_t *)(uintptr_t)vcpu->npt->guest_memory_base;
+    uint64_t *pml4 = (uint64_t *)(gmem + 0x10000);
+    uint64_t *pdpt = (uint64_t *)(gmem + 0x11000);
+    uint64_t *pd   = (uint64_t *)(gmem + 0x12000);
+
+    memset(pml4, 0, 3 * 4096);
+    pml4[0] = 0x11000 | 0x3;
+    pdpt[0] = 0x12000 | 0x3;
+    for (uint64_t i = 0; i < 8; i++)
+        pd[i] = (i << 21) | 0x83;
+    svm_vmcb_setup_long_mode(vcpu, NSVM_T_L1_ADDR, rsp, 0x10000);
+    vcpu->vmcb->state.rflags = 0x2;
+    return gmem;
+}
+
+static int svm_test_nested_svm(void)
+{
+    kprintf("\n========================================\n");
+    kprintf(" SVM Test 15: nested SVM (L1 runs L2 with VMRUN)\n");
+    kprintf("========================================\n");
+
+    size_t l1_size = (size_t)(nsvm_test_l1_end - nsvm_test_l1_start);
+    size_t l2_size = (size_t)(nsvm_test_l2_end - nsvm_test_l2_start);
+    if (l1_size > NSVM_T_L1_MAX || l2_size > NSVM_T_L2_MAX) {
+        kprintf("Test 15 FAILED: test code too large (%u, %u)\n",
+                (unsigned)l1_size, (unsigned)l2_size);
+        return -1;
+    }
+
+    svm_vcpu_t *vcpu = svm_vcpu_create_with_npt(8192);
+    if (!vcpu) {
+        kprintf("Test 15 FAILED: could not create an NPT vCPU\n");
+        return -1;
+    }
+    if (!vcpu->use_npt) {
+        kprintf("Test 15 SKIPPED: nested SVM needs NPT for L1\n");
+        svm_vcpu_destroy(vcpu);
+        return 0;
+    }
+    svm_vmcb_init(vcpu);
+    uint8_t *gmem = nsvm_test_l1_setup(vcpu, 0x2D000);
+    memset(gmem + 0x20000, 0, 0x60000);
+    memcpy(gmem + NSVM_T_L1_ADDR, nsvm_test_l1_start, l1_size);
+    memcpy(gmem + NSVM_T_L2_ADDR, nsvm_test_l2_start, l2_size);
+
+    const uint8_t *mmio_code;
+    size_t mmio_size;
+    device_get_mmio_test_guest64(&mmio_code, &mmio_size);  /* resets the device */
+
+    if (nsvm_enable(vcpu) != 0) {
+        kprintf("Test 15 FAILED: nested SVM could not be enabled\n");
+        svm_vcpu_destroy(vcpu);
+        return -1;
+    }
+
+    vmexit_result_t result = run_guest_loop(vcpu, 2000);
+
+    volatile uint32_t *res = (volatile uint32_t *)(gmem + NSVM_T_RESULT);
+    uint32_t magic = res[0], step = res[1], feat = res[2], nrips = res[3];
+    uint64_t last = *(volatile uint64_t *)(gmem + NSVM_T_RESULT + 40);
+    uint32_t expect = res[12];
+    uint32_t mmio = device_mmio_test_scratch();
+    nsvm_stats_t st;
+    nsvm_get_stats(vcpu, &st);
+
+    kprintf("  L1 saw: CPUID 8000000Ah rev %u, %u ASIDs, EDX 0x%x (NRIP save %s)\n",
+            res[13] & 0xFF, res[14], feat, nrips ? "offered" : "not offered");
+    kprintf("  L0: %llu VMRUNs (%llu VMEXIT_INVALID), %llu #VMEXITs to L1, "
+            "%llu L2 exits handled by L0, %llu NPT02 fills, %llu #NPF to L1, "
+            "%llu events re-injected\n",
+            (unsigned long long)st.vmruns, (unsigned long long)st.vmrun_invalid,
+            (unsigned long long)st.reflected, (unsigned long long)st.l0_handled,
+            (unsigned long long)st.npt02_fills, (unsigned long long)st.npf_reflected,
+            (unsigned long long)st.reinjected);
+    kprintf("  L0: VMLOAD %llu, VMSAVE %llu, STGI %llu, CLGI %llu, INVLPGA %llu\n",
+            (unsigned long long)st.vmload, (unsigned long long)st.vmsave,
+            (unsigned long long)st.stgi, (unsigned long long)st.clgi,
+            (unsigned long long)st.invlpga);
+
+    bool passed = result == VMEXIT_HYPERCALL_EXIT && magic == NSVM_T_MAGIC &&
+                  mmio == 0x12345678 && st.vmrun_invalid == 4 &&
+                  st.npf_reflected == 2 && st.reinjected >= 1;
+    if (passed)
+        kprintf("Test 15 PASSED: nested SVM: L1 ran L2 with VMRUN, %llu exits "
+                "reflected (I/O and MSR maps, #NPF, EXITINTINFO, V_IRQ), "
+                "4 illegal VMCB12s refused\n",
+                (unsigned long long)st.reflected);
+    else
+        kprintf("Test 15 FAILED: nested SVM: L1 step %u, exit 0x%llx "
+                "(expected 0x%x), result %d, MMIO 0x%x\n",
+                step, (unsigned long long)last, expect, (int)result, mmio);
+
+    svm_vcpu_destroy(vcpu);
+    return passed ? 0 : -1;
+}
+
+static int svm_test_nested_svm_smp(void)
+{
+    kprintf("\n========================================\n");
+    kprintf(" SVM Test 16: nested SVM on two vCPUs at once\n");
+    kprintf("========================================\n");
+
+    svm_vcpu_t *v[2] = { NULL, NULL };
+    bool done[2] = { false, false };
+    vmexit_result_t r[2] = { VMEXIT_CONTINUE, VMEXIT_CONTINUE };
+    bool passed = false;
+
+    v[0] = svm_vcpu_create_with_npt(8192);
+    if (!v[0]) {
+        kprintf("Test 16 FAILED: could not create an NPT vCPU\n");
+        return -1;
+    }
+    if (!v[0]->use_npt) {
+        kprintf("Test 16 SKIPPED: nested SVM needs NPT for L1\n");
+        svm_vcpu_destroy(v[0]);
+        return 0;
+    }
+    svm_vmcb_init(v[0]);
+    uint8_t *gmem = nsvm_test_l1_setup(v[0], 0x2D000);
+    memset(gmem + 0x20000, 0, 0x60000);
+    memcpy(gmem + NSVM_T_L1_ADDR, nsvm_smp_start,
+           (size_t)(nsvm_smp_end - nsvm_smp_start));
+    memcpy(gmem + NSVM_SMP_L2_ADDR, nsvm_smp_l2_start,
+           (size_t)(nsvm_smp_l2_end - nsvm_smp_l2_start));
+    if (nsvm_enable(v[0]) != 0) {
+        kprintf("Test 16 FAILED: nested SVM could not be enabled\n");
+        goto out;
+    }
+    /* The second vCPU shares the first one's memory and gets nested SVM
+     * from it (svm_vcpu_create_ap). */
+    v[1] = svm_vcpu_create_ap(v[0]);
+    if (!v[1] || !nsvm_enabled(v[1])) {
+        kprintf("Test 16 FAILED: second vCPU %s\n",
+                v[1] ? "without nested SVM" : "not created");
+        goto out;
+    }
+    nsvm_test_l1_setup(v[1], 0x2D000);
+    v[0]->rbx = 0;
+    v[1]->rbx = 1;
+
+    /* One exit of each in turn: their VMRUNs and #VMEXITs interleave. */
+    for (int i = 0; i < 4000 && !(done[0] && done[1]); i++) {
+        for (int n = 0; n < 2; n++) {
+            if (done[n])
+                continue;
+            svm_vmrun(v[n]);
+            r[n] = svm_handle_exit(v[n]);
+            if (r[n] != VMEXIT_CONTINUE)
+                done[n] = true;
+        }
+    }
+
+    passed = true;
+    for (int n = 0; n < 2; n++) {
+        volatile uint32_t *res = (volatile uint32_t *)
+            (gmem + NSVM_SMP_BASE + (uint64_t)n * 0x10000 + 0x1000);
+        nsvm_stats_t st;
+        nsvm_get_stats(v[n], &st);
+        bool ok = r[n] == VMEXIT_HYPERCALL_EXIT && res[0] == NSVM_SMP_MAGIC &&
+                  res[2] == 3 * NSVM_SMP_ROUNDS &&
+                  st.vmruns == 3 * NSVM_SMP_ROUNDS &&
+                  st.reflected == 3 * NSVM_SMP_ROUNDS;
+        kprintf("  vCPU %d: %s, L1 step %u, %u L2 exits, %llu VMRUNs, "
+                "%llu #VMEXITs\n", n, ok ? "ok" : "FAILED", res[1], res[2],
+                (unsigned long long)st.vmruns, (unsigned long long)st.reflected);
+        passed = passed && ok;
+    }
+    if (passed)
+        kprintf("Test 16 PASSED: nested SVM on 2 vCPUs: %d interleaved "
+                "VMRUN/#VMEXIT rounds each, per-vCPU state\n",
+                3 * NSVM_SMP_ROUNDS);
+    else
+        kprintf("Test 16 FAILED: nested SVM on 2 vCPUs\n");
+
+out:
+    if (v[1]) {
+        v[1]->npt = NULL;                       /* the first vCPU's */
+        v[1]->use_npt = false;
+        svm_vcpu_destroy(v[1]);
+    }
+    svm_vcpu_destroy(v[0]);
+    return passed ? 0 : -1;
+}
+
 int svm_run_guest_tests(void)
 {
     int failures = 0;
@@ -1122,6 +1333,8 @@ int svm_run_guest_tests(void)
     if (svm_test_msr_unknown_wrmsr_gp() != 0) failures++;
     if (svm_test_msr_host_only_rdmsr_gp() != 0) failures++;
     if (svm_test_fpu_isolation() != 0) failures++;
+    if (svm_test_nested_svm() != 0) failures++;
+    if (svm_test_nested_svm_smp() != 0) failures++;
 
     guest_mem_window_release(0);
 
