@@ -2487,6 +2487,8 @@ extern uint8_t guest_pic_get_master_irr(void);
 extern uint8_t guest_pic_get_master_isr(void);
 extern uint8_t guest_pic_get_master_offset(void);
 extern int guest_lapic_timer_check(void);
+extern void guest_lapic_timer_ack(void);
+extern void guest_lapic_timer_set_ratio(uint32_t tsc_num, uint32_t tsc_den);
 extern bool guest_pic_has_irq(void);
 extern int  guest_pic_get_vector(void);
 extern uint64_t guest_acpi_build(uint8_t *guest_mem, int num_cpus);
@@ -2593,20 +2595,29 @@ static uint64_t setup_ept_for_linux(uint64_t guest_mem_base,
     return eptp;
 }
 
-/* Nested VMX in the Linux guest (nested_vmx=1): a LAPIC timer vector that
- * fired while L2 ran and is not yet delivered to L1. */
-static int g_linux_lapic_pending = -1;
-
 /* nvmx_l1_interrupt()'s @take: acknowledge L1's next interrupt. */
 static int vmx_linux_take_irq(void *ctx)
 {
     (void)ctx;
-    if (g_linux_lapic_pending >= 0) {
-        int v = g_linux_lapic_pending;
-        g_linux_lapic_pending = -1;
+    int v = guest_lapic_timer_check();
+    if (v >= 0) {
+        guest_lapic_timer_ack();
         return v;
     }
     return guest_pic_has_irq() ? guest_pic_get_vector() : -1;
+}
+
+/* CPUID leaf 15H as the Linux guest sees it: the host's, or a 25 MHz
+ * crystal and a 2 GHz TSC when the host gives no ratio. The guest's LAPIC
+ * timer runs at that crystal clock (Linux takes its APIC timer period from
+ * this leaf). */
+static void vmx_linux_cpuid15(cpuid_regs_t *regs)
+{
+    if (regs->ebx == 0 || regs->eax == 0) {
+        regs->eax = 1;          /* denominator */
+        regs->ebx = 80;         /* numerator */
+        regs->ecx = 25000000;   /* 25 MHz crystal: TSC = 25 MHz * 80 / 1 */
+    }
 }
 
 /**
@@ -2664,8 +2675,10 @@ static int vmx_linux_handle_exit(vmx_vcpu_t *vcpu)
                 if (rflags & (1ULL << 9)) {
                     vmwrite(VMCS_ENTRY_INTR_INFO,
                             VMX_INTR_INFO_INTERRUPT((uint8_t)lapic_vec));
+                    guest_lapic_timer_ack();
                     return 0;
                 }
+                /* IF=0: it stays pending for the run loop */
             }
         }
         if (guest_pic_has_irq()) {
@@ -2738,19 +2751,9 @@ static int vmx_linux_handle_exit(vmx_vcpu_t *vcpu)
         }
 
         if (leaf == 0x15) {
-            /*
-             * CPUID leaf 0x15: Time Stamp Counter / Core Crystal Clock
-             * Provide TSC frequency so Linux skips PIT-based calibration.
-             * TSC freq = ECX * EBX / EAX
-             * If host provides valid data (EBX != 0), pass it through.
-             * Otherwise synthesize: 25MHz crystal * 80 / 1 = 2GHz.
-             */
-            if (regs.ebx == 0) {
-                regs.eax = 1;           /* denominator */
-                regs.ebx = 80;          /* numerator */
-                regs.ecx = 25000000;    /* 25 MHz crystal */
-                /* TSC freq = 25MHz * 80 / 1 = 2.0 GHz */
-            }
+            /* TSC / core crystal clock: Linux then skips PIT-based TSC and
+             * APIC timer calibration (TSC = ECX * EBX / EAX). */
+            vmx_linux_cpuid15(&regs);
         }
 
         if (leaf == 0x16) {
@@ -3864,6 +3867,20 @@ int vmx_run_linux_guest(void *info)
      * command line has nested_vmx=1. The guest then sees VMX in CPUID,
      * IA32_FEATURE_CONTROL and the VMX capability MSRs, and may run its
      * own guests (vmx_nested.c). */
+    /* The guest's LAPIC timer counts at the crystal clock of the guest's
+     * CPUID leaf 15H. */
+    {
+        cpuid_regs_t r15 = { 0 };
+        cpuid_regs_t r0;
+        cpuid(0, 0, &r0);
+        if (r0.eax >= 0x15)
+            cpuid(0x15, 0, &r15);
+        vmx_linux_cpuid15(&r15);
+        guest_lapic_timer_set_ratio(r15.ebx, r15.eax);
+        kprintf("[LINUX] LAPIC timer: %u TSC ticks per %u timer ticks (CPUID 15H)\n",
+                r15.ebx, r15.eax);
+    }
+
     if (cmdline_has_token(multiboot2_get_cmdline((multiboot2_info_t *)info),
                           "nested_vmx=1")) {
         if (!caps->unrestricted_guest)
@@ -3890,9 +3907,7 @@ int vmx_run_linux_guest(void *info)
          * to L2 below, as on hardware). */
         bool l1_irq_later = false;
         if (nvmx_in_l2(vcpu)) {
-            if (g_linux_lapic_pending < 0)
-                g_linux_lapic_pending = guest_lapic_timer_check();
-            if (g_linux_lapic_pending >= 0 || guest_pic_has_irq())
+            if (guest_lapic_timer_check() >= 0 || guest_pic_has_irq())
                 l1_irq_later = nvmx_l1_interrupt(vcpu, vmx_linux_take_irq,
                                                  NULL) == NVMX_IRQ_LATER;
         }
@@ -3906,10 +3921,12 @@ int vmx_run_linux_guest(void *info)
 
         /* Check LAPIC timer — highest priority interrupt source */
         bool injected_this_iter = event_pending;
+        bool lapic_waiting = false;
         if (!event_pending) {
-            int lapic_vec = g_linux_lapic_pending >= 0 ? g_linux_lapic_pending
-                                                       : guest_lapic_timer_check();
-            g_linux_lapic_pending = -1;
+            /* A pending timer interrupt stays pending until it is
+             * injected (it used to be dropped when the guest had IF=0,
+             * and a one-shot timer then never fired again). */
+            int lapic_vec = guest_lapic_timer_check();
             if (lapic_vec >= 0) {
                 uint64_t rflags = vmread(VMCS_GUEST_RFLAGS);
                 uint64_t interruptibility = vmread(VMCS_GUEST_INTERRUPTIBILITY);
@@ -3928,12 +3945,11 @@ int vmx_run_linux_guest(void *info)
                         proc &= ~VMX_PROC_INTR_WINDOW_EXITING;
                         vmwrite(VMCS_PROC_BASED_CTLS, proc);
                     }
+                    guest_lapic_timer_ack();
                 } else {
-                    /* With nested VMX the vector stays pending (L1 may
-                     * have just exited from L2 with IF=0) */
-                    if (nvmx_enabled(vcpu))
-                        g_linux_lapic_pending = lapic_vec;
-                    /* IF=0 — request interrupt window exit */
+                    /* IF=0 or blocked: it stays pending; exit as soon as
+                     * the guest can take it */
+                    lapic_waiting = true;
                     uint32_t proc = (uint32_t)vmread(VMCS_PROC_BASED_CTLS);
                     if (!(proc & VMX_PROC_INTR_WINDOW_EXITING)) {
                         proc |= VMX_PROC_INTR_WINDOW_EXITING;
@@ -3972,7 +3988,7 @@ int vmx_run_linux_guest(void *info)
                     vmwrite(VMCS_PROC_BASED_CTLS, proc);
                 }
             }
-        } else if (!injected_this_iter) {
+        } else if (!injected_this_iter && !lapic_waiting) {
             /* No pending IRQ or timer — ensure interrupt window exiting is off */
             uint32_t proc = (uint32_t)vmread(VMCS_PROC_BASED_CTLS);
             if (proc & VMX_PROC_INTR_WINDOW_EXITING) {

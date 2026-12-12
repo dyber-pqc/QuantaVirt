@@ -10,6 +10,7 @@
  */
 
 #include <boot/device_init.h>
+#include <boot/guest_lapic_timer.h>
 #include <boot/guest_mem_window.h>
 #include <boot/print.h>
 #include <boot/types.h>
@@ -268,22 +269,15 @@ static uint32_t g_lapic_regs[1024/4] = {0};
 /* ===========================================================================
  * LAPIC Timer Emulation
  * ===========================================================================
- * The LAPIC timer counts down from Initial Count at a rate determined by
- * the bus frequency and divide configuration. We use TSC ticks to emulate.
- *   TSC freq = 2 GHz (from CPUID leaf 0x15)
- *   Bus freq = 100 MHz (from CPUID leaf 0x16)
- *   Ratio = 20 TSC ticks per bus tick
+ * The model is boot/common/guest_lapic_timer.c. Its input clock is the
+ * crystal clock of the guest's CPUID leaf 15H (vmx_guest_test.c sets the
+ * ratio before the guest runs): Linux sets its APIC timer period from that
+ * leaf. (This used to assume 20 TSC ticks per count, a 100 MHz bus, while
+ * Linux programmed it for the 25 MHz crystal: the timer ran 4x fast.)
  */
-#define LAPIC_TSC_PER_BUS_TICK  20ULL
-
-static struct {
-    uint32_t lvt_timer;      /* 0x320: [vector | mode | mask] */
-    uint32_t initial_count;  /* 0x380 */
-    uint32_t divide_config;  /* 0x3E0 */
-    uint64_t start_tsc;      /* TSC when initial count was written */
-    uint64_t period_tsc;     /* TSC ticks per full countdown */
-    bool     armed;          /* Timer is active */
-} g_lapic_timer = {0};
+static glt_t g_lapic_timer = {
+    .lvt = GLT_LVT_MASKED, .tsc_num = 80, .tsc_den = 1,
+};
 
 static inline uint64_t lapic_rdtsc(void)
 {
@@ -292,60 +286,30 @@ static inline uint64_t lapic_rdtsc(void)
     return ((uint64_t)hi << 32) | lo;
 }
 
-static uint32_t lapic_timer_get_divide(void)
+void guest_lapic_timer_set_ratio(uint32_t tsc_num, uint32_t tsc_den)
 {
-    uint32_t val = g_lapic_timer.divide_config;
-    uint32_t d = ((val & 0x08) >> 1) | (val & 0x03);
-    /* d: 0=/2, 1=/4, 2=/8, 3=/16, 4=/32, 5=/64, 6=/128, 7=/1 */
-    static const uint32_t div_table[] = {2, 4, 8, 16, 32, 64, 128, 1};
-    return div_table[d & 7];
-}
-
-static void lapic_timer_arm(void)
-{
-    if (g_lapic_timer.initial_count == 0) {
-        g_lapic_timer.armed = false;
-        return;
-    }
-    uint32_t divide = lapic_timer_get_divide();
-    g_lapic_timer.period_tsc = (uint64_t)g_lapic_timer.initial_count *
-                               divide * LAPIC_TSC_PER_BUS_TICK;
-    g_lapic_timer.start_tsc = lapic_rdtsc();
-    g_lapic_timer.armed = true;
+    glt_init(&g_lapic_timer, tsc_num, tsc_den);
 }
 
 /**
- * Check if the LAPIC timer has fired.
- * Returns the interrupt vector to inject, or -1 if not yet.
- * Called from the VM exit handler on every exit (especially HLT).
+ * The vector of the guest's pending LAPIC timer interrupt, or -1. It stays
+ * pending (whatever the guest's RFLAGS.IF) until guest_lapic_timer_ack().
  */
 int guest_lapic_timer_check(void)
 {
-    if (!g_lapic_timer.armed)
-        return -1;
+    return glt_poll(&g_lapic_timer, lapic_rdtsc());
+}
 
-    /* Check if masked */
-    if (g_lapic_timer.lvt_timer & (1U << 16))
-        return -1;
+/* The pending timer interrupt was injected. */
+void guest_lapic_timer_ack(void)
+{
+    glt_ack(&g_lapic_timer);
+}
 
-    uint64_t now = lapic_rdtsc();
-    uint64_t elapsed = now - g_lapic_timer.start_tsc;
-
-    if (elapsed < g_lapic_timer.period_tsc)
-        return -1;
-
-    uint32_t vector = g_lapic_timer.lvt_timer & 0xFF;
-    uint32_t mode = (g_lapic_timer.lvt_timer >> 17) & 0x03;
-
-    if (mode == 1) {
-        /* Periodic: restart from now */
-        g_lapic_timer.start_tsc = now;
-    } else {
-        /* One-shot: disarm */
-        g_lapic_timer.armed = false;
-    }
-
-    return (int)vector;
+/* TSC of the timer's next expiry, GLT_NO_DEADLINE if it is stopped. */
+uint64_t guest_lapic_timer_deadline(void)
+{
+    return glt_deadline(&g_lapic_timer);
 }
 
 static uint64_t lapic_mmio_read(void *opaque, uint64_t offset, int size)
@@ -361,22 +325,10 @@ static uint64_t lapic_mmio_read(void *opaque, uint64_t offset, int size)
     case 0xD0:  return 0x01000000;  /* Logical Destination */
     case 0xE0:  return 0xFFFFFFFF;  /* Destination Format */
     case 0xF0:  return g_lapic_regs[0xF0/4]; /* SVR */
-    case 0x320: return g_lapic_timer.lvt_timer;
-    case 0x380: return g_lapic_timer.initial_count;
-    case 0x390: {
-        /* Current Count — compute from TSC */
-        if (!g_lapic_timer.armed || g_lapic_timer.period_tsc == 0)
-            return 0;
-        uint64_t now = lapic_rdtsc();
-        uint64_t elapsed = now - g_lapic_timer.start_tsc;
-        if (elapsed >= g_lapic_timer.period_tsc)
-            return 0;
-        uint32_t divide = lapic_timer_get_divide();
-        uint64_t remaining_tsc = g_lapic_timer.period_tsc - elapsed;
-        uint64_t tsc_per_tick = (uint64_t)divide * LAPIC_TSC_PER_BUS_TICK;
-        return (uint32_t)(remaining_tsc / tsc_per_tick);
-    }
-    case 0x3E0: return g_lapic_timer.divide_config;
+    case 0x320: return g_lapic_timer.lvt;
+    case 0x380: return g_lapic_timer.initial;
+    case 0x390: return glt_current(&g_lapic_timer, lapic_rdtsc());
+    case 0x3E0: return g_lapic_timer.divide;
     default:
         if (idx < 1024/4)
             return g_lapic_regs[idx];
@@ -397,7 +349,7 @@ static void lapic_mmio_write(void *opaque, uint64_t offset, uint64_t val, int si
         guest_pic_lapic_eoi();
         break;
     case 0x320: /* LVT Timer */
-        g_lapic_timer.lvt_timer = (uint32_t)val;
+        glt_write_lvt(&g_lapic_timer, (uint32_t)val, lapic_rdtsc());
         {
             static int lvt_log = 0;
             if (lvt_log++ < 5)
@@ -406,23 +358,18 @@ static void lapic_mmio_write(void *opaque, uint64_t offset, uint64_t val, int si
                         ((uint32_t)val >> 17) & 3, ((uint32_t)val >> 16) & 1);
         }
         break;
-    case 0x380: /* Initial Count — arms the timer */
-        g_lapic_timer.initial_count = (uint32_t)val;
-        lapic_timer_arm();
+    case 0x380: /* Initial Count: starts a count (0 stops the timer) */
+        glt_write_initial(&g_lapic_timer, (uint32_t)val, lapic_rdtsc());
         {
             static int ic_log = 0;
             if (ic_log++ < 5)
-                kprintf("[LAPIC] InitCount = %u div=%u period_tsc=%llu armed=%d\n",
-                        (uint32_t)val, lapic_timer_get_divide(),
-                        (unsigned long long)g_lapic_timer.period_tsc,
-                        g_lapic_timer.armed);
+                kprintf("[LAPIC] InitCount = %u div=%u period_tsc=%llu\n",
+                        (uint32_t)val, glt_divisor(g_lapic_timer.divide),
+                        (unsigned long long)g_lapic_timer.period);
         }
         break;
     case 0x3E0: /* Divide Configuration */
-        g_lapic_timer.divide_config = (uint32_t)val;
-        /* Re-arm if timer is active */
-        if (g_lapic_timer.armed)
-            lapic_timer_arm();
+        glt_write_divide(&g_lapic_timer, (uint32_t)val, lapic_rdtsc());
         break;
     default:
         g_lapic_regs[idx] = (uint32_t)val;
