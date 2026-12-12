@@ -23,6 +23,7 @@
 #include <boot/device_init.h>
 #include <boot/guest_smp.h>
 #include <boot/guest_cpu_policy.h>
+#include <boot/svm_nested.h>
 
 /* PIO dispatch (devices/common/pio.c) */
 extern uint32_t pio_read(void *pio, uint16_t port, int size);
@@ -74,6 +75,19 @@ void vmexit_advance_rip(svm_vcpu_t *vcpu, uint32_t default_length)
         /* Fall back to provided length */
         vmcb->state.rip += default_length;
     }
+}
+
+/* LAPIC timer state used before its definitions below. */
+static bool lapic_timer_due(const svm_vcpu_t *vcpu);
+
+/**
+ * An interrupt is waiting for L1 (PIC, or the LAPIC timer has expired).
+ * Nothing is injected or consumed: nested SVM uses it to give L1 its
+ * #VMEXIT(INTR) while L2 runs.
+ */
+bool vmexit_l1_irq_pending(const svm_vcpu_t *vcpu)
+{
+    return guest_pic_has_irq() || lapic_timer_due(vcpu);
 }
 
 /**
@@ -155,6 +169,13 @@ static void lapic_arm_timer(svm_vcpu_t *vcpu)
     uint64_t tsc_ticks = (uint64_t)vcpu->lapic_timer_initial * divisor;
     vcpu->lapic_timer_deadline = rdtsc() + tsc_ticks;
     vcpu->lapic_timer_armed = true;
+}
+
+static bool lapic_timer_due(const svm_vcpu_t *vcpu)
+{
+    return vcpu->lapic_timer_armed && rdtsc() >= vcpu->lapic_timer_deadline &&
+           !(vcpu->lapic_lvt_timer & LVT_MASKED) &&
+           (vcpu->lapic_lvt_timer & LVT_VECTOR_MASK) != 0;
 }
 
 /**
@@ -308,7 +329,11 @@ static int svm_fetch_insn(svm_vcpu_t *vcpu, uint8_t *buf, int len)
     vmcb_t *vmcb = vcpu->vmcb;
     guest_ram_flat_t flat;
     guest_ram_t ram = { guest_ram_window_read, NULL };
-    if (vcpu->npt && vcpu->use_npt) {
+    if (nsvm_in_l2(vcpu)) {
+        /* L2: its addresses go through L1's nested page tables */
+        ram.read = nsvm_l2_ram_read;
+        ram.ctx = vcpu;
+    } else if (vcpu->npt && vcpu->use_npt) {
         flat.host_base = vcpu->npt->guest_memory_base;
         flat.size = vcpu->npt->guest_memory_size;
         ram.read = guest_ram_flat_read;
@@ -464,8 +489,12 @@ vmexit_result_t handle_exit_cpuid(svm_vcpu_t *vcpu)
             break;
 
         case 0x80000001:
-            /* Extended features - hide SVM from guest for now */
-            regs.ecx &= ~(1 << 2);  /* Clear SVM bit */
+        case 0x8000000A:
+            /* SVM: offered only with nested SVM on for this vCPU
+             * (nested_svm), then with the features of
+             * nsvm_caps_build(); otherwise hidden and leaf 8000000Ah
+             * reads 0. SKINIT is never offered. */
+            nsvm_cpuid(vcpu, leaf, &regs);
             break;
 
         case 0x8000001F:
@@ -663,8 +692,12 @@ static bool svm_guest_rdmsr(svm_vcpu_t *vcpu, uint32_t msr, uint64_t *value)
     vmcb_t *vmcb = vcpu->vmcb;
 
     switch (msr) {
-    /* EFER: the guest's own; SVME is the hypervisor's and is hidden. */
-    case GCP_MSR_EFER:          *value = vmcb->state.efer & ~GCP_EFER_SVME; return true;
+    /* EFER: the guest's own. The VMCB's SVME is the hypervisor's: the
+     * guest sees its own (always 0 without nested SVM). */
+    case GCP_MSR_EFER:
+        *value = (vmcb->state.efer & ~GCP_EFER_SVME) |
+                 (nsvm_svme(vcpu) ? GCP_EFER_SVME : 0);
+        return true;
 
     /* VMCB-backed (swapped by VMLOAD/VMSAVE; normally passed through). */
     case GCP_MSR_FS_BASE:       *value = vmcb->state.fs.base;        return true;
@@ -706,7 +739,8 @@ static bool svm_guest_rdmsr(svm_vcpu_t *vcpu, uint32_t msr, uint64_t *value)
             *value = 0;
             return true;
         }
-        return false;
+        /* VM_CR, VM_HSAVE_PA: only with nested SVM */
+        return nsvm_guest_rdmsr(vcpu, msr, value) == NSVM_MSR_OK;
     }
 }
 
@@ -718,10 +752,13 @@ static bool svm_guest_wrmsr(svm_vcpu_t *vcpu, uint32_t msr, uint64_t value)
     switch (msr) {
     case GCP_MSR_EFER: {
         uint64_t out;
-        /* SVME is refused (the guest does not have SVM); the VMCB keeps it
-         * set because VMRUN requires it. */
-        if (!gcp_efer_write(vmcb->state.efer & ~GCP_EFER_SVME, value,
-                            vmcb->state.cr0, &out))
+        /* SVME is the guest's own only with nested SVM (nsvm_set_svme()
+         * refuses it otherwise); the VMCB keeps it set because VMRUN
+         * requires it. */
+        if (!gcp_efer_write(vmcb->state.efer & ~GCP_EFER_SVME,
+                            value & ~GCP_EFER_SVME, vmcb->state.cr0, &out))
+            return false;
+        if (!nsvm_set_svme(vcpu, (value & GCP_EFER_SVME) != 0))
             return false;
         vmcb->state.efer = out | GCP_EFER_SVME;
         vmcb->control.vmcb_clean &= ~VMCB_CLEAN_CR;
@@ -836,7 +873,10 @@ static bool svm_guest_wrmsr(svm_vcpu_t *vcpu, uint32_t msr, uint64_t value)
     default:
         /* MTRRCAP reports no variable or fixed ranges; writes to them are
          * accepted and have no effect (the host's MTRRs are never touched). */
-        return svm_msr_is_mtrr_range(msr);
+        if (svm_msr_is_mtrr_range(msr))
+            return true;
+        /* VM_CR, VM_HSAVE_PA: only with nested SVM */
+        return nsvm_guest_wrmsr(vcpu, msr, value) == NSVM_MSR_OK;
     }
 }
 
@@ -1384,8 +1424,21 @@ vmexit_result_t svm_handle_exit(svm_vcpu_t *vcpu)
     vcpu->exit_count++;
     vcpu->last_exit_code = exit_code;
 
-    /* For Linux guests: check LAPIC timer, PIT timer, and inject interrupts */
-    if (vcpu->linux_guest) {
+    /* Nested SVM (boot/svm_nested.h): L1's SVM instructions, and every L2
+     * exit that goes to L1 or is an NPT02 fill. The other L2 exits are
+     * handled below, on VMCB02. */
+    if (vcpu->nested) {
+        vmexit_result_t nres;
+        if (nsvm_handle_exit(vcpu, &nres))
+            return nres;
+    }
+
+    /* For Linux guests: check LAPIC timer, PIT timer, and inject
+     * interrupts. With nested SVM they are L1's: not while L2 runs (L1
+     * gets #VMEXIT(INTR) before the next entry when it intercepts INTR,
+     * nsvm_prepare_entry()) and not while L1 has GIF clear. */
+    if (vcpu->linux_guest &&
+        !(vcpu->nested && (nsvm_in_l2(vcpu) || !nsvm_l1_gif(vcpu)))) {
         /* LAPIC timer (primary timer after early boot) */
         if (!vcpu->pending_event && vmexit_guest_interruptible(vcpu)) {
             lapic_check_timer(vcpu);

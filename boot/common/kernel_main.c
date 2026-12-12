@@ -33,6 +33,8 @@
 #include <boot/guest_virtio_net.h>
 #include <boot/guest_virtio_balloon.h>
 #include <boot/guest_smp.h>
+#include <boot/svm_nested.h>
+#include <boot/string.h>
 #include <boot/pqc_boot_verify.h>
 #include <boot/hv_harden.h>
 #include <boot/pqc_keystore_test.h>
@@ -1816,6 +1818,25 @@ void kernel_main(uint32_t magic, void *mbi)
                             /* Initialize LAPIC emulation */
                             vcpu->lapic_id = 0;
                             vcpu->lapic_svr = 0x1FF;  /* Enabled, vector 0xFF */
+
+                            /* Nested SVM: off unless the hypervisor's
+                             * (signed) command line has nested_svm=1. The
+                             * guest then sees SVM in CPUID 8000_0001h and
+                             * 8000_000Ah, may set EFER.SVME and run its
+                             * own guests (svm_nested.c). Before the APs
+                             * are created: they inherit it. */
+                            if (cmdline_has_token(multiboot2_get_cmdline(info),
+                                                  "nested_svm=1")) {
+                                if (nsvm_enable(vcpu) == 0)
+                                    kprintf("[LINUX] Nested SVM on (nested_svm=1): "
+                                            "the guest sees SVM\n");
+                                else
+                                    kprintf("[LINUX] nested_svm=1: nested SVM "
+                                            "setup failed\n");
+                            } else {
+                                kprintf("[LINUX] Nested SVM off (enable with "
+                                        "nested_svm=1)\n");
+                            }
 
                             /* Initialize SMP (2 vCPUs: BSP + 1 AP) */
                             int smp_ret = guest_smp_init(vcpu, 2);

@@ -929,6 +929,10 @@ typedef struct {
     /* x87/SSE/AVX state while the vCPU is not running (boot/guest_fpu.h);
      * allocated on the first svm_vmrun(). */
     void           *fpu_area;
+
+    /* Nested SVM state (boot/svm_nested.h), NULL unless nested_svm is on
+     * for this vCPU. Must stay after the fields svm_asm.asm uses. */
+    void           *nested;
 } svm_vcpu_t;
 
 /**
@@ -1009,6 +1013,12 @@ bool svm_is_enabled(void);
  * @return  Pointer to SVM state structure
  */
 const svm_state_t *svm_get_state(void);
+
+/**
+ * Allocate a guest ASID (round-robin, never 0). Used for nested SVM's
+ * VMCB02.
+ */
+uint32_t svm_asid_alloc(void);
 
 /**
  * Create a new vCPU
