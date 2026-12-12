@@ -118,12 +118,18 @@ if [ "$MODE" = vmx ]; then
         "Test 13 PASSED: nested VMX: L1 ran L2 on EPT12, 5 reflected exits handled, INVEPT/INVVPID emulated"
     )
     [ -n "${KVM_HW_VMX_REQUIRED:-}" ] && while IFS= read -r l; do [ -n "$l" ] && REQUIRED+=("$l"); done <<< "$KVM_HW_VMX_REQUIRED"
+    [ -n "${KVM_HW_SVM_REQUIRED:-}" ] && \
+        echo "::notice::Intel runner ($CPU): the AMD-only checks (nested SVM, KVM_HW_SVM_REQUIRED) do not run here"
 else
     REQUIRED=(
         "Test 12 PASSED: SVM unlisted-MSR WRMSR raised #GP"
         "Test 13 PASSED: SVM host-only MSR (VM_HSAVE_PA) read raised #GP"
         "Test 14 PASSED: SVM guest XMM state kept across exits, no host value leaked"
     )
+    # Nested SVM (and other AMD-only lines) from the workflow
+    [ -n "${KVM_HW_SVM_REQUIRED:-}" ] && while IFS= read -r l; do [ -n "$l" ] && REQUIRED+=("$l"); done <<< "$KVM_HW_SVM_REQUIRED"
+    [ -n "${KVM_HW_VMX_REQUIRED:-}" ] && \
+        echo "::notice::AMD runner ($CPU): the Intel-only checks (nested VMX, KVM_HW_VMX_REQUIRED) do not run here"
 fi
 rc=0
 for t in "${REQUIRED[@]}"; do
