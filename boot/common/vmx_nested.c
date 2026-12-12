@@ -66,7 +66,12 @@ typedef struct {
     bool            in_l2;
     uint64_t        vmxon_ptr;
     uint64_t        current_ptr;        /* NV_NO_VMCS: none */
-    nvmx_vmcs12_t  *v12;                /* cache of the current VMCS12 */
+    nvmx_vmcs12_t  *v12;                /* cache of the current VMCS12:
+                                           shared12's, or v12_priv */
+    nvmx_vmcs12_t  *v12_priv;           /* no current VMCS, or no free
+                                           shared slot */
+    struct nv_shared12 *shared12;
+    uint64_t        vm;                 /* EPT01 root: the VM (L1 memory) */
 
     vmx_region_t   *vmcs02;
     uint64_t        vmcs02_pa;
@@ -95,8 +100,23 @@ typedef struct {
 
     uint64_t        mmio_gpa1;          /* NVMX_RES_MMIO: L1 address */
 
+    nvmx_vmcs12_t   shadow;             /* L2 VMREAD/VMWRITE: the shadow
+                                           VMCS, read from L1 memory */
+
+    /* Virtualize APIC accesses for L2: VMCS02's APIC-access address is
+     * apic_page, which EPT02 maps wherever EPT12 maps L1's APIC-access
+     * page (apic_gpa1). Without EPT12, VMCS02 names L1's page itself;
+     * apic_synth: that page is not RAM, so its EPT01 violations become
+     * APIC-access exits to L1. */
+    void           *apic_page;
+    uint64_t        apic_gpa1;          /* NV_NO_VMCS: off */
+    uint64_t        ept02_apic;         /* apic_gpa1 EPT02 was built for */
+    bool            apic_synth;
+
     nvmx_stats_t    stats;
 } nv_ctx_t;
+
+static void nv_v12_drop(nv_ctx_t *c);
 
 static inline uint64_t nv_rd(uint64_t field)
 {
@@ -138,16 +158,21 @@ int nvmx_enable(vmx_vcpu_t *vcpu)
     nv_ctx_t *c = (nv_ctx_t *)kzalloc(sizeof(*c));
     if (!c)
         return -1;
-    c->v12 = (nvmx_vmcs12_t *)kzalloc(sizeof(nvmx_vmcs12_t));
+    c->v12_priv = (nvmx_vmcs12_t *)kzalloc(sizeof(nvmx_vmcs12_t));
+    c->v12 = c->v12_priv;
     c->vmcs02 = (vmx_region_t *)page_alloc_zero();
     c->ept02[0] = (uint64_t *)page_alloc_zero();
-    if (!c->v12 || !c->vmcs02 || !c->ept02[0]) {
+    c->apic_page = page_alloc_zero();
+    if (!c->v12 || !c->vmcs02 || !c->ept02[0] || !c->apic_page) {
         if (c->v12) kfree(c->v12);
         if (c->vmcs02) page_free(c->vmcs02);
         if (c->ept02[0]) page_free(c->ept02[0]);
+        if (c->apic_page) page_free(c->apic_page);
         kfree(c);
         return -1;
     }
+    c->apic_gpa1 = NV_NO_VMCS;
+    c->ept02_apic = NV_NO_VMCS;
     c->ept02_used = 1;
     c->ept02_eptp12 = NV_NO_VMCS;
     c->vmcs02->revision_id = hc->vmcs_revision;
@@ -208,7 +233,9 @@ void nvmx_free(vmx_vcpu_t *vcpu)
     for (unsigned i = 0; i < NV_EPT02_PAGES; i++)
         if (c->ept02[i])
             page_free(c->ept02[i]);
-    kfree(c->v12);
+    page_free(c->apic_page);
+    nv_v12_drop(c);
+    kfree(c->v12_priv);
     kfree(c);
     vcpu->nested = NULL;
 }
@@ -484,6 +511,20 @@ static bool nv_l0_read(void *ctx, uint64_t hpa, void *dst, uint64_t len)
     return true;
 }
 
+/* Host-physical address of the L1 page at @gpa1 (read/write RAM in
+ * EPT01). */
+static bool nv_l1_page_hpa(const nv_ctx_t *c, uint64_t eptp01, uint64_t gpa1,
+                           uint64_t *hpa)
+{
+    nvmx_ept_walk_t w;
+    nvmx_ept_walk(nv_l0_read, NULL, eptp01, gpa1 & ~0xFFFULL, c->caps.maxphyaddr,
+                  c->host_ept_cap, &w);
+    if (w.status != NVMX_EPT_OK || (w.perms & 3) != 3)
+        return false;
+    *hpa = w.pa & ~0xFFFULL;
+    return true;
+}
+
 #define NV_MEM_OK       0
 #define NV_MEM_FAULT    1   /* exception injected */
 
@@ -580,9 +621,48 @@ static int nv_write_operand(vmx_vcpu_t *vcpu, const void *buf, unsigned len)
 }
 
 /* ===========================================================================
- * VMCS12 cache
+ * VMCS12 cache, shared by the vCPUs of a VM
  * ===========================================================================
+ * The current VMCS12 is cached in L0 and written back to L1 memory on
+ * VMCLEAR, VMPTRLD of another VMCS and VMXOFF. A VM's vCPUs share L1
+ * memory (one EPT01); when L1 makes the same VMCS current on several of
+ * them (the SDM wants it VMCLEARed on one before VMPTRLD on another),
+ * they share one cache: a VMWRITE on one vCPU is what VMREAD returns on
+ * the others, VMPTRLD on a second vCPU sees the first one's VMWRITEs, and
+ * VMCLEAR on any of them writes the VMCS back and clears its launch state
+ * for all of them.
  */
+
+#define NV_SHARED12     32
+
+typedef struct nv_shared12 {
+    uint64_t        vm, ptr;
+    unsigned        refs;               /* 0: free */
+    nvmx_vmcs12_t   v12;
+} nv_shared12_t;
+
+static nv_shared12_t g_nv12[NV_SHARED12];
+static volatile bool g_nv12_lock;
+
+static void nv12_lock(void)
+{
+    while (__atomic_test_and_set(&g_nv12_lock, __ATOMIC_ACQUIRE))
+        __builtin_ia32_pause();
+}
+
+static void nv12_unlock(void)
+{
+    __atomic_clear(&g_nv12_lock, __ATOMIC_RELEASE);
+}
+
+/* The shared cache of VMCS12 @ptr in the VM @vm, or NULL. Lock held. */
+static nv_shared12_t *nv12_find(uint64_t vm, uint64_t ptr)
+{
+    for (unsigned i = 0; i < NV_SHARED12; i++)
+        if (g_nv12[i].refs && g_nv12[i].vm == vm && g_nv12[i].ptr == ptr)
+            return &g_nv12[i];
+    return NULL;
+}
 
 static void nv_flush_current(nv_ctx_t *c)
 {
@@ -590,6 +670,63 @@ static void nv_flush_current(nv_ctx_t *c)
         !nv_l1_write(c->current_ptr, c->v12, sizeof(*c->v12)))
         kprintf("[NVMX] VMCS12 at 0x%llx is no longer RAM\n",
                 (unsigned long long)c->current_ptr);
+}
+
+/* Make @ptr the current VMCS12: the VM's shared cache if another vCPU
+ * has it current, else a new one read from L1 memory. */
+static void nv_v12_acquire(nv_ctx_t *c, uint64_t ptr)
+{
+    nv_shared12_t *e;
+
+    nv12_lock();
+    e = nv12_find(c->vm, ptr);
+    if (e) {
+        e->refs++;
+        c->stats.v12_shared++;
+    } else {
+        for (unsigned i = 0; i < NV_SHARED12 && !e; i++)
+            if (!g_nv12[i].refs)
+                e = &g_nv12[i];
+        if (e) {
+            e->vm = c->vm;
+            e->ptr = ptr;
+            e->refs = 1;
+            nv_l1_read(NULL, ptr, &e->v12, sizeof(e->v12));
+        }
+    }
+    nv12_unlock();
+    c->shared12 = e;
+    c->v12 = e ? &e->v12 : c->v12_priv;
+    if (!e)
+        nv_l1_read(NULL, ptr, c->v12, sizeof(*c->v12));
+    c->current_ptr = ptr;
+}
+
+/* Drop the shared cache without writing it back (the vCPU goes away). */
+static void nv_v12_drop(nv_ctx_t *c)
+{
+    if (c->shared12) {
+        nv12_lock();
+        c->shared12->refs--;
+        nv12_unlock();
+        c->shared12 = NULL;
+    }
+    c->v12 = c->v12_priv;
+    c->current_ptr = NV_NO_VMCS;
+}
+
+/* No current VMCS12 any more: write it back, drop the shared cache. */
+static void nv_v12_release(nv_ctx_t *c)
+{
+    nv_flush_current(c);
+    if (c->shared12) {
+        nv12_lock();
+        c->shared12->refs--;
+        nv12_unlock();
+        c->shared12 = NULL;
+    }
+    c->v12 = c->v12_priv;
+    c->current_ptr = NV_NO_VMCS;
 }
 
 /* ===========================================================================
@@ -804,23 +941,11 @@ static void nv_exit_to_l1(vmx_vcpu_t *vcpu, nv_ctx_t *c)
     }
 }
 
-/* Reflect the current L2 exit (or a VM-entry failure) to L1. */
-static void nv_reflect(vmx_vcpu_t *vcpu, nv_ctx_t *c, uint32_t full_reason,
-                       uint64_t qual, uint64_t gpa)
+/* Reflect an L2 exit described by @r (or a VM-entry failure) to L1. */
+static void nv_reflect_rec(vmx_vcpu_t *vcpu, nv_ctx_t *c, const nvmx_exit_rec_t *rec)
 {
-    nvmx_exit_rec_t r;
-    bool entry_failure = (full_reason & 0x80000000u) != 0;
-
-    r.reason = full_reason;
-    r.qual = qual;
-    r.guest_linear = nv_rd(VMCS_GUEST_LINEAR_ADDR);
-    r.guest_phys = gpa;
-    r.intr_info = (uint32_t)nv_rd(VMCS_EXIT_INTR_INFO);
-    r.intr_error = (uint32_t)nv_rd(VMCS_EXIT_INTR_ERROR_CODE);
-    r.idt_info = (uint32_t)nv_rd(VMCS_IDT_VECTORING_INFO);
-    r.idt_error = (uint32_t)nv_rd(VMCS_IDT_VECTORING_ERROR_CODE);
-    r.instr_len = (uint32_t)nv_rd(VMCS_EXIT_INSTR_LEN);
-    r.instr_info = (uint32_t)nv_rd(VMCS_EXIT_INSTR_INFO);
+    nvmx_exit_rec_t r = *rec;
+    bool entry_failure = (r.reason & 0x80000000u) != 0;
 
     if (entry_failure) {
         /* VMCS02 never ran: nothing to sync, and VMLAUNCH again. */
@@ -848,6 +973,32 @@ static void nv_reflect(vmx_vcpu_t *vcpu, nv_ctx_t *c, uint32_t full_reason,
     nvmx_vmexit_record(c->v12, &r);
     c->stats.reflected++;
     nv_exit_to_l1(vcpu, c);
+}
+
+/* The exit information of the current L2 exit, with the reason,
+ * qualification and guest-physical address given. */
+static void nv_exit_rec_hw(nvmx_exit_rec_t *r, uint32_t full_reason,
+                           uint64_t qual, uint64_t gpa)
+{
+    r->reason = full_reason;
+    r->qual = qual;
+    r->guest_linear = nv_rd(VMCS_GUEST_LINEAR_ADDR);
+    r->guest_phys = gpa;
+    r->intr_info = (uint32_t)nv_rd(VMCS_EXIT_INTR_INFO);
+    r->intr_error = (uint32_t)nv_rd(VMCS_EXIT_INTR_ERROR_CODE);
+    r->idt_info = (uint32_t)nv_rd(VMCS_IDT_VECTORING_INFO);
+    r->idt_error = (uint32_t)nv_rd(VMCS_IDT_VECTORING_ERROR_CODE);
+    r->instr_len = (uint32_t)nv_rd(VMCS_EXIT_INSTR_LEN);
+    r->instr_info = (uint32_t)nv_rd(VMCS_EXIT_INSTR_INFO);
+}
+
+/* Reflect the current L2 exit (or a VM-entry failure) to L1. */
+static void nv_reflect(vmx_vcpu_t *vcpu, nv_ctx_t *c, uint32_t full_reason,
+                       uint64_t qual, uint64_t gpa)
+{
+    nvmx_exit_rec_t r;
+    nv_exit_rec_hw(&r, full_reason, qual, gpa);
+    nv_reflect_rec(vcpu, c, &r);
 }
 
 /* ===========================================================================
@@ -943,6 +1094,28 @@ static void nv_enter_l2(vmx_vcpu_t *vcpu, nv_ctx_t *c)
     nv_wr(VMCS_CR4_READ_SHADOW, o.cr4_shadow);
     nv_wr(VMCS_TSC_OFFSET, o.tsc_offset);
     nv_wr(VMCS_VMCS_LINK_PTR, ~0ULL);
+
+    /* TPR shadow: L1's virtual-APIC page and threshold (checked RAM at
+     * VMLAUNCH). Virtualize APIC accesses: see apic_page. */
+    if (o.proc & VMX_PROC_TPR_SHADOW) {
+        uint64_t hpa = 0;
+        nv_l1_page_hpa(c, c->eptp01, nvmx_get(v, VMCS_VIRTUAL_APIC_PAGE), &hpa);
+        nv_wr(VMCS_VIRTUAL_APIC_PAGE, hpa);
+        nv_wr(VMCS_TPR_THRESHOLD, nvmx_get(v, VMCS_TPR_THRESHOLD));
+    }
+    c->apic_gpa1 = NV_NO_VMCS;
+    c->apic_synth = false;
+    if (o.proc2 & VMX_PROC2_VIRT_APIC_ACCESS) {
+        uint64_t gpa1 = nvmx_get(v, VMCS_APIC_ACCESS_ADDR) & ~0xFFFULL, hpa;
+        c->apic_gpa1 = gpa1;
+        if (o.use_ept12) {
+            hpa = virt_to_phys(c->apic_page);
+        } else if (!nv_l1_page_hpa(c, c->eptp01, gpa1, &hpa)) {
+            hpa = virt_to_phys(c->apic_page);
+            c->apic_synth = true;
+        }
+        nv_wr(VMCS_APIC_ACCESS_ADDR, hpa);
+    }
     nv_wr(VMCS_ENTRY_INTR_INFO, nvmx_get(v, VMCS_ENTRY_INTR_INFO));
     nv_wr(VMCS_ENTRY_EXCEPTION_ERRCODE, nvmx_get(v, VMCS_ENTRY_EXCEPTION_ERRCODE));
     nv_wr(VMCS_ENTRY_INSTR_LEN, nvmx_get(v, VMCS_ENTRY_INSTR_LEN));
@@ -950,9 +1123,10 @@ static void nv_enter_l2(vmx_vcpu_t *vcpu, nv_ctx_t *c)
     /* EPT: the shadow of EPT12, or EPT01 itself */
     if (o.use_ept12) {
         uint64_t root12 = nvmx_get(v, VMCS_EPTP) & (NV_ADDR_MASK | (1ULL << 6));
-        if (root12 != c->ept02_eptp12) {
+        if (root12 != c->ept02_eptp12 || c->apic_gpa1 != c->ept02_apic) {
             nv_ept02_reset(c);
             c->ept02_eptp12 = root12;
+            c->ept02_apic = c->apic_gpa1;
         }
         nv_wr(VMCS_EPTP, nv_eptp02(c));
     } else {
@@ -1050,7 +1224,8 @@ static void nv_vmlaunch(vmx_vcpu_t *vcpu, nv_ctx_t *c, bool launch)
         nv_skip();
         return;
     }
-    if (c->current_ptr == NV_NO_VMCS) {
+    /* No current VMCS, or a shadow VMCS (indicator bit 31): VMfailInvalid. */
+    if (c->current_ptr == NV_NO_VMCS || (v->revision_id & 0x80000000u)) {
         nv_fail_invalid();
         nv_skip();
         return;
@@ -1070,6 +1245,19 @@ static void nv_vmlaunch(vmx_vcpu_t *vcpu, nv_ctx_t *c, bool launch)
         kprintf("[NVMX] %s: VMfailValid(%d)\n",
                 launch ? "VMLAUNCH" : "VMRESUME", err);
         nv_fail(c, err);
+        nv_skip();
+        return;
+    }
+
+    /* VMCS02 needs the virtual-APIC page's host address. */
+    uint64_t vapic_hpa;
+    if ((nvmx_get(v, VMCS_PROC_BASED_CTLS) & VMX_PROC_TPR_SHADOW) &&
+        !nv_l1_page_hpa(c, nv_rd(VMCS_EPTP), nvmx_get(v, VMCS_VIRTUAL_APIC_PAGE),
+                        &vapic_hpa)) {
+        kprintf("[NVMX] %s: virtual-APIC page 0x%llx is not L1 RAM: VMfailValid(7)\n",
+                launch ? "VMLAUNCH" : "VMRESUME",
+                (unsigned long long)nvmx_get(v, VMCS_VIRTUAL_APIC_PAGE));
+        nv_fail(c, VMX_INSTR_ERROR_VMENTRY_INVALID_CTL);
         nv_skip();
         return;
     }
@@ -1196,9 +1384,8 @@ static void nv_vmxon(vmx_vcpu_t *vcpu, nv_ctx_t *c)
 
 static void nv_vmxoff(nv_ctx_t *c)
 {
-    nv_flush_current(c);
+    nv_v12_release(c);
     c->vmxon = false;
-    c->current_ptr = NV_NO_VMCS;
     c->vmcs02_owner = NV_NO_VMCS;
     kprintf("[NVMX] VMXOFF\n");
     nv_succeed();
@@ -1219,11 +1406,18 @@ static void nv_vmclear(vmx_vcpu_t *vcpu, nv_ctx_t *c)
         uint32_t clear = NVMX_LAUNCH_CLEAR;
         if (ptr == c->current_ptr) {
             c->v12->launch_state = NVMX_LAUNCH_CLEAR;
-            nv_flush_current(c);
-            c->current_ptr = NV_NO_VMCS;
-        } else {
-            nv_l1_write(ptr + NVMX_VMCS12_LAUNCH_OFFSET, &clear, 4);
+            nv_v12_release(c);
         }
+        /* Current on another vCPU of this VM: write that cache back and
+         * clear it there too. */
+        nv12_lock();
+        nv_shared12_t *e = nv12_find(c->vm, ptr);
+        if (e) {
+            e->v12.launch_state = NVMX_LAUNCH_CLEAR;
+            nv_l1_write(ptr, &e->v12, sizeof(e->v12));
+        }
+        nv12_unlock();
+        nv_l1_write(ptr + NVMX_VMCS12_LAUNCH_OFFSET, &clear, 4);
         if (ptr == c->vmcs02_owner)
             c->vmcs02_owner = NV_NO_VMCS;
         nv_succeed();
@@ -1242,13 +1436,13 @@ static void nv_vmptrld(vmx_vcpu_t *vcpu, nv_ctx_t *c)
         nv_fail(c, VMX_INSTR_ERROR_VMPTRLD_INVALID_PA);
     } else if (ptr == c->vmxon_ptr) {
         nv_fail(c, VMX_INSTR_ERROR_VMPTRLD_VMXON);
-    } else if (!nv_l1_read(NULL, ptr, &rev, 4) || !nvmx_revision_ok(rev)) {
+    } else if (!nv_l1_read(NULL, ptr, &rev, 4) ||
+               !nvmx_vmptrld_revision_ok(&c->caps, rev)) {
         nv_fail(c, VMX_INSTR_ERROR_VMPTRLD_WRONG_REVISION);
     } else {
         if (ptr != c->current_ptr) {
-            nv_flush_current(c);
-            nv_l1_read(NULL, ptr, c->v12, sizeof(*c->v12));
-            c->current_ptr = ptr;
+            nv_v12_release(c);
+            nv_v12_acquire(c, ptr);
         }
         nv_succeed();
     }
@@ -1378,6 +1572,7 @@ int nvmx_handle_l1_exit(vmx_vcpu_t *vcpu, uint32_t reason)
         return NVMX_RES_NOT_MINE;           /* an ordinary hypercall */
 
     c->stats.l1_vmx_exits++;
+    c->vm = nv_rd(VMCS_EPTP) & NV_ADDR_MASK;
 
     nvmx_cpu_t s;
     s.vmxon = c->vmxon;
@@ -1442,6 +1637,14 @@ static int nv_ept02_fault(vmx_vcpu_t *vcpu, nv_ctx_t *c, uint32_t full_reason,
     nvmx_ept_compose(nv_l1_read, NULL, nvmx_get(c->v12, VMCS_EPTP),
                      c->caps.ept_vpid_cap, nv_l0_read, NULL, c->eptp01,
                      c->host_ept_cap, c->caps.maxphyaddr, gpa2, access, &r);
+    /* L1's APIC-access page: EPT02 maps L0's APIC-access page there, so
+     * the processor virtualizes L2's accesses or exits to L1. */
+    if ((r.status == NVMX_EPT_OK || r.status == NVMX_EPT_L0_MISS) &&
+        c->apic_gpa1 != NV_NO_VMCS && (r.gpa1 & ~0xFFFULL) == c->apic_gpa1) {
+        if (!nv_ept02_map(c, gpa2, virt_to_phys(c->apic_page), r.perms12 & 7, 6))
+            return NVMX_RES_ERROR;
+        return NVMX_RES_CONTINUE;
+    }
     switch (r.status) {
     case NVMX_EPT_OK: {
         uint8_t perms = r.perms;
@@ -1483,6 +1686,12 @@ uint64_t nvmx_l2_mmio_gpa(const vmx_vcpu_t *vcpu)
     return c ? c->mmio_gpa1 : 0;
 }
 
+static bool nv_ept12_on(const nv_ctx_t *c)
+{
+    return (nvmx_get(c->v12, VMCS_PROC_BASED_CTLS) & VMX_PROC_SECONDARY_CTLS) &&
+           (nvmx_get(c->v12, VMCS_PROC_BASED_CTLS2) & VMX_PROC2_EPT);
+}
+
 bool nvmx_l2_ram_read(void *ctx, uint64_t gpa2, void *dst, uint64_t len)
 {
     nv_ctx_t *c = nv_ctx((const vmx_vcpu_t *)ctx);
@@ -1490,9 +1699,7 @@ bool nvmx_l2_ram_read(void *ctx, uint64_t gpa2, void *dst, uint64_t len)
 
     if (!c || !c->in_l2)
         return false;
-    uint64_t ctl2 = nvmx_get(c->v12, VMCS_PROC_BASED_CTLS2);
-    bool ept12 = (nvmx_get(c->v12, VMCS_PROC_BASED_CTLS) &
-                  VMX_PROC_SECONDARY_CTLS) && (ctl2 & VMX_PROC2_EPT);
+    bool ept12 = nv_ept12_on(c);
     while (len) {
         uint64_t n = 0x1000 - (gpa2 & 0xFFF);
         if (n > len)
@@ -1529,6 +1736,204 @@ void nvmx_prepare_entry(vmx_vcpu_t *vcpu)
     nv_wr(VMCS_PREEMPTION_TIMER, c->t_prog);
 }
 
+/* L0 has an interrupt for L1 while L2 runs (see the header). */
+int nvmx_l1_interrupt(vmx_vcpu_t *vcpu, int (*take)(void *ctx), void *ctx)
+{
+    nv_ctx_t *c = nv_ctx(vcpu);
+
+    if (!c || !c->in_l2 ||
+        !(nvmx_get(c->v12, VMCS_PIN_BASED_CTLS) & VMX_PIN_EXTERNAL_INTR))
+        return NVMX_IRQ_TO_CURRENT;
+    /* An event L1 injects into L2 is delivered first: the interrupt
+     * exits once L2 has taken it (the next exit is near: L0's timer). */
+    if (nv_rd(VMCS_ENTRY_INTR_INFO) & VMX_INTR_INFO_VALID)
+        return NVMX_IRQ_LATER;
+
+    nvmx_exit_rec_t r;
+    memset(&r, 0, sizeof(r));
+    r.reason = VMX_EXIT_EXTERNAL_INTR;
+    /* "Acknowledge interrupt on exit": the vector is taken now and the
+     * exit carries it; otherwise it stays pending for L1. */
+    if (nvmx_get(c->v12, VMCS_EXIT_CTLS) & VMX_EXIT_ACK_INTR_ON_EXIT) {
+        int vec = take(ctx);
+        if (vec < 0)
+            return NVMX_IRQ_LATER;
+        r.intr_info = VMX_INTR_INFO_VALID | (uint8_t)vec;
+    }
+    c->stats.l1_irq_exits++;
+    nv_reflect_rec(vcpu, c, &r);
+    return NVMX_IRQ_EXITED;
+}
+
+/* ===========================================================================
+ * L2 instructions L0 emulates (VMREAD/VMWRITE on a shadow VMCS)
+ * ===========================================================================
+ */
+
+/* An exception raised by an instruction L0 emulates for L2: a VM exit to
+ * L1 when L1's exception bitmap (for #PF with the error-code mask and
+ * match) intercepts it, else delivered to L2. */
+static void nv_l2_exception(vmx_vcpu_t *vcpu, nv_ctx_t *c, uint8_t vector,
+                            bool has_ec, uint32_t ec, uint64_t cr2)
+{
+    uint32_t bitmap = (uint32_t)nvmx_get(c->v12, VMCS_EXCEPTION_BITMAP);
+    bool hit = (bitmap >> vector) & 1;
+
+    has_ec = has_ec && (nv_rd(VMCS_GUEST_CR0) & NV_CR0_PE);
+    if (vector == 14) {
+        bool match = (ec & (uint32_t)nvmx_get(c->v12, VMCS_PAGE_FAULT_ERROR_MASK)) ==
+                     (uint32_t)nvmx_get(c->v12, VMCS_PAGE_FAULT_ERROR_MATCH);
+        hit = hit == match;
+    }
+    if (hit) {
+        nvmx_exit_rec_t r;
+        nv_exit_rec_hw(&r, VMX_EXIT_EXCEPTION_NMI, vector == 14 ? cr2 : 0, 0);
+        r.intr_info = VMX_INTR_INFO_VALID | VMX_INTR_TYPE_HW_EXCEPTION | vector |
+                      (has_ec ? VMX_INTR_INFO_ERROR_CODE_VALID : 0);
+        r.intr_error = has_ec ? ec : 0;
+        r.idt_info = 0;
+        r.idt_error = 0;
+        nv_reflect_rec(vcpu, c, &r);
+        return;
+    }
+    if (vector == 14)
+        __asm__ __volatile__("mov %0, %%cr2" :: "r"(cr2) : "memory");
+    nv_inject(vector, has_ec, ec);
+}
+
+/* Read or write L2 linear memory for an instruction L0 emulates: L2's
+ * paging, then EPT12 (an EPT12 miss is an EPT violation or
+ * misconfiguration exit to L1), then L1 memory. */
+static int nv_l2_lin_access(vmx_vcpu_t *vcpu, nv_ctx_t *c, uint64_t la,
+                            void *buf, unsigned len, bool write)
+{
+    int paging = guest_paging_mode(nv_rd(VMCS_GUEST_CR0), nv_rd(VMCS_GUEST_CR4),
+                                   nv_l1_ia32e());
+    guest_ram_t ram = { nvmx_l2_ram_read, vcpu };
+    bool ept12 = nv_ept12_on(c);
+    uint8_t *p = (uint8_t *)buf;
+
+    if (paging == GUEST_PAGING_UNSUPPORTED) {
+        kprintf("[NVMX] L2 memory operand under 32-bit/PAE paging: not supported\n");
+        nv_l2_exception(vcpu, c, 13, true, 0, 0);
+        return NV_MEM_FAULT;
+    }
+    while (len) {
+        unsigned chunk = (unsigned)(0x1000 - (la & 0xFFF));
+        uint64_t gpa2 = la, gpa1;
+        if (chunk > len)
+            chunk = len;
+        if (paging == GUEST_PAGING_4LEVEL &&
+            guest_walk_gva(&ram, nv_rd(VMCS_GUEST_CR3), la, &gpa2) != 0) {
+            nv_l2_exception(vcpu, c, 14, true, write ? 2u : 0u, la);
+            return NV_MEM_FAULT;
+        }
+        gpa1 = gpa2;
+        if (ept12) {
+            nvmx_ept_walk_t w;
+            unsigned need = write ? 2u : 1u;
+            nvmx_ept_walk(nv_l1_read, NULL, nvmx_get(c->v12, VMCS_EPTP), gpa2,
+                          c->caps.maxphyaddr, c->caps.ept_vpid_cap, &w);
+            if (w.status != NVMX_EPT_OK || (w.perms & need) != need) {
+                nvmx_exit_rec_t r;
+                if (w.status == NVMX_EPT_MISCONFIG)
+                    nv_exit_rec_hw(&r, VMX_EXIT_EPT_MISCONFIG, 0, gpa2);
+                else
+                    nv_exit_rec_hw(&r, VMX_EXIT_EPT_VIOLATION,
+                                   need | ((uint64_t)(w.perms & 7) << 3) |
+                                   (1ULL << 7) | (1ULL << 8), gpa2);
+                r.guest_linear = la;
+                nv_reflect_rec(vcpu, c, &r);
+                return NV_MEM_FAULT;
+            }
+            gpa1 = w.pa;
+        }
+        if (!guest_mem_window_valid(gpa1, chunk)) {
+            kprintf("[NVMX] L2 memory operand at L1 GPA 0x%llx is not RAM\n",
+                    (unsigned long long)gpa1);
+            nv_l2_exception(vcpu, c, 13, true, 0, 0);
+            return NV_MEM_FAULT;
+        }
+        if (write)
+            memcpy(guest_mem_window_host(gpa1), p, chunk);
+        else
+            memcpy(p, guest_mem_window_host(gpa1), chunk);
+        la += chunk;
+        p += chunk;
+        len -= chunk;
+    }
+    return NV_MEM_OK;
+}
+
+/* L2's VMREAD/VMWRITE with VMCS shadowing (SDM VMREAD/VMWRITE pseudocode
+ * for VMX non-root operation). Returns false when the instruction is a VM
+ * exit to L1 (shadowing off, or the field's bitmap bit is 1). Otherwise it
+ * is done on the shadow VMCS the VMCS link pointer names: L0 reads it
+ * from L1 memory, and a VMWRITE stores the field back there, so L1 sees
+ * L2's writes when it VMPTRLDs the shadow VMCS and L2 sees L1's. Errors go
+ * to VMCS12's VM-instruction error field, as for the current VMCS. */
+static bool nv_l2_shadow(vmx_vcpu_t *vcpu, nv_ctx_t *c, bool write)
+{
+    uint32_t info = (uint32_t)nv_rd(VMCS_EXIT_INSTR_INFO);
+    bool long64 = nv_long64();
+    unsigned opsz = long64 ? 8 : 4;
+    uint64_t field = nv_reg_get(vcpu, (info >> 28) & 15);
+    bool reg_form = (info & (1u << 10)) != 0;
+    uint64_t value = 0, la = 0;
+    int err;
+
+    if (!long64)
+        field &= 0xFFFFFFFFULL;
+    if (nvmx_shadow_route(c->v12, write, field, nv_l1_read, NULL) !=
+        NVMX_SHADOW_EMULATE)
+        return false;
+    c->stats.l2_shadow++;
+    if ((nv_rd(VMCS_GUEST_SS_ACCESS_RIGHTS) >> 5) & 3) {   /* CPL > 0 */
+        nv_l2_exception(vcpu, c, 13, true, 0, 0);
+        return true;
+    }
+    uint64_t link = nvmx_get(c->v12, VMCS_VMCS_LINK_PTR);
+    if (link == ~0ULL || !nv_l1_read(NULL, link, &c->shadow, sizeof(c->shadow))) {
+        nv_fail_invalid();
+        nv_skip();
+        return true;
+    }
+    if (!reg_form && !nv_operand_la(vcpu, info, vcpu->last_exit_qual, &la))
+        return true;
+
+    if (write) {
+        if (reg_form)
+            value = nv_reg_get(vcpu, (info >> 3) & 15);
+        else if (nv_l2_lin_access(vcpu, c, la, &value, opsz, false) != NV_MEM_OK)
+            return true;
+        if (!long64)
+            value &= 0xFFFFFFFFULL;
+        err = nvmx_vmwrite(&c->shadow, field, value);
+        if (err == 0) {
+            int i = nvmx_field_index(field);
+            uint64_t off = (uint64_t)((const uint8_t *)&c->shadow.field[i] -
+                                      (const uint8_t *)&c->shadow);
+            nv_l1_write(link + off, &c->shadow.field[i], 8);
+        }
+    } else {
+        err = nvmx_vmread(&c->shadow, field, &value);
+        if (err == 0) {
+            if (!long64)
+                value &= 0xFFFFFFFFULL;
+            if (reg_form)
+                nv_reg_set(vcpu, (info >> 3) & 15, value);
+            else if (nv_l2_lin_access(vcpu, c, la, &value, opsz, true) != NV_MEM_OK)
+                return true;
+        }
+    }
+    if (err)
+        nv_fail(c, err);
+    else
+        nv_succeed();
+    nv_skip();
+    return true;
+}
+
 int nvmx_handle_l2_exit(vmx_vcpu_t *vcpu)
 {
     nv_ctx_t *c = nv_ctx(vcpu);
@@ -1562,6 +1967,9 @@ int nvmx_handle_l2_exit(vmx_vcpu_t *vcpu)
          * field), nvmx_prepare_entry() takes it from there. */
         return NVMX_RES_NOT_MINE;
     }
+    if ((full == VMX_EXIT_VMREAD || full == VMX_EXIT_VMWRITE) &&
+        nv_l2_shadow(vcpu, c, full == VMX_EXIT_VMWRITE))
+        return c->aborted ? NVMX_RES_ERROR : NVMX_RES_CONTINUE;
     nvmx_exit_t e;
     memset(&e, 0, sizeof(e));
     e.reason = full & 0xFFFF;
@@ -1576,6 +1984,19 @@ int nvmx_handle_l2_exit(vmx_vcpu_t *vcpu)
     /* L2 ran: a later entry failure no longer undoes VMLAUNCH. */
     if (!e.entry_failure)
         c->launch_pending = false;
+
+    /* Without EPT12, an APIC-access page that is not L1 RAM: the
+     * processor sees an EPT01 violation where L1 expects an APIC-access
+     * exit (offset and access type). The TPR at offset 080H is not
+     * virtualized on this path. */
+    if (c->apic_synth && e.reason == VMX_EXIT_EPT_VIOLATION &&
+        (nv_rd(VMCS_GUEST_PHYS_ADDR) & ~0xFFFULL) == c->apic_gpa1) {
+        uint64_t type = !(e.qual & (1ULL << 7)) ? 10 :
+                        (e.qual & 4) ? 2 : (e.qual & 2) ? 1 : 0;
+        nv_reflect(vcpu, c, VMX_EXIT_APIC_ACCESS,
+                   (nv_rd(VMCS_GUEST_PHYS_ADDR) & 0xFFF) | (type << 12), 0);
+        return c->aborted ? NVMX_RES_ERROR : NVMX_RES_CONTINUE;
+    }
 
     switch (nvmx_exit_owner(c->v12, &e, nv_l1_read, NULL)) {
     case NVMX_EXIT_EPT: {

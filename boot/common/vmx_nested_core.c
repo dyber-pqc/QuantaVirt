@@ -268,6 +268,10 @@ void nvmx_caps_build(const nvmx_host_caps_t *h, nvmx_caps_t *c)
     /* NMI-window exiting goes with virtual NMIs. */
     if (c->pin1 & VMX_PIN_VIRTUAL_NMIS)
         may |= VMX_PROC_NMI_WINDOW_EXITING;
+    /* TPR shadow: VMCS02 uses L1's virtual-APIC page (its host address)
+     * and TPR threshold, so the processor virtualizes L2's CR8 and TPR
+     * accesses into L1's page. */
+    may |= VMX_PROC_TPR_SHADOW;
     /* Secondary controls need EPT in L0: VMCS02 always uses EPT. */
     if (h->ept)
         may |= VMX_PROC_SECONDARY_CTLS;
@@ -282,8 +286,18 @@ void nvmx_caps_build(const nvmx_host_caps_t *h, nvmx_caps_t *c)
             may |= VMX_PROC2_VPID;
         if (h->unrestricted_guest)
             may |= VMX_PROC2_UNRESTRICTED_GUEST;
+        /* Virtualize APIC accesses: VMCS02 names a host page of L0's own
+         * that EPT02 maps wherever EPT12 maps L1's APIC-access page. Not
+         * offered: APIC-register virtualization, virtual-interrupt
+         * delivery, posted interrupts, virtualize x2APIC mode. */
+        may |= VMX_PROC2_VIRT_APIC_ACCESS;
     }
     c->proc2_1 = may & h->proc2_1;
+    /* VMCS shadowing is emulated: VMCS02 never uses it, so every VMREAD /
+     * VMWRITE of L2 exits to L0, which applies L1's bitmaps and the shadow
+     * VMCS in L1 memory (nvmx_shadow_route). */
+    if (h->ept)
+        c->proc2_1 |= VMX_PROC2_VMCS_SHADOWING;
 
     /* Exit: "save debug controls" may be 0 (TRUE_EXIT_CTLS). IA32_PAT is
      * the vCPU's virtual PAT (L0 keeps its own PAT in hardware), so saving
@@ -452,6 +466,33 @@ bool nvmx_vmcs_ptr_ok(const nvmx_caps_t *c, uint64_t pa)
 bool nvmx_revision_ok(uint32_t rev)
 {
     return rev == NVMX_VMCS12_REVISION;     /* bit 31 (shadow) clear too */
+}
+
+bool nvmx_vmptrld_revision_ok(const nvmx_caps_t *c, uint32_t rev)
+{
+    if ((rev & 0x7FFFFFFFu) != NVMX_VMCS12_REVISION)
+        return false;
+    return !(rev & 0x80000000u) || (c->proc2_1 & VMX_PROC2_VMCS_SHADOWING);
+}
+
+/* VMREAD/VMWRITE in L2 (SDM 25.1.3, VMREAD/VMWRITE pseudocode): a VM exit
+ * to L1 unless "VMCS shadowing" is 1, bits 63:15 of the field encoding are
+ * 0 and the field's bit in the VMREAD (VMWRITE) bitmap is 0. */
+int nvmx_shadow_route(const nvmx_vmcs12_t *v, bool write, uint64_t field,
+                      nvmx_read_fn rd, void *ctx)
+{
+    uint32_t proc = (uint32_t)nvmx_get(v, VMCS_PROC_BASED_CTLS);
+    uint8_t b;
+
+    if (!(proc & VMX_PROC_SECONDARY_CTLS) ||
+        !(nvmx_get(v, VMCS_PROC_BASED_CTLS2) & VMX_PROC2_VMCS_SHADOWING))
+        return NVMX_SHADOW_EXIT;
+    if (field >> 15)
+        return NVMX_SHADOW_EXIT;
+    uint64_t bm = nvmx_get(v, write ? VMCS_VMWRITE_BITMAP : VMCS_VMREAD_BITMAP);
+    if (!rd || !rd(ctx, bm + (field >> 3), &b, 1))
+        return NVMX_SHADOW_EXIT;
+    return ((b >> (field & 7)) & 1) ? NVMX_SHADOW_EXIT : NVMX_SHADOW_EMULATE;
 }
 
 static bool nv_canonical(uint64_t va, unsigned bits)
@@ -1162,6 +1203,12 @@ void nvmx_merge_controls(const nvmx_vmcs12_t *v, const nvmx_l0_ctls_t *l0,
     uint32_t proc = (l0->proc & ~(uint32_t)NV_PROC_L0_ONLY) | (proc12 & NV_PROC_FROM_L1) |
                     VMX_PROC_HLT_EXITING | VMX_PROC_UNCOND_IO_EXITING |
                     VMX_PROC_SECONDARY_CTLS;
+    /* L1's TPR shadow: L2's CR8 goes to L1's virtual-APIC page, so CR8
+     * exits are L1's choice alone. */
+    if (proc12 & VMX_PROC_TPR_SHADOW)
+        proc = (proc & ~(uint32_t)(VMX_PROC_CR8_LOAD_EXITING | VMX_PROC_CR8_STORE_EXITING)) |
+               (proc12 & (VMX_PROC_TPR_SHADOW | VMX_PROC_CR8_LOAD_EXITING |
+                          VMX_PROC_CR8_STORE_EXITING));
     o->tsc_offset = 0;
     if (l0->proc & VMX_PROC_TSC_OFFSETTING)
         o->tsc_offset += l0->tsc_offset;
@@ -1173,7 +1220,8 @@ void nvmx_merge_controls(const nvmx_vmcs12_t *v, const nvmx_l0_ctls_t *l0,
 
     /* Secondary: L0 always translates L2 with EPT (EPT02, or EPT01 itself
      * when L1 does not use EPT); unrestricted guest only if L1 asked. */
-    uint32_t proc2 = VMX_PROC2_EPT | (proc2_12 & VMX_PROC2_UNRESTRICTED_GUEST);
+    uint32_t proc2 = VMX_PROC2_EPT |
+                     (proc2_12 & (VMX_PROC2_UNRESTRICTED_GUEST | VMX_PROC2_VIRT_APIC_ACCESS));
     if (l0->vpid02)
         proc2 |= VMX_PROC2_VPID;
     o->proc2 = nv_adjust(proc2, l0->proc2_0, l0->proc2_1);
@@ -1350,11 +1398,14 @@ int nvmx_exit_owner(const nvmx_vmcs12_t *v, const nvmx_exit_t *e,
     case VMX_EXIT_OTHER_SMI:
     case VMX_EXIT_PREEMPTION_TIMER:
     case VMX_EXIT_MONITOR_TRAP_FLAG:
-    case VMX_EXIT_TPR_BELOW_THRESHOLD:
-    case VMX_EXIT_APIC_ACCESS:
     case VMX_EXIT_VIRT_EOI:
     case VMX_EXIT_APIC_WRITE:
         return NVMX_EXIT_TO_L0;
+    /* VMCS02 has these controls only when L1 set them. */
+    case VMX_EXIT_TPR_BELOW_THRESHOLD:
+        return BY_L1(proc & VMX_PROC_TPR_SHADOW);
+    case VMX_EXIT_APIC_ACCESS:
+        return BY_L1(proc2 & VMX_PROC2_VIRT_APIC_ACCESS);
 
     case VMX_EXIT_INTR_WINDOW:  return BY_L1(proc & VMX_PROC_INTR_WINDOW_EXITING);
     case VMX_EXIT_NMI_WINDOW:   return BY_L1(proc & VMX_PROC_NMI_WINDOW_EXITING);

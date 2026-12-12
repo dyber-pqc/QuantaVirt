@@ -178,11 +178,22 @@ bool nvmx_vmxon_cr_ok(const nvmx_caps_t *c, uint64_t cr0, uint64_t cr4);
 /* A VMXON / VMPTRLD / VMCLEAR operand: 4 KiB aligned, within MAXPHYADDR. */
 bool nvmx_vmcs_ptr_ok(const nvmx_caps_t *c, uint64_t pa);
 
-/* The revision dword of a VMXON region or VMCS: our revision, bit 31 clear
- * (shadow VMCSs are not supported). */
+/* The revision dword of a VMXON region: our revision, bit 31 clear. */
 bool nvmx_revision_ok(uint32_t revision_dword);
 
+/* VMPTRLD: our revision in bits 30:0; bit 31 (shadow VMCS) only when VMCS
+ * shadowing is offered. */
+bool nvmx_vmptrld_revision_ok(const nvmx_caps_t *c, uint32_t revision_dword);
+
 typedef bool (*nvmx_read_fn)(void *ctx, uint64_t pa, void *dst, uint64_t len);
+
+/* L2's VMREAD (@write false) / VMWRITE of @field: NVMX_SHADOW_EXIT (a VM
+ * exit to L1) or NVMX_SHADOW_EMULATE (done on the shadow VMCS the VMCS
+ * link pointer names). @rd reads L1 memory (the bitmaps). */
+#define NVMX_SHADOW_EMULATE 0
+#define NVMX_SHADOW_EXIT    1
+int nvmx_shadow_route(const nvmx_vmcs12_t *v, bool write, uint64_t field,
+                      nvmx_read_fn rd, void *ctx);
 
 /* VM-entry checks, in SDM order. Each returns 0 if the VMCS12 passes:
  *   controls    -> VM-instruction error 7 (VMfailValid)
@@ -464,6 +475,22 @@ typedef bool (*nvmx_vcpu_msr_rd_fn)(vmx_vcpu_t *vcpu, uint32_t msr, uint64_t *va
 typedef bool (*nvmx_vcpu_msr_wr_fn)(vmx_vcpu_t *vcpu, uint32_t msr, uint64_t value);
 void nvmx_set_msr_ops(nvmx_vcpu_msr_rd_fn rd, nvmx_vcpu_msr_wr_fn wr);
 
+/* L0 has an external interrupt for L1 (its virtual PIC or LAPIC):
+ *  NVMX_IRQ_TO_CURRENT  L2 is not running, or L1 does not use
+ *                       external-interrupt exiting: inject it as usual
+ *                       into the current guest (L1, or L2);
+ *  NVMX_IRQ_EXITED      L2 exited to L1 with an external-interrupt exit;
+ *                       with L1's "acknowledge interrupt on exit" @take
+ *                       gave the vector (the exit carries it), else the
+ *                       interrupt is still pending for L1;
+ *  NVMX_IRQ_LATER       not now (an event L1 injected into L2 goes
+ *                       first, or @take had none): try after the next exit.
+ * @take returns the vector it acknowledges, or < 0. */
+#define NVMX_IRQ_TO_CURRENT 0
+#define NVMX_IRQ_EXITED     1
+#define NVMX_IRQ_LATER      2
+int nvmx_l1_interrupt(vmx_vcpu_t *vcpu, int (*take)(void *ctx), void *ctx);
+
 /* VMLAUNCH/VMRESUME of VMCS02 failed (VMfail): report it to L1. */
 void nvmx_entry_failed(vmx_vcpu_t *vcpu);
 
@@ -476,6 +503,11 @@ typedef struct {
     uint64_t ept02_flushes;     /* EPT02 dropped (INVEPT, EPTP12 change) */
     uint64_t invvpid;           /* emulated INVVPIDs */
     uint64_t l2_mmio;           /* L2 accesses to L0 MMIO behind EPT12 */
+    uint64_t l2_shadow;         /* L2 VMREAD/VMWRITE done on a shadow VMCS */
+    uint64_t v12_shared;        /* VMPTRLD of a VMCS12 current on another
+                                   vCPU of the VM (shared cache) */
+    uint64_t l1_irq_exits;      /* L1 interrupts delivered as
+                                   external-interrupt exits from L2 */
 } nvmx_stats_t;
 
 void nvmx_get_stats(const vmx_vcpu_t *vcpu, nvmx_stats_t *out);

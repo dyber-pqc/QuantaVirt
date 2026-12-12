@@ -2142,6 +2142,10 @@ static int vmx_test_nested(void)
         { 32, "nested EPT misconfiguration in L1's EPT12 reflected to L1" },
         { 64, "VMX instructions in L2 (VMXON, VMREAD) exit to L1 with their "
               "qualification and instruction information" },
+        { 128, "nested VMCS shadowing: L2's VMREAD/VMWRITE on L1's shadow VMCS, "
+               "bitmap exit to L1, VMLAUNCH of a shadow VMCS fails" },
+        { 256, "nested TPR shadow and APIC-access virtualization: L2's TPR write "
+               "in L1's virtual-APIC page, TPR-below-threshold and APIC-access exits" },
     };
     for (unsigned i = 0; i < sizeof(t2) / sizeof(t2[0]); i++) {
         if (skip2 & t2[i].bit) {
@@ -2158,6 +2162,95 @@ static int vmx_test_nested(void)
     }
 
     vmx_vcpu_destroy(vcpu);
+    return passed ? 0 : -1;
+}
+
+/* VMX Test 23: two vCPUs of one L1 VM (one EPT01, shared L1 memory) and
+ * one VMCS12. The L1 code (vmx_nested_guest.asm, nvmx_smp_start) runs on
+ * vCPU A and vCPU B in turn, each up to a HLT: B's VMPTRLD of the VMCS A
+ * has current sees A's VMWRITE, A's VMREAD sees B's, B's VMCLEAR leaves B
+ * without a current VMCS. The booted hypervisor runs one physical CPU, so
+ * the vCPUs take turns. */
+extern const uint8_t nvmx_smp_start[];
+extern const uint8_t nvmx_smp_end[];
+extern const uint8_t nvmx_smp_b[];             /* vCPU B's entry */
+
+#define NVMX_SMP_BASE   0x48000ULL
+#define NVMX_SMP_DATA   0x4D000ULL
+
+static vmx_vcpu_t *vmx_nested_smp_vcpu(void)
+{
+    vmx_vcpu_t *v = vmx_vcpu_create();
+    if (!v)
+        return NULL;
+    if (vmx_vmcs_init(v) != 0 || nvmx_enable(v) != 0) {
+        vmx_vcpu_destroy(v);
+        return NULL;
+    }
+    vmx_lm_guest_state();
+    return v;
+}
+
+/* Resume @v after the HLT it stopped at. */
+static int vmx_nested_smp_resume(vmx_vcpu_t *v)
+{
+    vmx_vmptrld(v->vmcs_pa);
+    return vmx_run_guest_at(v, NULL, 0, vmread(VMCS_GUEST_RIP) + 1, 50);
+}
+
+static int vmx_test_nested_smp(void)
+{
+    kprintf("\n========================================\n");
+    kprintf(" VMX Test 23: Nested VMX, two vCPUs of one L1\n");
+    kprintf("========================================\n");
+
+    const vmx_caps_t *caps = vmx_get_caps();
+    if (!caps->ept_supported || !caps->unrestricted_guest) {
+        kprintf("Test 23 SKIPPED: nested VMX needs EPT and unrestricted guest\n");
+        return 0;
+    }
+    size_t size = (size_t)(nvmx_smp_end - nvmx_smp_start);
+    memset((void *)(uintptr_t)NVMX_SMP_BASE, 0, 0x6000);
+    memcpy((void *)(uintptr_t)NVMX_SMP_BASE, nvmx_smp_start, size);
+    vmx_lm_page_tables();
+
+    vmx_vcpu_t *a = vmx_nested_smp_vcpu();
+    vmx_vcpu_t *b = a ? vmx_nested_smp_vcpu() : NULL;
+    if (!a || !b) {
+        kprintf("Test 23 FAILED: vCPU / nested VMX setup failed\n");
+        if (a)
+            vmx_vcpu_destroy(a);
+        return -1;
+    }
+
+    const volatile uint32_t *d32 = (const volatile uint32_t *)(uintptr_t)NVMX_SMP_DATA;
+    const volatile uint64_t *d64 = (const volatile uint64_t *)(uintptr_t)NVMX_SMP_DATA;
+    bool quiet = g_vmx_quiet;
+    g_vmx_quiet = true;
+    int r1 = vmx_run_guest_at(a, NULL, 0, NVMX_SMP_BASE, 50);
+    int r2 = d32[11] ? VMX_TEST_ERROR :
+             vmx_run_guest_at(b, NULL, 0, NVMX_SMP_BASE +
+                              (uint64_t)(nvmx_smp_b - nvmx_smp_start), 50);
+    int r3 = d32[11] ? VMX_TEST_ERROR : vmx_nested_smp_resume(a);
+    int r4 = d32[11] ? VMX_TEST_ERROR : vmx_nested_smp_resume(b);
+    g_vmx_quiet = quiet;
+
+    nvmx_stats_t sb;
+    nvmx_get_stats(b, &sb);
+    bool passed = r1 == VMX_TEST_HALT && r2 == VMX_TEST_HALT &&
+                  r3 == VMX_TEST_HYPERCALL_EXIT && r4 == VMX_TEST_HYPERCALL_EXIT &&
+                  d32[11] == 0 && d64[5] == 0x1111 && d64[6] == 0x2222 &&
+                  sb.v12_shared >= 1;
+    if (passed)
+        kprintf("Test 23 PASSED: nested VMX on two vCPUs of one L1: a VMCS12 "
+                "current on both shares its state, VMCLEAR on one clears it\n");
+    else
+        kprintf("Test 23 FAILED: nested VMX on two vCPUs (results %d %d %d %d, "
+                "failed step %u, B read 0x%llx, A read 0x%llx, shared %llu)\n",
+                r1, r2, r3, r4, d32[11], (unsigned long long)d64[5],
+                (unsigned long long)d64[6], (unsigned long long)sb.v12_shared);
+    vmx_vcpu_destroy(b);
+    vmx_vcpu_destroy(a);
     return passed ? 0 : -1;
 }
 
@@ -2354,6 +2447,7 @@ int vmx_run_guest_tests(void)
     if (vmx_test_msr_unlisted_wrmsr() != 0) failures++;
     if (vmx_test_xsetbv_invalid() != 0) failures++;
     if (vmx_test_nested() != 0) failures++;
+    if (vmx_test_nested_smp() != 0) failures++;
 
     guest_mem_window_release(0);
 

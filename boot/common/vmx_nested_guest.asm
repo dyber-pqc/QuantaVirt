@@ -34,6 +34,13 @@
 ;   bit 6  VMX instructions in L2: L2 in 32-bit protected mode runs VMXON
 ;          [0x3000] and VMREAD EAX, ECX; both exit to L1 with the reason,
 ;          displacement, length and instruction information
+;   bit 7  VMCS shadowing: VMLAUNCH of a shadow VMCS fails; L2's VMREAD
+;          and VMWRITE of shadowed fields go to the shadow VMCS without an
+;          exit; a field whose bitmap bit is 1 exits to L1
+;   bit 8  TPR shadow and APIC-access virtualization: L2 writes 0x10 to
+;          the TPR through L1's APIC-access page; the processor puts it in
+;          L1's virtual-APIC page and, below L1's threshold, exits to L1
+;          (reason 43); a read at offset 0x30 is an APIC-access exit (44)
 ; Then VMCLEAR, VMXOFF and VMCALL 1. Any failure stores its step number
 ; and executes HLT (VMX Test 13 then reports the step).
 ;
@@ -60,6 +67,11 @@ RESULT          equ 0x2F000         ; +0 magic, +4 step, +8 exits, +16 L2 RAX,
                                     ; +28 phase-1 exits, +32 passed bits,
                                     ; +36 skipped bits, +40 phase-2 handler
 MSR_AREAS       equ 0x37000         ; MSR-load/store areas
+SHADOW_VMCS     equ 0x38000         ; shadow VMCS (indicator bit 31)
+VMREAD_BM       equ 0x39000
+VMWRITE_BM      equ 0x3A000
+VAPIC_PAGE      equ 0x3B000         ; virtual-APIC page
+APIC_ACCESS     equ 0x3C000         ; APIC-access page (L2 0xA000)
 L2_BASE         equ 0x30000         ; L2 GPA 0 -> L1 0x30000
 
 ; SCRATCH slots
@@ -74,6 +86,7 @@ D_INVEPT        equ SCRATCH + 0x300 ; { EPTP12, 0 }
 D_INVVPID1      equ SCRATCH + 0x320 ; { VPID 1, 0 }
 D_INVVPID0      equ SCRATCH + 0x340 ; { VPID 0, 0 }
 P_SPLIT         equ SCRATCH + 0xFFC ; 0x24000 across the page boundary
+P_SHADOW        equ SCRATCH + 0x400 ; 0x38000
 
 RESULT_MAGIC    equ 0x5453454E      ; "NEST"
 NVMX_REVISION   equ 0x4E565831
@@ -93,6 +106,11 @@ F_EXIT_STORE_A  equ 0x2006
 F_EXIT_LOAD_A   equ 0x2008
 F_ENTRY_LOAD_A  equ 0x200A
 F_EPTP          equ 0x201A
+F_VMREAD_BM     equ 0x2026
+F_VMWRITE_BM    equ 0x2028
+F_VAPIC         equ 0x2012
+F_APIC_ACCESS   equ 0x2014
+F_TPR_THRESHOLD equ 0x401C
 F_GUEST_PHYS    equ 0x2400
 F_LINK_PTR      equ 0x2800
 F_PIN           equ 0x4000
@@ -178,6 +196,9 @@ global nvmx_test_l1_start
 global nvmx_test_l1_end
 global nvmx_test_l2_start
 global nvmx_test_l2_end
+global nvmx_smp_start
+global nvmx_smp_end
+global nvmx_smp_b
 
 nvmx_test_l1_start:
     ; ---- Discovery -------------------------------------------------------
@@ -238,8 +259,8 @@ nvmx_test_l1_start:
     mov     edi, SCRATCH            ; scratch and result pages
     mov     ecx, 0x2000 / 8
     rep stosq
-    mov     edi, L2_BASE            ; L2 memory 0x30000-0x35FFF, MSR areas
-    mov     ecx, 0x8000 / 8
+    mov     edi, L2_BASE            ; L2 memory 0x30000-0x35FFF, MSR areas,
+    mov     ecx, 0xD000 / 8         ; shadow VMCS, bitmaps, APIC pages
     rep stosq
     STEP    5                       ; (the stores above cleared it)
 
@@ -472,6 +493,16 @@ l1_exit_handler:
     je      exit_l2_vmread
     cmp     eax, 11
     je      exit_l2_pm_hlt
+    cmp     eax, 12
+    je      exit_shadow_vmread
+    cmp     eax, 13
+    je      exit_shadow_hlt
+    cmp     eax, 14
+    je      exit_tpr
+    cmp     eax, 15
+    je      exit_apic_access
+    cmp     eax, 16
+    je      exit_apic_hlt
     STEP    99                      ; unexpected exit
     jmp     fail
 
@@ -621,6 +652,8 @@ L2_XO_READ      equ 0x1000 + (l2_xo_read - nvmx_test_l2_start)
 L2_MMIO         equ 0x1000 + (l2_mmio - nvmx_test_l2_start)
 L2_MISCONF      equ 0x1000 + (l2_misconf - nvmx_test_l2_start)
 L2_VMX          equ 0x1000 + (l2_vmx - nvmx_test_l2_start)
+L2_SHADOW       equ 0x1000 + (l2_shadow - nvmx_test_l2_start)
+L2_APIC         equ 0x1000 + (l2_apic - nvmx_test_l2_start)
 
 %macro L2_SKIP 0                    ; L2 RIP += instruction length
     VMR     F_EXIT_LEN
@@ -898,6 +931,131 @@ exit_l2_pm_hlt:
     cmp     eax, 12
     jne     fail
     or      dword [abs RESULT + 32], 64
+
+    ; ---- VMCS shadowing ---------------------------------------------------
+    STEP    110
+    mov     ecx, 0x48B              ; PROCBASED_CTLS2: bit 14 may be 1?
+    rdmsr
+    bt      edx, 14
+    jc      .shadow
+    or      dword [abs RESULT + 36], 128
+    jmp     test_apic
+.shadow:
+    mov     dword [abs SHADOW_VMCS], NVMX_REVISION | 0x80000000
+    mov     qword [abs P_SHADOW], SHADOW_VMCS
+    vmptrld [abs P_SHADOW]
+    jbe     fail
+    STEP    111                     ; VMLAUNCH of a shadow VMCS: VMfailInvalid
+    vmlaunch
+    jnc     fail
+    VMW     0x681E, 0xABCD          ; the shadow's guest RIP
+    STEP    112
+    vmptrld [abs P_VMCS]
+    jbe     fail
+    or      byte [abs VMREAD_BM + (0x4400 >> 3)], 1     ; VM-instruction error
+    VMW     F_VMREAD_BM, VMREAD_BM
+    VMW     F_VMWRITE_BM, VMWRITE_BM
+    VMW     F_LINK_PTR, SHADOW_VMCS
+    VMR     F_PROC2
+    or      eax, 1 << 14
+    VMW     F_PROC2, rax
+    RESUME_AT 12, L2_SHADOW
+
+exit_shadow_vmread:
+    STEP    113                     ; only the VMREAD of 0x4400 exits
+    VMR     F_EXIT_REASON
+    cmp     eax, 23
+    jne     fail
+    STEP    114                     ; L2 read the shadow's 0xABCD: VMsucceed
+    cmp     dword [abs L2_BASE + 0x1A00], 0xABCD
+    jne     fail
+    cmp     word [abs L2_BASE + 0x1A04], 0
+    jne     fail
+    STEP    115                     ; L2's VMWRITE reached the shadow VMCS
+    vmptrld [abs P_SHADOW]
+    jbe     fail
+    VMR     0x6820
+    cmp     rax, 0x55
+    jne     fail
+    vmptrld [abs P_VMCS]
+    jbe     fail
+    L2_SKIP
+    mov     dword [abs RESULT + 40], 13
+    vmresume
+    jmp     fail
+
+exit_shadow_hlt:
+    STEP    116
+    VMR     F_EXIT_REASON
+    cmp     eax, 12
+    jne     fail
+    or      dword [abs RESULT + 32], 128
+
+    ; ---- TPR shadow and APIC-access virtualization ------------------------
+test_apic:
+    STEP    120
+    mov     ecx, 0x48E              ; TRUE_PROCBASED: bit 21 may be 1?
+    rdmsr
+    bt      edx, 21
+    jnc     .no_apic
+    mov     ecx, 0x48B              ; PROCBASED_CTLS2: bit 0 may be 1?
+    rdmsr
+    bt      edx, 0
+    jc      .apic
+.no_apic:
+    or      dword [abs RESULT + 36], 256
+    jmp     finish
+.apic:
+    mov     byte [abs VAPIC_PAGE + 0x80], 0x50          ; VTPR 5 >= threshold
+    mov     qword [abs EPT12_PT + 10 * 8], APIC_ACCESS | EPT_RWX_WB
+    VMW     F_VAPIC, VAPIC_PAGE
+    VMW     F_APIC_ACCESS, APIC_ACCESS
+    VMW     F_TPR_THRESHOLD, 3
+    VMR     F_PROC
+    or      eax, 1 << 21
+    VMW     F_PROC, rax
+    VMR     F_PROC2
+    or      eax, 1
+    VMW     F_PROC2, rax
+    RESUME_AT 14, L2_APIC
+
+exit_tpr:
+    STEP    121                     ; VTPR 1 < threshold 3: trap-like exit
+    VMR     F_EXIT_REASON
+    cmp     eax, 43
+    jne     fail
+    STEP    122                     ; the write went to the virtual-APIC page
+    cmp     dword [abs VAPIC_PAGE + 0x80], 0x10
+    jne     fail
+    VMR     F_GUEST_RIP
+    cmp     rax, L2_APIC + 10       ; after the MOV
+    jne     fail
+    VMW     F_TPR_THRESHOLD, 0      ; else VM entry exits again at once
+    mov     dword [abs RESULT + 40], 15
+    vmresume
+    jmp     fail
+
+exit_apic_access:
+    STEP    123
+    VMR     F_EXIT_REASON
+    cmp     eax, 44
+    jne     fail
+    STEP    124                     ; offset 0x30, linear read
+    VMR     F_EXIT_QUAL
+    and     eax, 0xFFFF
+    cmp     eax, 0x30
+    jne     fail
+    L2_SKIP
+    mov     dword [abs RESULT + 40], 16
+    vmresume
+    jmp     fail
+
+exit_apic_hlt:
+    STEP    125
+    VMR     F_EXIT_REASON
+    cmp     eax, 12
+    jne     fail
+    or      dword [abs RESULT + 32], 256
     jmp     finish
 
 fail:
@@ -936,8 +1094,123 @@ l2_vmx:                                     ; 32-bit protected mode
     db 0xF3, 0x0F, 0xC7, 0x35, 0x00, 0x30, 0x00, 0x00   ; vmxon [0x3000]
     db 0x0F, 0x78, 0xC8                     ; vmread eax, ecx
     db 0xF4                                 ; hlt
+l2_shadow:                                  ; 32-bit protected mode
+    db 0xB9, 0x1E, 0x68, 0x00, 0x00         ; mov ecx, 0x681E (guest RIP)
+    db 0x0F, 0x78, 0xC8                     ; vmread eax, ecx (shadowed)
+    db 0x0F, 0x96, 0xC3                     ; setbe bl
+    db 0xA3, 0x00, 0x1A, 0x00, 0x00         ; mov [0x1A00], eax
+    db 0xB9, 0x20, 0x68, 0x00, 0x00         ; mov ecx, 0x6820 (guest RFLAGS)
+    db 0xB8, 0x55, 0x00, 0x00, 0x00         ; mov eax, 0x55
+    db 0x0F, 0x79, 0xC8                     ; vmwrite ecx, eax (shadowed)
+    db 0x0F, 0x96, 0xC7                     ; setbe bh
+    db 0x89, 0x1D, 0x04, 0x1A, 0x00, 0x00   ; mov [0x1A04], ebx
+    db 0xB9, 0x00, 0x44, 0x00, 0x00         ; mov ecx, 0x4400
+    db 0x0F, 0x78, 0xC8                     ; vmread eax, ecx (bitmap: exit)
+    db 0xF4                                 ; hlt
+l2_apic:                                    ; 32-bit protected mode
+    db 0xC7, 0x05, 0x80, 0xA0, 0x00, 0x00   ; mov dword [0xA080], 0x10
+    db 0x10, 0x00, 0x00, 0x00               ;   (TPR)
+    db 0xA1, 0x30, 0xA0, 0x00, 0x00         ; mov eax, [0xA030]
+    db 0xF4                                 ; hlt
 nvmx_test_l2_end:
 
 nvmx_test_l1_end:
+
+; ===========================================================================
+; VMX Test 23: two vCPUs of one L1 (one VM, one EPT01) and one VMCS12.
+; Copied to L1 0x48000. L0 runs vCPU A from SMP_A to its HLT, then vCPU B
+; from SMP_B to its HLT, then A and B again from after their HLTs:
+;   A: VMXON, VMCLEAR + VMPTRLD V, VMWRITE guest RIP 0x1111, HLT
+;   B: VMXON, VMPTRLD V (current on A): VMREAD sees 0x1111; VMWRITE
+;      0x2222; VMCLEAR V; VMPTRST gives -1; HLT
+;   A: VMREAD of its current V sees B's 0x2222; VMXOFF, VMCALL 1
+;   B: VMXOFF, VMCALL 1
+; A failure stores its step at SMP_DATA + 0x2C (0 = none).
+; ===========================================================================
+SMP_BASE        equ 0x48000
+SMP_VMXON_A     equ 0x4A000
+SMP_VMXON_B     equ 0x4B000
+SMP_VMCS        equ 0x4C000
+SMP_DATA        equ 0x4D000         ; +0 +8 +0x10 pointers, +0x28 B read,
+                                    ; +0x2C failed step, +0x30 A read,
+                                    ; +0x38 VMPTRST
+%macro SSTEP 1
+    mov     dword [abs SMP_DATA + 0x20], %1
+%endmacro
+
+nvmx_smp_start:
+smp_a:
+    SSTEP   1
+    mov     rax, cr4
+    or      eax, 0x2000
+    mov     cr4, rax
+    mov     dword [abs SMP_VMXON_A], NVMX_REVISION
+    mov     dword [abs SMP_VMCS], NVMX_REVISION
+    mov     qword [abs SMP_DATA + 0x00], SMP_VMXON_A
+    mov     qword [abs SMP_DATA + 0x08], SMP_VMXON_B
+    mov     qword [abs SMP_DATA + 0x10], SMP_VMCS
+    vmxon   [abs SMP_DATA + 0x00]
+    jbe     smp_fail
+    SSTEP   2
+    vmclear [abs SMP_DATA + 0x10]
+    jbe     smp_fail
+    vmptrld [abs SMP_DATA + 0x10]
+    jbe     smp_fail
+    mov     edx, 0x681E
+    mov     eax, 0x1111
+    vmwrite rdx, rax
+    jbe     smp_fail
+    hlt                             ; -> vCPU B
+    SSTEP   3                       ; B's VMWRITE, through the shared cache
+    mov     edx, 0x681E
+    vmread  rax, rdx
+    jbe     smp_fail
+    mov     [abs SMP_DATA + 0x30], rax
+    cmp     rax, 0x2222
+    jne     smp_fail
+    vmxoff
+    mov     eax, 1
+    vmcall
+
+nvmx_smp_b:
+    SSTEP   11
+    mov     rax, cr4
+    or      eax, 0x2000
+    mov     cr4, rax
+    mov     dword [abs SMP_VMXON_B], NVMX_REVISION
+    vmxon   [abs SMP_DATA + 0x08]
+    jbe     smp_fail
+    SSTEP   12                      ; V is current on A
+    vmptrld [abs SMP_DATA + 0x10]
+    jbe     smp_fail
+    mov     edx, 0x681E
+    vmread  rax, rdx
+    jbe     smp_fail
+    mov     [abs SMP_DATA + 0x28], rax
+    cmp     rax, 0x1111
+    jne     smp_fail
+    SSTEP   13
+    mov     eax, 0x2222
+    vmwrite rdx, rax
+    jbe     smp_fail
+    vmclear [abs SMP_DATA + 0x10]
+    jbe     smp_fail
+    SSTEP   14                      ; no current VMCS on B
+    vmptrst [abs SMP_DATA + 0x38]
+    jbe     smp_fail
+    cmp     qword [abs SMP_DATA + 0x38], -1
+    jne     smp_fail
+    hlt                             ; -> vCPU A
+    vmxoff
+    mov     eax, 1
+    vmcall
+
+smp_fail:
+    mov     eax, [abs SMP_DATA + 0x20]
+    mov     [abs SMP_DATA + 0x2C], eax
+.stop:
+    hlt
+    jmp     .stop
+nvmx_smp_end:
 
 section .note.GNU-stack noalloc noexec nowrite progbits

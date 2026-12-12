@@ -304,7 +304,7 @@ jobs:
 
       # Required by name: VMX guest MSR allow-list, XSETBV validation, nested
       # VMX (an L1 hypervisor running an L2; the model has the preemption
-      # timer, EPT A/D and execute-only, so Tests 14-17 must pass, not skip)
+      # timer, EPT A/D and execute-only, so Tests 14-23 must pass, not skip)
       # and the hypervisor's own page protections (NX, CR0.WP). The Haswell model has XSAVE, EPT and
       # unrestricted guest, so the XSETBV and nested tests must run, not skip.
       - name: Required VMX policy self-tests
@@ -320,6 +320,9 @@ jobs:
                    "Test 18 PASSED: nested MMIO: L2 reached L0's MMIO test device through L1's EPT12" \
                    "Test 19 PASSED: nested EPT misconfiguration in L1's EPT12 reflected to L1" \
                    "Test 20 PASSED: VMX instructions in L2 (VMXON, VMREAD) exit to L1 with their qualification and instruction information" \
+                   "Test 21 PASSED: nested VMCS shadowing: L2's VMREAD/VMWRITE on L1's shadow VMCS, bitmap exit to L1, VMLAUNCH of a shadow VMCS fails" \
+                   "Test 22 PASSED: nested TPR shadow and APIC-access virtualization: L2's TPR write in L1's virtual-APIC page, TPR-below-threshold and APIC-access exits" \
+                   "Test 23 PASSED: nested VMX on two vCPUs of one L1: a VMCS12 current on both shares its state, VMCLEAR on one clears it" \
                    "[HARDEN] EFER.NXE=1 CR0.WP=1" \
                    "[HARDEN] stack protector: on" \
                    "[SPEC] retpoline: on" \

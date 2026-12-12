@@ -199,7 +199,7 @@ static void test_caps(void)
     CHECK(nvmx_caps_rdmsr(&c, MSR_IA32_VMX_PROCBASED_CTLS, &x) == 1);
     CHECK((uint32_t)x == 0x0401E172);
     CHECK((x >> 32) & VMX_PROC_SECONDARY_CTLS);
-    CHECK(!((x >> 32) & VMX_PROC_TPR_SHADOW));          /* not emulated */
+    CHECK((x >> 32) & VMX_PROC_TPR_SHADOW);             /* L0's processor has it */
     CHECK(!((x >> 32) & VMX_PROC_MONITOR_TRAP_FLAG));
     CHECK((x >> 32) & VMX_PROC_NMI_WINDOW_EXITING);     /* with virtual NMIs */
     CHECK(nvmx_caps_rdmsr(&c, MSR_IA32_VMX_EXIT_CTLS, &x) == 1);
@@ -233,7 +233,23 @@ static void test_caps(void)
 
     CHECK(nvmx_caps_rdmsr(&c, MSR_IA32_VMX_PROCBASED_CTLS2, &x) == 1);
     CHECK((uint32_t)x == 0);
-    CHECK((x >> 32) == (VMX_PROC2_EPT | VMX_PROC2_VPID | VMX_PROC2_UNRESTRICTED_GUEST));
+    CHECK((x >> 32) == (VMX_PROC2_EPT | VMX_PROC2_VPID | VMX_PROC2_UNRESTRICTED_GUEST |
+                        VMX_PROC2_VMCS_SHADOWING |      /* emulated, no host bit */
+                        VMX_PROC2_VIRT_APIC_ACCESS));   /* the host's */
+    /* Never offered: APIC-register virtualization, virtual-interrupt
+     * delivery, virtualize x2APIC mode, posted interrupts. */
+    CHECK(!((x >> 32) & (VMX_PROC2_VIRT_X2APIC | VMX_PROC2_APIC_REG_VIRT |
+                         VMX_PROC2_VIRT_INTR_DELIVERY)));
+    {
+        nvmx_host_caps_t h2 = h;
+        nvmx_caps_t c2;
+        h2.proc1 &= ~(uint32_t)VMX_PROC_TPR_SHADOW;
+        h2.proc2_1 &= ~(uint32_t)VMX_PROC2_VIRT_APIC_ACCESS;
+        nvmx_caps_build(&h2, &c2);
+        CHECK(!(c2.proc1 & VMX_PROC_TPR_SHADOW));
+        CHECK(!(c2.proc2_1 & VMX_PROC2_VIRT_APIC_ACCESS));
+        CHECK(!(c2.pin1 & VMX_PIN_POSTED_INTR));
+    }
     CHECK(nvmx_caps_rdmsr(&c, MSR_IA32_VMX_MISC, &x) == 1);
     CHECK((x & 0x1C0) == 0);                    /* L0 has no HLT state here */
     CHECK(!(x & (1ULL << 29)));                 /* no VMWRITE to RO fields */
@@ -324,6 +340,15 @@ static void test_insn_checks(void)
     CHECK(nvmx_revision_ok(NVMX_VMCS12_REVISION));
     CHECK(!nvmx_revision_ok(NVMX_VMCS12_REVISION | 0x80000000u));  /* shadow */
     CHECK(!nvmx_revision_ok(0x12345678));
+    CHECK(nvmx_vmptrld_revision_ok(&g_caps, NVMX_VMCS12_REVISION));
+    CHECK(nvmx_vmptrld_revision_ok(&g_caps, NVMX_VMCS12_REVISION | 0x80000000u));
+    CHECK(!nvmx_vmptrld_revision_ok(&g_caps, 0x12345678));
+    {
+        nvmx_caps_t noshadow = g_caps;
+        noshadow.proc2_1 &= ~(uint32_t)VMX_PROC2_VMCS_SHADOWING;
+        CHECK(!nvmx_vmptrld_revision_ok(&noshadow, NVMX_VMCS12_REVISION | 0x80000000u));
+        CHECK(nvmx_vmptrld_revision_ok(&noshadow, NVMX_VMCS12_REVISION));
+    }
 
     uint64_t d[2] = { 0x26000 | 6 | (3 << 3), 0 };
     CHECK(nvmx_invept_check(&g_caps, 1, d) == 0);
@@ -387,6 +412,8 @@ static void test_entry_checks(void)
     CHECK(CC(&v) == ctl);
     baseline(&v);
     nvmx_set(&v, VMCS_PROC_BASED_CTLS2, VMX_PROC2_EPT | VMX_PROC2_VMCS_SHADOWING);
+    CHECK(CC(&v) == 0);                                            /* emulated */
+    nvmx_set(&v, VMCS_VMREAD_BITMAP, 1ULL << 39);                  /* > MAXPHYADDR */
     CHECK(CC(&v) == ctl);
     baseline(&v);
     nvmx_set(&v, VMCS_EPTP, 0x26000 | 6 | (2 << 3));               /* walk length */
@@ -1042,6 +1069,22 @@ static void test_merge(void)
     CHECK((o.pin & (VMX_PIN_VIRTUAL_NMIS | VMX_PIN_PREEMPTION_TIMER | VMX_PIN_NMI_EXITING)) ==
           (VMX_PIN_VIRTUAL_NMIS | VMX_PIN_PREEMPTION_TIMER | VMX_PIN_NMI_EXITING));
     CHECK(o.proc & VMX_PROC_NMI_WINDOW_EXITING);
+
+    /* TPR shadow and APIC-access virtualization go to VMCS02 only when L1
+     * sets them; with the TPR shadow, L0's CR8 exits are dropped. */
+    baseline(&v);
+    l0.proc |= VMX_PROC_CR8_LOAD_EXITING | VMX_PROC_CR8_STORE_EXITING;
+    nvmx_merge_controls(&v, &l0, &o);
+    CHECK(!(o.proc & VMX_PROC_TPR_SHADOW) && !(o.proc2 & VMX_PROC2_VIRT_APIC_ACCESS));
+    CHECK(o.proc & VMX_PROC_CR8_LOAD_EXITING);
+    nvmx_set(&v, VMCS_PROC_BASED_CTLS, nvmx_get(&v, VMCS_PROC_BASED_CTLS) |
+                                       VMX_PROC_TPR_SHADOW | VMX_PROC_CR8_STORE_EXITING);
+    nvmx_set(&v, VMCS_PROC_BASED_CTLS2, nvmx_get(&v, VMCS_PROC_BASED_CTLS2) |
+                                        VMX_PROC2_VIRT_APIC_ACCESS);
+    nvmx_merge_controls(&v, &l0, &o);
+    CHECK((o.proc & VMX_PROC_TPR_SHADOW) && (o.proc2 & VMX_PROC2_VIRT_APIC_ACCESS));
+    CHECK(!(o.proc & VMX_PROC_CR8_LOAD_EXITING) && (o.proc & VMX_PROC_CR8_STORE_EXITING));
+    l0.proc &= ~(uint32_t)(VMX_PROC_CR8_LOAD_EXITING | VMX_PROC_CR8_STORE_EXITING);
 }
 
 
@@ -1059,6 +1102,19 @@ static void test_exit_owner(void)
     CHECK(nvmx_exit_owner(&v, &e, l1_read, NULL) == NVMX_EXIT_TO_L1);
     e.reason = VMX_EXIT_VMREAD;
     CHECK(nvmx_exit_owner(&v, &e, l1_read, NULL) == NVMX_EXIT_TO_L1);
+    /* TPR below threshold / APIC access: L1's when it set the control. */
+    e.reason = VMX_EXIT_TPR_BELOW_THRESHOLD;
+    CHECK(nvmx_exit_owner(&v, &e, l1_read, NULL) == NVMX_EXIT_TO_L0);
+    e.reason = VMX_EXIT_APIC_ACCESS;
+    CHECK(nvmx_exit_owner(&v, &e, l1_read, NULL) == NVMX_EXIT_TO_L0);
+    nvmx_set(&v, VMCS_PROC_BASED_CTLS, nvmx_get(&v, VMCS_PROC_BASED_CTLS) |
+                                       VMX_PROC_TPR_SHADOW);
+    nvmx_set(&v, VMCS_PROC_BASED_CTLS2, nvmx_get(&v, VMCS_PROC_BASED_CTLS2) |
+                                        VMX_PROC2_VIRT_APIC_ACCESS);
+    CHECK(nvmx_exit_owner(&v, &e, l1_read, NULL) == NVMX_EXIT_TO_L1);
+    e.reason = VMX_EXIT_TPR_BELOW_THRESHOLD;
+    CHECK(nvmx_exit_owner(&v, &e, l1_read, NULL) == NVMX_EXIT_TO_L1);
+    baseline(&v);
     e.reason = VMX_EXIT_EXTERNAL_INTR;
     CHECK(nvmx_exit_owner(&v, &e, l1_read, NULL) == NVMX_EXIT_TO_L0);
     e.reason = VMX_EXIT_HLT;
@@ -1496,6 +1552,65 @@ static void test_ept_ad(void)
     CHECK(w.status == NVMX_EPT_OK && w.perms == 4 && w.pa == 0x61000);
 }
 
+static void test_shadow_route(void)
+{
+    nvmx_vmcs12_t v;
+    const uint64_t rbm = 0x70000, wbm = 0x71000;
+
+    CHECK(g_caps.proc2_1 & VMX_PROC2_VMCS_SHADOWING);
+    memset(g_l1mem + rbm, 0, 0x2000);
+    baseline(&v);
+    /* Shadowing off: every VMREAD/VMWRITE exits to L1. */
+    CHECK(nvmx_shadow_route(&v, false, VMCS_GUEST_RIP, l1_read, NULL) == NVMX_SHADOW_EXIT);
+    nvmx_set(&v, VMCS_PROC_BASED_CTLS2, nvmx_get(&v, VMCS_PROC_BASED_CTLS2) |
+                                        VMX_PROC2_VMCS_SHADOWING);
+    nvmx_set(&v, VMCS_VMREAD_BITMAP, rbm);
+    nvmx_set(&v, VMCS_VMWRITE_BITMAP, wbm);
+    CHECK(nvmx_shadow_route(&v, false, VMCS_GUEST_RIP, l1_read, NULL) == NVMX_SHADOW_EMULATE);
+    CHECK(nvmx_shadow_route(&v, true, VMCS_GUEST_RIP, l1_read, NULL) == NVMX_SHADOW_EMULATE);
+    /* The field's bit: bits 14:0 of the encoding index the bitmap. */
+    g_l1mem[rbm + (VMCS_GUEST_RIP >> 3)] |= (uint8_t)(1u << (VMCS_GUEST_RIP & 7));
+    CHECK(nvmx_shadow_route(&v, false, VMCS_GUEST_RIP, l1_read, NULL) == NVMX_SHADOW_EXIT);
+    CHECK(nvmx_shadow_route(&v, true, VMCS_GUEST_RIP, l1_read, NULL) == NVMX_SHADOW_EMULATE);
+    CHECK(nvmx_shadow_route(&v, false, VMCS_GUEST_RSP, l1_read, NULL) == NVMX_SHADOW_EMULATE);
+    g_l1mem[wbm + (0x4402 >> 3)] |= (uint8_t)(1u << (0x4402 & 7));
+    CHECK(nvmx_shadow_route(&v, true, 0x4402, l1_read, NULL) == NVMX_SHADOW_EXIT);
+    CHECK(nvmx_shadow_route(&v, false, 0x4402, l1_read, NULL) == NVMX_SHADOW_EMULATE);
+    /* Bits 63:15 not 0: always an exit. */
+    CHECK(nvmx_shadow_route(&v, false, 0x8000 | VMCS_GUEST_RSP, l1_read, NULL) == NVMX_SHADOW_EXIT);
+    CHECK(nvmx_shadow_route(&v, false, (1ULL << 32) | VMCS_GUEST_RSP, l1_read, NULL) ==
+          NVMX_SHADOW_EXIT);
+    /* Without secondary controls the control is off. */
+    nvmx_set(&v, VMCS_PROC_BASED_CTLS, nvmx_get(&v, VMCS_PROC_BASED_CTLS) &
+                                       ~(uint64_t)VMX_PROC_SECONDARY_CTLS);
+    CHECK(nvmx_shadow_route(&v, false, VMCS_GUEST_RSP, l1_read, NULL) == NVMX_SHADOW_EXIT);
+    /* A bitmap outside L1 RAM: the exit (L1 sees the access). */
+    baseline(&v);
+    nvmx_set(&v, VMCS_PROC_BASED_CTLS2, nvmx_get(&v, VMCS_PROC_BASED_CTLS2) |
+                                        VMX_PROC2_VMCS_SHADOWING);
+    nvmx_set(&v, VMCS_VMREAD_BITMAP, 1ULL << 38);
+    CHECK(nvmx_shadow_route(&v, false, VMCS_GUEST_RSP, l1_read, NULL) == NVMX_SHADOW_EXIT);
+
+    /* VM entry: shadowing needs both bitmaps; the link pointer's shadow
+     * indicator must match the control. */
+    baseline(&v);
+    nvmx_set(&v, VMCS_PROC_BASED_CTLS2, nvmx_get(&v, VMCS_PROC_BASED_CTLS2) |
+                                        VMX_PROC2_VMCS_SHADOWING);
+    nvmx_set(&v, VMCS_VMREAD_BITMAP, rbm);
+    nvmx_set(&v, VMCS_VMWRITE_BITMAP, wbm);
+    CHECK(nvmx_check_controls(&g_caps, &v, l1_read, NULL) == 0);
+    nvmx_set(&v, VMCS_VMWRITE_BITMAP, wbm + 8);
+    CHECK(nvmx_check_controls(&g_caps, &v, l1_read, NULL) != 0);
+    nvmx_set(&v, VMCS_VMWRITE_BITMAP, wbm);
+    uint32_t rev = NVMX_VMCS12_REVISION | 0x80000000u;
+    memcpy(g_l1mem + 0x72000, &rev, 4);
+    nvmx_set(&v, VMCS_VMCS_LINK_PTR, 0x72000);
+    CHECK(nvmx_check_guest_state(&g_caps, &v, l1_read, NULL) == 0);
+    rev = NVMX_VMCS12_REVISION;
+    memcpy(g_l1mem + 0x72000, &rev, 4);
+    CHECK(nvmx_check_guest_state(&g_caps, &v, l1_read, NULL) != 0);
+}
+
 int main(void)
 {
     nvmx_host_caps_t h;
@@ -1518,6 +1633,7 @@ int main(void)
     test_exit_record_and_host_load();
     test_msr_areas();
     test_ept_ad();
+    test_shadow_route();
 
     free(g_l1mem);
     free(g_l0mem);
