@@ -1195,10 +1195,24 @@ static int svm_test_nested_svm(void)
                 "reflected (I/O and MSR maps, #NPF, EXITINTINFO, V_IRQ), "
                 "4 illegal VMCB12s refused\n",
                 (unsigned long long)st.reflected);
-    else
+    else {
+        const vmcb_t *v12 = (const vmcb_t *)(gmem + 0x40000);
         kprintf("Test 15 FAILED: nested SVM: L1 step %u, exit 0x%llx "
                 "(expected 0x%x), result %d, MMIO 0x%x\n",
                 step, (unsigned long long)last, expect, (int)result, mmio);
+        kprintf("  VMCB12: exitinfo1 0x%llx exitinfo2 0x%llx exitintinfo 0x%llx; "
+                "L2 RIP 0x%llx CS 0x%x/0x%x CR0 0x%llx CR4 0x%llx EFER 0x%llx "
+                "RFLAGS 0x%llx\n",
+                (unsigned long long)v12->control.exit_info_1,
+                (unsigned long long)v12->control.exit_info_2,
+                (unsigned long long)v12->control.exit_int_info,
+                (unsigned long long)v12->state.rip,
+                v12->state.cs.selector, v12->state.cs.attrib,
+                (unsigned long long)v12->state.cr0,
+                (unsigned long long)v12->state.cr4,
+                (unsigned long long)v12->state.efer,
+                (unsigned long long)v12->state.rflags);
+    }
 
     svm_vcpu_destroy(vcpu);
     return passed ? 0 : -1;
