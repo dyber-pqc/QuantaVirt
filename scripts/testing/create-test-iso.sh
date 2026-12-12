@@ -28,7 +28,8 @@ ISO_OUTPUT="${QV_ISO_OUTPUT:-$BUILD_DIR/quantavirt.iso}"
 SIGN_TOOL="${QV_SIGN_TOOL:-$ROOT_DIR/tools/pqc-sign/sign-kernel}"
 
 # The hypervisor's own command line (signed into the manifest), e.g.
-# QV_HV_CMDLINE="nested_vmx=1" to offer VMX to the Linux guest.
+# QV_HV_CMDLINE="nested_vmx=1" to offer VMX to the Linux guest
+# (Intel), "nested_svm=1" to offer SVM (AMD).
 HV_CMDLINE="${QV_HV_CMDLINE:-}"
 
 LINUX_CMDLINE="${QV_LINUX_CMDLINE:-console=ttyS0 earlyprintk=serial,ttyS0,115200 nokaslr noapic pci=noacpi lpj=1000000 tsc=reliable clocksource=jiffies}"

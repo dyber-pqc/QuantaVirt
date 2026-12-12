@@ -226,6 +226,7 @@ jobs:
             for t in "Test 12 PASSED: SVM unlisted-MSR WRMSR raised #GP" \
                      "Test 13 PASSED: SVM host-only MSR (VM_HSAVE_PA) read raised #GP" \
                      "Test 14 PASSED: SVM guest XMM state kept across exits, no host value leaked" \
+                     "Test 16 PASSED: nested SVM on 2 vCPUs: 24 interleaved VMRUN/#VMEXIT rounds each, per-vCPU state" \
                      "[HARDEN] EFER.NXE=1 CR0.WP=1" \
                      "[HARDEN] stack protector: on" \
                      "[SPEC] retpoline: on" \
@@ -240,6 +241,12 @@ jobs:
                 rc=1
               fi
             done
+            # Nested SVM (SVM Test 15): the line ends with a count of
+            # reflected exits, so the prefix is matched.
+            if ! grep -qE "^Test 15 PASSED: nested SVM: L1 ran L2 with VMRUN, [0-9]+ exits reflected \(I/O and MSR maps, #NPF, EXITINTINFO, V_IRQ\), 4 illegal VMCB12s refused" "$LOG"; then
+              echo "::error::${MEM}: required self-test output missing: Test 15 PASSED: nested SVM"
+              rc=1
+            fi
             # Side-channel mitigations were initialised (values depend on
             # the emulated CPU; QEMU's qemu64 model enumerates none).
             if ! grep -qE '^\[SPEC\] mitigations:' "$LOG"; then
@@ -376,6 +383,7 @@ jobs:
           if [ -e /dev/kvm ] && grep -qwE "vmx|svm" /proc/cpuinfo; then
             echo "kvm=1" >> "$GITHUB_OUTPUT"
             grep -qw vmx /proc/cpuinfo && echo "vmx=1" >> "$GITHUB_OUTPUT" || true
+            grep -qw svm /proc/cpuinfo && echo "svm=1" >> "$GITHUB_OUTPUT" || true
           else
             echo "::notice::no /dev/kvm or no VMX/SVM on this runner: real-hardware boot skipped"
           fi
@@ -419,6 +427,12 @@ jobs:
             Test 21 PASSED: nested VMCS shadowing: L2's VMREAD/VMWRITE on L1's shadow VMCS, bitmap exit to L1, VMLAUNCH of a shadow VMCS fails
             Test 22 PASSED: nested TPR shadow and APIC-access virtualization: L2's TPR write in L1's virtual-APIC page, TPR-below-threshold and APIC-access exits
             Test 23 PASSED: nested VMX on two vCPUs of one L1: a VMCS12 current on both shares its state, VMCLEAR on one clears it
+          # --- AMD (nested SVM) ------------------------------------------
+          # Checked only on AMD runners; an Intel runner logs a notice that
+          # they did not run (scripts/testing/kvm-hw-boot.sh).
+          KVM_HW_SVM_REQUIRED: |
+            Test 15 PASSED: nested SVM: L1 ran L2 with VMRUN,
+            Test 16 PASSED: nested SVM on 2 vCPUs: 24 interleaved VMRUN/#VMEXIT rounds each, per-vCPU state
         run: bash scripts/testing/kvm-hw-boot.sh build-kernel/quantavirt.iso serial-kvm.log 900
 
       # Intel: the runner's own Linux kernel as the hypervisor's guest, with
@@ -441,6 +455,27 @@ jobs:
           sudo cp "/boot/vmlinuz-$(uname -r)" vmlinuz
           sudo chmod 644 vmlinuz
           QV_HV_CMDLINE="nested_vmx=1" QV_ISO_OUTPUT="$PWD/quantavirt-linux.iso" \
+            QV_SIGN_KEY="$RUNNER_TEMP/qvkey/boot_sk.bin" \
+            bash scripts/testing/create-test-iso.sh build-kernel "$PWD/vmlinuz"
+          rm -rf "$RUNNER_TEMP/qvkey"
+          bash scripts/testing/kvm-hw-boot.sh quantavirt-linux.iso serial-kvm-linux.log 900
+
+      # --- AMD (nested SVM) ------------------------------------------------
+      # AMD: the same with nested_svm=1. Linux reads CPUID 8000_000Ah at
+      # boot only when 8000_0001h reports SVM; the hypervisor logs that
+      # read (revision, ASIDs, features) and the run stops there.
+      - name: Linux guest sees SVM (nested_svm=1)
+        if: steps.cpu.outputs.svm == '1'
+        env:
+          KVM_HW_LINUX: '1'
+          KVM_HW_DONE: 'guest read CPUID 8000000Ah'
+          KVM_HW_LINUX_REQUIRED: |
+            [LINUX] Nested SVM on (nested_svm=1): the guest sees SVM
+            [LINUX] guest read CPUID 8000000Ah: SVM revision
+        run: |
+          sudo cp "/boot/vmlinuz-$(uname -r)" vmlinuz
+          sudo chmod 644 vmlinuz
+          QV_HV_CMDLINE="nested_svm=1" QV_ISO_OUTPUT="$PWD/quantavirt-linux.iso" \
             QV_SIGN_KEY="$RUNNER_TEMP/qvkey/boot_sk.bin" \
             bash scripts/testing/create-test-iso.sh build-kernel "$PWD/vmlinuz"
           rm -rf "$RUNNER_TEMP/qvkey"
