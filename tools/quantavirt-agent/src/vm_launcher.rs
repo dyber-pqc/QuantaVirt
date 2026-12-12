@@ -370,6 +370,73 @@ pub struct VmDiskInfo {
     pub qemu_img: String,
     /// Run helper QEMUs (backup reads of stopped VMs) under `-sandbox`.
     pub sandbox: bool,
+    /// The disk is LUKS-encrypted: how a helper QEMU or qemu-img opens it
+    /// (an error when it cannot be opened on this host).
+    pub encryption: Option<Result<DiskKeySource, String>>,
+}
+
+/// How a process other than the VM's own QEMU opens an encrypted disk's
+/// passphrase: the same `secret` + `secret_mlkem` objects the VM starts
+/// with, the host key passed through a one-shot pipe.
+#[derive(Clone)]
+pub struct DiskKeySource {
+    wrapped_file: PathBuf,
+    context: String,
+    host_key: std::sync::Arc<quantavirt_secret_wrap::HostKey>,
+}
+
+impl std::fmt::Debug for DiskKeySource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DiskKeySource")
+            .field("wrapped_file", &self.wrapped_file)
+            .field("context", &self.context)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The objects of one [`DiskKeySource::open`]; the pipe they read lives as
+/// long as this value, so keep it until the process has started.
+#[cfg(target_os = "linux")]
+pub struct DiskKeyArgs {
+    objects: [String; 2],
+    pipe: qemu_build::SecretPipe,
+}
+
+impl DiskKeySource {
+    /// A key source from parts (tests of the helper processes).
+    #[cfg(test)]
+    pub fn for_test(
+        wrapped_file: PathBuf,
+        context: &str,
+        host_key: quantavirt_secret_wrap::HostKey,
+    ) -> Self {
+        Self {
+            wrapped_file,
+            context: context.to_string(),
+            host_key: std::sync::Arc::new(host_key),
+        }
+    }
+
+    /// Fresh objects (and pipe) for one process.
+    #[cfg(target_os = "linux")]
+    pub fn open(&self) -> Result<DiskKeyArgs, String> {
+        let pipe = qemu_build::SecretPipe::new(self.host_key.seed())?;
+        let objects = disk_key_objects(&pipe.path(), &self.wrapped_file, &self.context);
+        Ok(DiskKeyArgs { objects, pipe })
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl DiskKeyArgs {
+    /// Add the objects to `cmd` (`flag` is `-object` for QEMU, `--object`
+    /// for qemu-img) and let it inherit the pipe. The passphrase is then
+    /// the secret [`DISK_KEY_SECRET_ID`].
+    pub fn apply(&self, cmd: &mut Command, flag: &str) {
+        for obj in &self.objects {
+            cmd.arg(flag).arg(obj);
+        }
+        qemu_build::inherit_fds(cmd, vec![self.pipe.raw_fd()]);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1060,6 +1127,16 @@ impl VmManager {
             qemu_binary: self.qemu_binary.clone(),
             qemu_img: self.qemu_img_binary(),
             sandbox: self.policy.sandbox_active(),
+            encryption: vm.config.disk_encryption.as_ref().map(|enc| {
+                let key = self.disk_key.clone().ok_or_else(|| {
+                    "the host's disk key is not loaded ([storage] disk_key_file)".to_string()
+                })?;
+                Ok(DiskKeySource {
+                    wrapped_file: self.prepare_disk_key(enc, &vm.vm_dir)?,
+                    context: vm.config.uuid.clone(),
+                    host_key: key,
+                })
+            }),
         })
     }
 

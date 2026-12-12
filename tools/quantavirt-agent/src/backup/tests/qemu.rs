@@ -93,6 +93,7 @@ fn target(dir: &Path, disk: &Path, qmp: Option<PathBuf>) -> DiskTarget {
         qemu_img: "qemu-img".into(),
         // Exercise the helper under the same seccomp sandbox as production.
         sandbox: cfg!(target_os = "linux"),
+        encryption: None,
     }
 }
 
@@ -592,4 +593,176 @@ async fn http_bitmap_then_read_serve_one_checkpoint() {
         .await
         .unwrap();
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn sha256(data: &[u8]) -> [u8; 32] {
+    use sha2::Digest;
+    sha2::Sha256::digest(data).into()
+}
+
+/// A disk image of `len` bytes: `byte` in a few 64 KiB runs, zeroes elsewhere.
+fn restore_image(len: usize, byte: u8) -> Vec<u8> {
+    let mut d = vec![0u8; len];
+    for at in [0, 3 * 65536, len - 65536] {
+        d[at..at + 65536].fill(byte);
+    }
+    d
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn restore_replaces_a_stopped_disk_only_when_the_image_is_whole() {
+    if !enabled() {
+        return;
+    }
+    let dir = temp_dir("qemu-restore");
+    let disk = new_disk(&dir);
+    offline_write(&disk, 0xaa, 0);
+    let before = raw_image(&dir, &disk);
+    let t = target(&dir, &disk, None);
+    let part = restore::part_path(&disk);
+    // Smaller than the current disk: a backup from before a resize.
+    let image = restore_image(2 * MIB as usize, 0x5c);
+    let len = image.len() as u64;
+
+    // A wrong checksum and a short body are refused; the disk is untouched.
+    let err = restore::write_and_swap(&t, &part, len, &[0; 32], Body::from(image.clone()))
+        .await
+        .unwrap_err();
+    assert_eq!(err.status, StatusCode::BAD_REQUEST, "{}", err.message);
+    assert!(err.message.contains("SHA-256"), "{}", err.message);
+    let short = image[..image.len() - 512].to_vec();
+    let err = restore::write_and_swap(&t, &part, len, &sha256(&image), Body::from(short))
+        .await
+        .unwrap_err();
+    assert!(err.message.contains("ended after"), "{}", err.message);
+    let mut long = image.clone();
+    long.extend_from_slice(&[0; 512]);
+    let err = restore::write_and_swap(&t, &part, len, &sha256(&image), Body::from(long))
+        .await
+        .unwrap_err();
+    assert!(err.message.contains("longer"), "{}", err.message);
+    assert_eq!(
+        raw_image(&dir, &disk),
+        before,
+        "failed restores left the disk alone"
+    );
+    assert!(!part.exists(), "a failed restore left its image behind");
+    assert!(!cbt::invalid_marker(&dir).exists());
+    assert_no_leftovers(&dir);
+
+    // The whole image: it replaces the disk, sparse, and CBT restarts.
+    let written =
+        restore::write_and_swap(&t, &part, len, &sha256(&image), Body::from(image.clone()))
+            .await
+            .map_err(|e| e.message)
+            .unwrap();
+    assert!(written < len, "all-zero chunks were skipped");
+    assert_eq!(raw_image(&dir, &disk), image);
+    assert!(!part.exists());
+    assert!(
+        cbt::invalid_marker(&dir).exists(),
+        "the next backup is a full one"
+    );
+    assert_no_leftovers(&dir);
+
+    // A backup read of the restored disk returns the image.
+    let (cp, rep) = Checkpoint::open(&t, true)
+        .await
+        .map_err(|e| e.message)
+        .unwrap();
+    assert!(matches!(rep.unwrap().baseline, Baseline::Untracked { .. }));
+    assert_eq!(read_all(&cp, 0, cp.size).await, image);
+    cp.close().await;
+    assert_no_leftovers(&dir);
+}
+
+/// QEMU has QuantaVirt's `secret_mlkem` (the pinned QuantaVirt QEMU build).
+fn has_secret_mlkem() -> bool {
+    Command::new("qemu-system-x86_64")
+        .args(["-object", "help"])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).contains("secret_mlkem"))
+        .unwrap_or(false)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn encrypted_disk_restores_encrypted_and_reads_back_while_stopped() {
+    if !enabled() {
+        return;
+    }
+    if !has_secret_mlkem() {
+        assert!(
+            std::env::var("QV_REQUIRE_SECRET_MLKEM").as_deref() != Ok("1"),
+            "QV_REQUIRE_SECRET_MLKEM=1 but this QEMU has no secret_mlkem"
+        );
+        eprintln!("skipped: this QEMU has no secret_mlkem (needs QuantaVirt QEMU)");
+        return;
+    }
+    use quantavirt_secret_wrap::HostKey;
+    let dir = temp_dir("qemu-restore-encrypted");
+    let host_key = HostKey::generate();
+    let seed = host_key.seed().to_vec();
+    let context = "qemu-it";
+    let wrapped = dir.join(crate::vm_launcher::WRAPPED_KEY_FILE);
+    std::fs::write(
+        &wrapped,
+        quantavirt_secret_wrap::wrap(&host_key.public_key(), context, b"restore-test-passphrase")
+            .unwrap(),
+    )
+    .unwrap();
+    // The VM never ran: there is no disk yet.
+    let disk = dir.join("disk0.qcow2");
+    let mut t = target(&dir, &disk, None);
+    t.encryption = Some(Ok(crate::vm_launcher::DiskKeySource::for_test(
+        wrapped.clone(),
+        context,
+        host_key,
+    )));
+    let image = restore_image(DISK_SIZE as usize, 0x5c);
+    let len = image.len() as u64;
+    restore::write_and_swap(
+        &t,
+        &restore::part_path(&disk),
+        len,
+        &sha256(&image),
+        Body::from(image.clone()),
+    )
+    .await
+    .map_err(|e| e.message)
+    .unwrap();
+
+    // LUKS inside qcow2, and the data is not in the file in the clear.
+    let info: Value = serde_json::from_str(&run(
+        "qemu-img",
+        &["info", "-U", "--output=json", &path_str(&disk)],
+    ))
+    .unwrap();
+    assert_eq!(
+        info.pointer("/format-specific/data/encrypt/format"),
+        Some(&json!("luks")),
+        "{info}"
+    );
+    assert!(!has_run(&std::fs::read(&disk).unwrap(), 0x5c, 4096));
+    assert_no_leftovers(&dir);
+
+    // A stopped encrypted VM's disk is read through a helper that holds
+    // the VM's key: the backup sees the restored data.
+    let (cp, _) = Checkpoint::open(&t, true)
+        .await
+        .map_err(|e| e.message)
+        .unwrap();
+    assert_eq!(cp.size, len);
+    assert_eq!(read_all(&cp, 0, cp.size).await, image);
+    cp.close().await;
+    assert_no_leftovers(&dir);
+
+    // The passphrase is bound to the VM: under another id it does not open.
+    let mut other = target(&dir, &disk, None);
+    other.encryption = Some(Ok(crate::vm_launcher::DiskKeySource::for_test(
+        wrapped,
+        "another-vm",
+        HostKey::from_seed(&seed).unwrap(),
+    )));
+    assert!(Checkpoint::open(&other, true).await.is_err());
+    assert_no_leftovers(&dir);
 }

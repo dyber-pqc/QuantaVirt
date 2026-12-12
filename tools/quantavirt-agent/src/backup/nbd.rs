@@ -42,7 +42,9 @@ const REP_FLAG_ERROR: u32 = 1 << 31;
 const INFO_EXPORT: u16 = 0;
 
 const CMD_READ: u16 = 0;
+const CMD_WRITE: u16 = 1;
 const CMD_DISC: u16 = 2;
+const CMD_FLUSH: u16 = 3;
 const CMD_BLOCK_STATUS: u16 = 7;
 
 const REPLY_FLAG_DONE: u16 = 1;
@@ -272,6 +274,54 @@ impl<S: AsyncRead + AsyncWrite + Unpin> NbdClient<S> {
         }
     }
 
+    /// Write `data` at `offset` (at most MAX_REQUEST bytes).
+    pub async fn write(&mut self, offset: u64, data: &[u8]) -> Result<()> {
+        let length = u32::try_from(data.len())
+            .ok()
+            .filter(|l| *l <= MAX_REQUEST)
+            .ok_or_else(|| proto("write larger than one request"))?;
+        offset
+            .checked_add(length as u64)
+            .filter(|e| *e <= self.size)
+            .ok_or_else(|| proto("write past the end of the export"))?;
+        let cookie = self
+            .send_request_with(CMD_WRITE, offset, length, data)
+            .await?;
+        self.expect_done(cookie, "write").await
+    }
+
+    /// Ask the server to make every completed write durable.
+    pub async fn flush(&mut self) -> Result<()> {
+        let cookie = self.send_request(CMD_FLUSH, 0, 0).await?;
+        self.expect_done(cookie, "flush").await
+    }
+
+    /// Wait for the reply to a command that returns no data.
+    async fn expect_done(&mut self, cookie: u64, what: &str) -> Result<()> {
+        let mut error = None;
+        loop {
+            let (flags, ty, payload) = match self.read_reply(cookie).await? {
+                Reply::Simple { error: 0 } => break,
+                Reply::Simple { error } => return Err(nbd_errno(error, what)),
+                Reply::Structured { flags, ty, payload } => (flags, ty, payload),
+            };
+            match ty {
+                REPLY_TYPE_NONE => {}
+                t if t & REPLY_TYPE_ERROR_BIT != 0 => {
+                    error = Some(structured_error(&payload, what))
+                }
+                t => return Err(proto(format!("unexpected reply chunk type {}", t))),
+            }
+            if flags & REPLY_FLAG_DONE != 0 {
+                break;
+            }
+        }
+        match error {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
+    }
+
     /// Polite disconnect (NBD_CMD_DISC has no reply).
     pub async fn disconnect(mut self) {
         let _ = self.send_request(CMD_DISC, 0, 0).await;
@@ -323,6 +373,16 @@ impl<S: AsyncRead + AsyncWrite + Unpin> NbdClient<S> {
     }
 
     async fn send_request(&mut self, ty: u16, offset: u64, length: u32) -> Result<u64> {
+        self.send_request_with(ty, offset, length, &[]).await
+    }
+
+    async fn send_request_with(
+        &mut self,
+        ty: u16,
+        offset: u64,
+        length: u32,
+        payload: &[u8],
+    ) -> Result<u64> {
         let cookie = self.next_cookie;
         self.next_cookie += 1;
         self.io.write_u32(REQUEST_MAGIC).await?;
@@ -331,6 +391,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> NbdClient<S> {
         self.io.write_u64(cookie).await?;
         self.io.write_u64(offset).await?;
         self.io.write_u32(length).await?;
+        self.io.write_all(payload).await?;
         self.io.flush().await?;
         Ok(cookie)
     }
@@ -406,9 +467,9 @@ pub(crate) mod tests {
     pub(crate) async fn fake_server(
         stream: DuplexStream,
         export: &'static str,
-        data: Vec<u8>,
+        mut data: Vec<u8>,
         dirty_ctx: Option<(&'static str, Vec<Extent>)>,
-    ) {
+    ) -> Vec<u8> {
         let mut s = BufStream::new(stream);
         s.write_u64(NBDMAGIC).await.unwrap();
         s.write_u64(IHAVEOPT).await.unwrap();
@@ -431,7 +492,7 @@ pub(crate) mod tests {
         loop {
             // The client may hang up mid-negotiation (that is a test case).
             let Ok(magic) = s.read_u64().await else {
-                return;
+                return data;
             };
             assert_eq!(magic, IHAVEOPT);
             let opt = s.read_u32().await.unwrap();
@@ -455,7 +516,7 @@ pub(crate) mod tests {
                     let nlen = u32::from_be_bytes(body[..4].try_into().unwrap()) as usize;
                     if &body[4..4 + nlen] != export.as_bytes() {
                         reply(&mut s, opt, REP_FLAG_ERROR | 2, b"no such export").await;
-                        return;
+                        return data;
                     }
                     // A block-size info first (ignored by the client).
                     let mut bsz = 3u16.to_be_bytes().to_vec();
@@ -492,7 +553,7 @@ pub(crate) mod tests {
         // Transmission.
         loop {
             let Ok(magic) = s.read_u32().await else {
-                return;
+                return data;
             };
             assert_eq!(magic, REQUEST_MAGIC);
             let _flags = s.read_u16().await.unwrap();
@@ -501,7 +562,16 @@ pub(crate) mod tests {
             let offset = s.read_u64().await.unwrap();
             let length = s.read_u32().await.unwrap();
             match ty {
-                CMD_DISC => return,
+                CMD_DISC => return data,
+                CMD_WRITE => {
+                    let mut p = vec![0u8; length as usize];
+                    s.read_exact(&mut p).await.unwrap();
+                    data[offset as usize..offset as usize + p.len()].copy_from_slice(&p);
+                    s.write_u32(SIMPLE_REPLY_MAGIC).await.unwrap();
+                    s.write_u32(0).await.unwrap();
+                    s.write_u64(cookie).await.unwrap();
+                }
+                CMD_FLUSH => chunk(&mut s, true, REPLY_TYPE_NONE, cookie, &[]).await,
                 CMD_READ => {
                     let (start, end) = (offset as usize, offset as usize + length as usize);
                     let mut pos = start;
@@ -642,6 +712,25 @@ pub(crate) mod tests {
         let err = NbdClient::connect(c, "other", None).await.err().unwrap();
         assert!(err.to_string().contains("refused"), "{err}");
         srv.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn writes_land_and_stay_inside_the_export() {
+        let (c, s) = tokio::io::duplex(1 << 16);
+        let srv = tokio::spawn(fake_server(s, "exp", vec![0; 16384], None));
+        let mut client = NbdClient::connect(c, "exp", None).await.unwrap();
+        client.write(4096, &[0x5a; 8192]).await.unwrap();
+        client.flush().await.unwrap();
+        assert_eq!(client.read(4000, 200).await.unwrap()[96..], [0x5a; 104]);
+        assert!(
+            client.write(12288, &[1; 8192]).await.is_err(),
+            "past the end"
+        );
+        client.disconnect().await;
+        let data = srv.await.unwrap();
+        assert!(data[..4096].iter().all(|b| *b == 0));
+        assert!(data[4096..12288].iter().all(|b| *b == 0x5a));
+        assert!(data[12288..].iter().all(|b| *b == 0));
     }
 
     #[tokio::test]

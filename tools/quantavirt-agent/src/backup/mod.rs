@@ -12,6 +12,8 @@
 //   GET /api/v1/vms/:id/disks/:disk/cbt/bitmap   same, naming the disk
 //   GET /api/v1/vms/:id/disks/:disk/read         raw disk image (streamed)
 //   GET /api/v1/vms/:id/disks                    the VM's disks
+//   PUT /api/v1/vms/:id/disks/:disk/restore      replace a stopped VM's disk
+//                                                (restore.rs)
 //
 // Point-in-time consistency
 // -------------------------
@@ -74,6 +76,7 @@
 pub mod cbt;
 pub mod nbd;
 pub mod qmp;
+pub mod restore;
 
 use axum::{
     body::{Body, Bytes},
@@ -260,10 +263,38 @@ pub struct DiskTarget {
     pub qemu_img: String,
     /// Start helper QEMUs with `-sandbox` (as VMs are; see vm_launcher).
     pub sandbox: bool,
+    /// LUKS-encrypted disk: how a helper QEMU opens it (an error when this
+    /// host cannot). A running VM's own QEMU already has it open.
+    pub encryption: Option<Result<crate::vm_launcher::DiskKeySource, String>>,
+}
+
+impl DiskTarget {
+    /// The key source of an encrypted disk, for a helper process.
+    fn key_source(&self) -> Result<Option<&crate::vm_launcher::DiskKeySource>, BackupError> {
+        match &self.encryption {
+            None => Ok(None),
+            Some(Ok(k)) => Ok(Some(k)),
+            Some(Err(e)) => Err(BackupError::conflict(format!(
+                "VM {}'s disk is encrypted and cannot be opened here: {}",
+                self.vm_id, e
+            ))),
+        }
+    }
 }
 
 impl DiskTarget {
     pub fn resolve(state: &AgentState, vm_id: &str, disk: &str) -> Result<Self, BackupError> {
+        Self::resolve_with(state, vm_id, disk, true)
+    }
+
+    /// As [`resolve`](Self::resolve); with `must_exist` false the image
+    /// file may be missing (a restore creates it).
+    pub fn resolve_with(
+        state: &AgentState,
+        vm_id: &str,
+        disk: &str,
+        must_exist: bool,
+    ) -> Result<Self, BackupError> {
         validate_vm_id(vm_id).map_err(|e| BackupError::new(StatusCode::BAD_REQUEST, e))?;
         validate_disk_name(disk).map_err(|e| BackupError::new(StatusCode::BAD_REQUEST, e))?;
         let info = state
@@ -288,7 +319,7 @@ impl DiskTarget {
                 ),
             ));
         }
-        if !path.is_file() {
+        if must_exist && !path.is_file() {
             return Err(BackupError::new(
                 StatusCode::NOT_FOUND,
                 format!(
@@ -311,6 +342,7 @@ impl DiskTarget {
             qemu_binary: info.qemu_binary,
             qemu_img: info.qemu_img,
             sandbox: info.sandbox,
+            encryption: info.encryption,
         })
     }
 }
@@ -594,11 +626,7 @@ impl Checkpoint {
                 let mut q = qmp_connect(&self.qmp_socket).await?;
                 q.execute(
                     "blockdev-add",
-                    Some(json!({
-                        "driver": t.format.qemu_driver(),
-                        "node-name": HELPER_NODE,
-                        "file": { "driver": "file", "filename": path_str(&t.path) }
-                    })),
+                    Some(image_node(&t, HELPER_NODE, &t.path, true)?),
                 )
                 .await?;
                 self.helper_node = true;
@@ -1030,8 +1058,46 @@ fn kill_stale_helper(vm_dir: &Path) {
     let _ = std::fs::remove_file(&pidfile);
 }
 
+/// `blockdev-add` arguments opening the image `file` of `t` (encrypted
+/// with the VM's passphrase when `t`'s disk is) as `node`.
+fn image_node(
+    t: &DiskTarget,
+    node: &str,
+    file: &Path,
+    writable: bool,
+) -> Result<Value, BackupError> {
+    let mut args = json!({
+        "driver": t.format.qemu_driver(),
+        "node-name": node,
+        "read-only": !writable,
+        "file": { "driver": "file", "filename": path_str(file) }
+    });
+    if t.key_source()?.is_some() {
+        args["encrypt"] = json!({
+            "format": "luks",
+            "key-secret": crate::vm_launcher::DISK_KEY_SECRET_ID,
+        });
+    }
+    Ok(args)
+}
+
 /// Start a `-machine none` QEMU that only hosts the block layer.
 async fn spawn_helper(t: &DiskTarget) -> Result<(tokio::process::Child, PathBuf), BackupError> {
+    // An encrypted disk: the helper gets the passphrase objects the VM's
+    // own QEMU would (secret DISK_KEY_SECRET_ID).
+    #[cfg(target_os = "linux")]
+    let key = t
+        .key_source()?
+        .map(|k| k.open())
+        .transpose()
+        .map_err(BackupError::internal)?;
+    #[cfg(not(target_os = "linux"))]
+    if t.key_source()?.is_some() {
+        return Err(BackupError::new(
+            StatusCode::NOT_IMPLEMENTED,
+            "encrypted disks need Linux",
+        ));
+    }
     kill_stale_helper(&t.vm_dir);
     let sock = t.vm_dir.join(HELPER_QMP);
     let pidfile = t.vm_dir.join(HELPER_PID);
@@ -1041,6 +1107,10 @@ async fn spawn_helper(t: &DiskTarget) -> Result<(tokio::process::Child, PathBuf)
         // The helper only hosts the block layer and an NBD export on a Unix
         // socket: it never needs to spawn, change privileges or set limits.
         cmd.arg("-sandbox").arg(crate::vm_launcher::SANDBOX_OPTS);
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(key) = &key {
+        key.apply(cmd.as_std_mut(), "-object");
     }
     let mut child = cmd
         .args([

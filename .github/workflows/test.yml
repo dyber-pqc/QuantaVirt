@@ -121,9 +121,18 @@ jobs:
   # export and cleanup. No guest OS and no KVM: the "VM" is a
   # `-machine none` QEMU with a 4 MiB qcow2 disk; guest writes are made with
   # HMP qemu-io. Without QV_QEMU_TESTS=1 (as in rust-tests) these tests skip.
+  # Also disk restores (write a new image, check it, swap it in). The suite
+  # runs twice: with the distro QEMU, then with the pinned QuantaVirt QEMU
+  # release, whose secret_mlkem lets the encrypted-disk tests open a disk
+  # with the VM's ML-KEM-sealed passphrase as the agent does in production.
   agent-backup-qemu:
     name: Agent backup (real QEMU)
     runs-on: ubuntu-24.04
+    env:
+      # Same release as agent-qemu-e2e.yml; the SHA-256 is pinned here.
+      QEMU_TAG: quantavirt-v11.1.4-2
+      QEMU_TARBALL: quantavirt-qemu-11.1.4-b356f75d6e47-ubuntu24.04-x86_64.tar.xz
+      QEMU_SHA256: 0bd9b1a09a8305171a2008453c51b92ffa7584940f37c6317650146c40328a34
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
@@ -146,10 +155,34 @@ jobs:
             target
           key: ${{ runner.os }}-cargo-agent-qemu-${{ hashFiles('**/Cargo.lock') }}
 
-      - name: Disk read and CBT against QEMU
+      - name: Disk read, CBT and restore against QEMU
         env:
           QV_QEMU_TESTS: "1"
         run: >-
+          cargo test -p quantavirt-agent --locked backup::tests::qemu
+          -- --nocapture --test-threads=1
+
+      - name: Install the QuantaVirt QEMU release
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$QEMU_TARBALL" \
+            "https://github.com/dyber-pqc/qemu/releases/download/$QEMU_TAG/$QEMU_TARBALL"
+          echo "$QEMU_SHA256  $RUNNER_TEMP/$QEMU_TARBALL" | sha256sum -c -
+          sudo mkdir -p /opt/quantavirt/qemu
+          sudo tar -xJf "$RUNNER_TEMP/$QEMU_TARBALL" --strip-components=1 \
+            -C /opt/quantavirt/qemu
+          pkgs=$(sed -n '/^runtime-packages:/,/^[^ ]/s/^  //p' \
+            /opt/quantavirt/qemu/share/quantavirt/BUILD-MANIFEST)
+          # shellcheck disable=SC2086
+          sudo apt-get install -y --no-install-recommends $pkgs
+          /opt/quantavirt/qemu/bin/qemu-system-x86_64 -object help | grep secret_mlkem
+
+      - name: The same against QuantaVirt QEMU (encrypted disks)
+        env:
+          QV_QEMU_TESTS: "1"
+          # Fail, not skip, if secret_mlkem is missing.
+          QV_REQUIRE_SECRET_MLKEM: "1"
+        run: >-
+          PATH="/opt/quantavirt/qemu/bin:$PATH"
           cargo test -p quantavirt-agent --locked backup::tests::qemu
           -- --nocapture --test-threads=1
 

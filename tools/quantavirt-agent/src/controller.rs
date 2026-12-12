@@ -171,6 +171,24 @@ pub struct VmController {
     pub(crate) vms: Mutex<HashMap<String, VmRecord>>,
     /// Real QEMU process manager.
     pub(crate) vm_manager: VmManager,
+    /// VMs whose disk is being replaced by a restore: they must not start.
+    pub(crate) restoring: Mutex<std::collections::HashSet<String>>,
+}
+
+/// While alive, the VM's disk is being restored and the VM cannot start.
+pub struct DiskRestoreGuard<'a> {
+    ctrl: &'a VmController,
+    id: String,
+}
+
+impl Drop for DiskRestoreGuard<'_> {
+    fn drop(&mut self) {
+        self.ctrl
+            .restoring
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.id);
+    }
 }
 
 impl VmController {
@@ -180,7 +198,72 @@ impl VmController {
         Self {
             vms: Mutex::new(HashMap::new()),
             vm_manager: VmManager::new(policy),
+            restoring: Mutex::default(),
         }
+    }
+
+    /// Claim a stopped VM for a disk restore. Fails if the VM runs, is
+    /// starting or stopping, or is already being restored; until the guard
+    /// drops, starting the VM fails.
+    pub fn begin_disk_restore(&self, id: &str) -> Result<DiskRestoreGuard<'_>, String> {
+        let vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
+        let vm = vms.get(id).ok_or_else(|| format!("VM {} not found", id))?;
+        if matches!(
+            vm.state,
+            VmState::Starting | VmState::Running | VmState::Stopping
+        ) {
+            return Err(format!(
+                "VM {} is {}; stop it before restoring its disk",
+                id, vm.state
+            ));
+        }
+        let status = self.vm_manager.get_vm_status(id)?;
+        if status.state == VmProcessState::Running {
+            return Err(format!(
+                "VM {} is running; stop it before restoring its disk",
+                id
+            ));
+        }
+        let mut restoring = self.restoring.lock().unwrap_or_else(|e| e.into_inner());
+        if !restoring.insert(id.to_string()) {
+            return Err(format!("a restore of VM {} is already in progress", id));
+        }
+        Ok(DiskRestoreGuard {
+            ctrl: self,
+            id: id.to_string(),
+        })
+    }
+
+    /// Claim a VM for a Track A restore, which stops and restarts the VM
+    /// itself: only another restore of it is refused.
+    fn begin_restore_any_state(&self, id: &str) -> Result<DiskRestoreGuard<'_>, String> {
+        let vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
+        if !vms.contains_key(id) {
+            return Err(format!("VM {} not found", id));
+        }
+        let mut restoring = self.restoring.lock().unwrap_or_else(|e| e.into_inner());
+        if !restoring.insert(id.to_string()) {
+            return Err(format!("a restore of VM {} is already in progress", id));
+        }
+        Ok(DiskRestoreGuard {
+            ctrl: self,
+            id: id.to_string(),
+        })
+    }
+
+    fn check_not_restoring(&self, id: &str) -> Result<(), String> {
+        if self
+            .restoring
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(id)
+        {
+            return Err(format!(
+                "VM {}'s disk is being restored; try again when it is done",
+                id
+            ));
+        }
+        Ok(())
     }
 
     /// A controller whose VMs live under `base_dir` (tests).
@@ -189,6 +272,7 @@ impl VmController {
         Self {
             vms: Mutex::new(HashMap::new()),
             vm_manager: VmManager::new_with_dir(base_dir),
+            restoring: Mutex::default(),
         }
     }
 
@@ -324,6 +408,9 @@ impl VmController {
             if vm.state == VmState::Running {
                 return Err(format!("VM {} is already running", id));
             }
+            // Checked under the inventory lock, which begin_disk_restore
+            // also holds while it claims the VM.
+            self.check_not_restoring(id)?;
             vm.state = VmState::Starting;
             vm.error = None;
         }
@@ -435,12 +522,7 @@ impl VmController {
 
     /// Restore a VM from a backup — delegates to VmManager and updates controller state.
     pub async fn restore_vm(&self, id: &str, backup_path: &str) -> Result<VmRecord, String> {
-        {
-            let vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
-            if !vms.contains_key(id) {
-                return Err(format!("VM {} not found", id));
-            }
-        }
+        let _restore = self.begin_restore_any_state(id)?;
 
         // The disk content is about to jump back in time behind QEMU's
         // back; the dirty bitmaps cannot see that. Fail closed if CBT
@@ -677,6 +759,7 @@ mod tests {
         VmController {
             vms: Mutex::new(HashMap::new()),
             vm_manager: crate::vm_launcher::VmManager::new_with_dir(tmp),
+            restoring: Mutex::default(),
         }
     }
 
@@ -735,6 +818,32 @@ mod tests {
         assert_eq!(ctrl.list_vms().len(), 1);
         ctrl.unregister_vm("vm-1").unwrap();
         assert_eq!(ctrl.list_vms().len(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_vm_whose_disk_is_restored_cannot_start() {
+        let ctrl = make_controller();
+        ctrl.register_vm(&make_vm_req("vm-1", "test", 1, 1024))
+            .unwrap();
+        assert!(ctrl.begin_disk_restore("nope").is_err());
+        let claim = ctrl.begin_disk_restore("vm-1").unwrap();
+        let err = ctrl.begin_disk_restore("vm-1").err().unwrap();
+        assert!(err.contains("already in progress"), "{err}");
+        let err = ctrl.start_vm("vm-1").await.unwrap_err();
+        assert!(err.contains("being restored"), "{err}");
+        let err = ctrl
+            .restore_vm("vm-1", "/nonexistent/backup.qcow2")
+            .await
+            .unwrap_err();
+        assert!(err.contains("already in progress"), "{err}");
+        assert_eq!(ctrl.get_vm("vm-1").unwrap().state, VmState::Stopped);
+        drop(claim);
+        assert!(ctrl.begin_disk_restore("vm-1").is_ok());
+
+        // A running VM cannot be claimed.
+        ctrl.vms.lock().unwrap().get_mut("vm-1").unwrap().state = VmState::Running;
+        let err = ctrl.begin_disk_restore("vm-1").err().unwrap();
+        assert!(err.contains("stop it"), "{err}");
     }
 
     #[test]

@@ -333,6 +333,7 @@ mod tests {
         let ctrl = crate::controller::VmController {
             vms: std::sync::Mutex::new(std::collections::HashMap::new()),
             vm_manager: crate::vm_launcher::VmManager::new_with_dir(tmp),
+            restoring: Default::default(),
         };
         ctrl.register_vm(&crate::controller::RegisterVmRequest {
             id: "vm-1".to_string(),

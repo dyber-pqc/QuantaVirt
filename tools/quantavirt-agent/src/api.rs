@@ -23,7 +23,7 @@ use axum::{
     http::{header, StatusCode},
     middleware::{self, Next},
     response::Response,
-    routing::{delete, get, post},
+    routing::{delete, get, post, put},
     Json, Router,
 };
 use serde::{Deserialize, Serialize};
@@ -452,6 +452,10 @@ pub fn router(state: Arc<AgentState>) -> Router {
         .route("/:id/cbt/bitmap", get(crate::backup::vm_cbt_bitmap))
         .route("/:id/disks", get(crate::backup::list_disks))
         .route("/:id/disks/:disk/read", get(crate::backup::disk_read))
+        .route(
+            "/:id/disks/:disk/restore",
+            put(crate::backup::restore::disk_restore),
+        )
         .route(
             "/:id/disks/:disk/cbt/bitmap",
             get(crate::backup::disk_cbt_bitmap),
