@@ -17,9 +17,11 @@
 ;   (EFER.SVME clear, ASID 0, EVENTINJ "exception" vector 2, no VMRUN
 ;   intercept) each end in VMEXIT_INVALID; VMSAVE/VMLOAD of KernelGsBase;
 ;   INVLPGA.
-; Phase 2, L2 (32-bit protected mode, no paging, on NPT12; L2 0-0x7FFF
-; is L1 0x50000-0x57FFF, pages 5 and 6 at first unmapped, page 8 is
-; L0's MMIO test device at L1 0xA00000). Exits L1 expects, in order:
+; Phase 2, L2 (32-bit protected mode on NPT12, paging on: one 4 MiB
+; identity page, directory at L2 0x2000; QEMU's TCG skips the nested
+; translation for a guest with paging off. L2 0-0x7FFF is L1
+; 0x50000-0x57FFF, pages 5 and 6 at first unmapped, page 8 is L0's MMIO
+; test device at L1 0xA00000). Exits L1 expects, in order:
 ;   CPUID (intercepted)            L1 emulates EAX
 ;   OUT 0x1234 (IOPM bit set)      port, size, direction, EXITINFO2
 ;   (OUT 0x80: IOPM bit clear, L0's)
@@ -325,8 +327,8 @@ nsvm_test_l1_start:
     mov     edi, L2_RAM                     ; L2 page 0 (IDT, GDT)
     mov     ecx, 0x1000 / 8
     rep stosq
-    mov     edi, L2_RAM + 0x3000            ; L2 pages 3-7 (code: 1-2)
-    mov     ecx, 0x5000 / 8
+    mov     edi, L2_RAM + 0x2000            ; L2 pages 2-7 (code: 1)
+    mov     ecx, 0x6000 / 8
     rep stosq
     mov     edi, L2_PAGE3_NEW
     mov     ecx, 0x1000 / 8
@@ -334,6 +336,7 @@ nsvm_test_l1_start:
     mov     dword [abs L2_RAM + 0x3000], 0x11111111
     mov     dword [abs L2_PAGE3_NEW], 0x22222222
     mov     dword [abs L2_RAM + 0x5000], 0xC0FFEE05
+    mov     dword [abs L2_RAM + 0x2000], 0x83       ; L2 PDE 0: 4 MiB, P, RW
 
     ; NPT12: L2 0-0x4FFF, 0x7000 -> L1 0x50000+; 0x8000 -> MMIO 0xA00000
     mov     qword [abs NPT12_PML4], NPT12_PDPT | NPT_RWU
@@ -383,7 +386,10 @@ nsvm_test_l1_start:
     mov     dword [abs VMCB12 + S_IDTR + 4], 0x7FF
     mov     byte [abs VMCB12 + S_CPL], 0
     mov     qword [abs VMCB12 + S_EFER], 1 << 12
-    mov     qword [abs VMCB12 + S_CR0], 0x11
+    mov     eax, 0x80000011                 ; PG, ET, PE (zero-extended)
+    mov     [abs VMCB12 + S_CR0], rax
+    mov     qword [abs VMCB12 + S_CR3], 0x2000
+    mov     qword [abs VMCB12 + S_CR4], 0x10        ; PSE
     mov     eax, 0xFFFF0FF0                 ; (zero-extended)
     mov     [abs VMCB12 + S_DR6], rax
     mov     qword [abs VMCB12 + S_DR7], 0x400
@@ -626,8 +632,8 @@ l1_isr_gp:
 nsvm_test_l1_end:
 
 ; ---------------------------------------------------------------------------
-; L2: 32-bit protected mode, paging off, at L2 0x1000. Absolute addresses
-; are L2 physical. Its GPRs are shared with L1: it keeps nothing in them
+; L2: 32-bit protected mode, identity paging, at L2 0x1000. Linear and
+; L2 physical addresses are the same. Its GPRs are shared with L1: it keeps nothing in them
 ; across an exit L1 handles.
 ; ---------------------------------------------------------------------------
 bits 32
