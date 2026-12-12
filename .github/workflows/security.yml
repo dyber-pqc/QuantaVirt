@@ -303,8 +303,9 @@ jobs:
         run: bash scripts/testing/bochs-vmx-boot.sh build-kernel/quantavirt.iso serial-bochs-vmx.log 2100
 
       # Required by name: VMX guest MSR allow-list, XSETBV validation, nested
-      # VMX (an L1 hypervisor running an L2) and the hypervisor's own page
-      # protections (NX, CR0.WP). The Haswell model has XSAVE, EPT and
+      # VMX (an L1 hypervisor running an L2; the model has the preemption
+      # timer, EPT A/D and execute-only, so Tests 14-17 must pass, not skip)
+      # and the hypervisor's own page protections (NX, CR0.WP). The Haswell model has XSAVE, EPT and
       # unrestricted guest, so the XSETBV and nested tests must run, not skip.
       - name: Required VMX policy self-tests
         run: |
@@ -312,6 +313,10 @@ jobs:
           for t in "Test 11 PASSED: VMX unlisted-MSR WRMSR raised #GP" \
                    "Test 12 PASSED: VMX XSETBV XCR0=3 accepted, XCR0=4 raised #GP" \
                    "Test 13 PASSED: nested VMX: L1 ran L2 on EPT12, 5 reflected exits handled, INVEPT/INVVPID emulated" \
+                   "Test 14 PASSED: nested VMX MSR areas: VM-entry MSR-load failure at entry 2, exit MSR store and load" \
+                   "Test 15 PASSED: nested VMX-preemption timer: L2 stopped by L1's timer, saved value 0" \
+                   "Test 16 PASSED: nested EPT accessed/dirty flags set in L1's EPT12" \
+                   "Test 17 PASSED: nested EPT execute-only page: L2 ran it, a read was an EPT violation" \
                    "[HARDEN] EFER.NXE=1 CR0.WP=1" \
                    "[HARDEN] stack protector: on" \
                    "[SPEC] retpoline: on" \

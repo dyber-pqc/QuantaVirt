@@ -18,6 +18,15 @@
 ;   exit 3  HLT      (L1 remaps an EPT12 page, INVEPT, INVVPID)
 ;   exit 4  EPT violation at L2 GPA 0x5000 (not mapped in EPT12)
 ;   exit 5  HLT      (L2 read the page L1 mapped in exit 4)
+; Then the phase-2 tests, each reporting a bit in RESULT+32 (passed) or
+; RESULT+36 (skipped: the capability MSRs do not offer the feature):
+;   bit 0  MSR areas: a VM-entry MSR-load failure at entry 2 (reason
+;          0x80000022, qualification 2), then L2's SYSENTER_CS from the
+;          entry load, stored by the exit store, L1's from the exit load
+;   bit 1  VMX-preemption timer: L2 spins, exit 52, saved value 0
+;   bit 2  EPT A/D: accessed flags on the walk, dirty only on the written page
+;   bit 3  EPT execute-only: L2 runs code on an X-only page, a read of it
+;          is an EPT violation with permissions X in the qualification
 ; Then VMCLEAR, VMXOFF and VMCALL 1. Any failure stores its step number
 ; and executes HLT (VMX Test 13 then reports the step).
 ;
@@ -40,7 +49,10 @@ EPT12_PD        equ 0x28000
 EPT12_PT        equ 0x29000
 SCRATCH         equ 0x2E000         ; memory operands
 RESULT          equ 0x2F000         ; +0 magic, +4 step, +8 exits, +16 L2 RAX,
-                                    ; +24 link-pointer entry failure seen
+                                    ; +24 link-pointer entry failure seen,
+                                    ; +28 phase-1 exits, +32 passed bits,
+                                    ; +36 skipped bits, +40 phase-2 handler
+MSR_AREAS       equ 0x37000         ; MSR-load/store areas
 L2_BASE         equ 0x30000         ; L2 GPA 0 -> L1 0x30000
 
 ; SCRATCH slots
@@ -70,12 +82,18 @@ F_HOST_CS_SEL   equ 0x0C02
 F_HOST_SS_SEL   equ 0x0C04
 F_HOST_DS_SEL   equ 0x0C06
 F_HOST_TR_SEL   equ 0x0C0C
+F_EXIT_STORE_A  equ 0x2006
+F_EXIT_LOAD_A   equ 0x2008
+F_ENTRY_LOAD_A  equ 0x200A
 F_EPTP          equ 0x201A
 F_GUEST_PHYS    equ 0x2400
 F_LINK_PTR      equ 0x2800
 F_PIN           equ 0x4000
 F_PROC          equ 0x4002
 F_EXIT_CTLS     equ 0x400C
+F_EXIT_STORE_N  equ 0x400E
+F_EXIT_LOAD_N   equ 0x4010
+F_ENTRY_LOAD_N  equ 0x4014
 F_ENTRY_CTLS    equ 0x4012
 F_PROC2         equ 0x401E
 F_INSTR_ERROR   equ 0x4400
@@ -85,6 +103,8 @@ F_GUEST_LIMIT   equ 0x4800          ; + 2 * segment (ES CS SS DS FS GS LDTR TR)
 F_GDTR_LIMIT    equ 0x4810
 F_IDTR_LIMIT    equ 0x4812
 F_GUEST_AR      equ 0x4814          ; + 2 * segment
+F_GUEST_SYSCS   equ 0x482A
+F_TIMER         equ 0x482E
 F_CR4_MASK      equ 0x6002
 F_CR4_SHADOW    equ 0x6006
 F_EXIT_QUAL     equ 0x6400
@@ -210,8 +230,8 @@ nvmx_test_l1_start:
     mov     edi, SCRATCH            ; scratch and result pages
     mov     ecx, 0x2000 / 8
     rep stosq
-    mov     edi, L2_BASE            ; L2 memory, 0x30000-0x35FFF
-    mov     ecx, 0x6000 / 8
+    mov     edi, L2_BASE            ; L2 memory 0x30000-0x35FFF, MSR areas
+    mov     ecx, 0x8000 / 8
     rep stosq
     STEP    5                       ; (the stores above cleared it)
 
@@ -421,6 +441,19 @@ l1_exit_handler:
     je      exit_ept_violation
     cmp     eax, 5
     je      exit_hlt2
+    mov     eax, [abs RESULT + 40]  ; phase 2: the handler L1 armed
+    cmp     eax, 1
+    je      exit_msr_fail
+    cmp     eax, 2
+    je      exit_msr_hlt
+    cmp     eax, 3
+    je      exit_timer
+    cmp     eax, 4
+    je      exit_ad_hlt
+    cmp     eax, 5
+    je      exit_xo_hlt
+    cmp     eax, 6
+    je      exit_xo_read
     STEP    99                      ; unexpected exit
     jmp     fail
 
@@ -539,6 +572,11 @@ exit_hlt2:
     STEP    61                      ; L2 read 0x5A5A through the new mapping
     cmp     word [abs RESULT + 16], 0x5A5A
     jne     fail
+    mov     eax, [abs RESULT + 8]
+    mov     [abs RESULT + 28], eax
+    jmp     phase2
+
+finish:
     STEP    62
     vmclear [abs P_VMCS]
     jbe     fail
@@ -555,6 +593,190 @@ exit_hlt2:
     vmcall                          ; ordinary hypercall: test done
     hlt
 
+; ---------------------------------------------------------------------------
+; Phase 2 (L2 code entry points: L2_HLT, L2_SPIN, L2_AD, L2_XO_READ)
+; ---------------------------------------------------------------------------
+L2_HLT          equ 0x1000 + (l2_hlt - nvmx_test_l2_start)
+L2_SPIN         equ 0x1000 + (l2_spin - nvmx_test_l2_start)
+L2_AD           equ 0x1000 + (l2_ad - nvmx_test_l2_start)
+L2_XO_READ      equ 0x1000 + (l2_xo_read - nvmx_test_l2_start)
+
+%macro RESUME_AT 2                  ; handler id, L2 RIP
+    mov     dword [abs RESULT + 40], %1
+    VMW     F_GUEST_RIP, %2
+    vmresume
+    jmp     fail
+%endmacro
+
+phase2:
+    ; ---- MSR areas ------------------------------------------------------
+    STEP    70
+    mov     qword [abs MSR_AREAS + 0x00], 0x174         ; entry load:
+    mov     qword [abs MSR_AREAS + 0x08], 0x1234        ;   L2 SYSENTER_CS
+    mov     dword [abs MSR_AREAS + 0x10], 0xC0000100    ;   FS base: refused
+    mov     qword [abs MSR_AREAS + 0x40], 0x174         ; exit store
+    mov     qword [abs MSR_AREAS + 0x80], 0x174         ; exit load:
+    mov     qword [abs MSR_AREAS + 0x88], 0x5678        ;   L1 SYSENTER_CS
+    VMW     F_ENTRY_LOAD_A, MSR_AREAS
+    VMW     F_ENTRY_LOAD_N, 2
+    VMW     F_EXIT_STORE_A, MSR_AREAS + 0x40
+    VMW     F_EXIT_LOAD_A, MSR_AREAS + 0x80
+    RESUME_AT 1, L2_HLT             ; -> entry failure at entry 2
+
+exit_msr_fail:
+    STEP    71
+    VMR     F_EXIT_REASON
+    cmp     eax, 0x80000022
+    jne     fail
+    VMR     F_EXIT_QUAL
+    cmp     rax, 2
+    jne     fail
+    VMW     F_ENTRY_LOAD_N, 1
+    VMW     F_EXIT_STORE_N, 1
+    VMW     F_EXIT_LOAD_N, 1
+    RESUME_AT 2, L2_HLT
+
+exit_msr_hlt:
+    STEP    72
+    VMR     F_EXIT_REASON
+    cmp     eax, 12
+    jne     fail
+    STEP    73                      ; entry load reached L2, saved on exit
+    VMR     F_GUEST_SYSCS
+    cmp     rax, 0x1234
+    jne     fail
+    STEP    74                      ; exit store
+    cmp     qword [abs MSR_AREAS + 0x48], 0x1234
+    jne     fail
+    STEP    75                      ; exit load into L1
+    mov     ecx, 0x174
+    rdmsr
+    cmp     eax, 0x5678
+    jne     fail
+    VMW     F_ENTRY_LOAD_N, 0
+    VMW     F_EXIT_STORE_N, 0
+    VMW     F_EXIT_LOAD_N, 0
+    or      dword [abs RESULT + 32], 1
+
+    ; ---- VMX-preemption timer ---------------------------------------------
+    STEP    76
+    mov     ecx, 0x48D              ; TRUE_PINBASED: bit 6 may be 1?
+    rdmsr
+    bt      edx, 6
+    jnc     .no_timer
+    mov     ecx, 0x48F              ; TRUE_EXIT: save timer value may be 1?
+    rdmsr
+    bt      edx, 22
+    jnc     .no_timer
+    mov     rax, r12
+    or      eax, 1 << 6
+    VMW     F_PIN, rax
+    VMR     F_EXIT_CTLS
+    or      eax, 1 << 22
+    VMW     F_EXIT_CTLS, rax
+    VMW     F_TIMER, 2000
+    RESUME_AT 3, L2_SPIN
+.no_timer:
+    or      dword [abs RESULT + 36], 2
+    jmp     test_ad
+
+exit_timer:
+    STEP    77
+    VMR     F_EXIT_REASON
+    cmp     eax, 52
+    jne     fail
+    STEP    78                      ; saved: the timer ran out
+    VMR     F_TIMER
+    test    rax, rax
+    jnz     fail
+    VMR     F_GUEST_RIP
+    cmp     rax, L2_SPIN
+    jne     fail
+    VMW     F_PIN, r12
+    VMR     F_EXIT_CTLS
+    and     eax, ~(1 << 22)
+    VMW     F_EXIT_CTLS, rax
+    or      dword [abs RESULT + 32], 2
+
+    ; ---- EPT accessed and dirty flags -------------------------------------
+test_ad:
+    STEP    80
+    mov     ecx, 0x48C              ; EPT_VPID_CAP bit 21
+    rdmsr
+    bt      eax, 21
+    jnc     .no_ad
+    VMW     F_EPTP, EPTP12 | (1 << 6)
+    RESUME_AT 4, L2_AD
+.no_ad:
+    or      dword [abs RESULT + 36], 4
+    jmp     test_xo
+
+exit_ad_hlt:
+    STEP    81
+    VMR     F_EXIT_REASON
+    cmp     eax, 12
+    jne     fail
+    STEP    82                      ; accessed along the walk
+    mov     rax, [abs EPT12_PML4]
+    bt      rax, 8
+    jnc     fail
+    mov     rax, [abs EPT12_PD]
+    bt      rax, 8
+    jnc     fail
+    STEP    83                      ; L2 0x2000 was read: A, not D
+    mov     rax, [abs EPT12_PT + 2 * 8]
+    and     eax, 0x300
+    cmp     eax, 0x100
+    jne     fail
+    STEP    84                      ; L2 0x1000 was written: A and D
+    mov     rax, [abs EPT12_PT + 1 * 8]
+    and     eax, 0x300
+    cmp     eax, 0x300
+    jne     fail
+    cmp     word [abs L2_BASE + 0x1800], 0x3333
+    jne     fail
+    VMW     F_EPTP, EPTP12
+    or      dword [abs RESULT + 32], 4
+
+    ; ---- EPT execute-only -------------------------------------------------
+test_xo:
+    STEP    86
+    mov     ecx, 0x48C              ; EPT_VPID_CAP bit 0
+    rdmsr
+    bt      eax, 0
+    jnc     .no_xo
+    mov     byte [abs L2_BASE + 0x4000], 0xF4           ; HLT
+    mov     qword [abs EPT12_PT + 4 * 8], (L2_BASE + 0x4000) | 0x34  ; X, WB
+    RESUME_AT 5, 0x4000
+.no_xo:
+    or      dword [abs RESULT + 36], 8
+    jmp     finish
+
+exit_xo_hlt:
+    STEP    87                      ; L2 ran the HLT on the X-only page
+    VMR     F_EXIT_REASON
+    cmp     eax, 12
+    jne     fail
+    VMR     F_GUEST_RIP
+    cmp     rax, 0x4000
+    jne     fail
+    RESUME_AT 6, L2_XO_READ
+
+exit_xo_read:
+    STEP    88                      ; reading it: EPT violation, perms X
+    VMR     F_EXIT_REASON
+    cmp     eax, 48
+    jne     fail
+    VMR     F_GUEST_PHYS
+    cmp     rax, 0x4000
+    jne     fail
+    VMR     F_EXIT_QUAL
+    and     eax, 0x3F
+    cmp     eax, 0x21               ; read; EPT12 entry X only
+    jne     fail
+    or      dword [abs RESULT + 32], 8
+    jmp     finish
+
 fail:
     hlt
     jmp     fail
@@ -567,6 +789,17 @@ nvmx_test_l2_start:
     db 0xC7, 0x06, 0x00, 0x20, 0x22, 0x22   ; 1009 mov word [0x2000], 0x2222
     db 0xA1, 0x00, 0x50                     ; 100F mov ax, [0x5000]
     db 0xF4                                 ; 1012 hlt
+l2_hlt:
+    db 0xF4                                 ; hlt
+l2_spin:
+    db 0xEB, 0xFE                           ; jmp $
+l2_ad:
+    db 0xA1, 0x00, 0x20                     ; mov ax, [0x2000]
+    db 0xC7, 0x06, 0x00, 0x18, 0x33, 0x33   ; mov word [0x1800], 0x3333
+    db 0xF4                                 ; hlt
+l2_xo_read:
+    db 0xA1, 0x00, 0x40                     ; mov ax, [0x4000]
+    db 0xF4                                 ; hlt
 nvmx_test_l2_end:
 
 nvmx_test_l1_end:

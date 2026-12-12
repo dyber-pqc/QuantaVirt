@@ -127,7 +127,7 @@ static const uint16_t nvmx_fields[] = {
     VMCS_GUEST_FS_ACCESS_RIGHTS, VMCS_GUEST_GS_ACCESS_RIGHTS,
     VMCS_GUEST_LDTR_ACCESS_RIGHTS, VMCS_GUEST_TR_ACCESS_RIGHTS,
     VMCS_GUEST_INTERRUPTIBILITY, VMCS_GUEST_ACTIVITY_STATE, VMCS_GUEST_SMBASE,
-    VMCS_GUEST_SYSENTER_CS,
+    VMCS_GUEST_SYSENTER_CS, VMCS_PREEMPTION_TIMER,
     VMCS_HOST_SYSENTER_CS,
     VMCS_CR0_GUEST_HOST_MASK, VMCS_CR4_GUEST_HOST_MASK, VMCS_CR0_READ_SHADOW,
     VMCS_CR4_READ_SHADOW, VMCS_CR3_TARGET_VALUE0, VMCS_CR3_TARGET_VALUE1,
@@ -242,9 +242,14 @@ void nvmx_caps_build(const nvmx_host_caps_t *h, nvmx_caps_t *c)
 {
     uint32_t may;
 
-    /* Pin-based: external-interrupt and NMI exiting. */
+    /* Pin-based: external-interrupt and NMI exiting; virtual NMIs and the
+     * VMX-preemption timer when L0's processor has them (VMCS02 uses the
+     * real ones). The timer also needs "save VMX-preemption timer value"
+     * in L0, to know how much of L1's value L2 used. */
     c->pin0 = NV_PIN_DEFAULT1;
-    may = VMX_PIN_EXTERNAL_INTR | VMX_PIN_NMI_EXITING;
+    may = VMX_PIN_EXTERNAL_INTR | VMX_PIN_NMI_EXITING | VMX_PIN_VIRTUAL_NMIS;
+    if (h->exit1 & VMX_EXIT_SAVE_PREEMPT_TIMER)
+        may |= VMX_PIN_PREEMPTION_TIMER;
     c->pin1 = NV_PIN_DEFAULT1 | (may & h->pin1);
 
     /* Primary: the exits nvmx_exit_owner() can route. CR3-load/store
@@ -260,6 +265,9 @@ void nvmx_caps_build(const nvmx_host_caps_t *h, nvmx_caps_t *c)
           VMX_PROC_UNCOND_IO_EXITING | VMX_PROC_USE_IO_BITMAPS |
           VMX_PROC_USE_MSR_BITMAPS | VMX_PROC_MONITOR_EXITING |
           VMX_PROC_PAUSE_EXITING;
+    /* NMI-window exiting goes with virtual NMIs. */
+    if (c->pin1 & VMX_PIN_VIRTUAL_NMIS)
+        may |= VMX_PROC_NMI_WINDOW_EXITING;
     /* Secondary controls need EPT in L0: VMCS02 always uses EPT. */
     if (h->ept)
         may |= VMX_PROC_SECONDARY_CTLS;
@@ -283,6 +291,8 @@ void nvmx_caps_build(const nvmx_host_caps_t *h, nvmx_caps_t *c)
     c->exit0 = NV_EXIT_DEFAULT1 & ~(uint32_t)VMX_EXIT_SAVE_DEBUG_CTLS;
     may = VMX_EXIT_HOST_ADDR_SPACE_SIZE | VMX_EXIT_ACK_INTR_ON_EXIT |
           VMX_EXIT_SAVE_EFER | VMX_EXIT_LOAD_EFER;
+    if (c->pin1 & VMX_PIN_PREEMPTION_TIMER)
+        may |= VMX_EXIT_SAVE_PREEMPT_TIMER;
     c->exit1 = NV_EXIT_DEFAULT1 | (may & h->exit1) |
                VMX_EXIT_SAVE_PAT | VMX_EXIT_LOAD_PAT;
 
@@ -297,14 +307,17 @@ void nvmx_caps_build(const nvmx_host_caps_t *h, nvmx_caps_t *c)
     c->basic = NVMX_VMCS12_REVISION | (4096ULL << 32) | (6ULL << 50) |
                (1ULL << 55);
 
-    /* IA32_VMX_MISC: EFER.LMA stored into "IA-32e mode guest" on exit
-     * (bit 5), the HLT activity state when L0's processor has it (bit 6),
-     * 4 CR3-target values, MSR lists of up to 512 entries (bits 27:25 = 0).
-     * Shutdown and wait-for-SIPI states and VMWRITE to read-only fields are
-     * not reported. */
+    /* IA32_VMX_MISC: the preemption timer's rate (bits 4:0, L0's: VMCS02
+     * runs L1's value on the real timer), EFER.LMA stored into "IA-32e
+     * mode guest" on exit (bit 5), the HLT activity state when L0's
+     * processor has it (bit 6), 4 CR3-target values, MSR lists of up to
+     * 512 entries (bits 27:25 = 0). Shutdown and wait-for-SIPI states and
+     * VMWRITE to read-only fields are not reported. */
     c->cr3_targets = 4;
     c->misc = (1ULL << 5) | ((uint64_t)c->cr3_targets << 16) |
               (h->misc & NV_MISC_HLT);
+    if (c->pin1 & VMX_PIN_PREEMPTION_TIMER)
+        c->misc |= h->misc & 0x1F;
 
     /* In VMX operation PE, NE and PG are fixed to 1 and VMXE is fixed. */
     c->cr0_fixed0 = h->cr0_fixed0 | NV_CR0_PE | NV_CR0_NE | NV_CR0_PG;
@@ -322,15 +335,19 @@ void nvmx_caps_build(const nvmx_host_caps_t *h, nvmx_caps_t *c)
     c->vmcs_enum = (uint64_t)max_index << 1;
 
     /* EPT12 is walked in software and EPT02 always uses 4 KiB pages, so
-     * EPT12 may use 2 MiB and 1 GiB pages whatever L0's hardware has. No
-     * accessed/dirty flags, no execute-only. */
+     * EPT12 may use 2 MiB and 1 GiB pages whatever L0's hardware has.
+     * Accessed/dirty flags (set in EPT12 by L0, EPTP02 bit 6 so the
+     * processor treats guest paging-structure accesses as writes) and
+     * execute-only pages (mapped as such in EPT02) need L0's processor to
+     * have them. */
     c->ept_vpid_cap = 0;
     if (c->proc2_1 & VMX_PROC2_EPT)
         c->ept_vpid_cap |= NVMX_EPT_CAP_WALK4 | NVMX_EPT_CAP_UC |
                            NVMX_EPT_CAP_WB | NVMX_EPT_CAP_2M |
                            NVMX_EPT_CAP_1G | NVMX_EPT_CAP_INVEPT |
                            NVMX_EPT_CAP_INVEPT_SINGLE |
-                           NVMX_EPT_CAP_INVEPT_ALL;
+                           NVMX_EPT_CAP_INVEPT_ALL |
+                           (h->ept_cap & (NVMX_EPT_CAP_AD | NVMX_EPT_CAP_EXEC_ONLY));
     if (c->proc2_1 & VMX_PROC2_VPID)
         c->ept_vpid_cap |= NVMX_VPID_CAP_INVVPID | NVMX_VPID_CAP_ADDR |
                            NVMX_VPID_CAP_SINGLE | NVMX_VPID_CAP_ALL |
@@ -615,12 +632,6 @@ int nvmx_check_controls(const nvmx_caps_t *c, const nvmx_vmcs12_t *v,
         }
     }
     if (!nv_msr_area_ok(c, F(VMCS_ENTRY_MSR_LOAD_ADDR), F(VMCS_ENTRY_MSR_LOAD_COUNT)))
-        return bad;
-
-    /* The MSR-load/store areas are not emulated yet: refuse rather than
-     * silently ignore them. */
-    if (F(VMCS_EXIT_MSR_STORE_COUNT) || F(VMCS_EXIT_MSR_LOAD_COUNT) ||
-        F(VMCS_ENTRY_MSR_LOAD_COUNT))
         return bad;
     return 0;
 }
@@ -1113,7 +1124,8 @@ const unsigned nvmx_guest_copy_count =
                          VMX_PROC_RDTSC_EXITING | VMX_PROC_CR3_LOAD_EXITING |   \
                          VMX_PROC_CR3_STORE_EXITING | VMX_PROC_CR8_LOAD_EXITING | \
                          VMX_PROC_CR8_STORE_EXITING | VMX_PROC_MOV_DR_EXITING | \
-                         VMX_PROC_MONITOR_EXITING | VMX_PROC_PAUSE_EXITING)
+                         VMX_PROC_MONITOR_EXITING | VMX_PROC_PAUSE_EXITING | \
+                         VMX_PROC_NMI_WINDOW_EXITING)
 
 /* L0's per-level controls that are not inherited from VMCS01. */
 #define NV_PROC_L0_ONLY (VMX_PROC_USE_IO_BITMAPS | VMX_PROC_USE_MSR_BITMAPS |   \
@@ -1136,8 +1148,12 @@ void nvmx_merge_controls(const nvmx_vmcs12_t *v, const nvmx_l0_ctls_t *l0,
     uint32_t entry12 = (uint32_t)F(VMCS_ENTRY_CTLS);
 
     /* Pin: L0 keeps external-interrupt and NMI exiting (physical events
-     * belong to L0); L1's choices add to them. */
-    o->pin = nv_adjust(l0->pin | (pin12 & (VMX_PIN_EXTERNAL_INTR | VMX_PIN_NMI_EXITING)),
+     * belong to L0); L1's choices add to them. Virtual NMIs are L1's
+     * (they change how L2's NMI blocking works); the preemption timer runs
+     * when L1 or L0 wants it (the glue programs the nearer deadline). */
+    o->pin = nv_adjust((l0->pin & ~(uint32_t)VMX_PIN_VIRTUAL_NMIS) |
+                       (pin12 & (VMX_PIN_EXTERNAL_INTR | VMX_PIN_NMI_EXITING |
+                                 VMX_PIN_VIRTUAL_NMIS | VMX_PIN_PREEMPTION_TIMER)),
                        l0->pin0, l0->pin1);
 
     /* Primary: every I/O port and MSR exits (L1's bitmaps are consulted on
@@ -1574,4 +1590,91 @@ uint64_t nvmx_ept_violation_qual(uint64_t hw_qual, uint8_t perms12)
 {
     return (hw_qual & (0x7ULL | (1ULL << 7) | (1ULL << 8) | (1ULL << 12))) |
            ((uint64_t)(perms12 & 7) << 3);
+}
+
+/* EPT12 accessed and dirty flags (SDM 28.3.5). Called after @gpa
+ * translated through EPT12 for @access: set A (bit 8) in every entry the
+ * walk used and D (bit 9) in the leaf when @access writes. Returns true
+ * when the leaf's D flag is set, i.e. when L2 may write the page without
+ * the next write having to set it. Without EPTP bit 6 nothing changes and
+ * the result is true. */
+bool nvmx_ept_set_ad(nvmx_read_fn rd, nvmx_or_fn or64, void *ctx,
+                     uint64_t eptp, uint64_t gpa, unsigned maxphy,
+                     unsigned access)
+{
+    uint64_t amask = nv_addr_mask(maxphy);
+    uint64_t table = eptp & amask;
+
+    if (!(eptp & (1ULL << 6)))
+        return true;
+    for (int level = 4; level >= 1; level--) {
+        unsigned shift = 12 + 9 * (unsigned)(level - 1);
+        uint64_t pa = table + ((gpa >> shift) & 0x1FF) * 8;
+        uint64_t e;
+
+        if (!rd(ctx, pa, &e, 8) || !(e & 7))
+            return false;
+        bool leaf = level == 1 || (e & 0x80);
+        uint64_t set = 1ULL << 8;
+        if (leaf && (access & 2))
+            set |= 1ULL << 9;
+        if ((e & set) != set) {
+            if (!or64(ctx, pa, set))
+                return false;
+            e |= set;
+        }
+        if (leaf)
+            return (e & (1ULL << 9)) != 0;
+        table = e & amask;
+    }
+    return false;
+}
+
+/* ===========================================================================
+ * MSR-load and MSR-store areas (SDM 26.4, 27.4, 27.6)
+ * ===========================================================================
+ * Each entry is 16 bytes: MSR index (bits 31:0), reserved (63:32, must be
+ * 0), data (127:64). IA32_VMX_MISC reports 512 entries per list.
+ */
+
+bool nvmx_msr_index_ok(uint32_t msr, bool load)
+{
+    if ((msr >> 8) == 0x8)                  /* x2APIC registers */
+        return false;
+    if (msr == 0x9E)                        /* IA32_SMBASE: SMM only */
+        return false;
+    if (load && (msr == 0xC0000100 || msr == 0xC0000101 ||  /* FS/GS base */
+                 msr == 0x9B))              /* IA32_SMM_MONITOR_CTL */
+        return false;
+    return true;
+}
+
+uint32_t nvmx_msr_load(uint64_t addr, uint64_t count, nvmx_read_fn rd,
+                       void *rctx, nvmx_msr_set_fn set, void *sctx)
+{
+    for (uint64_t i = 0; i < count; i++) {
+        uint64_t e[2];
+
+        if (i >= NVMX_MSR_AREA_MAX || !rd(rctx, addr + i * 16, e, 16) ||
+            (e[0] >> 32) || !nvmx_msr_index_ok((uint32_t)e[0], true) ||
+            !set(sctx, (uint32_t)e[0], e[1]))
+            return (uint32_t)i + 1;
+    }
+    return 0;
+}
+
+uint32_t nvmx_msr_store(uint64_t addr, uint64_t count, nvmx_read_fn rd,
+                        nvmx_write_fn wr, void *mctx, nvmx_msr_get_fn get,
+                        void *gctx)
+{
+    for (uint64_t i = 0; i < count; i++) {
+        uint64_t e[2];
+
+        if (i >= NVMX_MSR_AREA_MAX || !rd(mctx, addr + i * 16, e, 8) ||
+            (e[0] >> 32) || !nvmx_msr_index_ok((uint32_t)e[0], false) ||
+            !get(gctx, (uint32_t)e[0], &e[1]) ||
+            !wr(mctx, addr + i * 16 + 8, &e[1], 8))
+            return (uint32_t)i + 1;
+    }
+    return 0;
 }

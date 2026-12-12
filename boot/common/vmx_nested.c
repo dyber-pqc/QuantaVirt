@@ -60,7 +60,6 @@
 
 typedef struct {
     nvmx_caps_t     caps;
-    uint64_t        l1_pat;             /* L1's PAT while L2 runs */
     uint64_t        host_ept_cap;       /* L0's IA32_VMX_EPT_VPID_CAP */
 
     bool            vmxon;
@@ -85,6 +84,14 @@ typedef struct {
 
     uint32_t        l1_insn_len;        /* of the VMLAUNCH/VMRESUME */
     bool            launch_pending;     /* VMLAUNCH set LAUNCHED */
+    bool            aborted;            /* VMX abort: the vCPU shuts down */
+
+    /* VMX-preemption timer while L2 runs: one hardware timer serves L1's
+     * (VMCS12) and L0's own (VMCS01) deadline; VMCS02 counts down the
+     * nearer one and saves what is left on every exit. */
+    bool            t_l1_on, t_l0_on;
+    uint32_t        t_l1, t_l0;         /* ticks left */
+    uint32_t        t_prog;             /* value VMCS02 was entered with */
 
     nvmx_stats_t    stats;
 } nv_ctx_t;
@@ -174,6 +181,17 @@ int nvmx_enable(vmx_vcpu_t *vcpu)
     kprintf("[NVMX] Nested VMX enabled for vCPU %u (VMCS12 revision 0x%x, "
             "VPID02 %s)\n", vcpu->vcpu_id, NVMX_VMCS12_REVISION,
             c->vpid02_on ? "on" : "off");
+    /* What L0's processor lets L1 have (and what it does not). */
+    kprintf("[NVMX] L1 gets: virtual NMIs %s, preemption timer %s, HLT state %s, "
+            "EPT A/D %s, EPT execute-only %s (L0 pin1 0x%x proc2_1 0x%x "
+            "EPT cap 0x%llx)\n",
+            (c->caps.pin1 & VMX_PIN_VIRTUAL_NMIS) ? "yes" : "no",
+            (c->caps.pin1 & VMX_PIN_PREEMPTION_TIMER) ? "yes" : "no",
+            (c->caps.misc & (1ULL << 6)) ? "yes" : "no",
+            (c->caps.ept_vpid_cap & NVMX_EPT_CAP_AD) ? "yes" : "no",
+            (c->caps.ept_vpid_cap & NVMX_EPT_CAP_EXEC_ONLY) ? "yes" : "no",
+            hc->pin_based_ctls_1, hc->proc_based_ctls2_1,
+            (unsigned long long)hc->ept_vpid_cap);
     return 0;
 }
 
@@ -402,6 +420,60 @@ static bool nv_l1_write(uint64_t gpa, const void *src, uint64_t len)
     return true;
 }
 
+static bool nv_l1_write_fn(void *ctx, uint64_t gpa, const void *src, uint64_t len)
+{
+    (void)ctx;
+    return nv_l1_write(gpa, src, len);
+}
+
+/* Atomic OR into a naturally aligned quadword of L1 memory (EPT12 A/D
+ * flags: L1's other vCPUs may be editing the same table). */
+static bool nv_l1_or64(void *ctx, uint64_t gpa, uint64_t bits)
+{
+    (void)ctx;
+    if ((gpa & 7) || !guest_mem_window_valid(gpa, 8))
+        return false;
+    __atomic_fetch_or((uint64_t *)guest_mem_window_host(gpa), bits,
+                      __ATOMIC_SEQ_CST);
+    return true;
+}
+
+/* ===========================================================================
+ * MSR accesses on behalf of L1 and L2 (the run loop's RDMSR/WRMSR
+ * emulation, on the current VMCS)
+ * ===========================================================================
+ */
+
+static nvmx_vcpu_msr_rd_fn nv_msr_rd;
+static nvmx_vcpu_msr_wr_fn nv_msr_wr;
+
+void nvmx_set_msr_ops(nvmx_vcpu_msr_rd_fn rd, nvmx_vcpu_msr_wr_fn wr)
+{
+    nv_msr_rd = rd;
+    nv_msr_wr = wr;
+}
+
+static bool nv_msr_get(void *ctx, uint32_t msr, uint64_t *value)
+{
+    return nv_msr_rd && nv_msr_rd((vmx_vcpu_t *)ctx, msr, value);
+}
+
+static bool nv_msr_set(void *ctx, uint32_t msr, uint64_t value)
+{
+    return nv_msr_wr && nv_msr_wr((vmx_vcpu_t *)ctx, msr, value);
+}
+
+/* VMX abort (SDM 27.7): the indicator goes into the VMCS12 region and the
+ * logical processor shuts down. */
+static void nv_vmx_abort(nv_ctx_t *c, uint32_t indicator)
+{
+    kprintf("[NVMX] VMX abort %u: L1's vCPU shuts down\n", indicator);
+    c->v12->abort = indicator;
+    if (c->current_ptr != NV_NO_VMCS)
+        nv_l1_write(c->current_ptr + 4, &indicator, 4);
+    c->aborted = true;
+}
+
 /* L0's own EPT tables (EPT01), at host-physical addresses L0 built. */
 static bool nv_l0_read(void *ctx, uint64_t hpa, void *dst, uint64_t len)
 {
@@ -525,7 +597,11 @@ static void nv_flush_current(nv_ctx_t *c)
 
 static uint64_t nv_eptp02(nv_ctx_t *c)
 {
-    return virt_to_phys(c->ept02[0]) | VMX_EPTP_PAGE_WALK_4 | VMX_EPTP_MEM_TYPE_WB;
+    /* With EPT12 A/D on, EPT02 has them too, so the processor treats L2's
+     * paging-structure accesses as writes (they then fault in EPT02 until
+     * L0 has set the EPT12 dirty flag). */
+    return virt_to_phys(c->ept02[0]) | VMX_EPTP_PAGE_WALK_4 | VMX_EPTP_MEM_TYPE_WB |
+           (c->ept02_eptp12 & (1ULL << 6));
 }
 
 static void nv_invept02(nv_ctx_t *c)
@@ -621,6 +697,8 @@ static void nv_sync_02_to_12(vmx_vcpu_t *vcpu, nv_ctx_t *c)
     }
     if (exit12 & VMX_EXIT_SAVE_PAT)
         nvmx_set(v, VMCS_GUEST_PAT, vcpu->msr_pat);
+    if (exit12 & VMX_EXIT_SAVE_PREEMPT_TIMER)
+        nvmx_set(v, VMCS_PREEMPTION_TIMER, c->t_l1);
     /* The PDPTEs are saved only when L1 uses EPT. */
     if ((nvmx_get(v, VMCS_PROC_BASED_CTLS) & VMX_PROC_SECONDARY_CTLS) &&
         (nvmx_get(v, VMCS_PROC_BASED_CTLS2) & VMX_PROC2_EPT)) {
@@ -703,10 +781,25 @@ static void nv_exit_to_l1(vmx_vcpu_t *vcpu, nv_ctx_t *c)
     nv_wr(VMCS_GUEST_PENDING_DBG_EXCPS, 0);
     nv_wr(VMCS_ENTRY_INTR_INFO, 0);
 
+    /* L0's own preemption-timer deadline continues where L2 left it. */
+    if (c->t_l0_on)
+        nv_wr(VMCS_PREEMPTION_TIMER, c->t_l0);
+    c->t_l1_on = c->t_l0_on = false;
+
     /* With VPID off in VMCS12 a VM exit flushes L1's own translations. */
     if (!vpid12 && c->vpid02_on && vcpu->vpid)
         vmx_invvpid((c->host_ept_cap & NVMX_VPID_CAP_SINGLE) ? 1 : 2,
                     (uint16_t)vcpu->vpid, 0);
+
+    /* VM-exit MSR-load area, into L1 (VMCS01 current). A failure is a VMX
+     * abort (indicator 4). */
+    uint32_t bad = nvmx_msr_load(nvmx_get(c->v12, VMCS_EXIT_MSR_LOAD_ADDR),
+                                 nvmx_get(c->v12, VMCS_EXIT_MSR_LOAD_COUNT),
+                                 nv_l1_read, NULL, nv_msr_set, vcpu);
+    if (bad) {
+        kprintf("[NVMX] VM-exit MSR-load entry %u failed\n", bad);
+        nv_vmx_abort(c, 4);
+    }
 }
 
 /* Reflect the current L2 exit (or a VM-entry failure) to L1. */
@@ -735,6 +828,19 @@ static void nv_reflect(vmx_vcpu_t *vcpu, nv_ctx_t *c, uint32_t full_reason,
             c->v12->launch_state = NVMX_LAUNCH_CLEAR;
     } else {
         nv_sync_02_to_12(vcpu, c);
+        /* VM-exit MSR-store area: L2's MSRs, VMCS02 still current. A
+         * failure is a VMX abort (indicator 1). */
+        uint32_t bad = nvmx_msr_store(nvmx_get(c->v12, VMCS_EXIT_MSR_STORE_ADDR),
+                                      nvmx_get(c->v12, VMCS_EXIT_MSR_STORE_COUNT),
+                                      nv_l1_read, nv_l1_write_fn, NULL,
+                                      nv_msr_get, vcpu);
+        if (bad) {
+            kprintf("[NVMX] VM-exit MSR-store entry %u failed\n", bad);
+            nv_vmx_abort(c, 1);
+            vmx_vmptrld(vcpu->vmcs_pa);
+            c->in_l2 = false;
+            return;
+        }
     }
     c->launch_pending = false;
     nvmx_vmexit_record(c->v12, &r);
@@ -789,6 +895,7 @@ static void nv_enter_l2(vmx_vcpu_t *vcpu, nv_ctx_t *c)
     c->eptp01 = nv_rd(VMCS_EPTP);
     uint64_t efer01 = nv_l1_efer();
     uint64_t dr7_01 = nv_rd(VMCS_GUEST_DR7);
+    uint32_t timer01 = (uint32_t)nv_rd(VMCS_PREEMPTION_TIMER);
     uint64_t debugctl01 = nv_rd(VMCS_GUEST_DEBUGCTL);
     uint32_t entry12 = (uint32_t)nvmx_get(v, VMCS_ENTRY_CTLS);
     uint64_t pdpte[4];
@@ -840,7 +947,7 @@ static void nv_enter_l2(vmx_vcpu_t *vcpu, nv_ctx_t *c)
 
     /* EPT: the shadow of EPT12, or EPT01 itself */
     if (o.use_ept12) {
-        uint64_t root12 = nvmx_get(v, VMCS_EPTP) & NV_ADDR_MASK;
+        uint64_t root12 = nvmx_get(v, VMCS_EPTP) & (NV_ADDR_MASK | (1ULL << 6));
         if (root12 != c->ept02_eptp12) {
             nv_ept02_reset(c);
             c->ept02_eptp12 = root12;
@@ -907,11 +1014,25 @@ static void nv_enter_l2(vmx_vcpu_t *vcpu, nv_ctx_t *c)
         nv_wr(VMCS_GUEST_EFER, efer02);
     /* IA32_PAT: the vCPU's virtual PAT becomes VMCS12's guest PAT with
      * "load IA32_PAT". */
-    c->l1_pat = vcpu->msr_pat;
     if (entry12 & VMX_ENTRY_LOAD_PAT)
         vcpu->msr_pat = nvmx_get(v, VMCS_GUEST_PAT);
     if (o.entry & VMX_ENTRY_LOAD_PAT)
         nv_wr(VMCS_GUEST_PAT, vcpu->msr_pat);
+
+    /* VMX-preemption timer: L1's value (VMCS12) and L0's remaining one
+     * (VMCS01) share the hardware timer; VMCS02 runs the nearer and saves
+     * what is left on each exit. */
+    c->t_l1_on = (nvmx_get(v, VMCS_PIN_BASED_CTLS) & VMX_PIN_PREEMPTION_TIMER) != 0;
+    c->t_l1 = (uint32_t)nvmx_get(v, VMCS_PREEMPTION_TIMER);
+    c->t_l0_on = (l0.pin & VMX_PIN_PREEMPTION_TIMER) != 0;
+    c->t_l0 = timer01;
+    if (c->t_l1_on || c->t_l0_on) {
+        c->t_prog = !c->t_l0_on ? c->t_l1 : !c->t_l1_on ? c->t_l0 :
+                    (c->t_l1 < c->t_l0 ? c->t_l1 : c->t_l0);
+        nv_wr(VMCS_PIN_BASED_CTLS, nv_rd(VMCS_PIN_BASED_CTLS) | VMX_PIN_PREEMPTION_TIMER);
+        nv_wr(VMCS_EXIT_CTLS, nv_rd(VMCS_EXIT_CTLS) | VMX_EXIT_SAVE_PREEMPT_TIMER);
+        nv_wr(VMCS_PREEMPTION_TIMER, c->t_prog);
+    }
 
     c->in_l2 = true;
     c->stats.l2_entries++;
@@ -978,6 +1099,29 @@ static void nv_vmlaunch(vmx_vcpu_t *vcpu, nv_ctx_t *c, bool launch)
         c->launch_pending = false;
         nv_fail(c, VMX_INSTR_ERROR_VMENTRY_INVALID_CTL);
         nv_skip();
+        return;
+    }
+    /* VM-entry MSR-load area, into L2 (VMCS02 current). A failure is a
+     * VM-entry failure: exit reason 34 with bit 31, the qualification
+     * the 1-based index of the entry. */
+    uint32_t bad = nvmx_msr_load(nvmx_get(v, VMCS_ENTRY_MSR_LOAD_ADDR),
+                                 nvmx_get(v, VMCS_ENTRY_MSR_LOAD_COUNT),
+                                 nv_l1_read, NULL, nv_msr_set, vcpu);
+    if (bad) {
+        nvmx_exit_rec_t r;
+        kprintf("[NVMX] %s: VM-entry MSR-load entry %u failed -> entry-failure exit\n",
+                launch ? "VMLAUNCH" : "VMRESUME", bad);
+        memset(&r, 0, sizeof(r));
+        r.reason = VMX_EXIT_ENTRY_FAIL_MSR | 0x80000000u;
+        r.qual = bad;
+        vmx_vmclear(c->vmcs02_pa);
+        c->vmcs02_launched = false;
+        if (c->launch_pending)
+            v->launch_state = NVMX_LAUNCH_CLEAR;
+        c->launch_pending = false;
+        nvmx_vmexit_record(v, &r);
+        c->stats.reflected++;
+        nv_exit_to_l1(vcpu, c);
         return;
     }
     if (c->stats.l2_entries <= 8)
@@ -1273,6 +1417,8 @@ int nvmx_handle_l1_exit(vmx_vcpu_t *vcpu, uint32_t reason)
     default:
         return NVMX_RES_NOT_MINE;
     }
+    if (c->aborted)
+        return NVMX_RES_ERROR;
     return NVMX_RES_CONTINUE;
 }
 
@@ -1295,10 +1441,18 @@ static int nv_ept02_fault(vmx_vcpu_t *vcpu, nv_ctx_t *c, uint32_t full_reason,
                      c->caps.ept_vpid_cap, nv_l0_read, NULL, c->eptp01,
                      c->host_ept_cap, c->caps.maxphyaddr, gpa2, access, &r);
     switch (r.status) {
-    case NVMX_EPT_OK:
-        if (!nv_ept02_map(c, gpa2, r.hpa, r.perms, r.memtype))
+    case NVMX_EPT_OK: {
+        uint8_t perms = r.perms;
+        /* EPT12 A/D: L2 writes the page through EPT02 only once its EPT12
+         * dirty flag is set. */
+        if (!nvmx_ept_set_ad(nv_l1_read, nv_l1_or64, NULL,
+                             nvmx_get(c->v12, VMCS_EPTP), gpa2,
+                             c->caps.maxphyaddr, access))
+            perms &= (uint8_t)~2u;
+        if (!nv_ept02_map(c, gpa2, r.hpa, perms, r.memtype))
             return NVMX_RES_ERROR;
         return NVMX_RES_CONTINUE;
+    }
     case NVMX_EPT_VIOLATION:
         if (c->stats.reflected < 32)
             kprintf("[NVMX] L2 EPT violation at GPA 0x%llx -> L1\n",
@@ -1319,6 +1473,20 @@ static int nv_ept02_fault(vmx_vcpu_t *vcpu, nv_ctx_t *c, uint32_t full_reason,
     }
 }
 
+void nvmx_prepare_entry(vmx_vcpu_t *vcpu)
+{
+    nv_ctx_t *c = nv_ctx(vcpu);
+
+    if (!c || !c->in_l2 || !(c->t_l1_on || c->t_l0_on))
+        return;
+    /* L0's handler re-armed its expired deadline in VMCS02's field. */
+    if (c->t_l0_on && c->t_l0 == 0)
+        c->t_l0 = (uint32_t)nv_rd(VMCS_PREEMPTION_TIMER);
+    c->t_prog = !c->t_l0_on ? c->t_l1 : !c->t_l1_on ? c->t_l0 :
+                (c->t_l1 < c->t_l0 ? c->t_l1 : c->t_l0);
+    nv_wr(VMCS_PREEMPTION_TIMER, c->t_prog);
+}
+
 int nvmx_handle_l2_exit(vmx_vcpu_t *vcpu)
 {
     nv_ctx_t *c = nv_ctx(vcpu);
@@ -1328,6 +1496,30 @@ int nvmx_handle_l2_exit(vmx_vcpu_t *vcpu)
     c->stats.l2_exits++;
 
     uint32_t full = vcpu->last_exit_reason;
+
+    /* Preemption timer: charge what L2 ran to both deadlines. */
+    if (c->t_l1_on || c->t_l0_on) {
+        uint32_t left = (full & 0x80000000u) ? c->t_prog
+                                             : (uint32_t)nv_rd(VMCS_PREEMPTION_TIMER);
+        uint32_t used = c->t_prog > left ? c->t_prog - left : 0;
+        c->t_l1 = c->t_l1 > used ? c->t_l1 - used : 0;
+        c->t_l0 = c->t_l0 > used ? c->t_l0 - used : 0;
+        c->t_prog = left;
+    }
+    if (full == VMX_EXIT_PREEMPTION_TIMER) {
+        if (c->t_l1_on && c->t_l1 == 0) {
+            c->t_l1_on = false;
+            if (c->stats.reflected < 32)
+                kprintf("[NVMX] L2 VMX-preemption timer expired -> L1\n");
+            nv_reflect(vcpu, c, full, 0, 0);
+            return c->aborted ? NVMX_RES_ERROR : NVMX_RES_CONTINUE;
+        }
+        if (!(c->t_l0_on && c->t_l0 == 0))
+            return NVMX_RES_CONTINUE;           /* reprogrammed on entry */
+        /* L0's own deadline: its handler re-arms the timer (VMCS02's
+         * field), nvmx_prepare_entry() takes it from there. */
+        return NVMX_RES_NOT_MINE;
+    }
     nvmx_exit_t e;
     memset(&e, 0, sizeof(e));
     e.reason = full & 0xFFFF;
@@ -1344,14 +1536,16 @@ int nvmx_handle_l2_exit(vmx_vcpu_t *vcpu)
         c->launch_pending = false;
 
     switch (nvmx_exit_owner(c->v12, &e, nv_l1_read, NULL)) {
-    case NVMX_EXIT_EPT:
-        return nv_ept02_fault(vcpu, c, full, e.qual);
+    case NVMX_EXIT_EPT: {
+        int r = nv_ept02_fault(vcpu, c, full, e.qual);
+        return c->aborted ? NVMX_RES_ERROR : r;
+    }
     case NVMX_EXIT_TO_L1:
         if (c->stats.reflected < 32)
             kprintf("[NVMX] L2 exit %u%s -> L1\n", e.reason,
                     e.entry_failure ? " (entry failure)" : "");
         nv_reflect(vcpu, c, full, e.qual, nv_rd(VMCS_GUEST_PHYS_ADDR));
-        return NVMX_RES_CONTINUE;
+        return c->aborted ? NVMX_RES_ERROR : NVMX_RES_CONTINUE;
     default:
         break;
     }

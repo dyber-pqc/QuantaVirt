@@ -359,10 +359,50 @@ void nvmx_ept_compose(nvmx_read_fn rd12, void *ctx12, uint64_t eptp12,
                       uint64_t cap01, unsigned maxphyaddr,
                       uint64_t gpa2, unsigned access, nvmx_ept_comp_t *out);
 
+typedef bool (*nvmx_or_fn)(void *ctx, uint64_t pa, uint64_t bits);
+
+/* EPT12 accessed/dirty flags (EPTP bit 6): after @gpa translated for
+ * @access, set A in every entry walked and D in the leaf on a write (with
+ * @or64, an atomic OR into L1 memory). Returns whether the leaf is dirty
+ * (true without EPTP bit 6); false also when the walk fails. */
+bool nvmx_ept_set_ad(nvmx_read_fn rd, nvmx_or_fn or64, void *ctx,
+                     uint64_t eptp, uint64_t gpa, unsigned maxphy,
+                     unsigned access);
+
 /* Exit qualification of an EPT violation reflected to L1: the access bits,
  * linear-address bits and NMI unblocking from the hardware exit, and the
  * EPT12 permissions in bits 5:3. */
 uint64_t nvmx_ept_violation_qual(uint64_t hw_qual, uint8_t perms12);
+
+/* ===========================================================================
+ * MSR-load and MSR-store areas
+ * ===========================================================================
+ */
+
+#define NVMX_MSR_AREA_MAX   512     /* IA32_VMX_MISC bits 27:25 = 0 */
+
+typedef bool (*nvmx_write_fn)(void *ctx, uint64_t pa, const void *src, uint64_t len);
+typedef bool (*nvmx_msr_get_fn)(void *ctx, uint32_t msr, uint64_t *value);
+typedef bool (*nvmx_msr_set_fn)(void *ctx, uint32_t msr, uint64_t value);
+
+/* May @msr appear in a load (VM-entry / VM-exit MSR-load) or store
+ * (VM-exit MSR-store) list? Never the x2APIC range or IA32_SMBASE; a load
+ * also not FS/GS base or IA32_SMM_MONITOR_CTL. */
+bool nvmx_msr_index_ok(uint32_t msr, bool load);
+
+/* Load the @count entries at @addr (read with @rd) with @set, in order.
+ * Returns 0, or the 1-based index of the entry that failed (reserved bits,
+ * an index that may not be loaded, a value @set refuses, an unreadable
+ * entry, more than NVMX_MSR_AREA_MAX entries); the entries before it stay
+ * loaded, as on hardware. */
+uint32_t nvmx_msr_load(uint64_t addr, uint64_t count, nvmx_read_fn rd,
+                       void *rctx, nvmx_msr_set_fn set, void *sctx);
+
+/* Store the @count MSRs named at @addr with @get into each entry's data
+ * (written with @wr). Returns 0 or the 1-based failing index. */
+uint32_t nvmx_msr_store(uint64_t addr, uint64_t count, nvmx_read_fn rd,
+                        nvmx_write_fn wr, void *mctx, nvmx_msr_get_fn get,
+                        void *gctx);
 
 /* ===========================================================================
  * Glue (boot/common/vmx_nested.c)
@@ -401,6 +441,16 @@ int nvmx_handle_l1_exit(vmx_vcpu_t *vcpu, uint32_t reason);
 /* An exit while L2 runs: reflected to L1, handled here (EPT02), or left to
  * the caller's normal handler on VMCS02 (NVMX_RES_NOT_MINE). */
 int nvmx_handle_l2_exit(vmx_vcpu_t *vcpu);
+
+/* Before every VM entry: while L2 runs, program VMCS02's preemption timer
+ * with the nearer of L1's and L0's deadlines. */
+void nvmx_prepare_entry(vmx_vcpu_t *vcpu);
+
+/* The run loop's guest RDMSR/WRMSR emulation (on the current VMCS), used
+ * for the VM-entry/VM-exit MSR-load and MSR-store areas. */
+typedef bool (*nvmx_vcpu_msr_rd_fn)(vmx_vcpu_t *vcpu, uint32_t msr, uint64_t *value);
+typedef bool (*nvmx_vcpu_msr_wr_fn)(vmx_vcpu_t *vcpu, uint32_t msr, uint64_t value);
+void nvmx_set_msr_ops(nvmx_vcpu_msr_rd_fn rd, nvmx_vcpu_msr_wr_fn wr);
 
 /* VMLAUNCH/VMRESUME of VMCS02 failed (VMfail): report it to L1. */
 void nvmx_entry_failed(vmx_vcpu_t *vcpu);

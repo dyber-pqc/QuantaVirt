@@ -1183,6 +1183,7 @@ static int vmx_run_guest_at(vmx_vcpu_t *vcpu, const uint8_t *code,
         long entry_result;
         /* VMCS01's, or VMCS02's while a nested guest (L2) runs */
         bool *launched_p = nvmx_launched_flag(vcpu);
+        nvmx_prepare_entry(vcpu);
 
         if (!vcpu->fpu_area && !(vcpu->fpu_area = guest_fpu_alloc())) {
             kprintf("  no memory for the guest FPU state\n");
@@ -2066,6 +2067,7 @@ static int vmx_test_nested(void)
         kprintf("FAILED: Could not create vCPU\n");
         return -1;
     }
+    nvmx_set_msr_ops(vmx_guest_rdmsr, vmx_guest_wrmsr);
     if (vmx_vmcs_init(vcpu) != 0 || nvmx_enable(vcpu) != 0) {
         kprintf("FAILED: VMCS init / nested VMX enable failed\n");
         vmx_vcpu_destroy(vcpu);
@@ -2081,9 +2083,12 @@ static int vmx_test_nested(void)
     const volatile uint32_t *res = (const volatile uint32_t *)(uintptr_t)NVMX_TEST_RESULT;
     nvmx_stats_t st;
     nvmx_get_stats(vcpu, &st);
-    bool passed = result == VMX_TEST_HYPERCALL_EXIT && res[0] == NVMX_TEST_MAGIC &&
-                  res[2] == 5 && res[6] == 1 && st.l2_entries >= 4 && st.reflected >= 6 &&
-                  st.ept02_fills >= 4 && st.ept02_flushes >= 2;
+    /* Phase 1 (Test 13): RESULT+28 is the exit count when it ended. */
+    bool phase1 = res[7] == 5 && res[6] == 1 && st.l2_entries >= 4 &&
+                  st.reflected >= 6 && st.ept02_fills >= 4 && st.ept02_flushes >= 2;
+    bool done = result == VMX_TEST_HYPERCALL_EXIT && res[0] == NVMX_TEST_MAGIC;
+    uint32_t ok2 = res[8], skip2 = res[9];
+    bool passed = phase1 && done;
 
     kprintf("[NVMX] L1 VMX instructions %llu, L2 entries %llu, L2 exits %llu, "
             "reflected %llu, EPT02 fills %llu, EPT02 flushes %llu, INVVPIDs %llu\n",
@@ -2091,12 +2096,34 @@ static int vmx_test_nested(void)
             (unsigned long long)st.l2_exits, (unsigned long long)st.reflected,
             (unsigned long long)st.ept02_fills, (unsigned long long)st.ept02_flushes,
             (unsigned long long)st.invvpid);
-    if (passed)
+    if (phase1)
         kprintf("Test 13 PASSED: nested VMX: L1 ran L2 on EPT12, %u reflected "
-                "exits handled, INVEPT/INVVPID emulated\n", res[2]);
+                "exits handled, INVEPT/INVVPID emulated\n", res[7]);
     else
         kprintf("Test 13 FAILED: nested VMX: L1 stopped at step %u after %u "
                 "L2 exits (result %d)\n", res[1], res[2], result);
+
+    /* Phase 2: one test per feature; skipped when the capability MSRs do
+     * not offer it to L1. */
+    static const struct { uint32_t bit; const char *what; } t2[] = {
+        { 1, "nested VMX MSR areas: VM-entry MSR-load failure at entry 2, "
+             "exit MSR store and load" },
+        { 2, "nested VMX-preemption timer: L2 stopped by L1's timer, saved value 0" },
+        { 4, "nested EPT accessed/dirty flags set in L1's EPT12" },
+        { 8, "nested EPT execute-only page: L2 ran it, a read was an EPT violation" },
+    };
+    for (unsigned i = 0; i < sizeof(t2) / sizeof(t2[0]); i++) {
+        if (skip2 & t2[i].bit) {
+            kprintf("Test %u SKIPPED: %s (not offered: L0's processor lacks it)\n",
+                    14 + i, t2[i].what);
+        } else if (ok2 & t2[i].bit) {
+            kprintf("Test %u PASSED: %s\n", 14 + i, t2[i].what);
+        } else {
+            kprintf("Test %u FAILED: %s (L1 stopped at step %u)\n",
+                    14 + i, t2[i].what, res[1]);
+            passed = false;
+        }
+    }
 
     vmx_vcpu_destroy(vcpu);
     return passed ? 0 : -1;

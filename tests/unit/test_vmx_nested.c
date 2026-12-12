@@ -27,7 +27,7 @@ static void host_caps(nvmx_host_caps_t *h)
     h->pin1 = 0x7F;
     h->proc1 = 0xFFF9FFFE;
     h->proc2_1 = 0x000010FF;
-    h->exit1 = 0x003FFFFF;
+    h->exit1 = 0x007FFFFF;           /* with "save preemption timer" */
     h->entry1 = 0x0000FFFF;
     h->ept = h->vpid = h->unrestricted_guest = true;
     h->cr0_fixed0 = 0x80000021;
@@ -194,17 +194,19 @@ static void test_caps(void)
 
     /* Non-TRUE MSRs: every default1 control is must-be-1. */
     CHECK(nvmx_caps_rdmsr(&c, MSR_IA32_VMX_PINBASED_CTLS, &x) == 1);
-    CHECK((uint32_t)x == 0x16 && (x >> 32) == (0x16 | 0x9));
+    CHECK((uint32_t)x == 0x16 && (x >> 32) == (0x16 | 0x9 | VMX_PIN_VIRTUAL_NMIS |
+                                               VMX_PIN_PREEMPTION_TIMER));
     CHECK(nvmx_caps_rdmsr(&c, MSR_IA32_VMX_PROCBASED_CTLS, &x) == 1);
     CHECK((uint32_t)x == 0x0401E172);
     CHECK((x >> 32) & VMX_PROC_SECONDARY_CTLS);
     CHECK(!((x >> 32) & VMX_PROC_TPR_SHADOW));          /* not emulated */
     CHECK(!((x >> 32) & VMX_PROC_MONITOR_TRAP_FLAG));
+    CHECK((x >> 32) & VMX_PROC_NMI_WINDOW_EXITING);     /* with virtual NMIs */
     CHECK(nvmx_caps_rdmsr(&c, MSR_IA32_VMX_EXIT_CTLS, &x) == 1);
     CHECK((uint32_t)x == 0x36DFF);
     CHECK(((x >> 32) & (VMX_EXIT_SAVE_PAT | VMX_EXIT_LOAD_PAT)) ==
           (VMX_EXIT_SAVE_PAT | VMX_EXIT_LOAD_PAT));     /* virtual PAT */
-    CHECK(!((x >> 32) & VMX_EXIT_SAVE_PREEMPT_TIMER));
+    CHECK((x >> 32) & VMX_EXIT_SAVE_PREEMPT_TIMER);        /* L0 has the timer */
     CHECK(nvmx_caps_rdmsr(&c, MSR_IA32_VMX_ENTRY_CTLS, &x) == 1);
     CHECK((uint32_t)x == 0x11FF && ((x >> 32) & VMX_ENTRY_LOAD_PAT));
 
@@ -236,20 +238,43 @@ static void test_caps(void)
     CHECK((x & 0x1C0) == 0);                    /* L0 has no HLT state here */
     CHECK(!(x & (1ULL << 29)));                 /* no VMWRITE to RO fields */
     CHECK(((x >> 16) & 0x1FF) == 4);
+    CHECK(((x >> 25) & 7) == 0);                /* 512-entry MSR lists */
+    CHECK((x & 0x1F) == 0);                     /* L0's timer rate (0 here) */
     CHECK(nvmx_caps_rdmsr(&c, MSR_IA32_VMX_CR0_FIXED0, &x) == 1 && x == 0x80000021);
     CHECK(nvmx_caps_rdmsr(&c, MSR_IA32_VMX_CR4_FIXED0, &x) == 1 && x == 0x2000);
     CHECK(nvmx_caps_rdmsr(&c, MSR_IA32_VMX_CR4_FIXED1, &x) == 1);
     CHECK((x & 0x2000) && !(x & (1ULL << 14)));         /* VMXE yes, SMXE no */
-    CHECK(nvmx_caps_rdmsr(&c, MSR_IA32_VMX_VMCS_ENUM, &x) == 1 && x == (0x15 << 1));
+    CHECK(nvmx_caps_rdmsr(&c, MSR_IA32_VMX_VMCS_ENUM, &x) == 1 && x == (0x17 << 1));
     CHECK(nvmx_caps_rdmsr(&c, MSR_IA32_VMX_EPT_VPID_CAP, &x) == 1);
     CHECK(x & NVMX_EPT_CAP_WALK4 && x & NVMX_EPT_CAP_WB && x & NVMX_EPT_CAP_INVEPT_SINGLE);
     CHECK(!(x & NVMX_EPT_CAP_AD) && !(x & NVMX_EPT_CAP_EXEC_ONLY));
     CHECK(x & NVMX_VPID_CAP_INVVPID && x & NVMX_VPID_CAP_SINGLE);
 
-    /* The HLT activity state is reported when L0's processor has it. */
-    h.misc = (1ULL << 6) | (1ULL << 7) | (1ULL << 8);    /* HLT, shutdown, SIPI */
+    /* The HLT activity state is reported when L0's processor has it, and
+     * the timer runs at L0's rate. */
+    h.misc = (1ULL << 6) | (1ULL << 7) | (1ULL << 8) | 5;    /* HLT, shutdown, SIPI */
     nvmx_caps_build(&h, &c);
     CHECK(nvmx_caps_rdmsr(&c, MSR_IA32_VMX_MISC, &x) == 1 && (x & 0x1C0) == 0x40);
+    CHECK((x & 0x1F) == 5);
+    host_caps(&h);
+
+    /* No preemption timer without L0's "save timer value"; no NMI-window
+     * exiting without virtual NMIs. */
+    h.exit1 &= ~(uint32_t)VMX_EXIT_SAVE_PREEMPT_TIMER;
+    h.pin1 &= ~(uint32_t)VMX_PIN_VIRTUAL_NMIS;
+    h.misc = 5;
+    nvmx_caps_build(&h, &c);
+    CHECK(!(c.pin1 & (VMX_PIN_PREEMPTION_TIMER | VMX_PIN_VIRTUAL_NMIS)));
+    CHECK(!(c.exit1 & VMX_EXIT_SAVE_PREEMPT_TIMER));
+    CHECK(!(c.proc1 & VMX_PROC_NMI_WINDOW_EXITING));
+    CHECK((c.misc & 0x1F) == 0);
+    host_caps(&h);
+
+    /* EPT A/D and execute-only follow L0's EPT capabilities. */
+    h.ept_cap = NVMX_EPT_CAP_AD | NVMX_EPT_CAP_EXEC_ONLY;
+    nvmx_caps_build(&h, &c);
+    CHECK((c.ept_vpid_cap & (NVMX_EPT_CAP_AD | NVMX_EPT_CAP_EXEC_ONLY)) ==
+          (NVMX_EPT_CAP_AD | NVMX_EPT_CAP_EXEC_ONLY));
     host_caps(&h);
 
     /* Without VPID in L0: no VPID control, no INVVPID. */
@@ -474,8 +499,31 @@ static void test_entry_checks(void)
         g_caps = keep;
     }
     baseline(&v);
-    nvmx_set(&v, VMCS_ENTRY_MSR_LOAD_COUNT, 1);                    /* not emulated */
+    nvmx_set(&v, VMCS_PIN_BASED_CTLS, g_caps.pin0 | VMX_PIN_PREEMPTION_TIMER);
+    nvmx_set(&v, VMCS_EXIT_CTLS, nvmx_get(&v, VMCS_EXIT_CTLS) |
+                                 VMX_EXIT_SAVE_PREEMPT_TIMER);
+    CHECK(CC(&v) == 0);
+    /* MSR areas: 16-byte aligned, inside MAXPHYADDR */
+    baseline(&v);
+    nvmx_set(&v, VMCS_ENTRY_MSR_LOAD_COUNT, 2);
+    nvmx_set(&v, VMCS_ENTRY_MSR_LOAD_ADDR, 0xC000);
+    CHECK(CC(&v) == 0);
+    nvmx_set(&v, VMCS_ENTRY_MSR_LOAD_ADDR, 0xC008);
     CHECK(CC(&v) == ctl);
+    nvmx_set(&v, VMCS_ENTRY_MSR_LOAD_ADDR, (1ULL << 39) - 16);   /* last entry above */
+    CHECK(CC(&v) == ctl);
+    nvmx_set(&v, VMCS_ENTRY_MSR_LOAD_COUNT, 1);
+    CHECK(CC(&v) == 0);
+    baseline(&v);
+    nvmx_set(&v, VMCS_EXIT_MSR_STORE_COUNT, 1);
+    nvmx_set(&v, VMCS_EXIT_MSR_STORE_ADDR, 0xC004);
+    CHECK(CC(&v) == ctl);
+    baseline(&v);
+    nvmx_set(&v, VMCS_EXIT_MSR_LOAD_COUNT, 1);
+    nvmx_set(&v, VMCS_EXIT_MSR_LOAD_ADDR, 0xC00C);
+    CHECK(CC(&v) == ctl);
+    nvmx_set(&v, VMCS_EXIT_MSR_LOAD_COUNT, 0);                     /* count 0: address ignored */
+    CHECK(CC(&v) == 0);
 
     /* ---- 26.2.1.3 entry controls: event injection ---- */
     baseline(&v);
@@ -979,6 +1027,21 @@ static void test_merge(void)
     CHECK(!o.use_ept12);
     CHECK(o.entry & VMX_ENTRY_IA32E_MODE);
     CHECK(o.exception_bitmap & (1u << 14) && o.pf_mask == 0 && o.pf_match == 0);
+
+    /* Virtual NMIs are L1's choice (L0's own setting is dropped); the
+     * timer runs when L1 asks; L1's NMI-window exiting goes through. */
+    l0.pin |= VMX_PIN_VIRTUAL_NMIS;
+    baseline(&v);
+    nvmx_merge_controls(&v, &l0, &o);
+    CHECK(!(o.pin & VMX_PIN_VIRTUAL_NMIS) && !(o.pin & VMX_PIN_PREEMPTION_TIMER));
+    nvmx_set(&v, VMCS_PIN_BASED_CTLS, g_caps.pin0 | VMX_PIN_NMI_EXITING |
+                                      VMX_PIN_VIRTUAL_NMIS | VMX_PIN_PREEMPTION_TIMER);
+    nvmx_set(&v, VMCS_PROC_BASED_CTLS, nvmx_get(&v, VMCS_PROC_BASED_CTLS) |
+                                       VMX_PROC_NMI_WINDOW_EXITING);
+    nvmx_merge_controls(&v, &l0, &o);
+    CHECK((o.pin & (VMX_PIN_VIRTUAL_NMIS | VMX_PIN_PREEMPTION_TIMER | VMX_PIN_NMI_EXITING)) ==
+          (VMX_PIN_VIRTUAL_NMIS | VMX_PIN_PREEMPTION_TIMER | VMX_PIN_NMI_EXITING));
+    CHECK(o.proc & VMX_PROC_NMI_WINDOW_EXITING);
 }
 
 
@@ -1279,6 +1342,160 @@ static void test_exit_record_and_host_load(void)
     CHECK(s.efer == 0x500);
 }
 
+/* MSR areas: a fake MSR file. */
+static uint64_t g_msr[4];
+static const uint32_t g_msr_idx[4] = { 0x174, 0xC0000080, 0x277, 0x10 };
+static int g_msr_sets;
+
+static bool msr_get(void *ctx, uint32_t msr, uint64_t *val)
+{
+    (void)ctx;
+    for (int i = 0; i < 4; i++)
+        if (g_msr_idx[i] == msr) { *val = g_msr[i]; return true; }
+    return false;                               /* #GP */
+}
+
+static bool msr_set(void *ctx, uint32_t msr, uint64_t val)
+{
+    (void)ctx;
+    if (msr == 0x277 && (val & 0xF8F8F8F8F8F8F8F8ULL))
+        return false;                           /* PAT reserved bits: #GP */
+    for (int i = 0; i < 4; i++)
+        if (g_msr_idx[i] == msr) { g_msr[i] = val; g_msr_sets++; return true; }
+    return false;
+}
+
+static bool l1_write(void *ctx, uint64_t pa, const void *src, uint64_t len)
+{
+    (void)ctx;
+    if (pa >= L1MEM_SIZE || len > L1MEM_SIZE - pa)
+        return false;
+    memcpy(g_l1mem + pa, src, len);
+    return true;
+}
+
+static void msr_entry(uint64_t pa, uint64_t idx, uint64_t data)
+{
+    l1_put64(pa, idx);
+    l1_put64(pa + 8, data);
+}
+
+static void test_msr_areas(void)
+{
+    uint64_t x;
+
+    CHECK(nvmx_msr_index_ok(0x174, true) && nvmx_msr_index_ok(0x174, false));
+    CHECK(!nvmx_msr_index_ok(0x808, true) && !nvmx_msr_index_ok(0x8FF, false));
+    CHECK(!nvmx_msr_index_ok(0x9E, true) && !nvmx_msr_index_ok(0x9E, false));
+    CHECK(!nvmx_msr_index_ok(0xC0000100, true) && nvmx_msr_index_ok(0xC0000100, false));
+    CHECK(!nvmx_msr_index_ok(0xC0000101, true) && nvmx_msr_index_ok(0xC0000101, false));
+    CHECK(!nvmx_msr_index_ok(0x9B, true) && nvmx_msr_index_ok(0x9B, false));
+
+    /* Load: in order; the 1-based index of the first bad entry; the ones
+     * before it stay loaded. */
+    memset(g_msr, 0, sizeof(g_msr));
+    g_msr_sets = 0;
+    msr_entry(0xD000, 0x174, 0x10);
+    msr_entry(0xD010, 0x277, 0x0007040600070406ULL);
+    msr_entry(0xD020, 0x174, 0x20);
+    CHECK(nvmx_msr_load(0xD000, 3, l1_read, NULL, msr_set, NULL) == 0);
+    CHECK(g_msr[0] == 0x20 && g_msr[2] == 0x0007040600070406ULL && g_msr_sets == 3);
+    CHECK(nvmx_msr_load(0xD000, 0, l1_read, NULL, msr_set, NULL) == 0);
+    msr_entry(0xD010, 0xC0000100, 0);                   /* FS base */
+    g_msr_sets = 0;
+    CHECK(nvmx_msr_load(0xD000, 3, l1_read, NULL, msr_set, NULL) == 2);
+    CHECK(g_msr_sets == 1);
+    msr_entry(0xD010, 0x277, 0x0707040600070406ULL | (1ULL << 63)); /* refused */
+    CHECK(nvmx_msr_load(0xD000, 3, l1_read, NULL, msr_set, NULL) == 2);
+    msr_entry(0xD010, 0x277 | (1ULL << 32), 0);         /* reserved bits */
+    CHECK(nvmx_msr_load(0xD000, 3, l1_read, NULL, msr_set, NULL) == 2);
+    msr_entry(0xD010, 0x1234, 0);                       /* no such MSR */
+    CHECK(nvmx_msr_load(0xD000, 3, l1_read, NULL, msr_set, NULL) == 2);
+    msr_entry(0xD010, 0x830, 0);                        /* x2APIC ICR */
+    CHECK(nvmx_msr_load(0xD000, 3, l1_read, NULL, msr_set, NULL) == 2);
+    msr_entry(L1MEM_SIZE - 16, 0x174, 5);               /* the 2nd is outside RAM */
+    CHECK(nvmx_msr_load(L1MEM_SIZE - 16, 2, l1_read, NULL, msr_set, NULL) == 2);
+    CHECK(nvmx_msr_load(0xD000, NVMX_MSR_AREA_MAX + 1, l1_read, NULL,
+                        msr_set, NULL) != 0);
+
+    /* Store: each entry's data gets the MSR; a bad index fails there. */
+    g_msr[0] = 0x1111;
+    g_msr[1] = 0x500;
+    msr_entry(0xE000, 0x174, 0);
+    msr_entry(0xE010, 0xC0000080, 0);
+    msr_entry(0xE020, 0xC0000100, 0);                   /* FS base: may be stored */
+    CHECK(nvmx_msr_store(0xE000, 2, l1_read, l1_write, NULL, msr_get, NULL) == 0);
+    memcpy(&x, g_l1mem + 0xE008, 8);
+    CHECK(x == 0x1111);
+    memcpy(&x, g_l1mem + 0xE018, 8);
+    CHECK(x == 0x500);
+    CHECK(nvmx_msr_store(0xE000, 3, l1_read, l1_write, NULL, msr_get, NULL) == 3);
+    msr_entry(0xE010, 0x9E, 0);                         /* SMBASE */
+    CHECK(nvmx_msr_store(0xE000, 2, l1_read, l1_write, NULL, msr_get, NULL) == 2);
+    msr_entry(0xE010, 0x174 | (1ULL << 40), 0);
+    CHECK(nvmx_msr_store(0xE000, 2, l1_read, l1_write, NULL, msr_get, NULL) == 2);
+}
+
+static bool l1_or64(void *ctx, uint64_t pa, uint64_t bits)
+{
+    uint64_t e;
+    (void)ctx;
+    if ((pa & 7) || pa + 8 > L1MEM_SIZE)
+        return false;
+    memcpy(&e, g_l1mem + pa, 8);
+    e |= bits;
+    memcpy(g_l1mem + pa, &e, 8);
+    return true;
+}
+
+static uint64_t l1_get64(uint64_t pa)
+{
+    uint64_t v;
+    memcpy(&v, g_l1mem + pa, 8);
+    return v;
+}
+
+static void test_ept_ad(void)
+{
+    /* EPT12: L2 0x0000 -> L1 0x60000 (4 KiB), L2 0x200000 -> 2 MiB page */
+    const uint64_t pml4 = 0x50000, pdpt = 0x51000, pd = 0x52000, pt = 0x53000;
+    memset(g_l1mem + pml4, 0, 0x4000);
+    l1_put64(pml4, pdpt | 7);
+    l1_put64(pdpt, pd | 7);
+    l1_put64(pd, pt | 7);
+    l1_put64(pd + 8, 0x400000 | 0x80 | 0x37);           /* 2 MiB leaf */
+    l1_put64(pt, 0x60000 | 0x37);
+
+    const uint64_t eptp = pml4 | (3 << 3) | 6;
+    /* Without EPTP bit 6: nothing changes, writes allowed. */
+    CHECK(nvmx_ept_set_ad(l1_read, l1_or64, NULL, eptp, 0x10, 39, 2));
+    CHECK(!(l1_get64(pml4) & 0x300) && !(l1_get64(pt) & 0x300));
+
+    /* A read sets A along the walk; the leaf stays clean. */
+    CHECK(!nvmx_ept_set_ad(l1_read, l1_or64, NULL, eptp | 0x40, 0x10, 39, 1));
+    CHECK((l1_get64(pml4) & 0x300) == 0x100 && (l1_get64(pdpt) & 0x300) == 0x100);
+    CHECK((l1_get64(pd) & 0x300) == 0x100 && (l1_get64(pt) & 0x300) == 0x100);
+    /* A write sets D in the leaf only. */
+    CHECK(nvmx_ept_set_ad(l1_read, l1_or64, NULL, eptp | 0x40, 0x10, 39, 3));
+    CHECK((l1_get64(pt) & 0x300) == 0x300 && (l1_get64(pd) & 0x300) == 0x100);
+    /* Once dirty, a read reports it. */
+    CHECK(nvmx_ept_set_ad(l1_read, l1_or64, NULL, eptp | 0x40, 0x20, 39, 1));
+    /* A 2 MiB leaf */
+    CHECK(nvmx_ept_set_ad(l1_read, l1_or64, NULL, eptp | 0x40, 0x201000, 39, 2));
+    CHECK((l1_get64(pd + 8) & 0x300) == 0x300);
+    /* Not mapped: false, nothing set */
+    CHECK(!nvmx_ept_set_ad(l1_read, l1_or64, NULL, eptp | 0x40, 0x40000000, 39, 1));
+    CHECK(!(l1_get64(pdpt + 8) & 0x100));
+
+    /* Execute-only leaves are a misconfiguration unless advertised. */
+    nvmx_ept_walk_t w;
+    l1_put64(pt + 8, 0x61000 | 0x34);                   /* X only, WB */
+    nvmx_ept_walk(l1_read, NULL, eptp, 0x1000, 39, 0, &w);
+    CHECK(w.status == NVMX_EPT_MISCONFIG);
+    nvmx_ept_walk(l1_read, NULL, eptp, 0x1000, 39, NVMX_EPT_CAP_EXEC_ONLY, &w);
+    CHECK(w.status == NVMX_EPT_OK && w.perms == 4 && w.pa == 0x61000);
+}
+
 int main(void)
 {
     nvmx_host_caps_t h;
@@ -1299,6 +1516,8 @@ int main(void)
     test_exit_owner();
     test_ept();
     test_exit_record_and_host_load();
+    test_msr_areas();
+    test_ept_ad();
 
     free(g_l1mem);
     free(g_l0mem);
