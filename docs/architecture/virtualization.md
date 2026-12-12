@@ -142,8 +142,8 @@ See [Memory Architecture](memory.md) for detailed memory management.
 ## Nested Virtualization (Intel VMX)
 
 A guest hypervisor (L1) can run its own guests (L2) on the Intel VMX path
-the hypervisor boots (`boot/common/vmx_guest_test.c`). AMD nested SVM is not
-implemented yet.
+the hypervisor boots (`boot/common/vmx_guest_test.c`). AMD nested SVM is
+described in [its own section](#nested-virtualization-amd-svm).
 
 ```
    L2 ──exit──> L0 ──reflect?──> L1 (its VMCS12 exit handler)
@@ -198,8 +198,8 @@ below their programmed rate), so no Linux guest has loaded kvm-intel or run
 an L2 here. The run loop's nested-VMX handling for the Linux guest (L2
 exits, VMX instructions, and L1's interrupts delivered as
 external-interrupt exits from L2) is the same code the self-tests run with
-their own L1. On AMD the Linux guest runs on SVM, where nested
-virtualization is not implemented: `nested_vmx=1` does nothing there.
+their own L1. On AMD the Linux guest runs on SVM: `nested_vmx=1` does
+nothing there; `nested_svm=1` offers SVM instead.
 
 ### What L1 sees
 
@@ -348,8 +348,8 @@ of an SMP L1 take turns (Test 23).
 
 PML, VMFUNC, APIC-register virtualization, virtual-interrupt delivery,
 posted interrupts, virtualize x2APIC mode, activity states other than
-active and HLT, VMWRITE to read-only fields, SMM dual-monitor treatment,
-and AMD nested SVM.
+active and HLT, VMWRITE to read-only fields and SMM dual-monitor
+treatment.
 
 ### Testing
 
@@ -372,6 +372,229 @@ and AMD nested SVM.
   through the runner's KVM nesting. That is real VT-x hardware under KVM
   and the cloud's hypervisor, not bare metal. On an AMD runner the job runs
   the SVM self-tests instead; on a runner without KVM it is skipped.
+
+## Nested Virtualization (AMD SVM)
+
+A guest hypervisor (L1) can run its own guests (L2) on the AMD SVM path the
+hypervisor boots (`boot/common/svm.c`, `boot/common/vmexit.c`), following
+the AMD APM vol. 2 ch. 15. It is tested under QEMU's emulated SVM (TCG) and
+on real AMD-V under KVM in CI, not on bare-metal AMD hardware.
+
+```
+   L2 ──#VMEXIT──> L0 ──L1 intercepts it?──> L1 (#VMEXIT in VMCB12, L1 state from hsave)
+                    │                           │
+                    │ no: handled on VMCB02     │ VMRUN
+                    v                           v
+   L2 <─────────── L0 <───────────────────── L1 SVM instruction exits
+```
+
+| Structure | Owner | Where |
+|-----------|-------|-------|
+| VMCB01 | L0, runs L1 | the vCPU's own VMCB |
+| VMCB12 | L1, describes L2 | L1 memory, at the rAX of L1's VMRUN |
+| VMCB02 | L0, runs L2 | built from VMCB01 + VMCB12 on every L1 VMRUN |
+| hsave | L0 | L1's state at VMRUN, kept by L0 (L1's VM_HSAVE_PA page is not written) |
+| NPT12 | L1 | L1 memory, L2 GPA → L1 GPA |
+| NPT02 | L0 | shadow of NPT12 × NPT01, L2 GPA → HPA, 4 KiB pages |
+
+Code:
+
+- `boot/common/svm_nested_core.c`: the architectural rules, with no
+  hardware or memory access, compiled by the host unit test
+  `tests/unit/test_svm_nested.c`: CPUID and the SVM MSRs, the VMRUN
+  consistency checks, the VMCB02 build and intercept merge, which L2 exits
+  go to L1 (with L1's I/O and MSR permission maps), the #VMEXIT record and
+  host-state load, VMLOAD/VMSAVE, the TLB flush decision and the NPT12 walk.
+- `boot/common/svm_nested.c`: emulates L1's SVM instructions, builds and
+  enters VMCB02, reflects L2 exits, keeps NPT02 and moves events between
+  the levels. Its hooks are in `svm_vmrun()` (before entry) and
+  `svm_handle_exit()` (first).
+
+### Turning it on
+
+Nested SVM is off unless `nsvm_enable()` turns it on for a vCPU, and needs
+NPT on the host (L0 runs L1 with nested paging):
+
+- The Linux guest (`kernel_main.c`, SVM path) gets it only when the
+  hypervisor's signed command line has `nested_svm=1`
+  (`QV_HV_CMDLINE="nested_svm=1"` in `create-test-iso.sh`). The vCPUs the
+  Linux guest's SMP bring-up creates inherit it. Without it the guest sees
+  no SVM, EFER.SVME stays 0, VM_CR and VM_HSAVE_PA raise #GP (SVM Test 13
+  checks this) and the SVM instructions raise #UD.
+- The boot self-tests (SVM Tests 15-16) turn it on for their own vCPUs.
+
+What has been run with a Linux guest: on CI's AMD runners (job `kvm-hw`)
+the runner's own Linux kernel boots as the guest with `nested_svm=1`, and
+the job checks the hypervisor's log of the answers to that guest's CPUID
+reads: SVM reported in 8000_0001h, and the revision, ASIDs and features in
+8000_000Ah. Linux reads both leaves at boot either way and uses SVM only
+from kvm-amd, so this shows what the guest is offered, not that it used
+it. As on Intel, the guest is too slow under the runner's KVM to reach
+user space in CI time, so no Linux guest has loaded kvm-amd or run an L2
+here. QEMU gets 4 GiB there: the SVM Linux guest has 1 GiB of RAM.
+
+### What L1 sees
+
+- CPUID 8000_0001h:ECX.SVM (bit 2) is set; SKINIT (bit 12) is always
+  clear. Leaf 8000_000Ah gives the host's SVM revision and ASID count and
+  the features below; with nested SVM off the leaf is all zeros.
+- EFER.SVME can be set and read back; L0's own SVME, always set while the
+  guest runs, is never shown. Clearing it while in L2 is not possible
+  (L1 is not running then).
+- VM_CR (C001_0114h): LOCK and SVMDIS read 0; L1 may set them. With LOCK
+  set, LOCK and SVMDIS are read-only; setting SVMDIS while EFER.SVME is set
+  raises #GP, and setting EFER.SVME while SVMDIS is set raises #GP.
+- VM_HSAVE_PA (C001_0117h): a 4 KiB-aligned address below the physical
+  address width, else #GP.
+
+Features in leaf 8000_000Ah:EDX:
+
+| Feature | Offered | Why |
+|---------|---------|-----|
+| NP (nested paging) | yes | NPT02 shadows NPT12 × NPT01 |
+| NRIP save | if L0's CPU has it | copied from VMCB02; QEMU TCG has none |
+| VMCB clean bits | yes | VMCB02 is rebuilt on every VMRUN, which the hints allow |
+| Flush by ASID | yes | every L1 ASID runs on VMCB02's one ASID |
+| Decode assists | no | exit_info for CR/DR/INTn/INVLPG not filled |
+| LBR virtualization | no | LBR MSRs are not context-switched |
+| Pause filter, threshold | no | PAUSE is not intercepted |
+| TSC ratio | no | TSC_RATIO MSR not emulated |
+| SVM lock | no | VM_CR LOCK is emulated, the SVM_KEY MSR is not |
+| AVIC | no | L2 would need a virtual APIC backed by L1's AVIC pages |
+| Virtual VMLOAD/VMSAVE | no | VMLOAD/VMSAVE in L2 always exit |
+| Virtual GIF | no | GIF is emulated in L0 only |
+| GMET, vNMI | no | not emulated |
+
+### SVM instructions
+
+- VMRUN: rAX (32 bits unless L1 is in 64-bit mode) must be 4 KiB aligned
+  and in L1 RAM, else #GP. L0 saves L1's state, then makes the APM's
+  consistency checks on VMCB12: EFER.SVME, CR0.CD/NW, CR0/CR3/CR4/EFER
+  reserved bits, DR6/DR7 upper halves, long-mode combinations (EFER.LME
+  with CR0.PG needs CR4.PAE and CR0.PE, CS.L with CS.D is illegal), the
+  VMRUN intercept, ASID 0, IOPM/MSRPM and nested CR3 below the physical
+  width, SEV/SEV-ES not requested, and an illegal EVENTINJ type or
+  vector. A failed check writes
+  VMEXIT_INVALID (-1) in VMCB12 and continues L1 after VMRUN; the log names
+  the check. Nested paging from an L1 that is not in long mode is refused
+  the same way.
+- VMLOAD/VMSAVE: FS, GS, TR, LDTR (with hidden state), KernelGsBase, STAR,
+  LSTAR, CSTAR, SFMASK and SYSENTER_CS/ESP/EIP, between L1 (or L2) and the
+  VMCB at rAX.
+- STGI/CLGI set L1's GIF. With GIF clear L0 delivers nothing to L1. VMRUN
+  sets it; #VMEXIT clears it.
+- INVLPGA invalidates the page in VMCB02's ASID (rCX names L1's ASID, all of
+  which share it).
+- VMMCALL: L0's hypercall from L1; from L2 it exits to L1 if intercepted,
+  else #UD.
+- SKINIT raises #UD (not advertised).
+- In L2, an SVM instruction L1 intercepts exits to L1; one it does not
+  intercept raises #UD in L2 (L2 cannot run an L3).
+
+### VMRUN and #VMEXIT
+
+VMCB02 takes:
+
+- intercepts: CR/DR read and write intercepts from L1 only (L0 needs none
+  with nested paging); exceptions and instruction intercepts are L1's OR
+  L0's, plus I/O and MSR always (L0 decides per port and MSR);
+- an I/O permission map of L0's (all ports); an MSR permission map merged
+  from L1's MSRPM and L0's (an MSR is passed through only when both pass
+  it);
+- TSC offset: L0's plus L1's;
+- V_TPR, V_IRQ, V_INTR_PRIO/VECTOR, V_IGN_TPR from VMCB12, with
+  V_INTR_MASKING set (L1's interrupts never reach L2 directly);
+- EVENTINJ from VMCB12; guest state from VMCB12, EFER.SVME forced on; PAT
+  from VMCB12 when L1 uses nested paging, else L1's.
+
+Each L2 exit goes to L1 when L1 asked for it: the CR/DR/exception bitmaps,
+the instruction intercepts, L1's IOPM (every byte of the access) and
+MSRPM, #NPF when L1 uses nested paging, and VMRUN always. Physical
+interrupts, NMI, SMI and INIT stay with L0. Everything else L0 handles on
+VMCB02 and resumes L2, re-injecting an event whose delivery the exit
+interrupted.
+
+A #VMEXIT writes EXITCODE, EXITINFO1/2, EXITINTINFO, the interrupt shadow,
+NRIP (when offered), V_TPR/V_IRQ and L2's state into VMCB12, then restores
+L1 from what VMRUN saved, with CPL 0, DR7 0x400 and GIF clear, as the APM
+describes.
+
+Events:
+
+- From L1 to L2: EVENTINJ. If its delivery causes an exit, EXITINTINFO
+  carries it to L1 (or back to L2 when L0 handles that exit).
+- From L0 to L2: an exception L0 raises while L2 runs (for example #GP from
+  an MSR L0 refuses) becomes a #VMEXIT to L1 when L1 intercepts the vector,
+  with the error code in EXITINFO1 and CR2 in EXITINFO2 for #PF.
+- L1's own interrupts while L2 runs: when L1 intercepts INTR (the normal
+  setup) the next entry is a #VMEXIT(INTR) to L1, which takes the interrupt
+  after STGI. Without the intercept L0 delivers it at L2 exit.
+
+### Nested paging
+
+NPT02 is built on demand from #NPF exits: L0 walks NPT12 (4-level, 4 KiB,
+2 MiB and 1 GiB pages, reserved bits, NX, user bit on every level as the
+APM requires) for the L2 address and sets its accessed and dirty bits.
+
+- Not present or a permission fault in NPT12: #NPF to L1, with the APM's
+  EXITINFO1 bits (present, write, user, reserved, fetch, final/table walk)
+  and the L2 address in EXITINFO2.
+- An L1 address in RAM: a 4 KiB page in NPT02, writable only once written
+  or already dirty in NPT12 (so dirty bits stay exact), no-execute when
+  NPT12 forbids it.
+- An L1 address outside RAM: L0's MMIO emulation, so L2 reaches L0's
+  devices through L1's NPT12.
+
+Any non-zero TLB_CONTROL, a new nested CR3 or a change of NP enable
+flushes VMCB02's ASID and drops NPT02 (NPT12 may have changed); an ASID
+change flushes only. INVLPGA flushes one page.
+Without nested paging in L1, L2 runs on L1's NPT01.
+
+### SMP L1
+
+Each vCPU has its own nested state: EFER.SVME, VM_CR, VM_HSAVE_PA, GIF,
+VMCB02, NPT02, MSR permission map and ASID. A VMCB12 is read at VMRUN and
+written at #VMEXIT, so nothing is cached across vCPUs. The booted
+hypervisor runs one physical CPU, so the vCPUs take turns (Test 16
+alternates them exit by exit).
+
+### Not emulated
+
+Decode assists, LBR virtualization, pause filtering, TSC ratio, the SVM
+lock key, AVIC, virtual VMLOAD/VMSAVE, virtual GIF, GMET, vNMI (all
+reported absent in CPUID), SKINIT, L1's VM_HSAVE_PA page as a store (L0
+keeps the host state itself), a third level (SVM instructions in L2 that
+L1 does not intercept raise #UD), nested paging for an L1 outside long
+mode, and VMCB clean bits as a cache (VMCB02 is always rebuilt).
+
+### Testing
+
+- `tests/unit/test_svm_nested.c` (host, 272 checks): CPUID and the SVM
+  MSRs, instruction prechecks, EVENTINJ validity, every VMRUN consistency
+  check, the VMCB02 build, exit routing through IOPM and MSRPM, the flush
+  decision, the #VMEXIT record and host load, VMLOAD/VMSAVE, the NPT12
+  walk with A/D bits and #NPF EXITINFO1, and the MSR passthrough list.
+- Boot self-tests (`boot/common/svm_nested_guest.asm`, required in CI):
+  - Test 15: a 64-bit L1 hypervisor checks CPUID, EFER.SVME, VM_CR,
+    VM_HSAVE_PA and the #UD/#GP rules, gets VMEXIT_INVALID for four illegal
+    VMCB12s, uses VMSAVE/VMLOAD and INVLPGA, then runs a 32-bit L2 (paging
+    on, one 4 MiB identity page) on NPT12 that takes, in order: CPUID, OUT through L1's IOPM, RDMSR through
+    L1's MSRPM, a #GP from L0 that L1 intercepts, #NPF for an unmapped page,
+    a remap with TLB_CONTROL, an injected interrupt whose delivery faults
+    (EXITINTINFO), V_IRQ held by V_TPR and then taken, #UD, VMLOAD and
+    VMRUN in L2, and MMIO to L0's test device through NPT12. Exits L1 does
+    not intercept (port 0x80, APIC_BASE, INT3) stay with L0 or L2.
+  - Test 16: one L1 on two vCPUs at once, each with its own VMCB12, hsave
+    and ASID, alternated exit by exit for 24 VMRUN/#VMEXIT rounds each.
+- They run under QEMU's emulated SVM (TCG, `-cpu qemu64,+svm,+npt`) on
+  every CI run (`security.yml`, job `boot-smoke`, 256M/1G/6G), and on real
+  AMD-V under KVM (job `kvm-hw`) when the runner is an AMD machine: QEMU
+  with `-enable-kvm -cpu host` through the runner's KVM nesting, which is
+  real hardware under KVM and the cloud's hypervisor, not bare metal. On an
+  Intel runner the job logs a notice that the SVM checks did not run.
+- QEMU's TCG applies no nested translation to a guest with paging off
+  (CR0.PG clear): such an L2 would run on L0's physical memory there, so
+  Test 15's L2 has paging on. Real AMD-V translates both.
 
 ## Device Passthrough
 

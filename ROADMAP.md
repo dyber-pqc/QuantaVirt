@@ -86,7 +86,16 @@ and finishing the data-protection stack.
 - [x] Per-VM opt-in (`nested_vmx=1`) for the Linux guest
 - [x] Nested VMX tested in CI on real VT-x under KVM (Intel runners) as well as Bochs
 - [ ] Nested VMX tested on bare-metal Intel hardware
-- [ ] AMD nested SVM (parity track)
+- [x] AMD nested SVM: VMRUN/#VMEXIT, VMLOAD/VMSAVE, STGI/CLGI, INVLPGA, EFER.SVME, VM_CR, VM_HSAVE_PA
+- [x] Nested SVM: APM VMRUN consistency checks (VMEXIT_INVALID), intercept merge, L1's I/O and MSR permission maps
+- [x] Nested SVM: shadow NPT (NPT12 × NPT01), #NPF to L1, TLB_CONTROL and ASIDs, L2 MMIO through NPT12
+- [x] Nested SVM: event injection and EXITINTINFO both ways, V_IRQ/V_TPR, SMP L1 with per-vCPU state
+- [x] Per-VM opt-in (`nested_svm=1`) for the Linux guest
+- [x] Nested SVM tested in CI under QEMU TCG and on real AMD-V under KVM (AMD runners)
+- [ ] Nested SVM: decode assists, virtual GIF, virtual VMLOAD/VMSAVE, vNMI, LBR virtualization, pause filter, TSC ratio
+- [ ] Nested SVM: AVIC for L2
+- [ ] Nested SVM: a third level (SVM instructions in L2 that L1 does not intercept)
+- [ ] Nested SVM tested on bare-metal AMD hardware
 
 ## v2.0.0 — Production Bare-Metal
 
