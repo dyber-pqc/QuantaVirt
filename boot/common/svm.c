@@ -16,6 +16,7 @@
 #include <boot/memory.h>
 #include <boot/guest_cpu_policy.h>
 #include <boot/guest_fpu.h>
+#include <boot/svm_nested.h>
 #include <side_channel/side_channel.h>
 
 /* Assembly routine for VMRUN - defined in svm_asm.asm */
@@ -274,6 +275,11 @@ static uint32_t svm_alloc_asid(void)
     }
 
     return asid;
+}
+
+uint32_t svm_asid_alloc(void)
+{
+    return svm_alloc_asid();
 }
 
 /* ===========================================================================
@@ -561,6 +567,9 @@ void svm_vcpu_destroy(svm_vcpu_t *vcpu)
         return;
     }
 
+    /* Nested SVM state first: it points vcpu->vmcb back at VMCB01. */
+    nsvm_free(vcpu);
+
     /* A later vCPU may reuse this address: make its first entry IBPB */
     mitigations_forget_guest(vcpu);
 
@@ -696,6 +705,11 @@ svm_vcpu_t *svm_vcpu_create_ap(svm_vcpu_t *bsp)
     /* AP starts in real mode (will be configured when SIPI arrives) */
     ap->vmcb->state.cr0 = 0x10;  /* Real mode, ET set */
     ap->vmcb->state.rflags = 0x02;
+
+    /* Nested SVM is per VM: every vCPU of a VM that has it gets it. */
+    if (bsp->nested && nsvm_enable(ap) != 0)
+        kprintf("SVM: AP vCPU %u: nested SVM could not be enabled\n",
+                ap->vcpu_id);
 
     return ap;
 }
@@ -972,6 +986,11 @@ uint64_t svm_vmrun(svm_vcpu_t *vcpu)
     }
 
     svm_load_guest_tsc_aux(vcpu);
+
+    /* Nested SVM: an event for L2 that L1 intercepts becomes L1's #VMEXIT
+     * here (which points vcpu->vmcb back at VMCB01). */
+    if (vcpu->nested)
+        nsvm_prepare_entry(vcpu);
 
     /* Save host CR3 for potential use during exit handling */
     __asm__ volatile("mov %%cr3, %0" : "=r"(vcpu->host_cr3));

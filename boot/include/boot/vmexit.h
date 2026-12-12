@@ -200,6 +200,10 @@ void vmexit_dump_stats(void);
  */
 bool vmexit_guest_interruptible(svm_vcpu_t *vcpu);
 
+/* An interrupt is waiting for the guest (L1 with nested SVM): the PIC has
+ * one, or the LAPIC timer has expired. Injects nothing. */
+bool vmexit_l1_irq_pending(const svm_vcpu_t *vcpu);
+
 /* ===========================================================================
  * I/O Port Emulation
  * ===========================================================================
