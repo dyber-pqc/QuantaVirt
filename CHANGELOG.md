@@ -635,6 +635,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   corrected the same way.
 
 ### Fixed
+- The MMIO and I/O instruction decoders now fetch the guest's instruction
+  under 32-bit paging (4 KiB and 4 MiB pages, PSE-36) and PAE paging. Only
+  paging off and 4/5-level paging were walked before, so on a processor
+  without NRIP save (QEMU's emulated SVM) an I/O exit from a 32-bit paged
+  guest moved RIP by one byte, and its MMIO access could not be decoded.
 - **AArch64 hypervisor code (`hypervisor/arch/aarch64`).** It had never run
   against real hardware or an emulator. Writing tests for it found these
   bugs:
