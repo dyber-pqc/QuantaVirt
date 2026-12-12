@@ -66,6 +66,10 @@
 #define NV_EFER_NXE     (1ULL << 11)
 #define NV_RFLAGS_IF    (1ULL << 9)
 #define NV_RFLAGS_VM    (1ULL << 17)
+#define NV_RFLAGS_TF    (1ULL << 8)
+#define NV_CR0_WP       (1ULL << 16)
+#define NV_CR4_CET      (1ULL << 23)
+#define NV_MISC_HLT     (1ULL << 6)
 
 #define NV_AR_L         (1u << 13)
 #define NV_AR_DB        (1u << 14)
@@ -74,7 +78,8 @@
 #define NV_AR_UNUSABLE  (1u << 16)
 
 /* Default1 controls of the non-TRUE capability MSRs (SDM Vol. 3D A.2-A.5).
- * L1 is not told about the TRUE_* MSRs, so these must stay set. */
+ * The TRUE_* MSRs let L1 clear CR3-load/store exiting and save/load debug
+ * controls; the others stay must-be-1. */
 #define NV_PIN_DEFAULT1     0x00000016u
 #define NV_PROC_DEFAULT1    0x0401E172u
 #define NV_EXIT_DEFAULT1    0x00036DFFu
@@ -97,7 +102,8 @@ static const uint16_t nvmx_fields[] = {
     VMCS_HOST_TR_SELECTOR,
     VMCS_IO_BITMAP_A, VMCS_IO_BITMAP_B, VMCS_MSR_BITMAP,
     VMCS_EXIT_MSR_STORE_ADDR, VMCS_EXIT_MSR_LOAD_ADDR, VMCS_ENTRY_MSR_LOAD_ADDR,
-    VMCS_EXECUTIVE_VMCS_PTR, VMCS_TSC_OFFSET, VMCS_EPTP,
+    VMCS_EXECUTIVE_VMCS_PTR, VMCS_TSC_OFFSET, VMCS_VIRTUAL_APIC_PAGE,
+    VMCS_APIC_ACCESS_ADDR, VMCS_EPTP, VMCS_VMREAD_BITMAP, VMCS_VMWRITE_BITMAP,
     VMCS_GUEST_PHYS_ADDR,
     VMCS_VMCS_LINK_PTR, VMCS_GUEST_DEBUGCTL, VMCS_GUEST_PAT, VMCS_GUEST_EFER,
     VMCS_GUEST_PERF_GLOBAL_CTRL, VMCS_GUEST_PDPTE0, VMCS_GUEST_PDPTE1,
@@ -241,9 +247,10 @@ void nvmx_caps_build(const nvmx_host_caps_t *h, nvmx_caps_t *c)
     may = VMX_PIN_EXTERNAL_INTR | VMX_PIN_NMI_EXITING;
     c->pin1 = NV_PIN_DEFAULT1 | (may & h->pin1);
 
-    /* Primary: the exits nvmx_exit_owner() can route. No TPR shadow,
-     * NMI-window or monitor trap flag. */
-    c->proc0 = NV_PROC_DEFAULT1;
+    /* Primary: the exits nvmx_exit_owner() can route. CR3-load/store
+     * exiting may be 0 (TRUE_PROCBASED_CTLS). */
+    c->proc0 = NV_PROC_DEFAULT1 & ~(uint32_t)(VMX_PROC_CR3_LOAD_EXITING |
+                                              VMX_PROC_CR3_STORE_EXITING);
     may = VMX_PROC_INTR_WINDOW_EXITING | VMX_PROC_TSC_OFFSETTING |
           VMX_PROC_HLT_EXITING | VMX_PROC_INVLPG_EXITING |
           VMX_PROC_MWAIT_EXITING | VMX_PROC_RDPMC_EXITING |
@@ -270,25 +277,34 @@ void nvmx_caps_build(const nvmx_host_caps_t *h, nvmx_caps_t *c)
     }
     c->proc2_1 = may & h->proc2_1;
 
-    c->exit0 = NV_EXIT_DEFAULT1;
+    /* Exit: "save debug controls" may be 0 (TRUE_EXIT_CTLS). IA32_PAT is
+     * the vCPU's virtual PAT (L0 keeps its own PAT in hardware), so saving
+     * and loading it needs nothing from L0's processor. */
+    c->exit0 = NV_EXIT_DEFAULT1 & ~(uint32_t)VMX_EXIT_SAVE_DEBUG_CTLS;
     may = VMX_EXIT_HOST_ADDR_SPACE_SIZE | VMX_EXIT_ACK_INTR_ON_EXIT |
           VMX_EXIT_SAVE_EFER | VMX_EXIT_LOAD_EFER;
-    c->exit1 = NV_EXIT_DEFAULT1 | (may & h->exit1);
+    c->exit1 = NV_EXIT_DEFAULT1 | (may & h->exit1) |
+               VMX_EXIT_SAVE_PAT | VMX_EXIT_LOAD_PAT;
 
-    c->entry0 = NV_ENTRY_DEFAULT1;
+    /* Entry: "load debug controls" may be 0 (TRUE_ENTRY_CTLS). */
+    c->entry0 = NV_ENTRY_DEFAULT1 & ~(uint32_t)VMX_ENTRY_LOAD_DEBUG_CTLS;
     may = VMX_ENTRY_IA32E_MODE | VMX_ENTRY_LOAD_EFER;
-    c->entry1 = NV_ENTRY_DEFAULT1 | (may & h->entry1);
+    c->entry1 = NV_ENTRY_DEFAULT1 | (may & h->entry1) | VMX_ENTRY_LOAD_PAT;
 
-    /* IA32_VMX_BASIC: revision, 4 KiB regions, WB, no TRUE_* MSRs, no
-     * INS/OUTS instruction information, no dual-monitor treatment. */
-    c->basic = NVMX_VMCS12_REVISION | (4096ULL << 32) | (6ULL << 50);
+    /* IA32_VMX_BASIC: revision, 4 KiB regions, WB, the TRUE_* MSRs (bit
+     * 55); no INS/OUTS instruction information, no dual-monitor
+     * treatment. */
+    c->basic = NVMX_VMCS12_REVISION | (4096ULL << 32) | (6ULL << 50) |
+               (1ULL << 55);
 
     /* IA32_VMX_MISC: EFER.LMA stored into "IA-32e mode guest" on exit
-     * (bit 5), 4 CR3-target values; activity states other than active,
-     * the preemption timer and VMWRITE to read-only fields are not
-     * reported. */
+     * (bit 5), the HLT activity state when L0's processor has it (bit 6),
+     * 4 CR3-target values, MSR lists of up to 512 entries (bits 27:25 = 0).
+     * Shutdown and wait-for-SIPI states and VMWRITE to read-only fields are
+     * not reported. */
     c->cr3_targets = 4;
-    c->misc = (1ULL << 5) | ((uint64_t)c->cr3_targets << 16);
+    c->misc = (1ULL << 5) | ((uint64_t)c->cr3_targets << 16) |
+              (h->misc & NV_MISC_HLT);
 
     /* In VMX operation PE, NE and PG are fixed to 1 and VMXE is fixed. */
     c->cr0_fixed0 = h->cr0_fixed0 | NV_CR0_PE | NV_CR0_NE | NV_CR0_PG;
@@ -333,10 +349,20 @@ int nvmx_caps_rdmsr(const nvmx_caps_t *c, uint32_t msr, uint64_t *value)
 {
     switch (msr) {
     case MSR_IA32_VMX_BASIC:            *value = c->basic;                          return 1;
-    case MSR_IA32_VMX_PINBASED_CTLS:    *value = nv_ctl_msr(c->pin0, c->pin1);      return 1;
-    case MSR_IA32_VMX_PROCBASED_CTLS:   *value = nv_ctl_msr(c->proc0, c->proc1);    return 1;
-    case MSR_IA32_VMX_EXIT_CTLS:        *value = nv_ctl_msr(c->exit0, c->exit1);    return 1;
-    case MSR_IA32_VMX_ENTRY_CTLS:       *value = nv_ctl_msr(c->entry0, c->entry1);  return 1;
+    /* Non-TRUE MSRs: every default1 control is must-be-1. */
+    case MSR_IA32_VMX_PINBASED_CTLS:
+        *value = nv_ctl_msr(c->pin0 | NV_PIN_DEFAULT1, c->pin1);        return 1;
+    case MSR_IA32_VMX_PROCBASED_CTLS:
+        *value = nv_ctl_msr(c->proc0 | NV_PROC_DEFAULT1, c->proc1);     return 1;
+    case MSR_IA32_VMX_EXIT_CTLS:
+        *value = nv_ctl_msr(c->exit0 | NV_EXIT_DEFAULT1, c->exit1);     return 1;
+    case MSR_IA32_VMX_ENTRY_CTLS:
+        *value = nv_ctl_msr(c->entry0 | NV_ENTRY_DEFAULT1, c->entry1);  return 1;
+    /* TRUE MSRs: the allowed-0 settings VM entry checks. */
+    case MSR_IA32_VMX_TRUE_PINBASED_CTLS:   *value = nv_ctl_msr(c->pin0, c->pin1);      return 1;
+    case MSR_IA32_VMX_TRUE_PROCBASED_CTLS:  *value = nv_ctl_msr(c->proc0, c->proc1);    return 1;
+    case MSR_IA32_VMX_TRUE_EXIT_CTLS:       *value = nv_ctl_msr(c->exit0, c->exit1);    return 1;
+    case MSR_IA32_VMX_TRUE_ENTRY_CTLS:      *value = nv_ctl_msr(c->entry0, c->entry1);  return 1;
     case MSR_IA32_VMX_MISC:             *value = c->misc;                           return 1;
     case MSR_IA32_VMX_CR0_FIXED0:       *value = c->cr0_fixed0;                     return 1;
     case MSR_IA32_VMX_CR0_FIXED1:       *value = c->cr0_fixed1;                     return 1;
@@ -354,10 +380,6 @@ int nvmx_caps_rdmsr(const nvmx_caps_t *c, uint32_t msr, uint64_t *value)
             return -1;
         *value = c->ept_vpid_cap;
         return 1;
-    case MSR_IA32_VMX_TRUE_PINBASED_CTLS:   /* IA32_VMX_BASIC bit 55 is 0 */
-    case MSR_IA32_VMX_TRUE_PROCBASED_CTLS:
-    case MSR_IA32_VMX_TRUE_EXIT_CTLS:
-    case MSR_IA32_VMX_TRUE_ENTRY_CTLS:
     case MSR_IA32_VMX_VMFUNC:               /* VM functions not reported */
     case MSR_IA32_VMX_PROCBASED_CTLS3:
         return -1;
@@ -447,7 +469,39 @@ static bool nv_vector_has_error(unsigned vec)
     return vec == 8 || (vec >= 10 && vec <= 14) || vec == 17 || vec == 21;
 }
 
-int nvmx_check_controls(const nvmx_caps_t *c, const nvmx_vmcs12_t *v)
+/* A page address (4 KiB aligned, within MAXPHYADDR). */
+static bool nv_page_ok(const nvmx_caps_t *c, uint64_t pa)
+{
+    return nvmx_vmcs_ptr_ok(c, pa);
+}
+
+/* An MSR-load/store area: 16-byte aligned, the whole area within
+ * MAXPHYADDR (SDM 26.2.1.2, 26.2.1.3). */
+static bool nv_msr_area_ok(const nvmx_caps_t *c, uint64_t addr, uint64_t count)
+{
+    if (count == 0)
+        return true;
+    if (addr & 0xF)
+        return false;
+    return nv_pa_ok(c, addr) && nv_pa_ok(c, addr + count * 16 - 1);
+}
+
+/* IA32_PAT: every entry a valid memory type (0, 1, 4, 5, 6, 7). */
+static bool nv_pat_ok(uint64_t pat)
+{
+    for (int i = 0; i < 8; i++) {
+        unsigned t = (unsigned)(pat >> (8 * i)) & 0xFF;
+        if (t == 2 || t == 3 || t > 7)
+            return false;
+    }
+    return true;
+}
+
+/*
+ * SDM 26.2.1: checks on the VM-execution, VM-exit and VM-entry controls.
+ */
+int nvmx_check_controls(const nvmx_caps_t *c, const nvmx_vmcs12_t *v,
+                        nvmx_read_fn rd, void *ctx)
 {
     const int bad = VMX_INSTR_ERROR_VMENTRY_INVALID_CTL;
     uint32_t pin = (uint32_t)F(VMCS_PIN_BASED_CTLS);
@@ -457,6 +511,7 @@ int nvmx_check_controls(const nvmx_caps_t *c, const nvmx_vmcs12_t *v)
     uint32_t exit = (uint32_t)F(VMCS_EXIT_CTLS);
     uint32_t entry = (uint32_t)F(VMCS_ENTRY_CTLS);
 
+    /* 26.2.1.1: reserved and unsupported bits */
     if (!nv_ctl_ok(pin, c->pin0, c->pin1) ||
         !nv_ctl_ok(proc, c->proc0, c->proc1) ||
         !nv_ctl_ok(proc2, c->proc2_0, c->proc2_1) ||
@@ -468,27 +523,68 @@ int nvmx_check_controls(const nvmx_caps_t *c, const nvmx_vmcs12_t *v)
         return bad;
 
     if (proc & VMX_PROC_USE_IO_BITMAPS) {
-        if (!nvmx_vmcs_ptr_ok(c, F(VMCS_IO_BITMAP_A)) ||
-            !nvmx_vmcs_ptr_ok(c, F(VMCS_IO_BITMAP_B)))
+        if (!nv_page_ok(c, F(VMCS_IO_BITMAP_A)) ||
+            !nv_page_ok(c, F(VMCS_IO_BITMAP_B)))
             return bad;
     }
-    if ((proc & VMX_PROC_USE_MSR_BITMAPS) &&
-        !nvmx_vmcs_ptr_ok(c, F(VMCS_MSR_BITMAP)))
+    if ((proc & VMX_PROC_USE_MSR_BITMAPS) && !nv_page_ok(c, F(VMCS_MSR_BITMAP)))
         return bad;
 
-    if ((proc2 & VMX_PROC2_EPT) && !nvmx_eptp_ok(c, F(VMCS_EPTP)))
+    /* TPR shadow and the APIC-virtualization controls that depend on it */
+    if (proc & VMX_PROC_TPR_SHADOW) {
+        uint64_t vapic = F(VMCS_VIRTUAL_APIC_PAGE);
+        uint32_t thr = (uint32_t)F(VMCS_TPR_THRESHOLD);
+        if (!nv_page_ok(c, vapic))
+            return bad;
+        if (!(proc2 & VMX_PROC2_VIRT_INTR_DELIVERY) && (thr >> 4))
+            return bad;
+        if (!(proc2 & (VMX_PROC2_VIRT_APIC_ACCESS | VMX_PROC2_VIRT_INTR_DELIVERY))) {
+            uint8_t vtpr;
+            if (!rd || !rd(ctx, vapic + 0x80, &vtpr, 1))
+                return bad;
+            if ((thr & 0xF) > (unsigned)(vtpr >> 4))
+                return bad;
+        }
+    } else if (proc2 & (VMX_PROC2_VIRT_X2APIC | VMX_PROC2_APIC_REG_VIRT |
+                        VMX_PROC2_VIRT_INTR_DELIVERY)) {
         return bad;
+    }
+    if ((pin & VMX_PIN_VIRTUAL_NMIS) && !(pin & VMX_PIN_NMI_EXITING))
+        return bad;
+    if ((proc & VMX_PROC_NMI_WINDOW_EXITING) && !(pin & VMX_PIN_VIRTUAL_NMIS))
+        return bad;
+    if ((proc2 & VMX_PROC2_VIRT_APIC_ACCESS) && !nv_page_ok(c, F(VMCS_APIC_ACCESS_ADDR)))
+        return bad;
+    if ((proc2 & VMX_PROC2_VIRT_X2APIC) && (proc2 & VMX_PROC2_VIRT_APIC_ACCESS))
+        return bad;
+    if ((proc2 & VMX_PROC2_VIRT_INTR_DELIVERY) && !(pin & VMX_PIN_EXTERNAL_INTR))
+        return bad;
+    if (pin & VMX_PIN_POSTED_INTR) {
+        uint64_t pid = F(VMCS_POSTED_INTR_DESC);
+        if (!(proc2 & VMX_PROC2_VIRT_INTR_DELIVERY) ||
+            !(exit & VMX_EXIT_ACK_INTR_ON_EXIT) ||
+            (F(VMCS_POSTED_INTR_NV) & 0xFF00) ||
+            (pid & 0x3F) || !nv_pa_ok(c, pid))
+            return bad;
+    }
     if ((proc2 & VMX_PROC2_VPID) && F(VMCS_VPID) == 0)
+        return bad;
+    if ((proc2 & VMX_PROC2_EPT) && !nvmx_eptp_ok(c, F(VMCS_EPTP)))
         return bad;
     if ((proc2 & VMX_PROC2_UNRESTRICTED_GUEST) && !(proc2 & VMX_PROC2_EPT))
         return bad;
-
-    /* The VM-entry MSR-load and VM-exit MSR-store/load areas are not
-     * emulated: refuse rather than silently ignore them. */
-    if (F(VMCS_EXIT_MSR_STORE_COUNT) || F(VMCS_EXIT_MSR_LOAD_COUNT) ||
-        F(VMCS_ENTRY_MSR_LOAD_COUNT))
+    if ((proc2 & VMX_PROC2_VMCS_SHADOWING) &&
+        (!nv_page_ok(c, F(VMCS_VMREAD_BITMAP)) || !nv_page_ok(c, F(VMCS_VMWRITE_BITMAP))))
         return bad;
 
+    /* 26.2.1.2: VM-exit controls */
+    if (!(pin & VMX_PIN_PREEMPTION_TIMER) && (exit & VMX_EXIT_SAVE_PREEMPT_TIMER))
+        return bad;
+    if (!nv_msr_area_ok(c, F(VMCS_EXIT_MSR_STORE_ADDR), F(VMCS_EXIT_MSR_STORE_COUNT)) ||
+        !nv_msr_area_ok(c, F(VMCS_EXIT_MSR_LOAD_ADDR), F(VMCS_EXIT_MSR_LOAD_COUNT)))
+        return bad;
+
+    /* 26.2.1.3: VM-entry controls */
     uint32_t info = (uint32_t)F(VMCS_ENTRY_INTR_INFO);
     if (info & VMX_INTR_INFO_VALID) {
         unsigned type = (info >> 8) & 7;
@@ -498,11 +594,15 @@ int nvmx_check_controls(const nvmx_caps_t *c, const nvmx_vmcs12_t *v)
 
         if (info & 0x7FFFF000u)                 /* bits 30:12 */
             return bad;
-        if (type == 1 || type == 7)             /* reserved / MTF event */
+        if (type == 1)                          /* reserved */
             return bad;
+        if (type == 7 && !(proc & VMX_PROC_MONITOR_TRAP_FLAG))
+            return bad;                         /* MTF event without MTF */
         if (type == 2 && vec != 2)
             return bad;
         if (type == 3 && vec > 31)
+            return bad;
+        if (type == 7 && vec != 0)
             return bad;
         if (ec != (type == 3 && pe && nv_vector_has_error(vec)))
             return bad;
@@ -514,9 +614,20 @@ int nvmx_check_controls(const nvmx_caps_t *c, const nvmx_vmcs12_t *v)
                 return bad;
         }
     }
+    if (!nv_msr_area_ok(c, F(VMCS_ENTRY_MSR_LOAD_ADDR), F(VMCS_ENTRY_MSR_LOAD_COUNT)))
+        return bad;
+
+    /* The MSR-load/store areas are not emulated yet: refuse rather than
+     * silently ignore them. */
+    if (F(VMCS_EXIT_MSR_STORE_COUNT) || F(VMCS_EXIT_MSR_LOAD_COUNT) ||
+        F(VMCS_ENTRY_MSR_LOAD_COUNT))
+        return bad;
     return 0;
 }
 
+/*
+ * SDM 26.2.2-26.2.4: checks on the host-state area.
+ */
 int nvmx_check_host_state(const nvmx_caps_t *c, const nvmx_vmcs12_t *v,
                           bool l1_ia32e)
 {
@@ -524,20 +635,20 @@ int nvmx_check_host_state(const nvmx_caps_t *c, const nvmx_vmcs12_t *v,
     uint32_t exit = (uint32_t)F(VMCS_EXIT_CTLS);
     uint32_t entry = (uint32_t)F(VMCS_ENTRY_CTLS);
     bool host64 = (exit & VMX_EXIT_HOST_ADDR_SPACE_SIZE) != 0;
-    uint64_t cr4 = F(VMCS_HOST_CR4);
+    uint64_t cr0 = F(VMCS_HOST_CR0), cr4 = F(VMCS_HOST_CR4);
 
-    if (!nv_fixed_ok(F(VMCS_HOST_CR0), c->cr0_fixed0, c->cr0_fixed1) ||
+    /* 26.2.2: control registers and MSRs */
+    if (!nv_fixed_ok(cr0, c->cr0_fixed0, c->cr0_fixed1) ||
         !nv_fixed_ok(cr4, c->cr4_fixed0, c->cr4_fixed1) ||
         !nv_pa_ok(c, F(VMCS_HOST_CR3)))
         return bad;
-
-    if (host64 != l1_ia32e)
+    if ((cr4 & NV_CR4_CET) && !(cr0 & NV_CR0_WP))
         return bad;
-    if (!host64 && (entry & VMX_ENTRY_IA32E_MODE))
+    if (!nv_canonical(F(VMCS_HOST_SYSENTER_ESP), c->linear_bits) ||
+        !nv_canonical(F(VMCS_HOST_SYSENTER_EIP), c->linear_bits))
         return bad;
-    if (host64 && !(cr4 & NV_CR4_PAE))
+    if ((exit & VMX_EXIT_LOAD_PAT) && !nv_pat_ok(F(VMCS_HOST_PAT)))
         return bad;
-
     if (exit & VMX_EXIT_LOAD_EFER) {
         uint64_t efer = F(VMCS_HOST_EFER);
         if (efer & ~(NV_EFER_SCE | NV_EFER_LME | NV_EFER_LMA | NV_EFER_NXE))
@@ -546,6 +657,7 @@ int nvmx_check_host_state(const nvmx_caps_t *c, const nvmx_vmcs12_t *v,
             return bad;
     }
 
+    /* 26.2.3: selector, base-address and descriptor-table fields */
     static const uint16_t sels[] = {
         VMCS_HOST_ES_SELECTOR, VMCS_HOST_CS_SELECTOR, VMCS_HOST_SS_SELECTOR,
         VMCS_HOST_DS_SELECTOR, VMCS_HOST_FS_SELECTOR, VMCS_HOST_GS_SELECTOR,
@@ -558,18 +670,24 @@ int nvmx_check_host_state(const nvmx_caps_t *c, const nvmx_vmcs12_t *v,
         return bad;
     if (!host64 && F(VMCS_HOST_SS_SELECTOR) == 0)
         return bad;
+    static const uint16_t bases[] = {
+        VMCS_HOST_FS_BASE, VMCS_HOST_GS_BASE, VMCS_HOST_TR_BASE,
+        VMCS_HOST_GDTR_BASE, VMCS_HOST_IDTR_BASE,
+    };
+    for (unsigned i = 0; i < sizeof(bases) / sizeof(bases[0]); i++)
+        if (!nv_canonical(F(bases[i]), c->linear_bits))
+            return bad;
 
-    if (host64) {
-        static const uint16_t addrs[] = {
-            VMCS_HOST_FS_BASE, VMCS_HOST_GS_BASE, VMCS_HOST_TR_BASE,
-            VMCS_HOST_GDTR_BASE, VMCS_HOST_IDTR_BASE,
-            VMCS_HOST_SYSENTER_ESP, VMCS_HOST_SYSENTER_EIP, VMCS_HOST_RIP,
-        };
-        for (unsigned i = 0; i < sizeof(addrs) / sizeof(addrs[0]); i++)
-            if (!nv_canonical(F(addrs[i]), c->linear_bits))
-                return bad;
-    } else if (F(VMCS_HOST_RIP) >> 32) {
+    /* 26.2.4: address-space size */
+    if (host64 != l1_ia32e)
         return bad;
+    if (!host64) {
+        if ((entry & VMX_ENTRY_IA32E_MODE) || (cr4 & NV_CR4_PCIDE) ||
+            (F(VMCS_HOST_RIP) >> 32))
+            return bad;
+    } else {
+        if (!(cr4 & NV_CR4_PAE) || !nv_canonical(F(VMCS_HOST_RIP), c->linear_bits))
+            return bad;
     }
     return 0;
 }
@@ -581,6 +699,8 @@ enum {
     NV_GS_RFLAGS_VM, NV_GS_RFLAGS_IF, NV_GS_ACTIVITY, NV_GS_INTR_STATE,
     NV_GS_PENDING_DBG, NV_GS_LINK_PTR, NV_GS_CS, NV_GS_SS, NV_GS_TR,
     NV_GS_LDTR, NV_GS_BASE, NV_GS_RIP, NV_GS_DTR,
+    NV_GS_DEBUGCTL, NV_GS_SYSENTER, NV_GS_PAT, NV_GS_V86, NV_GS_DS,
+    NV_GS_ES, NV_GS_FS, NV_GS_GS, NV_GS_PDPTE, NV_GS_VNMI,
 };
 
 const char *nvmx_guest_check_name(int code)
@@ -592,15 +712,90 @@ const char *nvmx_guest_check_name(int code)
         "RFLAGS reserved bits", "RFLAGS.VM", "RFLAGS.IF for an interrupt",
         "activity state", "interruptibility state",
         "pending debug exceptions", "VMCS link pointer", "CS", "SS", "TR",
-        "LDTR", "segment base not canonical", "RIP", "GDTR/IDTR limit",
+        "LDTR", "segment base not canonical", "RIP", "GDTR/IDTR",
+        "IA32_DEBUGCTL", "SYSENTER ESP/EIP", "IA32_PAT",
+        "virtual-8086 segments", "DS", "ES", "FS", "GS", "PDPTE",
+        "NMI injection under virtual-NMI blocking",
     };
     if (code < 0 || code >= (int)(sizeof(names) / sizeof(names[0])))
         return "?";
     return names[code];
 }
 
-int nvmx_check_guest_state(const nvmx_caps_t *c, const nvmx_vmcs12_t *v)
+/* AR bits 11:8 and 31:17 are reserved (bit 16 is "unusable"). */
+#define NV_AR_RSVD      0xFFFE0F00u
+#define NV_AR_G         (1u << 15)
+
+static unsigned nv_ar_type(uint32_t ar) { return ar & 0xF; }
+static unsigned nv_ar_dpl(uint32_t ar)  { return (ar >> 5) & 3; }
+
+/* Limit against granularity: G=0 if any of limit 11:0 is 0, G=1 if any of
+ * limit 31:20 is 1. */
+static bool nv_limit_g_ok(uint32_t limit, uint32_t ar)
 {
+    if ((limit & 0xFFF) != 0xFFF && (ar & NV_AR_G))
+        return false;
+    if ((limit >> 20) && !(ar & NV_AR_G))
+        return false;
+    return true;
+}
+
+/* Exit qualification of the VM-entry failure a guest-state check causes
+ * (SDM 27.8): 2 PDPTE loading, 3 NMI injection blocked by virtual-NMI
+ * blocking, 4 invalid VMCS link pointer, else 0. */
+uint64_t nvmx_guest_check_qual(int code)
+{
+    switch (code) {
+    case NV_GS_PDPTE:       return 2;
+    case NV_GS_VNMI:        return 3;
+    case NV_GS_LINK_PTR:    return 4;
+    default:                return 0;
+    }
+}
+
+bool nvmx_guest_pdptes(const nvmx_caps_t *c, const nvmx_vmcs12_t *v,
+                       nvmx_read_fn rd, void *ctx, uint64_t pdpte[4])
+{
+    uint32_t proc = (uint32_t)F(VMCS_PROC_BASED_CTLS);
+    uint32_t proc2 = (proc & VMX_PROC_SECONDARY_CTLS)
+                     ? (uint32_t)F(VMCS_PROC_BASED_CTLS2) : 0;
+    bool ia32e = (F(VMCS_ENTRY_CTLS) & VMX_ENTRY_IA32E_MODE) != 0;
+    uint64_t cr0 = F(VMCS_GUEST_CR0), cr4 = F(VMCS_GUEST_CR4);
+
+    for (int i = 0; i < 4; i++)
+        pdpte[i] = 0;
+    if (!(cr0 & NV_CR0_PG) || !(cr4 & NV_CR4_PAE) || ia32e)
+        return true;
+
+    if (proc2 & VMX_PROC2_EPT) {
+        pdpte[0] = F(VMCS_GUEST_PDPTE0);
+        pdpte[1] = F(VMCS_GUEST_PDPTE1);
+        pdpte[2] = F(VMCS_GUEST_PDPTE2);
+        pdpte[3] = F(VMCS_GUEST_PDPTE3);
+    } else {
+        /* PAE CR3: bits 31:5 address the 32-byte PDPT. */
+        uint64_t pdpt = F(VMCS_GUEST_CR3) & 0xFFFFFFE0ULL;
+        if (!rd || !rd(ctx, pdpt, pdpte, 32))
+            return false;
+    }
+    /* Present entries: bits 2:1, 8:5 and 63:MAXPHYADDR are reserved. */
+    uint64_t rsvd = 0x1E6ULL;
+    if (c->maxphyaddr < 64)
+        rsvd |= ~0ULL << c->maxphyaddr;
+    for (int i = 0; i < 4; i++)
+        if ((pdpte[i] & 1) && (pdpte[i] & rsvd))
+            return false;
+    return true;
+}
+
+/*
+ * SDM 26.3.1: checks on the guest-state area. Returns the first failing
+ * check (NV_GS_*), in SDM order.
+ */
+int nvmx_check_guest_state(const nvmx_caps_t *c, const nvmx_vmcs12_t *v,
+                           nvmx_read_fn rd, void *ctx)
+{
+    uint32_t pin = (uint32_t)F(VMCS_PIN_BASED_CTLS);
     uint32_t proc = (uint32_t)F(VMCS_PROC_BASED_CTLS);
     uint32_t proc2 = (proc & VMX_PROC_SECONDARY_CTLS)
                      ? (uint32_t)F(VMCS_PROC_BASED_CTLS2) : 0;
@@ -609,7 +804,9 @@ int nvmx_check_guest_state(const nvmx_caps_t *c, const nvmx_vmcs12_t *v)
     bool ia32e = (entry & VMX_ENTRY_IA32E_MODE) != 0;
     uint64_t cr0 = F(VMCS_GUEST_CR0), cr4 = F(VMCS_GUEST_CR4);
     uint64_t fixed0 = c->cr0_fixed0;
+    unsigned lb = c->linear_bits;
 
+    /* 26.3.1.1: control registers, debug registers and MSRs */
     if (ug)
         fixed0 &= ~(NV_CR0_PE | NV_CR0_PG);
     if (!nv_fixed_ok(cr0, fixed0, c->cr0_fixed1))
@@ -618,6 +815,11 @@ int nvmx_check_guest_state(const nvmx_caps_t *c, const nvmx_vmcs12_t *v)
         return NV_GS_PG_PE;
     if (!nv_fixed_ok(cr4, c->cr4_fixed0, c->cr4_fixed1))
         return NV_GS_CR4;
+    if ((cr4 & NV_CR4_CET) && !(cr0 & NV_CR0_WP))
+        return NV_GS_CR4;
+    if ((entry & VMX_ENTRY_LOAD_DEBUG_CTLS) &&
+        (F(VMCS_GUEST_DEBUGCTL) & ~0xFFC3ULL))  /* bits 2-5, 63:16 */
+        return NV_GS_DEBUGCTL;
     if (ia32e && (!(cr0 & NV_CR0_PG) || !(cr4 & NV_CR4_PAE)))
         return NV_GS_IA32E_PAGING;
     if (!ia32e && (cr4 & NV_CR4_PCIDE))
@@ -626,7 +828,11 @@ int nvmx_check_guest_state(const nvmx_caps_t *c, const nvmx_vmcs12_t *v)
         return NV_GS_CR3;
     if ((entry & VMX_ENTRY_LOAD_DEBUG_CTLS) && (F(VMCS_GUEST_DR7) >> 32))
         return NV_GS_DR7;
-
+    if (!nv_canonical(F(VMCS_GUEST_SYSENTER_ESP), lb) ||
+        !nv_canonical(F(VMCS_GUEST_SYSENTER_EIP), lb))
+        return NV_GS_SYSENTER;
+    if ((entry & VMX_ENTRY_LOAD_PAT) && !nv_pat_ok(F(VMCS_GUEST_PAT)))
+        return NV_GS_PAT;
     if (entry & VMX_ENTRY_LOAD_EFER) {
         uint64_t efer = F(VMCS_GUEST_EFER);
         if (efer & ~(NV_EFER_SCE | NV_EFER_LME | NV_EFER_LMA | NV_EFER_NXE))
@@ -637,24 +843,157 @@ int nvmx_check_guest_state(const nvmx_caps_t *c, const nvmx_vmcs12_t *v)
             return NV_GS_EFER;
     }
 
+    /* 26.3.1.2: segment registers */
     uint64_t rflags = F(VMCS_GUEST_RFLAGS);
+    bool v86 = (rflags & NV_RFLAGS_VM) != 0;
+    /* ES CS SS DS FS GS LDTR TR */
+    uint16_t sel[8];
+    uint64_t base[8];
+    uint32_t lim[8], ar[8];
+    for (unsigned i = 0; i < 8; i++) {
+        sel[i] = (uint16_t)F(VMCS_GUEST_ES_SELECTOR + 2 * i);
+        base[i] = F(VMCS_GUEST_ES_BASE + 2 * i);
+        lim[i] = (uint32_t)F(VMCS_GUEST_ES_LIMIT + 2 * i);
+        ar[i] = (uint32_t)F(VMCS_GUEST_ES_ACCESS_RIGHTS + 2 * i);
+    }
+    enum { ES, CS, SS, DS, FS, GS, LDTR, TR };
+    static const int seg_err[6] = {
+        NV_GS_ES, NV_GS_CS, NV_GS_SS, NV_GS_DS, NV_GS_FS, NV_GS_GS,
+    };
+    bool usable[8];
+    for (unsigned i = 0; i < 8; i++)
+        usable[i] = !(ar[i] & NV_AR_UNUSABLE);
+
+    /* Selectors */
+    if (sel[TR] & 4)
+        return NV_GS_TR;
+    if (usable[LDTR] && (sel[LDTR] & 4))
+        return NV_GS_LDTR;
+    if (!v86 && !ug && (sel[SS] & 3) != (sel[CS] & 3))
+        return NV_GS_SS;
+
+    if (v86) {
+        for (unsigned i = ES; i <= GS; i++)
+            if (base[i] != (uint64_t)sel[i] << 4 || lim[i] != 0xFFFF || ar[i] != 0xF3)
+                return NV_GS_V86;
+    }
+
+    /* Base addresses */
+    if (!nv_canonical(base[TR], lb) || !nv_canonical(base[FS], lb) ||
+        !nv_canonical(base[GS], lb) ||
+        (usable[LDTR] && !nv_canonical(base[LDTR], lb)))
+        return NV_GS_BASE;
+    if (base[CS] >> 32)
+        return NV_GS_BASE;
+    if ((usable[SS] && (base[SS] >> 32)) || (usable[DS] && (base[DS] >> 32)) ||
+        (usable[ES] && (base[ES] >> 32)))
+        return NV_GS_BASE;
+
+    if (!v86) {
+        unsigned cst = nv_ar_type(ar[CS]);
+        /* CS */
+        if (!usable[CS])
+            return NV_GS_CS;
+        if (!(cst == 9 || cst == 11 || cst == 13 || cst == 15 || (ug && cst == 3)))
+            return NV_GS_CS;
+        if (!(ar[CS] & NV_AR_S) || !(ar[CS] & NV_AR_P) || (ar[CS] & NV_AR_RSVD))
+            return NV_GS_CS;
+        if (cst == 3 && nv_ar_dpl(ar[CS]) != 0)
+            return NV_GS_CS;
+        if ((cst == 9 || cst == 11) && nv_ar_dpl(ar[CS]) != nv_ar_dpl(ar[SS]))
+            return NV_GS_CS;
+        if ((cst == 13 || cst == 15) && nv_ar_dpl(ar[CS]) > nv_ar_dpl(ar[SS]))
+            return NV_GS_CS;
+        if (ia32e && (ar[CS] & NV_AR_L) && (ar[CS] & NV_AR_DB))
+            return NV_GS_CS;
+        if (!nv_limit_g_ok(lim[CS], ar[CS]))
+            return NV_GS_CS;
+        /* SS */
+        if (usable[SS]) {
+            unsigned t = nv_ar_type(ar[SS]);
+            if ((t != 3 && t != 7) || !(ar[SS] & NV_AR_S) || !(ar[SS] & NV_AR_P) ||
+                (ar[SS] & NV_AR_RSVD) || !nv_limit_g_ok(lim[SS], ar[SS]))
+                return NV_GS_SS;
+        }
+        if (!ug && nv_ar_dpl(ar[SS]) != (sel[SS] & 3u))
+            return NV_GS_SS;
+        if ((cst == 3 || !(cr0 & NV_CR0_PE)) && nv_ar_dpl(ar[SS]) != 0)
+            return NV_GS_SS;
+        /* DS ES FS GS */
+        static const int data_segs[4] = { DS, ES, FS, GS };
+        for (unsigned k = 0; k < 4; k++) {
+            int i = data_segs[k];
+            if (!usable[i])
+                continue;
+            unsigned t = nv_ar_type(ar[i]);
+            if (!(t & 1) || ((t & 8) && !(t & 2)) || !(ar[i] & NV_AR_S) ||
+                !(ar[i] & NV_AR_P) || (ar[i] & NV_AR_RSVD) ||
+                !nv_limit_g_ok(lim[i], ar[i]))
+                return seg_err[i];
+            if (!ug && t <= 11 && nv_ar_dpl(ar[i]) < (sel[i] & 3u))
+                return seg_err[i];
+        }
+    }
+    /* TR */
+    {
+        unsigned t = nv_ar_type(ar[TR]);
+        if (!usable[TR] || (ar[TR] & NV_AR_S) || !(ar[TR] & NV_AR_P) ||
+            (ar[TR] & NV_AR_RSVD) || !nv_limit_g_ok(lim[TR], ar[TR]) ||
+            (ia32e ? t != 11 : (t != 3 && t != 11)))
+            return NV_GS_TR;
+    }
+    /* LDTR */
+    if (usable[LDTR] &&
+        (nv_ar_type(ar[LDTR]) != 2 || (ar[LDTR] & NV_AR_S) || !(ar[LDTR] & NV_AR_P) ||
+         (ar[LDTR] & NV_AR_RSVD) || !nv_limit_g_ok(lim[LDTR], ar[LDTR])))
+        return NV_GS_LDTR;
+
+    /* 26.3.1.3: descriptor-table registers */
+    if (!nv_canonical(F(VMCS_GUEST_GDTR_BASE), lb) ||
+        !nv_canonical(F(VMCS_GUEST_IDTR_BASE), lb))
+        return NV_GS_BASE;
+    if ((F(VMCS_GUEST_GDTR_LIMIT) >> 16) || (F(VMCS_GUEST_IDTR_LIMIT) >> 16))
+        return NV_GS_DTR;
+
+    /* 26.3.1.4: RIP and RFLAGS */
+    uint64_t rip = F(VMCS_GUEST_RIP);
+    if (ia32e && (ar[CS] & NV_AR_L)) {
+        if (!nv_canonical(rip, lb))
+            return NV_GS_RIP;
+    } else if (rip >> 32) {
+        return NV_GS_RIP;
+    }
     if ((rflags & ((~0ULL << 22) | (1ULL << 15) | (1ULL << 5) | (1ULL << 3))) ||
         !(rflags & 2))
         return NV_GS_RFLAGS;
-    if ((ia32e || !(cr0 & NV_CR0_PE)) && (rflags & NV_RFLAGS_VM))
+    if ((ia32e || !(cr0 & NV_CR0_PE)) && v86)
         return NV_GS_RFLAGS_VM;
-
     uint32_t info = (uint32_t)F(VMCS_ENTRY_INTR_INFO);
     bool inject = (info & VMX_INTR_INFO_VALID) != 0;
-    unsigned itype = (info >> 8) & 7;
+    unsigned itype = (info >> 8) & 7, ivec = info & 0xFF;
     if (inject && itype == 0 && !(rflags & NV_RFLAGS_IF))
         return NV_GS_RFLAGS_IF;
 
-    if (F(VMCS_GUEST_ACTIVITY_STATE) != VMX_GUEST_ACTIVITY_ACTIVE)
+    /* 26.3.1.5: non-register state */
+    uint64_t act = F(VMCS_GUEST_ACTIVITY_STATE);
+    uint64_t intr = F(VMCS_GUEST_INTERRUPTIBILITY);
+    if (act == VMX_GUEST_ACTIVITY_HLT) {
+        if (!(c->misc & NV_MISC_HLT) || nv_ar_dpl(ar[SS]) != 0)
+            return NV_GS_ACTIVITY;
+        /* Events that may be injected into the HLT state: external
+         * interrupts, NMIs, #DB and #MC (and an MTF event). */
+        if (inject && !(itype == 0 || itype == 2 || itype == 7 ||
+                        (itype == 3 && (ivec == 1 || ivec == 18))))
+            return NV_GS_ACTIVITY;
+    } else if (act != VMX_GUEST_ACTIVITY_ACTIVE) {
+        return NV_GS_ACTIVITY;
+    }
+    if (act != VMX_GUEST_ACTIVITY_ACTIVE && (intr & 3))
         return NV_GS_ACTIVITY;
 
-    uint64_t intr = F(VMCS_GUEST_INTERRUPTIBILITY);
-    if ((intr & ~0x1FULL) || (intr & 3) == 3)
+    /* Bits 31:4 reserved (bit 4, enclave interruption, needs SGX); bit 2
+     * (blocking by SMI) only in SMM. */
+    if ((intr & ~0xFULL) || (intr & 3) == 3 || (intr & 4))
         return NV_GS_INTR_STATE;
     if (!(rflags & NV_RFLAGS_IF) && (intr & VMX_INTERRUPTIBILITY_STI))
         return NV_GS_INTR_STATE;
@@ -662,56 +1001,38 @@ int nvmx_check_guest_state(const nvmx_caps_t *c, const nvmx_vmcs12_t *v)
         return NV_GS_INTR_STATE;
     if (inject && itype == 2 && (intr & VMX_INTERRUPTIBILITY_MOV_SS))
         return NV_GS_INTR_STATE;
+    if (inject && itype == 2 && (pin & VMX_PIN_VIRTUAL_NMIS) && (intr & 8))
+        return NV_GS_VNMI;
 
-    if (F(VMCS_GUEST_PENDING_DBG_EXCPS) & ~0x1500FULL)
+    /* Pending debug exceptions: bits 11:4, 13, 15, 63:17 reserved (bit 16,
+     * RTM, is left to the processor's own check on VMCS02). With STI/MOV-SS
+     * blocking or in HLT, BS (bit 14) must equal RFLAGS.TF && !DEBUGCTL.BTF. */
+    uint64_t pde = F(VMCS_GUEST_PENDING_DBG_EXCPS);
+    if (pde & ~0x1500FULL)
         return NV_GS_PENDING_DBG;
-
-    if (F(VMCS_VMCS_LINK_PTR) != ~0ULL)
-        return NV_GS_LINK_PTR;
-
-    uint32_t csar = (uint32_t)F(VMCS_GUEST_CS_ACCESS_RIGHTS);
-    uint32_t ssar = (uint32_t)F(VMCS_GUEST_SS_ACCESS_RIGHTS);
-    uint32_t trar = (uint32_t)F(VMCS_GUEST_TR_ACCESS_RIGHTS);
-    uint32_t ldar = (uint32_t)F(VMCS_GUEST_LDTR_ACCESS_RIGHTS);
-
-    if ((csar & NV_AR_UNUSABLE) || (ia32e && (csar & NV_AR_L) && (csar & NV_AR_DB)))
-        return NV_GS_CS;
-    if (ug && !(cr0 & NV_CR0_PE) && ((ssar >> 5) & 3))
-        return NV_GS_SS;
-
-    unsigned trtype = trar & 0xF;
-    if ((trar & NV_AR_UNUSABLE) || (trar & NV_AR_S) || !(trar & NV_AR_P) ||
-        (ia32e ? trtype != 11 : (trtype != 3 && trtype != 11)) ||
-        (F(VMCS_GUEST_TR_SELECTOR) & 4))
-        return NV_GS_TR;
-    if (!(ldar & NV_AR_UNUSABLE) &&
-        ((ldar & 0xF) != 2 || (ldar & NV_AR_S) || !(ldar & NV_AR_P) ||
-         (F(VMCS_GUEST_LDTR_SELECTOR) & 4)))
-        return NV_GS_LDTR;
-
-    if (ia32e) {
-        if (!nv_canonical(F(VMCS_GUEST_FS_BASE), c->linear_bits) ||
-            !nv_canonical(F(VMCS_GUEST_GS_BASE), c->linear_bits) ||
-            !nv_canonical(F(VMCS_GUEST_TR_BASE), c->linear_bits) ||
-            ((ldar & NV_AR_UNUSABLE) == 0 &&
-             !nv_canonical(F(VMCS_GUEST_LDTR_BASE), c->linear_bits)) ||
-            !nv_canonical(F(VMCS_GUEST_GDTR_BASE), c->linear_bits) ||
-            !nv_canonical(F(VMCS_GUEST_IDTR_BASE), c->linear_bits))
-            return NV_GS_BASE;
-    }
-    if (F(VMCS_GUEST_CS_BASE) >> 32)
-        return NV_GS_BASE;
-
-    uint64_t rip = F(VMCS_GUEST_RIP);
-    if (ia32e && (csar & NV_AR_L)) {
-        if (!nv_canonical(rip, c->linear_bits))
-            return NV_GS_RIP;
-    } else if (rip >> 32) {
-        return NV_GS_RIP;
+    if ((intr & 3) || act == VMX_GUEST_ACTIVITY_HLT) {
+        bool btf = (entry & VMX_ENTRY_LOAD_DEBUG_CTLS) && (F(VMCS_GUEST_DEBUGCTL) & 2);
+        bool want_bs = (rflags & NV_RFLAGS_TF) && !btf;
+        if (!!(pde & (1ULL << 14)) != want_bs)
+            return NV_GS_PENDING_DBG;
     }
 
-    if ((F(VMCS_GUEST_GDTR_LIMIT) >> 16) || (F(VMCS_GUEST_IDTR_LIMIT) >> 16))
-        return NV_GS_DTR;
+    /* VMCS link pointer: all ones, or a 4 KiB-aligned VMCS in RAM whose
+     * shadow-VMCS indicator equals the "VMCS shadowing" control. */
+    uint64_t link = F(VMCS_VMCS_LINK_PTR);
+    if (link != ~0ULL) {
+        uint32_t rev;
+        if (!nvmx_vmcs_ptr_ok(c, link) || !rd || !rd(ctx, link, &rev, 4))
+            return NV_GS_LINK_PTR;
+        if ((rev & 0x7FFFFFFFu) != NVMX_VMCS12_REVISION ||
+            !!(rev & 0x80000000u) != !!(proc2 & VMX_PROC2_VMCS_SHADOWING))
+            return NV_GS_LINK_PTR;
+    }
+
+    /* 26.3.1.6: PDPTEs */
+    uint64_t pdpte[4];
+    if (!nvmx_guest_pdptes(c, v, rd, ctx, pdpte))
+        return NV_GS_PDPTE;
     return NV_GS_OK;
 }
 

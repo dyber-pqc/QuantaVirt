@@ -41,6 +41,19 @@ static void host_caps(nvmx_host_caps_t *h)
 
 static nvmx_caps_t g_caps;
 
+/* Fake L1 memory for bitmap and EPT12 reads. */
+static uint8_t *g_l1mem;
+#define L1MEM_SIZE (8u << 20)
+static bool l1_read(void *ctx, uint64_t pa, void *dst, uint64_t len)
+{
+    (void)ctx;
+    if (pa >= L1MEM_SIZE || len > L1MEM_SIZE - pa)
+        return false;
+    memcpy(dst, g_l1mem + pa, len);
+    return true;
+}
+static void l1_put64(uint64_t pa, uint64_t v) { memcpy(g_l1mem + pa, &v, 8); }
+
 /* A VMCS12 that passes every check: L2 in real mode (unrestricted guest)
  * on EPT12, L1 a 64-bit host. */
 static void baseline(nvmx_vmcs12_t *v)
@@ -48,7 +61,8 @@ static void baseline(nvmx_vmcs12_t *v)
     memset(v, 0, sizeof(*v));
     v->revision_id = NVMX_VMCS12_REVISION;
     nvmx_set(v, VMCS_PIN_BASED_CTLS, g_caps.pin0 | VMX_PIN_EXTERNAL_INTR);
-    nvmx_set(v, VMCS_PROC_BASED_CTLS, g_caps.proc0 | VMX_PROC_HLT_EXITING |
+    /* Primary: the default1 settings (CR3-load/store exiting on). */
+    nvmx_set(v, VMCS_PROC_BASED_CTLS, 0x0401E172 | VMX_PROC_HLT_EXITING |
                                       VMX_PROC_SECONDARY_CTLS);
     nvmx_set(v, VMCS_PROC_BASED_CTLS2, VMX_PROC2_EPT | VMX_PROC2_VPID |
                                        VMX_PROC2_UNRESTRICTED_GUEST);
@@ -78,6 +92,15 @@ static void baseline(nvmx_vmcs12_t *v)
     nvmx_set(v, VMCS_GUEST_CS_ACCESS_RIGHTS, 0x9B);
     nvmx_set(v, VMCS_GUEST_SS_ACCESS_RIGHTS, 0x93);
     nvmx_set(v, VMCS_GUEST_DS_ACCESS_RIGHTS, 0x93);
+    nvmx_set(v, VMCS_GUEST_ES_ACCESS_RIGHTS, 0x93);
+    nvmx_set(v, VMCS_GUEST_FS_ACCESS_RIGHTS, 0x93);
+    nvmx_set(v, VMCS_GUEST_GS_ACCESS_RIGHTS, 0x93);
+    nvmx_set(v, VMCS_GUEST_ES_LIMIT, 0xFFFF);
+    nvmx_set(v, VMCS_GUEST_SS_LIMIT, 0xFFFF);
+    nvmx_set(v, VMCS_GUEST_DS_LIMIT, 0xFFFF);
+    nvmx_set(v, VMCS_GUEST_FS_LIMIT, 0xFFFF);
+    nvmx_set(v, VMCS_GUEST_GS_LIMIT, 0xFFFF);
+    nvmx_set(v, VMCS_GUEST_TR_LIMIT, 0x67);
     nvmx_set(v, VMCS_GUEST_LDTR_ACCESS_RIGHTS, 0x10000);
     nvmx_set(v, VMCS_GUEST_TR_ACCESS_RIGHTS, 0x8B);
     nvmx_set(v, VMCS_GUEST_GDTR_LIMIT, 0xFFFF);
@@ -163,13 +186,13 @@ static void test_caps(void)
     CHECK((x & 0x7FFFFFFF) == NVMX_VMCS12_REVISION);
     CHECK(((x >> 32) & 0x1FFF) == 4096);
     CHECK(((x >> 50) & 0xF) == 6);
-    CHECK(!(x & (1ULL << 55)));                 /* no TRUE_* MSRs ... */
-    CHECK(nvmx_caps_rdmsr(&c, MSR_IA32_VMX_TRUE_PINBASED_CTLS, &x) == -1);
-    CHECK(nvmx_caps_rdmsr(&c, MSR_IA32_VMX_TRUE_PROCBASED_CTLS, &x) == -1);
+    CHECK(x & (1ULL << 55));                    /* the TRUE_* MSRs exist */
+    CHECK(!(x & (1ULL << 54)));                 /* no INS/OUTS info */
     CHECK(nvmx_caps_rdmsr(&c, MSR_IA32_VMX_VMFUNC, &x) == -1);
+    CHECK(nvmx_caps_rdmsr(&c, MSR_IA32_VMX_PROCBASED_CTLS3, &x) == -1);
     CHECK(nvmx_caps_rdmsr(&c, 0x10, &x) == 0);   /* not a VMX MSR */
 
-    /* ... so the default1 controls are must-be-1. */
+    /* Non-TRUE MSRs: every default1 control is must-be-1. */
     CHECK(nvmx_caps_rdmsr(&c, MSR_IA32_VMX_PINBASED_CTLS, &x) == 1);
     CHECK((uint32_t)x == 0x16 && (x >> 32) == (0x16 | 0x9));
     CHECK(nvmx_caps_rdmsr(&c, MSR_IA32_VMX_PROCBASED_CTLS, &x) == 1);
@@ -177,14 +200,40 @@ static void test_caps(void)
     CHECK((x >> 32) & VMX_PROC_SECONDARY_CTLS);
     CHECK(!((x >> 32) & VMX_PROC_TPR_SHADOW));          /* not emulated */
     CHECK(!((x >> 32) & VMX_PROC_MONITOR_TRAP_FLAG));
+    CHECK(nvmx_caps_rdmsr(&c, MSR_IA32_VMX_EXIT_CTLS, &x) == 1);
+    CHECK((uint32_t)x == 0x36DFF);
+    CHECK(((x >> 32) & (VMX_EXIT_SAVE_PAT | VMX_EXIT_LOAD_PAT)) ==
+          (VMX_EXIT_SAVE_PAT | VMX_EXIT_LOAD_PAT));     /* virtual PAT */
+    CHECK(!((x >> 32) & VMX_EXIT_SAVE_PREEMPT_TIMER));
+    CHECK(nvmx_caps_rdmsr(&c, MSR_IA32_VMX_ENTRY_CTLS, &x) == 1);
+    CHECK((uint32_t)x == 0x11FF && ((x >> 32) & VMX_ENTRY_LOAD_PAT));
+
+    /* TRUE MSRs: CR3-load/store exiting and the debug controls may be 0;
+     * every other default1 control stays must-be-1; allowed-1 equals the
+     * non-TRUE MSR's. */
+    uint64_t t, n;
+    CHECK(nvmx_caps_rdmsr(&c, MSR_IA32_VMX_TRUE_PINBASED_CTLS, &t) == 1);
+    CHECK(nvmx_caps_rdmsr(&c, MSR_IA32_VMX_PINBASED_CTLS, &n) == 1);
+    CHECK(t == n);
+    CHECK(nvmx_caps_rdmsr(&c, MSR_IA32_VMX_TRUE_PROCBASED_CTLS, &t) == 1);
+    CHECK(nvmx_caps_rdmsr(&c, MSR_IA32_VMX_PROCBASED_CTLS, &n) == 1);
+    CHECK((uint32_t)t == 0x04006172 && (t >> 32) == (n >> 32));
+    CHECK(((uint32_t)n & ~(uint32_t)t) ==
+          (VMX_PROC_CR3_LOAD_EXITING | VMX_PROC_CR3_STORE_EXITING));
+    CHECK(nvmx_caps_rdmsr(&c, MSR_IA32_VMX_TRUE_EXIT_CTLS, &t) == 1);
+    CHECK((uint32_t)t == 0x36DFB && (t >> 32) == c.exit1);
+    CHECK(nvmx_caps_rdmsr(&c, MSR_IA32_VMX_TRUE_ENTRY_CTLS, &t) == 1);
+    CHECK((uint32_t)t == 0x11FB && (t >> 32) == c.entry1);
+    /* The TRUE allowed-0 bits are a subset of the non-TRUE ones, and
+     * every must-be-1 bit is also allowed to be 1. */
+    CHECK((c.pin0 & c.pin1) == c.pin0 && (c.proc0 & c.proc1) == c.proc0);
+    CHECK((c.exit0 & c.exit1) == c.exit0 && (c.entry0 & c.entry1) == c.entry0);
+
     CHECK(nvmx_caps_rdmsr(&c, MSR_IA32_VMX_PROCBASED_CTLS2, &x) == 1);
     CHECK((uint32_t)x == 0);
     CHECK((x >> 32) == (VMX_PROC2_EPT | VMX_PROC2_VPID | VMX_PROC2_UNRESTRICTED_GUEST));
-    CHECK(nvmx_caps_rdmsr(&c, MSR_IA32_VMX_EXIT_CTLS, &x) == 1);
-    CHECK(!((x >> 32) & (VMX_EXIT_SAVE_PAT | VMX_EXIT_LOAD_PAT |
-                         VMX_EXIT_SAVE_PREEMPT_TIMER)));
     CHECK(nvmx_caps_rdmsr(&c, MSR_IA32_VMX_MISC, &x) == 1);
-    CHECK((x & 0x1C0) == 0);                    /* no HLT/shutdown/SIPI states */
+    CHECK((x & 0x1C0) == 0);                    /* L0 has no HLT state here */
     CHECK(!(x & (1ULL << 29)));                 /* no VMWRITE to RO fields */
     CHECK(((x >> 16) & 0x1FF) == 4);
     CHECK(nvmx_caps_rdmsr(&c, MSR_IA32_VMX_CR0_FIXED0, &x) == 1 && x == 0x80000021);
@@ -196,6 +245,12 @@ static void test_caps(void)
     CHECK(x & NVMX_EPT_CAP_WALK4 && x & NVMX_EPT_CAP_WB && x & NVMX_EPT_CAP_INVEPT_SINGLE);
     CHECK(!(x & NVMX_EPT_CAP_AD) && !(x & NVMX_EPT_CAP_EXEC_ONLY));
     CHECK(x & NVMX_VPID_CAP_INVVPID && x & NVMX_VPID_CAP_SINGLE);
+
+    /* The HLT activity state is reported when L0's processor has it. */
+    h.misc = (1ULL << 6) | (1ULL << 7) | (1ULL << 8);    /* HLT, shutdown, SIPI */
+    nvmx_caps_build(&h, &c);
+    CHECK(nvmx_caps_rdmsr(&c, MSR_IA32_VMX_MISC, &x) == 1 && (x & 0x1C0) == 0x40);
+    host_caps(&h);
 
     /* Without VPID in L0: no VPID control, no INVVPID. */
     h.vpid = false;
@@ -269,6 +324,10 @@ static void test_insn_checks(void)
     CHECK(nvmx_invvpid_check(&g_caps, 2, q) == VMX_INSTR_ERROR_INVALID_INVEPT_INVVPID);
 }
 
+#define CC(v)   nvmx_check_controls(&g_caps, (v), l1_read, NULL)
+#define HS(v)   nvmx_check_host_state(&g_caps, (v), true)
+#define GS(v)   nvmx_check_guest_state(&g_caps, (v), l1_read, NULL)
+
 static void test_entry_checks(void)
 {
     nvmx_vmcs12_t v;
@@ -276,118 +335,579 @@ static void test_entry_checks(void)
     const int host = VMX_INSTR_ERROR_VMENTRY_INVALID_HOST;
 
     baseline(&v);
-    CHECK(nvmx_check_controls(&g_caps, &v) == 0);
-    CHECK(nvmx_check_host_state(&g_caps, &v, true) == 0);
-    CHECK(nvmx_check_guest_state(&g_caps, &v) == 0);
+    CHECK(CC(&v) == 0);
+    CHECK(HS(&v) == 0);
+    CHECK(GS(&v) == 0);
 
-    /* Controls */
+    /* ---- 26.2.1.1 execution controls ---- */
     baseline(&v);
     nvmx_set(&v, VMCS_PIN_BASED_CTLS, g_caps.pin0 | VMX_PIN_POSTED_INTR);
-    CHECK(nvmx_check_controls(&g_caps, &v) == ctl);
+    CHECK(CC(&v) == ctl);
     baseline(&v);
     nvmx_set(&v, VMCS_PROC_BASED_CTLS, VMX_PROC_SECONDARY_CTLS);   /* default1 missing */
-    CHECK(nvmx_check_controls(&g_caps, &v) == ctl);
+    CHECK(CC(&v) == ctl);
+    /* TRUE controls: CR3-load/store exiting may be 0, the others may not */
+    baseline(&v);
+    nvmx_set(&v, VMCS_PROC_BASED_CTLS, nvmx_get(&v, VMCS_PROC_BASED_CTLS) &
+             ~(uint64_t)(VMX_PROC_CR3_LOAD_EXITING | VMX_PROC_CR3_STORE_EXITING));
+    CHECK(CC(&v) == 0);
+    nvmx_set(&v, VMCS_PROC_BASED_CTLS, nvmx_get(&v, VMCS_PROC_BASED_CTLS) &
+             ~(uint64_t)0x2);                   /* default1 bit 1: must be 1 */
+    CHECK(CC(&v) == ctl);
+    baseline(&v);
+    nvmx_set(&v, VMCS_EXIT_CTLS, nvmx_get(&v, VMCS_EXIT_CTLS) & ~(uint64_t)VMX_EXIT_SAVE_DEBUG_CTLS);
+    nvmx_set(&v, VMCS_ENTRY_CTLS, nvmx_get(&v, VMCS_ENTRY_CTLS) & ~(uint64_t)VMX_ENTRY_LOAD_DEBUG_CTLS);
+    CHECK(CC(&v) == 0);
+    nvmx_set(&v, VMCS_EXIT_CTLS, nvmx_get(&v, VMCS_EXIT_CTLS) & ~1ULL);  /* default1 bit 0 */
+    CHECK(CC(&v) == ctl);
     baseline(&v);
     nvmx_set(&v, VMCS_PROC_BASED_CTLS2, VMX_PROC2_EPT | VMX_PROC2_VMCS_SHADOWING);
-    CHECK(nvmx_check_controls(&g_caps, &v) == ctl);
+    CHECK(CC(&v) == ctl);
     baseline(&v);
     nvmx_set(&v, VMCS_EPTP, 0x26000 | 6 | (2 << 3));               /* walk length */
-    CHECK(nvmx_check_controls(&g_caps, &v) == ctl);
+    CHECK(CC(&v) == ctl);
     nvmx_set(&v, VMCS_EPTP, 0x26000 | 6 | (3 << 3) | (1 << 6));    /* A/D */
-    CHECK(nvmx_check_controls(&g_caps, &v) == ctl);
+    CHECK(CC(&v) == ctl);
     nvmx_set(&v, VMCS_EPTP, 0x26000 | 1 | (3 << 3));               /* WC memtype */
-    CHECK(nvmx_check_controls(&g_caps, &v) == ctl);
+    CHECK(CC(&v) == ctl);
+    nvmx_set(&v, VMCS_EPTP, 0x26000 | 6 | (3 << 3) | (1 << 7));    /* bits 11:7 */
+    CHECK(CC(&v) == ctl);
     nvmx_set(&v, VMCS_EPTP, 0x26000 | 0 | (3 << 3));               /* UC: fine */
-    CHECK(nvmx_check_controls(&g_caps, &v) == 0);
+    CHECK(CC(&v) == 0);
     baseline(&v);
     nvmx_set(&v, VMCS_VPID, 0);
-    CHECK(nvmx_check_controls(&g_caps, &v) == ctl);
+    CHECK(CC(&v) == ctl);
     baseline(&v);
     nvmx_set(&v, VMCS_PROC_BASED_CTLS2, VMX_PROC2_UNRESTRICTED_GUEST);  /* no EPT */
-    CHECK(nvmx_check_controls(&g_caps, &v) == ctl);
+    CHECK(CC(&v) == ctl);
     baseline(&v);
     nvmx_set(&v, VMCS_CR3_TARGET_COUNT, 5);
-    CHECK(nvmx_check_controls(&g_caps, &v) == ctl);
+    CHECK(CC(&v) == ctl);
+    nvmx_set(&v, VMCS_CR3_TARGET_COUNT, 4);
+    CHECK(CC(&v) == 0);
     baseline(&v);
     nvmx_set(&v, VMCS_PROC_BASED_CTLS, nvmx_get(&v, VMCS_PROC_BASED_CTLS) |
                                        VMX_PROC_USE_MSR_BITMAPS);
     nvmx_set(&v, VMCS_MSR_BITMAP, 0x5010);                         /* misaligned */
-    CHECK(nvmx_check_controls(&g_caps, &v) == ctl);
+    CHECK(CC(&v) == ctl);
+    nvmx_set(&v, VMCS_MSR_BITMAP, 1ULL << 39);                     /* > MAXPHYADDR */
+    CHECK(CC(&v) == ctl);
+    nvmx_set(&v, VMCS_MSR_BITMAP, 0x5000);
+    CHECK(CC(&v) == 0);
+    baseline(&v);
+    nvmx_set(&v, VMCS_PROC_BASED_CTLS, nvmx_get(&v, VMCS_PROC_BASED_CTLS) |
+                                       VMX_PROC_USE_IO_BITMAPS);
+    nvmx_set(&v, VMCS_IO_BITMAP_A, 0x6000);
+    nvmx_set(&v, VMCS_IO_BITMAP_B, 0x7800);                        /* misaligned */
+    CHECK(CC(&v) == ctl);
+    nvmx_set(&v, VMCS_IO_BITMAP_B, 0x7000);
+    CHECK(CC(&v) == 0);
+
+    /* NMI controls: virtual NMIs need NMI exiting, NMI-window needs
+     * virtual NMIs (both fail the allowed-1 check first here; the
+     * dependency rules are checked against a caps that allows them). */
+    {
+        nvmx_caps_t keep = g_caps;
+        g_caps.pin1 |= VMX_PIN_VIRTUAL_NMIS;
+        g_caps.proc1 |= VMX_PROC_NMI_WINDOW_EXITING | VMX_PROC_TPR_SHADOW;
+        g_caps.proc2_1 |= VMX_PROC2_VIRT_APIC_ACCESS | VMX_PROC2_VIRT_X2APIC;
+        baseline(&v);
+        nvmx_set(&v, VMCS_PIN_BASED_CTLS, g_caps.pin0 | VMX_PIN_VIRTUAL_NMIS);
+        CHECK(CC(&v) == ctl);
+        nvmx_set(&v, VMCS_PIN_BASED_CTLS, g_caps.pin0 | VMX_PIN_VIRTUAL_NMIS |
+                                          VMX_PIN_NMI_EXITING);
+        CHECK(CC(&v) == 0);
+        nvmx_set(&v, VMCS_PROC_BASED_CTLS, nvmx_get(&v, VMCS_PROC_BASED_CTLS) |
+                                           VMX_PROC_NMI_WINDOW_EXITING);
+        CHECK(CC(&v) == 0);
+        nvmx_set(&v, VMCS_PIN_BASED_CTLS, g_caps.pin0 | VMX_PIN_NMI_EXITING);
+        CHECK(CC(&v) == ctl);
+
+        /* TPR shadow: virtual-APIC page; TPR threshold bits 31:4 are 0
+         * and bits 3:0 not above VTPR[7:4] */
+        baseline(&v);
+        nvmx_set(&v, VMCS_PROC_BASED_CTLS, nvmx_get(&v, VMCS_PROC_BASED_CTLS) |
+                                           VMX_PROC_TPR_SHADOW);
+        nvmx_set(&v, VMCS_VIRTUAL_APIC_PAGE, 0x8000);
+        g_l1mem[0x8080] = 0x50;                                    /* VTPR */
+        nvmx_set(&v, VMCS_TPR_THRESHOLD, 5);
+        CHECK(CC(&v) == 0);
+        nvmx_set(&v, VMCS_TPR_THRESHOLD, 6);
+        CHECK(CC(&v) == ctl);
+        nvmx_set(&v, VMCS_TPR_THRESHOLD, 0x10);
+        CHECK(CC(&v) == ctl);
+        nvmx_set(&v, VMCS_TPR_THRESHOLD, 0);
+        nvmx_set(&v, VMCS_VIRTUAL_APIC_PAGE, 0x8800);
+        CHECK(CC(&v) == ctl);
+        nvmx_set(&v, VMCS_VIRTUAL_APIC_PAGE, L1MEM_SIZE);          /* unreadable */
+        nvmx_set(&v, VMCS_TPR_THRESHOLD, 0);
+        CHECK(CC(&v) == ctl);
+        nvmx_set(&v, VMCS_VIRTUAL_APIC_PAGE, 0x8000);
+        g_l1mem[0x8080] = 0;
+        /* x2APIC mode and APIC accesses exclude each other */
+        nvmx_set(&v, VMCS_PROC_BASED_CTLS2, nvmx_get(&v, VMCS_PROC_BASED_CTLS2) |
+                 VMX_PROC2_VIRT_APIC_ACCESS);
+        nvmx_set(&v, VMCS_APIC_ACCESS_ADDR, 0x9000);
+        CHECK(CC(&v) == 0);
+        nvmx_set(&v, VMCS_APIC_ACCESS_ADDR, 0x9001);
+        CHECK(CC(&v) == ctl);
+        nvmx_set(&v, VMCS_APIC_ACCESS_ADDR, 0x9000);
+        nvmx_set(&v, VMCS_PROC_BASED_CTLS2, nvmx_get(&v, VMCS_PROC_BASED_CTLS2) |
+                 VMX_PROC2_VIRT_X2APIC);
+        CHECK(CC(&v) == ctl);
+        /* x2APIC virtualization without TPR shadow */
+        baseline(&v);
+        nvmx_set(&v, VMCS_PROC_BASED_CTLS2, nvmx_get(&v, VMCS_PROC_BASED_CTLS2) |
+                 VMX_PROC2_VIRT_X2APIC);
+        CHECK(CC(&v) == ctl);
+        g_caps = keep;
+    }
+
+    /* ---- 26.2.1.2 exit controls ---- */
+    {
+        nvmx_caps_t keep = g_caps;
+        g_caps.exit1 |= VMX_EXIT_SAVE_PREEMPT_TIMER;
+        baseline(&v);
+        nvmx_set(&v, VMCS_EXIT_CTLS, nvmx_get(&v, VMCS_EXIT_CTLS) |
+                                     VMX_EXIT_SAVE_PREEMPT_TIMER);
+        CHECK(CC(&v) == ctl);                   /* timer not activated */
+        g_caps = keep;
+    }
     baseline(&v);
     nvmx_set(&v, VMCS_ENTRY_MSR_LOAD_COUNT, 1);                    /* not emulated */
-    CHECK(nvmx_check_controls(&g_caps, &v) == ctl);
+    CHECK(CC(&v) == ctl);
 
-    /* Event injection */
+    /* ---- 26.2.1.3 entry controls: event injection ---- */
     baseline(&v);
     nvmx_set(&v, VMCS_ENTRY_INTR_INFO, VMX_INTR_INFO_VALID | (2 << 8) | 3);   /* NMI, vec 3 */
-    CHECK(nvmx_check_controls(&g_caps, &v) == ctl);
+    CHECK(CC(&v) == ctl);
+    nvmx_set(&v, VMCS_ENTRY_INTR_INFO, VMX_INTR_INFO_VALID | (1 << 8) | 32);  /* reserved type */
+    CHECK(CC(&v) == ctl);
+    nvmx_set(&v, VMCS_ENTRY_INTR_INFO, VMX_INTR_INFO_VALID | (7 << 8));       /* MTF, no MTF */
+    CHECK(CC(&v) == ctl);
+    nvmx_set(&v, VMCS_ENTRY_INTR_INFO, VMX_INTR_INFO_VALID | (3 << 8) | 32);  /* HW exc > 31 */
+    CHECK(CC(&v) == ctl);
+    nvmx_set(&v, VMCS_ENTRY_INTR_INFO, VMX_INTR_INFO_VALID | (1u << 20) | 32);/* bits 30:12 */
+    CHECK(CC(&v) == ctl);
     nvmx_set(&v, VMCS_ENTRY_INTR_INFO, VMX_INTR_INFO_VALID | (3 << 8) | 13 |
                                        VMX_INTR_INFO_ERROR_CODE_VALID);       /* #GP, real mode */
-    CHECK(nvmx_check_controls(&g_caps, &v) == ctl);
+    CHECK(CC(&v) == ctl);
     nvmx_set(&v, VMCS_GUEST_CR0, 0x31);                                       /* PE=1 */
-    CHECK(nvmx_check_controls(&g_caps, &v) == 0);
+    CHECK(CC(&v) == 0);
+    nvmx_set(&v, VMCS_ENTRY_EXCEPTION_ERRCODE, 0x10000);                      /* bits 31:16 */
+    CHECK(CC(&v) == ctl);
+    nvmx_set(&v, VMCS_ENTRY_EXCEPTION_ERRCODE, 0);
     nvmx_set(&v, VMCS_ENTRY_INTR_INFO, VMX_INTR_INFO_VALID | (3 << 8) | 13);  /* missing EC */
-    CHECK(nvmx_check_controls(&g_caps, &v) == ctl);
+    CHECK(CC(&v) == ctl);
+    nvmx_set(&v, VMCS_ENTRY_INTR_INFO, VMX_INTR_INFO_VALID | (3 << 8) | 6 |
+                                       VMX_INTR_INFO_ERROR_CODE_VALID);       /* #UD has none */
+    CHECK(CC(&v) == ctl);
     nvmx_set(&v, VMCS_ENTRY_INTR_INFO, VMX_INTR_INFO_VALID | (4 << 8) | 0x80);/* INT n */
-    CHECK(nvmx_check_controls(&g_caps, &v) == ctl);                           /* length 0 */
+    CHECK(CC(&v) == ctl);                                                     /* length 0 */
+    nvmx_set(&v, VMCS_ENTRY_INSTR_LEN, 16);
+    CHECK(CC(&v) == ctl);
     nvmx_set(&v, VMCS_ENTRY_INSTR_LEN, 2);
-    CHECK(nvmx_check_controls(&g_caps, &v) == 0);
+    CHECK(CC(&v) == 0);
 
-    /* Host state */
+    /* ---- 26.2.2-26.2.4 host state ---- */
     baseline(&v);
     CHECK(nvmx_check_host_state(&g_caps, &v, false) == host);      /* 64-bit host, 32-bit L1 */
     nvmx_set(&v, VMCS_HOST_CS_SELECTOR, 0);
-    CHECK(nvmx_check_host_state(&g_caps, &v, true) == host);
+    CHECK(HS(&v) == host);
     baseline(&v);
     nvmx_set(&v, VMCS_HOST_SS_SELECTOR, 0x13);                     /* RPL 3 */
-    CHECK(nvmx_check_host_state(&g_caps, &v, true) == host);
+    CHECK(HS(&v) == host);
+    baseline(&v);
+    nvmx_set(&v, VMCS_HOST_FS_SELECTOR, 0x14);                     /* TI */
+    CHECK(HS(&v) == host);
+    baseline(&v);
+    nvmx_set(&v, VMCS_HOST_SS_SELECTOR, 0);                        /* fine for a 64-bit host */
+    CHECK(HS(&v) == 0);
     baseline(&v);
     nvmx_set(&v, VMCS_HOST_TR_SELECTOR, 0);
-    CHECK(nvmx_check_host_state(&g_caps, &v, true) == host);
+    CHECK(HS(&v) == host);
     baseline(&v);
     nvmx_set(&v, VMCS_HOST_RIP, 0x0000800000000000ULL);
-    CHECK(nvmx_check_host_state(&g_caps, &v, true) == host);
+    CHECK(HS(&v) == host);
     baseline(&v);
     nvmx_set(&v, VMCS_HOST_CR4, 0x0020);                           /* VMXE clear */
-    CHECK(nvmx_check_host_state(&g_caps, &v, true) == host);
+    CHECK(HS(&v) == host);
+    baseline(&v);
+    nvmx_set(&v, VMCS_HOST_CR3, 1ULL << 39);                       /* > MAXPHYADDR */
+    CHECK(HS(&v) == host);
+    baseline(&v);
+    nvmx_set(&v, VMCS_HOST_CR4, 0x2020 | (1ULL << 23));            /* CET without WP */
+    nvmx_set(&v, VMCS_HOST_CR0, 0x80000031);
+    CHECK(HS(&v) == host);
+    baseline(&v);
+    nvmx_set(&v, VMCS_HOST_SYSENTER_EIP, 0x0000800000000000ULL);
+    CHECK(HS(&v) == host);
+    baseline(&v);
+    nvmx_set(&v, VMCS_HOST_GDTR_BASE, 0x0000800000000000ULL);
+    CHECK(HS(&v) == host);
+    baseline(&v);
+    nvmx_set(&v, VMCS_EXIT_CTLS, nvmx_get(&v, VMCS_EXIT_CTLS) | VMX_EXIT_LOAD_PAT);
+    nvmx_set(&v, VMCS_HOST_PAT, 0x0007040600070406ULL);
+    CHECK(HS(&v) == 0);
+    nvmx_set(&v, VMCS_HOST_PAT, 0x0007040600070402ULL);            /* type 2 */
+    CHECK(HS(&v) == host);
     baseline(&v);
     nvmx_set(&v, VMCS_EXIT_CTLS, nvmx_get(&v, VMCS_EXIT_CTLS) | VMX_EXIT_LOAD_EFER);
     nvmx_set(&v, VMCS_HOST_EFER, 0x500);                           /* LME|LMA */
-    CHECK(nvmx_check_host_state(&g_caps, &v, true) == 0);
+    CHECK(HS(&v) == 0);
     nvmx_set(&v, VMCS_HOST_EFER, 0x100);                           /* LME only */
-    CHECK(nvmx_check_host_state(&g_caps, &v, true) == host);
+    CHECK(HS(&v) == host);
+    nvmx_set(&v, VMCS_HOST_EFER, 0x502);                           /* reserved bit */
+    CHECK(HS(&v) == host);
+    /* 32-bit host: no PCIDE, RIP below 4 GiB, SS not null */
+    baseline(&v);
+    nvmx_set(&v, VMCS_EXIT_CTLS, g_caps.exit0);
+    nvmx_set(&v, VMCS_HOST_CR4, 0x2000);
+    nvmx_set(&v, VMCS_HOST_CR0, 0x80000031);
+    CHECK(nvmx_check_host_state(&g_caps, &v, false) == 0);
+    nvmx_set(&v, VMCS_HOST_SS_SELECTOR, 0);
+    CHECK(nvmx_check_host_state(&g_caps, &v, false) == host);
+    nvmx_set(&v, VMCS_HOST_SS_SELECTOR, 0x10);
+    nvmx_set(&v, VMCS_HOST_RIP, 0x100000000ULL);
+    CHECK(nvmx_check_host_state(&g_caps, &v, false) == host);
+    nvmx_set(&v, VMCS_HOST_RIP, 0x1000);
+    nvmx_set(&v, VMCS_HOST_CR4, 0x2000 | (1ULL << 17));            /* PCIDE */
+    CHECK(nvmx_check_host_state(&g_caps, &v, false) == host);
 
-    /* Guest state */
-    baseline(&v);
-    nvmx_set(&v, VMCS_GUEST_RFLAGS, 0);                            /* bit 1 clear */
-    CHECK(nvmx_check_guest_state(&g_caps, &v) == NV_GS_RFLAGS);
-    baseline(&v);
-    nvmx_set(&v, VMCS_VMCS_LINK_PTR, 0);
-    CHECK(nvmx_check_guest_state(&g_caps, &v) == NV_GS_LINK_PTR);
-    baseline(&v);
-    nvmx_set(&v, VMCS_GUEST_ACTIVITY_STATE, VMX_GUEST_ACTIVITY_HLT);
-    CHECK(nvmx_check_guest_state(&g_caps, &v) == NV_GS_ACTIVITY);
+    /* ---- 26.3.1.1 guest control registers, debug registers, MSRs ---- */
     baseline(&v);
     nvmx_set(&v, VMCS_GUEST_CR0, 0x10);                            /* NE clear */
-    CHECK(nvmx_check_guest_state(&g_caps, &v) == NV_GS_CR0);
+    CHECK(GS(&v) == NV_GS_CR0);
     baseline(&v);
     nvmx_set(&v, VMCS_PROC_BASED_CTLS2, VMX_PROC2_EPT);            /* no UG: PE/PG fixed */
-    CHECK(nvmx_check_guest_state(&g_caps, &v) == NV_GS_CR0);
+    CHECK(GS(&v) == NV_GS_CR0);
+    baseline(&v);
+    nvmx_set(&v, VMCS_GUEST_CR0, 0x80000030);                      /* PG without PE */
+    CHECK(GS(&v) == NV_GS_PG_PE);
+    baseline(&v);
+    nvmx_set(&v, VMCS_GUEST_CR4, 0);                               /* VMXE fixed */
+    CHECK(GS(&v) == NV_GS_CR4);
+    baseline(&v);
+    nvmx_set(&v, VMCS_ENTRY_CTLS, g_caps.entry0 | VMX_ENTRY_LOAD_DEBUG_CTLS);
+    nvmx_set(&v, VMCS_GUEST_DEBUGCTL, 1ULL << 2);                  /* reserved */
+    CHECK(GS(&v) == NV_GS_DEBUGCTL);
+    nvmx_set(&v, VMCS_GUEST_DEBUGCTL, 0x3);                        /* LBR | BTF */
+    CHECK(GS(&v) == 0);
+    nvmx_set(&v, VMCS_GUEST_DR7, 1ULL << 32);
+    CHECK(GS(&v) == NV_GS_DR7);
+    nvmx_set(&v, VMCS_ENTRY_CTLS, g_caps.entry0);                  /* not loaded: ignored */
+    CHECK(GS(&v) == 0);
     baseline(&v);
     nvmx_set(&v, VMCS_ENTRY_CTLS, g_caps.entry0 | VMX_ENTRY_IA32E_MODE);
-    CHECK(nvmx_check_guest_state(&g_caps, &v) == NV_GS_IA32E_PAGING); /* paging off */
+    CHECK(GS(&v) == NV_GS_IA32E_PAGING);                           /* paging off */
     nvmx_set(&v, VMCS_GUEST_CR0, 0x80000031);
-    CHECK(nvmx_check_guest_state(&g_caps, &v) == NV_GS_IA32E_PAGING); /* no PAE */
+    CHECK(GS(&v) == NV_GS_IA32E_PAGING);                           /* no PAE */
     baseline(&v);
-    nvmx_set(&v, VMCS_GUEST_INTERRUPTIBILITY, 3);                  /* STI + MOV SS */
-    CHECK(nvmx_check_guest_state(&g_caps, &v) == NV_GS_INTR_STATE);
+    nvmx_set(&v, VMCS_GUEST_CR4, 0x2000 | (1ULL << 17));           /* PCIDE outside IA-32e */
+    CHECK(GS(&v) == NV_GS_CR4);                                    /* not in CR4_FIXED1 here */
+    g_caps.cr4_fixed1 |= 1ULL << 17;
+    CHECK(GS(&v) == NV_GS_PCIDE);
+    g_caps.cr4_fixed1 &= ~(1ULL << 17);
+    baseline(&v);
+    nvmx_set(&v, VMCS_GUEST_CR3, 1ULL << 39);
+    CHECK(GS(&v) == NV_GS_CR3);
+    baseline(&v);
+    nvmx_set(&v, VMCS_GUEST_SYSENTER_ESP, 0x0000800000000000ULL);
+    CHECK(GS(&v) == NV_GS_SYSENTER);
+    baseline(&v);
+    nvmx_set(&v, VMCS_ENTRY_CTLS, g_caps.entry0 | VMX_ENTRY_LOAD_PAT);
+    nvmx_set(&v, VMCS_GUEST_PAT, 0x0007040600070406ULL);
+    CHECK(GS(&v) == 0);
+    nvmx_set(&v, VMCS_GUEST_PAT, 0x0807040600070406ULL);           /* type 8 */
+    CHECK(GS(&v) == NV_GS_PAT);
+    baseline(&v);
+    nvmx_set(&v, VMCS_ENTRY_CTLS, g_caps.entry0 | VMX_ENTRY_LOAD_EFER);
+    nvmx_set(&v, VMCS_GUEST_EFER, 0x400);                          /* LMA, not IA-32e */
+    CHECK(GS(&v) == NV_GS_EFER);
+    nvmx_set(&v, VMCS_GUEST_EFER, 0x801);                          /* NXE|SCE */
+    CHECK(GS(&v) == 0);
+    nvmx_set(&v, VMCS_GUEST_EFER, 0x2);                            /* reserved */
+    CHECK(GS(&v) == NV_GS_EFER);
+
+    /* ---- 26.3.1.2 segment registers ---- */
     baseline(&v);
     nvmx_set(&v, VMCS_GUEST_TR_ACCESS_RIGHTS, 0x10000);            /* TR unusable */
-    CHECK(nvmx_check_guest_state(&g_caps, &v) == NV_GS_TR);
+    CHECK(GS(&v) == NV_GS_TR);
+    baseline(&v);
+    nvmx_set(&v, VMCS_GUEST_TR_SELECTOR, 0x0C);                    /* TI */
+    CHECK(GS(&v) == NV_GS_TR);
+    baseline(&v);
+    nvmx_set(&v, VMCS_GUEST_TR_ACCESS_RIGHTS, 0x89);               /* available TSS */
+    CHECK(GS(&v) == NV_GS_TR);
+    baseline(&v);
+    nvmx_set(&v, VMCS_GUEST_TR_ACCESS_RIGHTS, 0x8B | (1u << 15));  /* G=1, limit 0x67 */
+    CHECK(GS(&v) == NV_GS_TR);
+    baseline(&v);
+    nvmx_set(&v, VMCS_GUEST_LDTR_ACCESS_RIGHTS, 0x82);
+    nvmx_set(&v, VMCS_GUEST_LDTR_SELECTOR, 0x28);
+    CHECK(GS(&v) == 0);
+    nvmx_set(&v, VMCS_GUEST_LDTR_SELECTOR, 0x2C);                  /* TI */
+    CHECK(GS(&v) == NV_GS_LDTR);
+    nvmx_set(&v, VMCS_GUEST_LDTR_SELECTOR, 0x28);
+    nvmx_set(&v, VMCS_GUEST_LDTR_ACCESS_RIGHTS, 0x83);             /* not an LDT */
+    CHECK(GS(&v) == NV_GS_LDTR);
+    nvmx_set(&v, VMCS_GUEST_LDTR_ACCESS_RIGHTS, 0x82);
+    nvmx_set(&v, VMCS_GUEST_LDTR_BASE, 0x0000800000000000ULL);
+    CHECK(GS(&v) == NV_GS_BASE);
+    /* CS */
+    baseline(&v);
+    nvmx_set(&v, VMCS_GUEST_CS_ACCESS_RIGHTS, 0x93);               /* data, DPL 0: UG only */
+    CHECK(GS(&v) == 0);
+    nvmx_set(&v, VMCS_GUEST_CS_ACCESS_RIGHTS, 0x93 | (3 << 5));    /* type 3, DPL 3 */
+    CHECK(GS(&v) == NV_GS_CS);
+    nvmx_set(&v, VMCS_GUEST_CS_ACCESS_RIGHTS, 0x91);               /* type 1 */
+    CHECK(GS(&v) == NV_GS_CS);
+    nvmx_set(&v, VMCS_GUEST_CS_ACCESS_RIGHTS, 0x1B);               /* not present */
+    CHECK(GS(&v) == NV_GS_CS);
+    nvmx_set(&v, VMCS_GUEST_CS_ACCESS_RIGHTS, 0x9B | 0x100);       /* reserved bit 8 */
+    CHECK(GS(&v) == NV_GS_CS);
+    nvmx_set(&v, VMCS_GUEST_CS_LIMIT, 0xFFFE);
+    nvmx_set(&v, VMCS_GUEST_CS_ACCESS_RIGHTS, 0x9B | (1u << 15));  /* G=1, limit 11:0 not ones */
+    CHECK(GS(&v) == NV_GS_CS);
+    nvmx_set(&v, VMCS_GUEST_CS_LIMIT, 0xFFFF);
+    nvmx_set(&v, VMCS_GUEST_CS_ACCESS_RIGHTS, 0x9B);
+    nvmx_set(&v, VMCS_GUEST_CS_LIMIT, 0x100000);                   /* G=0, limit 31:20 set */
+    CHECK(GS(&v) == NV_GS_CS);
+    nvmx_set(&v, VMCS_GUEST_CS_LIMIT, 0xFFFFFFFF);
+    nvmx_set(&v, VMCS_GUEST_CS_ACCESS_RIGHTS, 0x9B | (1u << 15));
+    CHECK(GS(&v) == 0);
+    baseline(&v);
+    nvmx_set(&v, VMCS_GUEST_CS_ACCESS_RIGHTS, 0x9B | (1 << 5));    /* non-conforming DPL != SS */
+    CHECK(GS(&v) == NV_GS_CS);
+    nvmx_set(&v, VMCS_GUEST_CS_ACCESS_RIGHTS, 0x9F | (1 << 5));    /* conforming, DPL 1 > SS 0 */
+    CHECK(GS(&v) == NV_GS_CS);
+    baseline(&v);
+    nvmx_set(&v, VMCS_GUEST_CS_BASE, 0x100000000ULL);
+    CHECK(GS(&v) == NV_GS_BASE);
+    /* SS */
+    baseline(&v);
+    nvmx_set(&v, VMCS_GUEST_SS_ACCESS_RIGHTS, 0x9B);               /* code */
+    CHECK(GS(&v) == NV_GS_SS);
+    nvmx_set(&v, VMCS_GUEST_SS_ACCESS_RIGHTS, 0x97);               /* expand-down: fine */
+    CHECK(GS(&v) == 0);
+    nvmx_set(&v, VMCS_GUEST_SS_ACCESS_RIGHTS, 0x10000);            /* unusable: fine */
+    CHECK(GS(&v) == 0);
+    nvmx_set(&v, VMCS_GUEST_SS_ACCESS_RIGHTS, 0x93 | (3 << 5));    /* DPL 3 in real mode */
+    CHECK(GS(&v) == NV_GS_CS);                                     /* CS DPL != SS DPL first */
+    /* Data segments */
+    baseline(&v);
+    nvmx_set(&v, VMCS_GUEST_DS_ACCESS_RIGHTS, 0x92);               /* not accessed */
+    CHECK(GS(&v) == NV_GS_DS);
+    nvmx_set(&v, VMCS_GUEST_DS_ACCESS_RIGHTS, 0x99);               /* exec-only code */
+    CHECK(GS(&v) == NV_GS_DS);
+    nvmx_set(&v, VMCS_GUEST_DS_ACCESS_RIGHTS, 0x9B);               /* readable code: fine */
+    CHECK(GS(&v) == 0);
+    nvmx_set(&v, VMCS_GUEST_DS_ACCESS_RIGHTS, 0x10000);
+    nvmx_set(&v, VMCS_GUEST_DS_BASE, 0x100000000ULL);              /* unusable: base ignored */
+    CHECK(GS(&v) == 0);
+    baseline(&v);
+    nvmx_set(&v, VMCS_GUEST_ES_ACCESS_RIGHTS, 0x13);               /* not present */
+    CHECK(GS(&v) == NV_GS_ES);
+    baseline(&v);
+    nvmx_set(&v, VMCS_GUEST_FS_ACCESS_RIGHTS, 0x93 | 0x40000);     /* reserved bit 18 */
+    CHECK(GS(&v) == NV_GS_FS);
+    baseline(&v);
+    nvmx_set(&v, VMCS_GUEST_GS_BASE, 0x0000800000000000ULL);
+    CHECK(GS(&v) == NV_GS_BASE);
+    baseline(&v);
+    nvmx_set(&v, VMCS_GUEST_ES_BASE, 0x100000000ULL);
+    CHECK(GS(&v) == NV_GS_BASE);
+    /* Protected mode without UG: RPL rules */
+    baseline(&v);
+    nvmx_set(&v, VMCS_PROC_BASED_CTLS2, VMX_PROC2_EPT | VMX_PROC2_VPID);
+    nvmx_set(&v, VMCS_GUEST_CR0, 0x80000031);
+    nvmx_set(&v, VMCS_GUEST_CS_SELECTOR, 0x08);
+    nvmx_set(&v, VMCS_GUEST_SS_SELECTOR, 0x10);
+    nvmx_set(&v, VMCS_GUEST_DS_SELECTOR, 0x10);
+    CHECK(GS(&v) == 0);
+    nvmx_set(&v, VMCS_GUEST_SS_SELECTOR, 0x13);                    /* SS.RPL != CS.RPL */
+    CHECK(GS(&v) == NV_GS_SS);
+    nvmx_set(&v, VMCS_GUEST_SS_SELECTOR, 0x10);
+    nvmx_set(&v, VMCS_GUEST_DS_SELECTOR, 0x13);                    /* DPL 0 < RPL 3 */
+    CHECK(GS(&v) == NV_GS_DS);
+    /* Virtual-8086 mode */
+    baseline(&v);
+    nvmx_set(&v, VMCS_PROC_BASED_CTLS2, VMX_PROC2_EPT | VMX_PROC2_VPID);
+    nvmx_set(&v, VMCS_GUEST_CR0, 0x80000031);
+    nvmx_set(&v, VMCS_GUEST_RFLAGS, 0x20002);                      /* VM */
+    for (unsigned i = 0; i < 6; i++) {
+        nvmx_set(&v, VMCS_GUEST_ES_SELECTOR + 2 * i, 0x1000 + i);
+        nvmx_set(&v, VMCS_GUEST_ES_BASE + 2 * i, (0x1000 + i) << 4);
+        nvmx_set(&v, VMCS_GUEST_ES_LIMIT + 2 * i, 0xFFFF);
+        nvmx_set(&v, VMCS_GUEST_ES_ACCESS_RIGHTS + 2 * i, 0xF3);
+    }
+    CHECK(GS(&v) == 0);
+    nvmx_set(&v, VMCS_GUEST_DS_BASE, 0x1234);
+    CHECK(GS(&v) == NV_GS_V86);
+    nvmx_set(&v, VMCS_GUEST_DS_BASE, 0x10030);
+    nvmx_set(&v, VMCS_GUEST_CS_ACCESS_RIGHTS, 0xFB);
+    CHECK(GS(&v) == NV_GS_V86);
+    nvmx_set(&v, VMCS_GUEST_CS_ACCESS_RIGHTS, 0xF3);
+    nvmx_set(&v, VMCS_GUEST_SS_LIMIT, 0xFFFFF);
+    CHECK(GS(&v) == NV_GS_V86);
+    nvmx_set(&v, VMCS_GUEST_SS_LIMIT, 0xFFFF);
+    CHECK(GS(&v) == 0);
+    nvmx_set(&v, VMCS_GUEST_CR0, 0x30);                            /* VM in real mode */
+    nvmx_set(&v, VMCS_PROC_BASED_CTLS2, VMX_PROC2_EPT | VMX_PROC2_VPID |
+                                        VMX_PROC2_UNRESTRICTED_GUEST);
+    CHECK(GS(&v) == NV_GS_RFLAGS_VM);
+
+    /* ---- 26.3.1.3 descriptor tables, 26.3.1.4 RIP and RFLAGS ---- */
+    baseline(&v);
+    nvmx_set(&v, VMCS_GUEST_IDTR_BASE, 0x0000800000000000ULL);
+    CHECK(GS(&v) == NV_GS_BASE);
+    baseline(&v);
+    nvmx_set(&v, VMCS_GUEST_GDTR_LIMIT, 0x10000);
+    CHECK(GS(&v) == NV_GS_DTR);
     baseline(&v);
     nvmx_set(&v, VMCS_GUEST_RIP, 0x100000000ULL);                  /* not 64-bit code */
-    CHECK(nvmx_check_guest_state(&g_caps, &v) == NV_GS_RIP);
+    CHECK(GS(&v) == NV_GS_RIP);
     CHECK(strcmp(nvmx_guest_check_name(NV_GS_RIP), "RIP") == 0);
+    baseline(&v);
+    nvmx_set(&v, VMCS_GUEST_RFLAGS, 0);                            /* bit 1 clear */
+    CHECK(GS(&v) == NV_GS_RFLAGS);
+    nvmx_set(&v, VMCS_GUEST_RFLAGS, 0x8002);                       /* bit 15 */
+    CHECK(GS(&v) == NV_GS_RFLAGS);
+    nvmx_set(&v, VMCS_GUEST_RFLAGS, 0x400002);                     /* bit 22 */
+    CHECK(GS(&v) == NV_GS_RFLAGS);
+    nvmx_set(&v, VMCS_GUEST_RFLAGS, 2);
+    nvmx_set(&v, VMCS_ENTRY_INTR_INFO, VMX_INTR_INFO_VALID | 0x20);    /* ext intr, IF=0 */
+    CHECK(GS(&v) == NV_GS_RFLAGS_IF);
+    nvmx_set(&v, VMCS_GUEST_RFLAGS, 0x202);
+    CHECK(GS(&v) == 0);
+
+    /* ---- 26.3.1.5 non-register state ---- */
+    baseline(&v);
+    nvmx_set(&v, VMCS_GUEST_ACTIVITY_STATE, VMX_GUEST_ACTIVITY_HLT);
+    CHECK(GS(&v) == NV_GS_ACTIVITY);                               /* HLT not reported */
+    {
+        nvmx_caps_t keep = g_caps;
+        g_caps.misc |= 1ULL << 6;
+        CHECK(GS(&v) == 0);
+        nvmx_set(&v, VMCS_ENTRY_INTR_INFO, VMX_INTR_INFO_VALID | (3 << 8) | 1);  /* #DB */
+        CHECK(GS(&v) == 0);
+        nvmx_set(&v, VMCS_ENTRY_INTR_INFO, VMX_INTR_INFO_VALID | (6 << 8) | 3);  /* INT3 */
+        nvmx_set(&v, VMCS_ENTRY_INSTR_LEN, 1);
+        CHECK(GS(&v) == NV_GS_ACTIVITY);
+        nvmx_set(&v, VMCS_ENTRY_INTR_INFO, 0);
+        nvmx_set(&v, VMCS_GUEST_INTERRUPTIBILITY, VMX_INTERRUPTIBILITY_MOV_SS);
+        CHECK(GS(&v) == NV_GS_ACTIVITY);                           /* HLT with MOV-SS */
+        nvmx_set(&v, VMCS_GUEST_INTERRUPTIBILITY, 0);
+        nvmx_set(&v, VMCS_GUEST_SS_ACCESS_RIGHTS, 0x93 | (3 << 5));
+        nvmx_set(&v, VMCS_GUEST_CS_ACCESS_RIGHTS, 0x9B | (3 << 5));
+        nvmx_set(&v, VMCS_GUEST_CR0, 0x31);
+        nvmx_set(&v, VMCS_GUEST_SS_SELECTOR, 3);
+        nvmx_set(&v, VMCS_GUEST_CS_SELECTOR, 3);
+        nvmx_set(&v, VMCS_GUEST_DS_SELECTOR, 3);
+        nvmx_set(&v, VMCS_GUEST_ES_SELECTOR, 3);
+        nvmx_set(&v, VMCS_GUEST_FS_SELECTOR, 3);
+        nvmx_set(&v, VMCS_GUEST_GS_SELECTOR, 3);
+        CHECK(GS(&v) == NV_GS_ACTIVITY);                           /* HLT at CPL 3 */
+        g_caps = keep;
+    }
+    baseline(&v);
+    nvmx_set(&v, VMCS_GUEST_ACTIVITY_STATE, VMX_GUEST_ACTIVITY_SHUTDOWN);
+    CHECK(GS(&v) == NV_GS_ACTIVITY);
+    baseline(&v);
+    nvmx_set(&v, VMCS_GUEST_INTERRUPTIBILITY, 3);                  /* STI + MOV SS */
+    CHECK(GS(&v) == NV_GS_INTR_STATE);
+    nvmx_set(&v, VMCS_GUEST_INTERRUPTIBILITY, 0x20);               /* reserved */
+    CHECK(GS(&v) == NV_GS_INTR_STATE);
+    nvmx_set(&v, VMCS_GUEST_INTERRUPTIBILITY, VMX_INTERRUPTIBILITY_SMI);
+    CHECK(GS(&v) == NV_GS_INTR_STATE);                             /* not in SMM */
+    nvmx_set(&v, VMCS_GUEST_INTERRUPTIBILITY, VMX_INTERRUPTIBILITY_STI);
+    CHECK(GS(&v) == NV_GS_INTR_STATE);                             /* STI with IF=0 */
+    nvmx_set(&v, VMCS_GUEST_RFLAGS, 0x202);
+    CHECK(GS(&v) == 0);
+    nvmx_set(&v, VMCS_ENTRY_INTR_INFO, VMX_INTR_INFO_VALID | 0x20);    /* ext intr */
+    CHECK(GS(&v) == NV_GS_INTR_STATE);
+    nvmx_set(&v, VMCS_GUEST_INTERRUPTIBILITY, VMX_INTERRUPTIBILITY_MOV_SS);
+    nvmx_set(&v, VMCS_ENTRY_INTR_INFO, VMX_INTR_INFO_VALID | (2 << 8) | 2);  /* NMI */
+    CHECK(GS(&v) == NV_GS_INTR_STATE);
+    nvmx_set(&v, VMCS_GUEST_INTERRUPTIBILITY, VMX_INTERRUPTIBILITY_NMI);
+    CHECK(GS(&v) == 0);                                            /* no virtual NMIs */
+    nvmx_set(&v, VMCS_PIN_BASED_CTLS, g_caps.pin0 | VMX_PIN_NMI_EXITING |
+                                      VMX_PIN_VIRTUAL_NMIS);
+    CHECK(GS(&v) == NV_GS_VNMI);
+    CHECK(nvmx_guest_check_qual(NV_GS_VNMI) == 3);
+    /* Pending debug exceptions */
+    baseline(&v);
+    nvmx_set(&v, VMCS_GUEST_PENDING_DBG_EXCPS, 0x10);              /* reserved */
+    CHECK(GS(&v) == NV_GS_PENDING_DBG);
+    nvmx_set(&v, VMCS_GUEST_PENDING_DBG_EXCPS, 0x4000);            /* BS, TF=0, no blocking */
+    CHECK(GS(&v) == 0);
+    nvmx_set(&v, VMCS_GUEST_RFLAGS, 0x202);
+    nvmx_set(&v, VMCS_GUEST_INTERRUPTIBILITY, VMX_INTERRUPTIBILITY_STI);
+    CHECK(GS(&v) == NV_GS_PENDING_DBG);                            /* BS but TF=0 */
+    nvmx_set(&v, VMCS_GUEST_RFLAGS, 0x302);                        /* TF */
+    CHECK(GS(&v) == 0);
+    nvmx_set(&v, VMCS_GUEST_PENDING_DBG_EXCPS, 0);
+    CHECK(GS(&v) == NV_GS_PENDING_DBG);                            /* TF but no BS */
+    nvmx_set(&v, VMCS_ENTRY_CTLS, g_caps.entry0 | VMX_ENTRY_LOAD_DEBUG_CTLS);
+    nvmx_set(&v, VMCS_GUEST_DEBUGCTL, 2);                          /* BTF: BS must be 0 */
+    CHECK(GS(&v) == 0);
+    /* VMCS link pointer: -1, or a VMCS with the right revision whose
+     * shadow indicator matches "VMCS shadowing" */
+    baseline(&v);
+    nvmx_set(&v, VMCS_VMCS_LINK_PTR, 0);
+    CHECK(GS(&v) == NV_GS_LINK_PTR);
+    CHECK(nvmx_guest_check_qual(NV_GS_LINK_PTR) == 4);
+    {
+        uint32_t rev = NVMX_VMCS12_REVISION;
+        memcpy(g_l1mem + 0xA000, &rev, 4);
+        nvmx_set(&v, VMCS_VMCS_LINK_PTR, 0xA000);
+        CHECK(GS(&v) == 0);
+        rev |= 0x80000000u;                     /* a shadow VMCS, shadowing off */
+        memcpy(g_l1mem + 0xA000, &rev, 4);
+        CHECK(GS(&v) == NV_GS_LINK_PTR);
+        nvmx_set(&v, VMCS_VMCS_LINK_PTR, 0xA008);
+        CHECK(GS(&v) == NV_GS_LINK_PTR);
+        nvmx_set(&v, VMCS_VMCS_LINK_PTR, L1MEM_SIZE);
+        CHECK(GS(&v) == NV_GS_LINK_PTR);
+    }
+
+    /* ---- 26.3.1.6 PDPTEs (PAE paging, not IA-32e) ---- */
+    baseline(&v);
+    nvmx_set(&v, VMCS_GUEST_CR0, 0x80000031);
+    nvmx_set(&v, VMCS_GUEST_CR4, 0x2020);
+    nvmx_set(&v, VMCS_GUEST_PDPTE1, 0x5001);
+    CHECK(GS(&v) == 0);
+    nvmx_set(&v, VMCS_GUEST_PDPTE1, 0x5003);                       /* bit 1 reserved */
+    CHECK(GS(&v) == NV_GS_PDPTE);
+    CHECK(nvmx_guest_check_qual(NV_GS_PDPTE) == 2);
+    nvmx_set(&v, VMCS_GUEST_PDPTE1, 0x5002);                       /* not present: fine */
+    CHECK(GS(&v) == 0);
+    nvmx_set(&v, VMCS_GUEST_PDPTE2, (1ULL << 39) | 1);             /* > MAXPHYADDR */
+    CHECK(GS(&v) == NV_GS_PDPTE);
+    /* Without EPT12 the PDPTEs come from L1 memory at CR3 */
+    {
+        uint64_t pd[4];
+        baseline(&v);
+        nvmx_set(&v, VMCS_PROC_BASED_CTLS, nvmx_get(&v, VMCS_PROC_BASED_CTLS) &
+                 ~(uint64_t)VMX_PROC_SECONDARY_CTLS);
+        nvmx_set(&v, VMCS_GUEST_CR0, 0x80000031);
+        nvmx_set(&v, VMCS_GUEST_CR4, 0x2020);
+        nvmx_set(&v, VMCS_GUEST_CR3, 0xB020);                      /* 32-byte aligned PDPT */
+        nvmx_set(&v, VMCS_GUEST_PDPTE0, 0x123);                    /* ignored */
+        l1_put64(0xB020, 0x1001);
+        l1_put64(0xB028, 0x2001);
+        l1_put64(0xB030, 0);
+        l1_put64(0xB038, 0x4001);
+        CHECK(nvmx_guest_pdptes(&g_caps, &v, l1_read, NULL, pd));
+        CHECK(pd[0] == 0x1001 && pd[1] == 0x2001 && pd[2] == 0 && pd[3] == 0x4001);
+        CHECK(GS(&v) == 0);
+        l1_put64(0xB030, 0x3081);                                  /* bit 7 reserved */
+        CHECK(GS(&v) == NV_GS_PDPTE);
+        CHECK(nvmx_check_guest_state(&g_caps, &v, NULL, NULL) == NV_GS_PDPTE);
+        nvmx_set(&v, VMCS_GUEST_CR4, 0x2000);                      /* 32-bit paging */
+        CHECK(nvmx_guest_pdptes(&g_caps, &v, NULL, NULL, pd) && pd[0] == 0);
+        CHECK(GS(&v) == 0);
+    }
 }
 
 static void test_merge(void)
@@ -461,18 +981,6 @@ static void test_merge(void)
     CHECK(o.exception_bitmap & (1u << 14) && o.pf_mask == 0 && o.pf_match == 0);
 }
 
-/* Fake L1 memory for bitmap and EPT12 reads. */
-static uint8_t *g_l1mem;
-#define L1MEM_SIZE (8u << 20)
-static bool l1_read(void *ctx, uint64_t pa, void *dst, uint64_t len)
-{
-    (void)ctx;
-    if (pa >= L1MEM_SIZE || len > L1MEM_SIZE - pa)
-        return false;
-    memcpy(dst, g_l1mem + pa, len);
-    return true;
-}
-static void l1_put64(uint64_t pa, uint64_t v) { memcpy(g_l1mem + pa, &v, 8); }
 
 static void test_exit_owner(void)
 {

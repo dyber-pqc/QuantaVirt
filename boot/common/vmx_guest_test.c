@@ -2082,7 +2082,7 @@ static int vmx_test_nested(void)
     nvmx_stats_t st;
     nvmx_get_stats(vcpu, &st);
     bool passed = result == VMX_TEST_HYPERCALL_EXIT && res[0] == NVMX_TEST_MAGIC &&
-                  res[2] == 5 && st.l2_entries >= 4 && st.reflected >= 5 &&
+                  res[2] == 5 && res[6] == 1 && st.l2_entries >= 4 && st.reflected >= 6 &&
                   st.ept02_fills >= 4 && st.ept02_flushes >= 2;
 
     kprintf("[NVMX] L1 VMX instructions %llu, L2 entries %llu, L2 exits %llu, "

@@ -102,6 +102,8 @@ void nvmx_set(nvmx_vmcs12_t *v, uint32_t encoding, uint64_t value);
 typedef struct {
     uint32_t pin1, proc1, proc2_1, exit1, entry1;   /* allowed-1 settings */
     bool     ept, vpid, unrestricted_guest;
+    uint64_t misc;                  /* L0's IA32_VMX_MISC */
+    uint64_t ept_cap;               /* L0's IA32_VMX_EPT_VPID_CAP */
     uint64_t cr0_fixed0, cr0_fixed1, cr4_fixed0, cr4_fixed1;
     uint64_t cr4_guest_allowed;     /* CR4 bits a guest may set */
     unsigned maxphyaddr;
@@ -109,7 +111,11 @@ typedef struct {
 } nvmx_host_caps_t;
 
 /* The emulated VMX: allowed-0 (must be 1) and allowed-1 settings of each
- * control and the values of the capability MSRs. */
+ * control and the values of the capability MSRs. The allowed-0 settings are
+ * those of the TRUE_* MSRs (IA32_VMX_BASIC bit 55 is reported): the
+ * default1 controls the TRUE MSRs let L1 clear (CR3-load/store exiting,
+ * save/load debug controls) are emulated. The non-TRUE MSRs report every
+ * default1 control as must-be-1, as on hardware. */
 typedef struct {
     uint32_t pin0, pin1, proc0, proc1, proc2_0, proc2_1;
     uint32_t exit0, exit1, entry0, entry1;
@@ -121,8 +127,8 @@ typedef struct {
 void nvmx_caps_build(const nvmx_host_caps_t *h, nvmx_caps_t *c);
 
 /* RDMSR of a VMX capability MSR (0x480-0x492). Returns 1 with *value set,
- * -1 when the MSR does not exist for L1 (#GP: the TRUE_* MSRs, VMFUNC and
- * PROCBASED_CTLS3 are not reported), 0 when @msr is not a VMX MSR. */
+ * -1 when the MSR does not exist for L1 (#GP: VMFUNC and PROCBASED_CTLS3
+ * are not reported), 0 when @msr is not a VMX MSR. */
 int nvmx_caps_rdmsr(const nvmx_caps_t *c, uint32_t msr, uint64_t *value);
 
 /* EPT_VPID_CAP bits used below */
@@ -176,6 +182,8 @@ bool nvmx_vmcs_ptr_ok(const nvmx_caps_t *c, uint64_t pa);
  * (shadow VMCSs are not supported). */
 bool nvmx_revision_ok(uint32_t revision_dword);
 
+typedef bool (*nvmx_read_fn)(void *ctx, uint64_t pa, void *dst, uint64_t len);
+
 /* VM-entry checks, in SDM order. Each returns 0 if the VMCS12 passes:
  *   controls    -> VM-instruction error 7 (VMfailValid)
  *   host state  -> VM-instruction error 8 (VMfailValid)
@@ -184,11 +192,24 @@ bool nvmx_revision_ok(uint32_t revision_dword);
  *                  (reason 33 | bit 31) to L1.
  * Which checks are made is listed in vmx_nested_core.c and in
  * docs/architecture/virtualization.md. */
-int nvmx_check_controls(const nvmx_caps_t *c, const nvmx_vmcs12_t *v);
+/* @rd reads L1 memory (the virtual-APIC page's VTPR, the VMCS a link
+ * pointer names, PAE PDPTEs when L1 does not use EPT); NULL fails those
+ * reads. */
+int nvmx_check_controls(const nvmx_caps_t *c, const nvmx_vmcs12_t *v,
+                        nvmx_read_fn rd, void *ctx);
 int nvmx_check_host_state(const nvmx_caps_t *c, const nvmx_vmcs12_t *v,
                           bool l1_ia32e);
-int nvmx_check_guest_state(const nvmx_caps_t *c, const nvmx_vmcs12_t *v);
+int nvmx_check_guest_state(const nvmx_caps_t *c, const nvmx_vmcs12_t *v,
+                           nvmx_read_fn rd, void *ctx);
 const char *nvmx_guest_check_name(int code);
+uint64_t nvmx_guest_check_qual(int code);
+
+/* L2's PAE PDPTEs when VM entry loads them (CR0.PG, CR4.PAE, not IA-32e):
+ * the VMCS12 fields with EPT12, else the four entries at CR3 in L1 memory.
+ * Returns false if one is present with reserved bits set, or unreadable;
+ * the four entries are 0 when L2 does not use PAE paging. */
+bool nvmx_guest_pdptes(const nvmx_caps_t *c, const nvmx_vmcs12_t *v,
+                       nvmx_read_fn rd, void *ctx, uint64_t pdpte[4]);
 
 bool nvmx_eptp_ok(const nvmx_caps_t *c, uint64_t eptp);
 
@@ -239,8 +260,6 @@ extern const unsigned nvmx_guest_copy_count;
  * L2 exits
  * ===========================================================================
  */
-
-typedef bool (*nvmx_read_fn)(void *ctx, uint64_t pa, void *dst, uint64_t len);
 
 typedef struct {
     uint32_t reason;        /* basic exit reason, bits 15:0 */

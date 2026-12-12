@@ -11,7 +11,9 @@
 ; It checks the VMX instructions' architectural results (VMsucceed,
 ; VMfailInvalid, VMfailValid and its error number), launches a real-mode L2
 ; on EPT12, and handles the L2 exits reflected to it:
-;   exit 1  VM-entry failure (invalid guest state, reason 0x80000021)
+;   exit 1  VM-entry failure (invalid guest state, reason 0x80000021):
+;           first RFLAGS (qualification 0), then a VMCS link pointer to
+;           a region with the wrong revision (qualification 4)
 ;   exit 2  CPUID
 ;   exit 3  HLT      (L1 remaps an EPT12 page, INVEPT, INVVPID)
 ;   exit 4  EPT violation at L2 GPA 0x5000 (not mapped in EPT12)
@@ -37,7 +39,8 @@ EPT12_PDPT      equ 0x27000
 EPT12_PD        equ 0x28000
 EPT12_PT        equ 0x29000
 SCRATCH         equ 0x2E000         ; memory operands
-RESULT          equ 0x2F000         ; +0 magic, +4 step, +8 exits, +16 L2 RAX
+RESULT          equ 0x2F000         ; +0 magic, +4 step, +8 exits, +16 L2 RAX,
+                                    ; +24 link-pointer entry failure seen
 L2_BASE         equ 0x30000         ; L2 GPA 0 -> L1 0x30000
 
 ; SCRATCH slots
@@ -169,9 +172,25 @@ nvmx_test_l1_start:
     rdmsr
     cmp     eax, NVMX_REVISION
     jne     fail
+    bt      edx, 55 - 32            ; the TRUE_* capability MSRs exist
+    jnc     fail
     and     edx, 0x1FFF
     cmp     edx, 0x1000
     jne     fail
+    STEP    3                       ; TRUE_PROCBASED_CTLS: CR3-load/store
+    mov     ecx, 0x48E              ; exiting may be 0 (PROCBASED: must be 1)
+    rdmsr
+    test    eax, (1 << 15) | (1 << 16)
+    jnz     fail
+    mov     ecx, 0x482
+    rdmsr
+    and     eax, (1 << 15) | (1 << 16)
+    cmp     eax, (1 << 15) | (1 << 16)
+    jne     fail
+    mov     ecx, 0x490              ; TRUE_ENTRY_CTLS: load debug controls
+    rdmsr                           ; may be 0
+    test    eax, 1 << 2
+    jnz     fail
 
     STEP    4                       ; CR4.VMXE
     mov     rax, cr4
@@ -293,17 +312,17 @@ nvmx_test_l1_start:
     EXPECT_FAIL_VALID 1
 
     ; ---- VMCS12 ----------------------------------------------------------
-    STEP    23
-    ADJ_CTL 0x1, 0x481              ; pin: external-interrupt exiting
-    mov     r12d, eax
+    STEP    23                      ; controls from the TRUE_* MSRs: no
+    ADJ_CTL 0x1, 0x48D              ; CR3 exiting, no debug-control load/save
+    mov     r12d, eax               ; pin: external-interrupt exiting
     VMW     F_PIN, r12
-    ADJ_CTL (1 << 7) | (1 << 31), 0x482     ; proc: HLT, secondary
+    ADJ_CTL (1 << 7) | (1 << 31), 0x48E     ; proc: HLT, secondary
     VMW     F_PROC, rax
     ADJ_CTL (1 << 1) | (1 << 5) | (1 << 7), 0x48B  ; proc2: EPT, VPID, UG
     VMW     F_PROC2, rax
-    ADJ_CTL (1 << 9), 0x483         ; exit: host address-space size
+    ADJ_CTL (1 << 9), 0x48F         ; exit: host address-space size
     VMW     F_EXIT_CTLS, rax
-    ADJ_CTL 0, 0x484                ; entry: (L2 is not 64-bit)
+    ADJ_CTL 0, 0x490                ; entry: (L2 is not 64-bit)
     VMW     F_ENTRY_CTLS, rax
     VMW     F_VPID, 1
     VMW     F_EPTP, EPTP12
@@ -410,7 +429,23 @@ exit_entry_failure:
     VMR     F_EXIT_REASON
     cmp     eax, 0x80000021
     jne     fail
+    VMR     F_EXIT_QUAL
+    cmp     dword [abs RESULT + 24], 0
+    jne     .link_ptr
+    STEP    34                      ; RFLAGS: qualification 0
+    test    rax, rax
+    jnz     fail
     VMW     F_GUEST_RFLAGS, 2
+    mov     dword [abs RESULT + 24], 1
+    dec     dword [abs RESULT + 8]  ; this exit is counted again below
+    VMW     F_LINK_PTR, BAD_REGION  ; a VMCS of another revision
+    vmlaunch                        ; -> entry failure, exit_entry_failure
+    jmp     fail
+.link_ptr:
+    STEP    35                      ; invalid VMCS link pointer: qualification 4
+    cmp     rax, 4
+    jne     fail
+    VMW     F_LINK_PTR, -1
     jmp     launch_l2
 
 exit_cpuid:

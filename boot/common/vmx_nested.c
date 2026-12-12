@@ -60,6 +60,7 @@
 
 typedef struct {
     nvmx_caps_t     caps;
+    uint64_t        l1_pat;             /* L1's PAT while L2 runs */
     uint64_t        host_ept_cap;       /* L0's IA32_VMX_EPT_VPID_CAP */
 
     bool            vmxon;
@@ -158,6 +159,8 @@ int nvmx_enable(vmx_vcpu_t *vcpu)
     h.ept = true;
     h.vpid = c->vpid02_on;
     h.unrestricted_guest = hc->unrestricted_guest;
+    h.misc = rdmsr(MSR_IA32_VMX_MISC);
+    h.ept_cap = hc->ept_vpid_cap;
     h.cr0_fixed0 = hc->cr0_fixed0;
     h.cr0_fixed1 = hc->cr0_fixed1;
     h.cr4_fixed0 = hc->cr4_fixed0;
@@ -593,9 +596,10 @@ static bool nv_ept02_map(nv_ctx_t *c, uint64_t gpa2, uint64_t hpa,
  */
 
 /* VMCS02 guest state -> VMCS12 (current VMCS: VMCS02). */
-static void nv_sync_02_to_12(nv_ctx_t *c)
+static void nv_sync_02_to_12(vmx_vcpu_t *vcpu, nv_ctx_t *c)
 {
     nvmx_vmcs12_t *v = c->v12;
+    uint32_t exit12 = (uint32_t)nvmx_get(v, VMCS_EXIT_CTLS);
 
     for (unsigned i = 0; i < nvmx_guest_copy_count; i++)
         nvmx_set(v, nvmx_guest_copy_fields[i], nv_rd(nvmx_guest_copy_fields[i]));
@@ -609,12 +613,22 @@ static void nv_sync_02_to_12(nv_ctx_t *c)
     nvmx_set(v, VMCS_GUEST_CR4, (nvmx_get(v, VMCS_GUEST_CR4) & m4) |
                                 (nv_rd(VMCS_CR4_READ_SHADOW) & ~m4));
     nvmx_set(v, VMCS_GUEST_CR3, nv_rd(VMCS_GUEST_CR3));
-    nvmx_set(v, VMCS_GUEST_DR7, nv_rd(VMCS_GUEST_DR7));
-    nvmx_set(v, VMCS_GUEST_DEBUGCTL, nv_rd(VMCS_GUEST_DEBUGCTL));
-    nvmx_set(v, VMCS_GUEST_PDPTE0, nv_rd(VMCS_GUEST_PDPTE0));
-    nvmx_set(v, VMCS_GUEST_PDPTE1, nv_rd(VMCS_GUEST_PDPTE1));
-    nvmx_set(v, VMCS_GUEST_PDPTE2, nv_rd(VMCS_GUEST_PDPTE2));
-    nvmx_set(v, VMCS_GUEST_PDPTE3, nv_rd(VMCS_GUEST_PDPTE3));
+    /* DR7 and IA32_DEBUGCTL only with "save debug controls"; IA32_PAT
+     * (the vCPU's virtual PAT) only with "save IA32_PAT". */
+    if (exit12 & VMX_EXIT_SAVE_DEBUG_CTLS) {
+        nvmx_set(v, VMCS_GUEST_DR7, nv_rd(VMCS_GUEST_DR7));
+        nvmx_set(v, VMCS_GUEST_DEBUGCTL, nv_rd(VMCS_GUEST_DEBUGCTL));
+    }
+    if (exit12 & VMX_EXIT_SAVE_PAT)
+        nvmx_set(v, VMCS_GUEST_PAT, vcpu->msr_pat);
+    /* The PDPTEs are saved only when L1 uses EPT. */
+    if ((nvmx_get(v, VMCS_PROC_BASED_CTLS) & VMX_PROC_SECONDARY_CTLS) &&
+        (nvmx_get(v, VMCS_PROC_BASED_CTLS2) & VMX_PROC2_EPT)) {
+        nvmx_set(v, VMCS_GUEST_PDPTE0, nv_rd(VMCS_GUEST_PDPTE0));
+        nvmx_set(v, VMCS_GUEST_PDPTE1, nv_rd(VMCS_GUEST_PDPTE1));
+        nvmx_set(v, VMCS_GUEST_PDPTE2, nv_rd(VMCS_GUEST_PDPTE2));
+        nvmx_set(v, VMCS_GUEST_PDPTE3, nv_rd(VMCS_GUEST_PDPTE3));
+    }
 
     /* "IA-32e mode guest" follows the guest's EFER.LMA on exit. */
     uint64_t entry12 = nvmx_get(v, VMCS_ENTRY_CTLS) & ~(uint64_t)VMX_ENTRY_IA32E_MODE;
@@ -675,6 +689,12 @@ static void nv_exit_to_l1(vmx_vcpu_t *vcpu, nv_ctx_t *c)
     nv_wr(VMCS_GUEST_RFLAGS, s.rflags);
     nv_wr(VMCS_GUEST_DR7, s.dr7);
     nv_wr(VMCS_GUEST_DEBUGCTL, 0);
+    /* IA32_PAT: VMCS12's host PAT with "load IA32_PAT", else it keeps
+     * L2's value, as on hardware. */
+    if (nvmx_get(c->v12, VMCS_EXIT_CTLS) & VMX_EXIT_LOAD_PAT)
+        vcpu->msr_pat = nvmx_get(c->v12, VMCS_HOST_PAT);
+    if (nv_rd(VMCS_ENTRY_CTLS) & VMX_ENTRY_LOAD_PAT)
+        nv_wr(VMCS_GUEST_PAT, vcpu->msr_pat);
     nv_wr(VMCS_GUEST_SYSENTER_CS, s.sysenter_cs);
     nv_wr(VMCS_GUEST_SYSENTER_ESP, s.sysenter_esp);
     nv_wr(VMCS_GUEST_SYSENTER_EIP, s.sysenter_eip);
@@ -714,7 +734,7 @@ static void nv_reflect(vmx_vcpu_t *vcpu, nv_ctx_t *c, uint32_t full_reason,
         if (c->launch_pending)
             c->v12->launch_state = NVMX_LAUNCH_CLEAR;
     } else {
-        nv_sync_02_to_12(c);
+        nv_sync_02_to_12(vcpu, c);
     }
     c->launch_pending = false;
     nvmx_vmexit_record(c->v12, &r);
@@ -768,7 +788,12 @@ static void nv_enter_l2(vmx_vcpu_t *vcpu, nv_ctx_t *c)
     l0.vpid02 = c->vpid02_on;
     c->eptp01 = nv_rd(VMCS_EPTP);
     uint64_t efer01 = nv_l1_efer();
-    uint64_t pat01 = nv_rd(VMCS_GUEST_PAT);
+    uint64_t dr7_01 = nv_rd(VMCS_GUEST_DR7);
+    uint64_t debugctl01 = nv_rd(VMCS_GUEST_DEBUGCTL);
+    uint32_t entry12 = (uint32_t)nvmx_get(v, VMCS_ENTRY_CTLS);
+    uint64_t pdpte[4];
+    if (!nvmx_guest_pdptes(&c->caps, v, nv_l1_read, NULL, pdpte))
+        pdpte[0] = pdpte[1] = pdpte[2] = pdpte[3] = 0;  /* checked before */
     for (unsigned i = 0; i < NV_HOST_FIELDS; i++)
         host[i] = nv_rd(nv_host_fields[i]);
 
@@ -791,8 +816,10 @@ static void nv_enter_l2(vmx_vcpu_t *vcpu, nv_ctx_t *c)
     nv_wr(VMCS_PIN_BASED_CTLS, o.pin);
     nv_wr(VMCS_PROC_BASED_CTLS, o.proc);
     nv_wr(VMCS_PROC_BASED_CTLS2, o.proc2);
-    nv_wr(VMCS_EXIT_CTLS, o.exit);
-    nv_wr(VMCS_ENTRY_CTLS, o.entry);
+    /* VMCS02 always loads and saves DR7/DEBUGCTL: L0 applies VMCS12's
+     * debug controls itself. */
+    nv_wr(VMCS_EXIT_CTLS, o.exit | VMX_EXIT_SAVE_DEBUG_CTLS);
+    nv_wr(VMCS_ENTRY_CTLS, o.entry | VMX_ENTRY_LOAD_DEBUG_CTLS);
     nv_wr(VMCS_EXCEPTION_BITMAP, o.exception_bitmap);
     nv_wr(VMCS_PAGE_FAULT_ERROR_MASK, o.pf_mask);
     nv_wr(VMCS_PAGE_FAULT_ERROR_MATCH, o.pf_match);
@@ -854,12 +881,21 @@ static void nv_enter_l2(vmx_vcpu_t *vcpu, nv_ctx_t *c)
     nv_wr(VMCS_GUEST_CR3, nvmx_get(v, VMCS_GUEST_CR3));
     nv_wr(VMCS_GUEST_CR4, (nvmx_get(v, VMCS_GUEST_CR4) | hc->cr4_fixed0) &
                           hc->cr4_fixed1);
-    nv_wr(VMCS_GUEST_DR7, nvmx_get(v, VMCS_GUEST_DR7));
-    nv_wr(VMCS_GUEST_DEBUGCTL, nvmx_get(v, VMCS_GUEST_DEBUGCTL));
-    nv_wr(VMCS_GUEST_PDPTE0, nvmx_get(v, VMCS_GUEST_PDPTE0));
-    nv_wr(VMCS_GUEST_PDPTE1, nvmx_get(v, VMCS_GUEST_PDPTE1));
-    nv_wr(VMCS_GUEST_PDPTE2, nvmx_get(v, VMCS_GUEST_PDPTE2));
-    nv_wr(VMCS_GUEST_PDPTE3, nvmx_get(v, VMCS_GUEST_PDPTE3));
+    /* Without "load debug controls" L2 starts with L1's DR7/DEBUGCTL. */
+    if (entry12 & VMX_ENTRY_LOAD_DEBUG_CTLS) {
+        nv_wr(VMCS_GUEST_DR7, nvmx_get(v, VMCS_GUEST_DR7));
+        nv_wr(VMCS_GUEST_DEBUGCTL, nvmx_get(v, VMCS_GUEST_DEBUGCTL));
+    } else {
+        nv_wr(VMCS_GUEST_DR7, dr7_01);
+        nv_wr(VMCS_GUEST_DEBUGCTL, debugctl01);
+    }
+    /* VMCS02 always uses EPT, so the processor takes L2's PAE PDPTEs from
+     * these fields: VMCS12's with EPT12, else read from L1 memory at
+     * CR3 as an entry without EPT does. */
+    nv_wr(VMCS_GUEST_PDPTE0, pdpte[0]);
+    nv_wr(VMCS_GUEST_PDPTE1, pdpte[1]);
+    nv_wr(VMCS_GUEST_PDPTE2, pdpte[2]);
+    nv_wr(VMCS_GUEST_PDPTE3, pdpte[3]);
 
     uint64_t efer02;
     if (nvmx_get(v, VMCS_ENTRY_CTLS) & VMX_ENTRY_LOAD_EFER)
@@ -869,8 +905,13 @@ static void nv_enter_l2(vmx_vcpu_t *vcpu, nv_ctx_t *c)
                  ((o.entry & VMX_ENTRY_IA32E_MODE) ? (NV_EFER_LME | NV_EFER_LMA) : 0);
     if (o.entry & VMX_ENTRY_LOAD_EFER)
         nv_wr(VMCS_GUEST_EFER, efer02);
+    /* IA32_PAT: the vCPU's virtual PAT becomes VMCS12's guest PAT with
+     * "load IA32_PAT". */
+    c->l1_pat = vcpu->msr_pat;
+    if (entry12 & VMX_ENTRY_LOAD_PAT)
+        vcpu->msr_pat = nvmx_get(v, VMCS_GUEST_PAT);
     if (o.entry & VMX_ENTRY_LOAD_PAT)
-        nv_wr(VMCS_GUEST_PAT, pat01);
+        nv_wr(VMCS_GUEST_PAT, vcpu->msr_pat);
 
     c->in_l2 = true;
     c->stats.l2_entries++;
@@ -901,7 +942,7 @@ static void nv_vmlaunch(vmx_vcpu_t *vcpu, nv_ctx_t *c, bool launch)
         nv_skip();
         return;
     }
-    if ((err = nvmx_check_controls(&c->caps, v)) != 0 ||
+    if ((err = nvmx_check_controls(&c->caps, v, nv_l1_read, NULL)) != 0 ||
         (err = nvmx_check_host_state(&c->caps, v, nv_l1_ia32e())) != 0) {
         kprintf("[NVMX] %s: VMfailValid(%d)\n",
                 launch ? "VMLAUNCH" : "VMRESUME", err);
@@ -910,7 +951,7 @@ static void nv_vmlaunch(vmx_vcpu_t *vcpu, nv_ctx_t *c, bool launch)
         return;
     }
 
-    int gs = nvmx_check_guest_state(&c->caps, v);
+    int gs = nvmx_check_guest_state(&c->caps, v, nv_l1_read, NULL);
     if (gs != 0) {
         /* VM-entry failure: a VM exit to L1 with reason 33 | bit 31, the
          * guest state untouched. */
@@ -919,6 +960,7 @@ static void nv_vmlaunch(vmx_vcpu_t *vcpu, nv_ctx_t *c, bool launch)
                 launch ? "VMLAUNCH" : "VMRESUME", nvmx_guest_check_name(gs));
         memset(&r, 0, sizeof(r));
         r.reason = VMX_EXIT_ENTRY_FAIL_GUEST | 0x80000000u;
+        r.qual = nvmx_guest_check_qual(gs);
         nvmx_vmexit_record(v, &r);
         c->stats.reflected++;
         nv_exit_to_l1(vcpu, c);
