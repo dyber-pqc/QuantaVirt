@@ -73,6 +73,7 @@ typedef struct {
     nsvm_stats_t        stats;
 } nsvm_ctx_t;
 
+extern bool g_vmexit_quiet;               /* vmexit.c: benchmarks */
 static nsvm_caps_t g_nsvm_caps;
 static bool g_nsvm_caps_ready;
 
@@ -759,6 +760,15 @@ bool nsvm_handle_exit(svm_vcpu_t *vcpu, vmexit_result_t *res)
 
     owner = nsvm_exit_owner(&c->v12->control, code,
                             v02->control.exit_info_1, vcpu->rcx, l1_read, vcpu);
+    if (!vcpu->linux_guest && !g_vmexit_quiet)
+        kprintf("  [L2] exit 0x%llx info1 0x%llx info2 0x%llx intinfo 0x%llx "
+                "RIP 0x%llx -> %s\n", (unsigned long long)code,
+                (unsigned long long)v02->control.exit_info_1,
+                (unsigned long long)v02->control.exit_info_2,
+                (unsigned long long)v02->control.exit_int_info,
+                (unsigned long long)v02->state.rip,
+                owner == NSVM_EXIT_TO_L1 ? "L1" :
+                owner == NSVM_EXIT_NPF ? "NPT12" : "L0");
     if (owner == NSVM_EXIT_NPF)
         return l2_npf(vcpu, c);
     if (owner == NSVM_EXIT_TO_L1) {
