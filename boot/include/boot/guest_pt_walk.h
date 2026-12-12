@@ -37,11 +37,14 @@ bool guest_ram_flat_read(void *ctx, uint64_t gpa, void *dst, uint64_t len);
 /* Reader over the published guest RAM window (guest_mem_window.h). */
 bool guest_ram_window_read(void *ctx, uint64_t gpa, void *dst, uint64_t len);
 
-/* Guest paging mode, from CR0.PG / CR4.PAE / EFER.LMA. */
+/* Guest paging mode, from CR0.PG / CR4.PAE / CR4.PSE / EFER.LMA. */
 #define GUEST_PAGING_OFF        0   /* linear address == guest physical */
 #define GUEST_PAGING_4LEVEL     1   /* IA-32e 4-level paging */
-#define GUEST_PAGING_UNSUPPORTED 2  /* 32-bit or PAE paging: refused */
+#define GUEST_PAGING_UNSUPPORTED 2  /* LMA without PAE (not a valid state) */
 #define GUEST_PAGING_5LEVEL     3   /* IA-32e 5-level paging (CR4.LA57) */
+#define GUEST_PAGING_32BIT      4   /* 32-bit paging, CR4.PSE clear */
+#define GUEST_PAGING_32BIT_PSE  5   /* 32-bit paging with 4 MiB pages */
+#define GUEST_PAGING_PAE        6   /* PAE paging (CR4.PAE, not long mode) */
 
 int guest_paging_mode(uint64_t cr0, uint64_t cr4, bool lma);
 
@@ -55,9 +58,10 @@ int guest_walk_gva(const guest_ram_t *ram, uint64_t cr3, uint64_t gva,
                    uint64_t *gpa_out);
 
 /**
- * Translate @la in paging mode @paging (GUEST_PAGING_4LEVEL or _5LEVEL;
- * GUEST_PAGING_OFF: @la itself). 5-level addresses are canonical in 57
- * bits. Same checks as guest_walk_gva().
+ * Translate @la in paging mode @paging (any GUEST_PAGING_* but
+ * _UNSUPPORTED; GUEST_PAGING_OFF: @la itself). 5-level addresses are
+ * canonical in 57 bits; the 32-bit and PAE modes use @la's low 32 bits and
+ * read the PDPTEs from memory at CR3. Same checks as guest_walk_gva().
  * @return 0 and *gpa_out on success, -1 on failure.
  */
 int guest_walk_la(const guest_ram_t *ram, int paging, uint64_t cr3,
