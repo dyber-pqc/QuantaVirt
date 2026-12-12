@@ -122,8 +122,48 @@ static void test_paging_mode(void)
     assert(guest_paging_mode(1ULL << 31, 1ULL << 5, true) == GUEST_PAGING_4LEVEL);
     assert(guest_paging_mode(1ULL << 31, 0, false) == GUEST_PAGING_UNSUPPORTED);
     assert(guest_paging_mode(1ULL << 31, (1ULL << 5) | (1ULL << 12), true) ==
-           GUEST_PAGING_UNSUPPORTED);
+           GUEST_PAGING_5LEVEL);
+    assert(guest_paging_mode(1ULL << 31, 1ULL << 5, false) == GUEST_PAGING_UNSUPPORTED);
     printf("  [PASS] paging mode selection\n");
+}
+
+/* 5-level paging (CR4.LA57): a PML5 at 0x8000 whose entry 1 is the PML4
+ * at 0x1000. Linux uses it when the processor has LA57 (Xeon 6); the
+ * MMIO decoder could not fetch the faulting instruction before. */
+static void test_five_level(void)
+{
+    uint64_t gpa = 0;
+    build_tables();
+    put64(0x8000 + 1 * 8, 0x1000 | 1);
+    uint64_t la = (1ULL << 48) | 0x400123;
+    assert(guest_walk_la(&ram, GUEST_PAGING_5LEVEL, 0x8000, la, &gpa) == 0 &&
+           gpa == 0x5123);
+    assert(guest_walk_la(&ram, GUEST_PAGING_5LEVEL, 0x8000,
+                         (1ULL << 48) | 0x612345, &gpa) == 0 && gpa == 0x212345);
+    /* PML5E 0 not present */
+    assert(guest_walk_la(&ram, GUEST_PAGING_5LEVEL, 0x8000, 0x400123, &gpa) != 0);
+    /* Canonical in 57 bits: bit 56 set alone is not */
+    assert(guest_walk_la(&ram, GUEST_PAGING_5LEVEL, 0x8000, 1ULL << 56, &gpa) != 0);
+    /* The same address is not canonical under 4-level paging */
+    assert(guest_walk_la(&ram, GUEST_PAGING_4LEVEL, 0x1000, la, &gpa) != 0);
+    /* PS is reserved in a PML5E */
+    put64(0x8000 + 1 * 8, 0x1000 | 0x80 | 1);
+    assert(guest_walk_la(&ram, GUEST_PAGING_5LEVEL, 0x8000, la, &gpa) != 0);
+    /* A PML5E pointing past guest RAM */
+    put64(0x8000 + 1 * 8, 0x7FFFF000ULL | 1);
+    assert(guest_walk_la(&ram, GUEST_PAGING_5LEVEL, 0x8000, la, &gpa) != 0);
+    /* Fetch across the two non-adjacent 4K pages */
+    put64(0x8000 + 1 * 8, 0x1000 | 1);
+    memset(ram_buf + 0x5FFE, 0xAA, 2);
+    memset(ram_buf + 0x7000, 0xBB, 2);
+    uint8_t buf[4];
+    assert(guest_fetch(&ram, GUEST_PAGING_5LEVEL, 0x8000,
+                       (1ULL << 48) | 0x400FFE, buf, 4) == 4);
+    assert(buf[0] == 0xAA && buf[1] == 0xAA && buf[2] == 0xBB && buf[3] == 0xBB);
+    /* Off: the address itself */
+    assert(guest_walk_la(&ram, GUEST_PAGING_OFF, 0, 0x1234, &gpa) == 0 && gpa == 0x1234);
+    assert(guest_walk_la(&ram, GUEST_PAGING_UNSUPPORTED, 0x1000, 0x400123, &gpa) != 0);
+    printf("  [PASS] 5-level (LA57) translations, canonical and reserved-bit checks\n");
 }
 
 int main(void)
@@ -141,6 +181,7 @@ int main(void)
     test_fetch();
     test_window_reader();
     test_paging_mode();
+    test_five_level();
     free(ram_buf);
     printf("All guest page-table walk tests passed.\n");
     return 0;

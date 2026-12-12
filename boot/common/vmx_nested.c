@@ -560,8 +560,7 @@ static int nv_lin_access(uint64_t la, void *buf, unsigned len, bool write)
         uint64_t gpa = la;
         if (chunk > len)
             chunk = len;
-        if (paging == GUEST_PAGING_4LEVEL &&
-            guest_walk_gva(&ram, nv_rd(VMCS_GUEST_CR3), la, &gpa) != 0) {
+        if (guest_walk_la(&ram, paging, nv_rd(VMCS_GUEST_CR3), la, &gpa) != 0) {
             __asm__ __volatile__("mov %0, %%cr2" :: "r"(la) : "memory");
             nv_inject(14, true, write ? 2u : 0u);
             return NV_MEM_FAULT;
@@ -1836,8 +1835,7 @@ static int nv_l2_lin_access(vmx_vcpu_t *vcpu, nv_ctx_t *c, uint64_t la,
         uint64_t gpa2 = la, gpa1;
         if (chunk > len)
             chunk = len;
-        if (paging == GUEST_PAGING_4LEVEL &&
-            guest_walk_gva(&ram, nv_rd(VMCS_GUEST_CR3), la, &gpa2) != 0) {
+        if (guest_walk_la(&ram, paging, nv_rd(VMCS_GUEST_CR3), la, &gpa2) != 0) {
             nv_l2_exception(vcpu, c, 14, true, write ? 2u : 0u, la);
             return NV_MEM_FAULT;
         }

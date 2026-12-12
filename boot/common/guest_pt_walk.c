@@ -54,8 +54,8 @@ int guest_paging_mode(uint64_t cr0, uint64_t cr4, bool lma)
 {
     if (!(cr0 & CR0_PG))
         return GUEST_PAGING_OFF;
-    if (lma && (cr4 & CR4_PAE) && !(cr4 & CR4_LA57))
-        return GUEST_PAGING_4LEVEL;
+    if (lma && (cr4 & CR4_PAE))
+        return (cr4 & CR4_LA57) ? GUEST_PAGING_5LEVEL : GUEST_PAGING_4LEVEL;
     return GUEST_PAGING_UNSUPPORTED;
 }
 
@@ -66,16 +66,12 @@ static bool read_entry(const guest_ram_t *ram, uint64_t table, unsigned idx,
                      entry, sizeof(*entry));
 }
 
-int guest_walk_gva(const guest_ram_t *ram, uint64_t cr3, uint64_t gva,
-                   uint64_t *gpa_out)
+/* The 4-level walk from the PML4 table at @pml4 (canonical checked). */
+static int walk4(const guest_ram_t *ram, uint64_t pml4, uint64_t gva,
+                 uint64_t *gpa_out)
 {
-    /* Canonical: bits 63:47 all equal (48-bit linear addresses). */
-    uint64_t top = gva >> 47;
-    if (top != 0 && top != 0x1FFFF)
-        return -1;
-
     uint64_t e;
-    if (!read_entry(ram, cr3, (gva >> 39) & 0x1FF, &e) || !(e & PTE_P) ||
+    if (!read_entry(ram, pml4, (gva >> 39) & 0x1FF, &e) || !(e & PTE_P) ||
         (e & PTE_PS))                       /* PS is reserved in a PML4E */
         return -1;
 
@@ -99,18 +95,50 @@ int guest_walk_gva(const guest_ram_t *ram, uint64_t cr3, uint64_t gva,
     return 0;
 }
 
+int guest_walk_gva(const guest_ram_t *ram, uint64_t cr3, uint64_t gva,
+                   uint64_t *gpa_out)
+{
+    /* Canonical: bits 63:47 all equal (48-bit linear addresses). */
+    uint64_t top = gva >> 47;
+    if (top != 0 && top != 0x1FFFF)
+        return -1;
+    return walk4(ram, cr3, gva, gpa_out);
+}
+
+int guest_walk_la(const guest_ram_t *ram, int paging, uint64_t cr3,
+                  uint64_t la, uint64_t *gpa_out)
+{
+    if (paging == GUEST_PAGING_OFF) {
+        *gpa_out = la;
+        return 0;
+    }
+    if (paging == GUEST_PAGING_4LEVEL)
+        return guest_walk_gva(ram, cr3, la, gpa_out);
+    if (paging != GUEST_PAGING_5LEVEL)
+        return -1;
+
+    /* Canonical: bits 63:56 all equal (57-bit linear addresses). */
+    uint64_t top = la >> 56;
+    if (top != 0 && top != 0xFF)
+        return -1;
+    uint64_t e;
+    if (!read_entry(ram, cr3, (la >> 48) & 0x1FF, &e) || !(e & PTE_P) ||
+        (e & PTE_PS))                       /* PS is reserved in a PML5E */
+        return -1;
+    return walk4(ram, e, la, gpa_out);
+}
+
 int guest_fetch(const guest_ram_t *ram, int paging, uint64_t cr3, uint64_t la,
                 uint8_t *buf, int len)
 {
-    if (paging != GUEST_PAGING_OFF && paging != GUEST_PAGING_4LEVEL)
+    if (paging == GUEST_PAGING_UNSUPPORTED)
         return 0;
 
     int got = 0;
     while (got < len) {
         uint64_t addr = la + (uint64_t)got;
-        uint64_t gpa = addr;
-        if (paging == GUEST_PAGING_4LEVEL &&
-            guest_walk_gva(ram, cr3, addr, &gpa) != 0)
+        uint64_t gpa;
+        if (guest_walk_la(ram, paging, cr3, addr, &gpa) != 0)
             break;
         /* Stay inside this page; the next page is translated separately. */
         int chunk = (int)(4096 - (addr & 0xFFF));
