@@ -379,7 +379,28 @@ static vmx_msr_entry_t g_vmexit_msr_load[VMX_MSR_AREA_COUNT]
     { 0xC0000103, 0, 0 },
 };
 
+static int vmx_handle_mmio_insn(vmx_vcpu_t *vcpu, uint64_t gpa, guest_ram_t ram);
+
 static int vmx_handle_ept_mmio(vmx_vcpu_t *vcpu, uint64_t gpa)
+{
+    guest_ram_t ram = { guest_ram_window_read, NULL };
+    return vmx_handle_mmio_insn(vcpu, gpa, ram);
+}
+
+/* Nested VMX: L2 accessed L0's MMIO behind L1's EPT12 mapping. The
+ * instruction is fetched from L2 memory (through EPT12), the access goes
+ * to the L1 address EPT12 gives. */
+static int vmx_handle_l2_mmio(vmx_vcpu_t *vcpu)
+{
+    guest_ram_t ram = { nvmx_l2_ram_read, vcpu };
+    if (!g_vmx_quiet)
+        kprintf("  [NVMX] L2 MMIO at L2 GPA 0x%llx -> L1 GPA 0x%llx\n",
+                (unsigned long long)vmread(VMCS_GUEST_PHYS_ADDR),
+                (unsigned long long)nvmx_l2_mmio_gpa(vcpu));
+    return vmx_handle_mmio_insn(vcpu, nvmx_l2_mmio_gpa(vcpu), ram);
+}
+
+static int vmx_handle_mmio_insn(vmx_vcpu_t *vcpu, uint64_t gpa, guest_ram_t ram)
 {
     uint64_t rip = vmread(VMCS_GUEST_RIP);
 
@@ -402,7 +423,6 @@ static int vmx_handle_ept_mmio(vmx_vcpu_t *vcpu, uint64_t gpa)
     uint64_t la = rip;
     if (mode != INSN_MODE_64)
         la = (vmread(VMCS_GUEST_CS_BASE) + rip) & 0xFFFFFFFFULL;
-    guest_ram_t ram = { guest_ram_window_read, NULL };
     uint8_t insn[15];
     int insn_bytes = guest_fetch(&ram, paging, vmread(VMCS_GUEST_CR3), la,
                                  insn, (int)sizeof(insn));
@@ -964,6 +984,8 @@ static int vmx_test_handle_exit(vmx_vcpu_t *vcpu)
             return VMX_TEST_CONTINUE;
         if (r == NVMX_RES_ERROR)
             return VMX_TEST_ERROR;
+        if (r == NVMX_RES_MMIO)
+            return vmx_handle_l2_mmio(vcpu);
     }
 
     switch (reason) {
@@ -2068,6 +2090,11 @@ static int vmx_test_nested(void)
         return -1;
     }
     nvmx_set_msr_ops(vmx_guest_rdmsr, vmx_guest_wrmsr);
+    {
+        const uint8_t *unused;      /* resets the MMIO test device (Test 18) */
+        size_t unused_size;
+        device_get_mmio_test_guest(&unused, &unused_size);
+    }
     if (vmx_vmcs_init(vcpu) != 0 || nvmx_enable(vcpu) != 0) {
         kprintf("FAILED: VMCS init / nested VMX enable failed\n");
         vmx_vcpu_destroy(vcpu);
@@ -2111,12 +2138,17 @@ static int vmx_test_nested(void)
         { 2, "nested VMX-preemption timer: L2 stopped by L1's timer, saved value 0" },
         { 4, "nested EPT accessed/dirty flags set in L1's EPT12" },
         { 8, "nested EPT execute-only page: L2 ran it, a read was an EPT violation" },
+        { 16, "nested MMIO: L2 reached L0's MMIO test device through L1's EPT12" },
+        { 32, "nested EPT misconfiguration in L1's EPT12 reflected to L1" },
+        { 64, "VMX instructions in L2 (VMXON, VMREAD) exit to L1 with their "
+              "qualification and instruction information" },
     };
     for (unsigned i = 0; i < sizeof(t2) / sizeof(t2[0]); i++) {
         if (skip2 & t2[i].bit) {
             kprintf("Test %u SKIPPED: %s (not offered: L0's processor lacks it)\n",
                     14 + i, t2[i].what);
-        } else if (ok2 & t2[i].bit) {
+        } else if ((ok2 & t2[i].bit) &&
+                   (t2[i].bit != 16 || device_mmio_test_scratch() == 0x12345678)) {
             kprintf("Test %u PASSED: %s\n", 14 + i, t2[i].what);
         } else {
             kprintf("Test %u FAILED: %s (L1 stopped at step %u)\n",

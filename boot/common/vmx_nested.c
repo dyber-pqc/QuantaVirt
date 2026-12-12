@@ -93,6 +93,8 @@ typedef struct {
     uint32_t        t_l1, t_l0;         /* ticks left */
     uint32_t        t_prog;             /* value VMCS02 was entered with */
 
+    uint64_t        mmio_gpa1;          /* NVMX_RES_MMIO: L1 address */
+
     nvmx_stats_t    stats;
 } nv_ctx_t;
 
@@ -1466,11 +1468,51 @@ static int nv_ept02_fault(vmx_vcpu_t *vcpu, nv_ctx_t *c, uint32_t full_reason,
         nv_reflect(vcpu, c, VMX_EXIT_EPT_MISCONFIG, 0, gpa2);
         return NVMX_RES_CONTINUE;
     default:
-        kprintf("[NVMX] L2 GPA 0x%llx -> L1 GPA 0x%llx is not RAM: L2 MMIO "
-                "through EPT12 is not supported\n",
-                (unsigned long long)gpa2, (unsigned long long)r.gpa1);
-        return NVMX_RES_ERROR;
+        /* EPT12 maps the page to an L1 address L0 does not back with RAM:
+         * L0's MMIO (a device model behind L1's mapping). Not cached in
+         * EPT02, so every access exits and is emulated. */
+        c->mmio_gpa1 = r.gpa1;
+        c->stats.l2_mmio++;
+        return NVMX_RES_MMIO;
     }
+}
+
+uint64_t nvmx_l2_mmio_gpa(const vmx_vcpu_t *vcpu)
+{
+    nv_ctx_t *c = nv_ctx(vcpu);
+    return c ? c->mmio_gpa1 : 0;
+}
+
+bool nvmx_l2_ram_read(void *ctx, uint64_t gpa2, void *dst, uint64_t len)
+{
+    nv_ctx_t *c = nv_ctx((const vmx_vcpu_t *)ctx);
+    uint8_t *d = dst;
+
+    if (!c || !c->in_l2)
+        return false;
+    uint64_t ctl2 = nvmx_get(c->v12, VMCS_PROC_BASED_CTLS2);
+    bool ept12 = (nvmx_get(c->v12, VMCS_PROC_BASED_CTLS) &
+                  VMX_PROC_SECONDARY_CTLS) && (ctl2 & VMX_PROC2_EPT);
+    while (len) {
+        uint64_t n = 0x1000 - (gpa2 & 0xFFF);
+        if (n > len)
+            n = len;
+        uint64_t gpa1 = gpa2;
+        if (ept12) {
+            nvmx_ept_walk_t w;
+            nvmx_ept_walk(nv_l1_read, NULL, nvmx_get(c->v12, VMCS_EPTP), gpa2,
+                          c->caps.maxphyaddr, c->caps.ept_vpid_cap, &w);
+            if (w.status != NVMX_EPT_OK || !(w.perms & 5))
+                return false;
+            gpa1 = w.pa;
+        }
+        if (!nv_l1_read(NULL, gpa1, d, n))
+            return false;
+        d += n;
+        gpa2 += n;
+        len -= n;
+    }
+    return true;
 }
 
 void nvmx_prepare_entry(vmx_vcpu_t *vcpu)

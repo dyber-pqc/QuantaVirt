@@ -27,6 +27,13 @@
 ;   bit 2  EPT A/D: accessed flags on the walk, dirty only on the written page
 ;   bit 3  EPT execute-only: L2 runs code on an X-only page, a read of it
 ;          is an EPT violation with permissions X in the qualification
+;   bit 4  L0 MMIO behind EPT12: L1 maps L2 0x7000 to L1 0xA00000, which
+;          is L0's MMIO test device; L2 reads 0xCAFEBABE and stores
+;          0x12345678 there (L0 checks the device got it)
+;   bit 5  EPT12 misconfiguration (write without read) is reflected to L1
+;   bit 6  VMX instructions in L2: L2 in 32-bit protected mode runs VMXON
+;          [0x3000] and VMREAD EAX, ECX; both exit to L1 with the reason,
+;          displacement, length and instruction information
 ; Then VMCLEAR, VMXOFF and VMCALL 1. Any failure stores its step number
 ; and executes HLT (VMX Test 13 then reports the step).
 ;
@@ -99,6 +106,7 @@ F_PROC2         equ 0x401E
 F_INSTR_ERROR   equ 0x4400
 F_EXIT_REASON   equ 0x4402
 F_EXIT_LEN      equ 0x440C
+F_EXIT_INFO     equ 0x440E
 F_GUEST_LIMIT   equ 0x4800          ; + 2 * segment (ES CS SS DS FS GS LDTR TR)
 F_GDTR_LIMIT    equ 0x4810
 F_IDTR_LIMIT    equ 0x4812
@@ -454,6 +462,16 @@ l1_exit_handler:
     je      exit_xo_hlt
     cmp     eax, 6
     je      exit_xo_read
+    cmp     eax, 7
+    je      exit_mmio_hlt
+    cmp     eax, 8
+    je      exit_misconfig
+    cmp     eax, 9
+    je      exit_l2_vmxon
+    cmp     eax, 10
+    je      exit_l2_vmread
+    cmp     eax, 11
+    je      exit_l2_pm_hlt
     STEP    99                      ; unexpected exit
     jmp     fail
 
@@ -600,6 +618,17 @@ L2_HLT          equ 0x1000 + (l2_hlt - nvmx_test_l2_start)
 L2_SPIN         equ 0x1000 + (l2_spin - nvmx_test_l2_start)
 L2_AD           equ 0x1000 + (l2_ad - nvmx_test_l2_start)
 L2_XO_READ      equ 0x1000 + (l2_xo_read - nvmx_test_l2_start)
+L2_MMIO         equ 0x1000 + (l2_mmio - nvmx_test_l2_start)
+L2_MISCONF      equ 0x1000 + (l2_misconf - nvmx_test_l2_start)
+L2_VMX          equ 0x1000 + (l2_vmx - nvmx_test_l2_start)
+
+%macro L2_SKIP 0                    ; L2 RIP += instruction length
+    VMR     F_EXIT_LEN
+    mov     rbx, rax
+    VMR     F_GUEST_RIP
+    add     rax, rbx
+    VMW     F_GUEST_RIP, rax
+%endmacro
 
 %macro RESUME_AT 2                  ; handler id, L2 RIP
     mov     dword [abs RESULT + 40], %1
@@ -750,7 +779,7 @@ test_xo:
     RESUME_AT 5, 0x4000
 .no_xo:
     or      dword [abs RESULT + 36], 8
-    jmp     finish
+    jmp     test_mmio
 
 exit_xo_hlt:
     STEP    87                      ; L2 ran the HLT on the X-only page
@@ -775,6 +804,100 @@ exit_xo_read:
     cmp     eax, 0x21               ; read; EPT12 entry X only
     jne     fail
     or      dword [abs RESULT + 32], 8
+
+    ; ---- L0 MMIO behind L1's EPT12 mapping --------------------------------
+test_mmio:
+    STEP    90
+    mov     qword [abs EPT12_PT + 7 * 8], 0xA00000 | 7  ; RWX, UC
+    RESUME_AT 7, L2_MMIO
+
+exit_mmio_hlt:
+    STEP    91
+    VMR     F_EXIT_REASON
+    cmp     eax, 12
+    jne     fail
+    STEP    92                      ; L2 read the device's ID register
+    cmp     dword [abs L2_BASE + 0x1900], 0xCAFEBABE
+    jne     fail
+    or      dword [abs RESULT + 32], 16
+
+    ; ---- EPT12 misconfiguration -------------------------------------------
+    STEP    94
+    mov     qword [abs EPT12_PT + 8 * 8], (L2_BASE + 0x5000) | 0x32 ; W, WB
+    RESUME_AT 8, L2_MISCONF
+
+exit_misconfig:
+    STEP    95
+    VMR     F_EXIT_REASON
+    cmp     eax, 49
+    jne     fail
+    VMR     F_GUEST_PHYS
+    cmp     rax, 0x8000
+    jne     fail
+    or      dword [abs RESULT + 32], 32
+
+    ; ---- VMX instructions in L2 -------------------------------------------
+    ; Real mode makes them #UD before they could exit: L2 goes to flat
+    ; 32-bit protected mode (no paging) first.
+    STEP    100
+    VMW     F_GUEST_CR0, 0x31       ; PE | NE | ET
+    VMW     F_GUEST_AR + 0 * 2, 0xC093
+    VMW     F_GUEST_AR + 1 * 2, 0xC09B
+    VMW     F_GUEST_AR + 2 * 2, 0xC093
+    VMW     F_GUEST_AR + 3 * 2, 0xC093
+    VMW     F_GUEST_LIMIT + 0 * 2, 0xFFFFFFFF
+    VMW     F_GUEST_LIMIT + 1 * 2, 0xFFFFFFFF
+    VMW     F_GUEST_LIMIT + 2 * 2, 0xFFFFFFFF
+    VMW     F_GUEST_LIMIT + 3 * 2, 0xFFFFFFFF
+    RESUME_AT 9, L2_VMX
+
+exit_l2_vmxon:
+    STEP    101
+    VMR     F_EXIT_REASON
+    cmp     eax, 27                 ; VMXON
+    jne     fail
+    STEP    102                     ; qualification: the displacement
+    VMR     F_EXIT_QUAL
+    cmp     rax, 0x3000
+    jne     fail
+    VMR     F_EXIT_LEN
+    cmp     eax, 8
+    jne     fail
+    VMR     F_GUEST_RIP
+    cmp     rax, L2_VMX
+    jne     fail
+    L2_SKIP
+    mov     dword [abs RESULT + 40], 10
+    vmresume
+    jmp     fail
+
+exit_l2_vmread:
+    STEP    103
+    VMR     F_EXIT_REASON
+    cmp     eax, 23                 ; VMREAD
+    jne     fail
+    STEP    104                     ; register operand, EAX <- field in ECX
+    VMR     F_EXIT_INFO
+    bt      eax, 10
+    jnc     fail
+    mov     ebx, eax
+    shr     ebx, 3
+    and     ebx, 0xF
+    jnz     fail
+    shr     eax, 28
+    cmp     eax, 1
+    jne     fail
+    L2_SKIP
+    mov     dword [abs RESULT + 40], 11
+    vmresume
+    jmp     fail
+
+exit_l2_pm_hlt:
+    STEP    105
+    VMR     F_EXIT_REASON
+    cmp     eax, 12
+    jne     fail
+    or      dword [abs RESULT + 32], 64
     jmp     finish
 
 fail:
@@ -799,6 +922,19 @@ l2_ad:
     db 0xF4                                 ; hlt
 l2_xo_read:
     db 0xA1, 0x00, 0x40                     ; mov ax, [0x4000]
+    db 0xF4                                 ; hlt
+l2_mmio:
+    db 0x67, 0x66, 0xA1, 0x00, 0x70, 0x00, 0x00         ; mov eax, [0x7000]
+    db 0x66, 0xA3, 0x00, 0x19                           ; mov [0x1900], eax
+    db 0x67, 0x66, 0xC7, 0x05, 0x04, 0x70, 0x00, 0x00   ; mov dword [0x7004],
+    db 0x78, 0x56, 0x34, 0x12                           ;   0x12345678
+    db 0xF4                                             ; hlt
+l2_misconf:
+    db 0xA1, 0x00, 0x80                     ; mov ax, [0x8000]
+    db 0xF4                                 ; hlt
+l2_vmx:                                     ; 32-bit protected mode
+    db 0xF3, 0x0F, 0xC7, 0x35, 0x00, 0x30, 0x00, 0x00   ; vmxon [0x3000]
+    db 0x0F, 0x78, 0xC8                     ; vmread eax, ecx
     db 0xF4                                 ; hlt
 nvmx_test_l2_end:
 

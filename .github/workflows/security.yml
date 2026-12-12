@@ -317,6 +317,9 @@ jobs:
                    "Test 15 PASSED: nested VMX-preemption timer: L2 stopped by L1's timer, saved value 0" \
                    "Test 16 PASSED: nested EPT accessed/dirty flags set in L1's EPT12" \
                    "Test 17 PASSED: nested EPT execute-only page: L2 ran it, a read was an EPT violation" \
+                   "Test 18 PASSED: nested MMIO: L2 reached L0's MMIO test device through L1's EPT12" \
+                   "Test 19 PASSED: nested EPT misconfiguration in L1's EPT12 reflected to L1" \
+                   "Test 20 PASSED: VMX instructions in L2 (VMXON, VMREAD) exit to L1 with their qualification and instruction information" \
                    "[HARDEN] EFER.NXE=1 CR0.WP=1" \
                    "[HARDEN] stack protector: on" \
                    "[SPEC] retpoline: on" \

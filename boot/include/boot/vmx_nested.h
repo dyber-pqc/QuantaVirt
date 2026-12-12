@@ -434,6 +434,9 @@ bool nvmx_cr_write_ok(const vmx_vcpu_t *vcpu, int cr, uint64_t value);
 #define NVMX_RES_CONTINUE   0   /* resume (L1 or L2) */
 #define NVMX_RES_NOT_MINE   1   /* not a nested-VMX exit: handle normally */
 #define NVMX_RES_ERROR      (-1)
+#define NVMX_RES_MMIO       2   /* L2 accessed an L1 address L0 emulates:
+                                   nvmx_l2_mmio_gpa() names it, emulate the
+                                   instruction (nvmx_l2_ram_read) and resume */
 
 /* An exit from L1 with VMX instruction reason @reason (VMCALL included). */
 int nvmx_handle_l1_exit(vmx_vcpu_t *vcpu, uint32_t reason);
@@ -441,6 +444,15 @@ int nvmx_handle_l1_exit(vmx_vcpu_t *vcpu, uint32_t reason);
 /* An exit while L2 runs: reflected to L1, handled here (EPT02), or left to
  * the caller's normal handler on VMCS02 (NVMX_RES_NOT_MINE). */
 int nvmx_handle_l2_exit(vmx_vcpu_t *vcpu);
+
+/* After NVMX_RES_MMIO: the L1 guest-physical address (EPT12's output for
+ * the faulting L2 address) the device access goes to. */
+uint64_t nvmx_l2_mmio_gpa(const vmx_vcpu_t *vcpu);
+
+/* A guest_ram_read_fn over L2 memory (ctx: the vCPU): L2 guest-physical
+ * addresses translated through EPT12, then read from L1 memory. Refuses
+ * a range that is not L1 RAM. */
+bool nvmx_l2_ram_read(void *ctx, uint64_t gpa2, void *dst, uint64_t len);
 
 /* Before every VM entry: while L2 runs, program VMCS02's preemption timer
  * with the nearer of L1's and L0's deadlines. */
@@ -463,6 +475,7 @@ typedef struct {
     uint64_t ept02_fills;       /* EPT02 entries built from EPT12 x EPT01 */
     uint64_t ept02_flushes;     /* EPT02 dropped (INVEPT, EPTP12 change) */
     uint64_t invvpid;           /* emulated INVVPIDs */
+    uint64_t l2_mmio;           /* L2 accesses to L0 MMIO behind EPT12 */
 } nvmx_stats_t;
 
 void nvmx_get_stats(const vmx_vcpu_t *vcpu, nvmx_stats_t *out);
