@@ -175,111 +175,203 @@ Code:
 - `hypervisor/arch/x86_64/vmx/nested.c` only serves the struct-vcpu exit
   dispatcher, which no booted configuration uses, and raises #UD.
 
-### What L1 sees
+### Turning it on
 
-Nested VMX is off unless `nvmx_enable()` turns it on for a vCPU. Today only
-the boot self-test (VMX Test 13) does; Linux guests are not offered VMX.
-With it on:
+Nested VMX is off unless `nvmx_enable()` turns it on for a vCPU:
+
+- The Linux guest the booted hypervisor runs (`vmx_run_linux_guest()`) gets
+  it only when the hypervisor's command line has `nested_vmx=1`. The
+  command line is part of the signed boot manifest
+  (`tools/pqc-sign/sign-kernel --cmdline`; `create-test-iso.sh` takes it
+  from `QV_HV_CMDLINE`), so the opt-in is per boot image, and the booted
+  hypervisor runs one guest. Without it the guest sees no VMX and VMX
+  instructions raise #UD.
+- The boot self-tests (VMX Tests 13-23) turn it on for their own vCPUs.
+
+What has been run with a Linux guest: on CI's Intel runners (job `kvm-hw`,
+real VT-x under KVM) the runner's own Linux kernel boots as the guest with
+`nested_vmx=1` and reads IA32_FEATURE_CONTROL and the VMX capability MSRs,
+which Linux does only when CPUID reports VMX; the job checks the
+hypervisor's log of those reads. Under the runner's KVM that guest boots
+too slowly to reach user space in CI time (its timer interrupts arrive far
+below their programmed rate), so no Linux guest has loaded kvm-intel or run
+an L2 here. The run loop's nested-VMX handling for the Linux guest (L2
+exits, VMX instructions, and L1's interrupts delivered as
+external-interrupt exits from L2) is the same code the self-tests run with
+their own L1. On AMD the Linux guest runs on SVM, where nested
+virtualization is not implemented: `nested_vmx=1` does nothing there.
+
+### What L1 sees
 
 - CPUID.1:ECX.VMX is set (it is cleared for every other guest),
   IA32_FEATURE_CONTROL reads 5 (locked, VMX outside SMX) and CR4.VMXE may
   be set.
-- The capability MSRs describe what is emulated, not the host CPU:
-  revision `0x4E565831`, 4 KiB VMCS, WB; pin-based external-interrupt and
-  NMI exiting; the primary controls listed in `nvmx_caps_build()` (HLT,
-  INVLPG, MWAIT, RDPMC, RDTSC, CR3/CR8 load/store, MOV-DR, I/O and MSR
-  bitmaps, MONITOR, PAUSE, interrupt window, TSC offsetting); secondary
-  EPT, VPID and unrestricted guest when L0 has them; exit host-address-space
-  size, acknowledge interrupt, save/load EFER; entry IA-32e mode and load
-  EFER; 4-level EPT with WB/UC, 2 MiB and 1 GiB pages, single-context and
-  global INVEPT; INVVPID of every type. The TRUE_* MSRs, VMFUNC and
-  PROCBASED_CTLS3 raise #GP, so the default-1 controls are fixed at 1.
-  Only the active activity state is supported, and VMWRITE to read-only
-  fields is not.
+- The capability MSRs describe what is emulated, not the host CPU
+  (`nvmx_caps_build()`), and IA32_VMX_BASIC bit 55 announces the TRUE_*
+  MSRs:
+  - revision `0x4E565831`, 4 KiB VMCS, WB;
+  - pin-based: external-interrupt and NMI exiting, virtual NMIs, the
+    VMX-preemption timer (when L0's processor has them);
+  - primary: HLT, INVLPG, MWAIT, MONITOR, PAUSE, RDPMC, RDTSC, CR3 and CR8
+    load/store, MOV-DR, I/O and MSR bitmaps, interrupt and NMI window, TSC
+    offsetting, TPR shadow; CR3-load/store exiting may be 0
+    (TRUE_PROCBASED_CTLS);
+  - secondary: EPT, VPID and unrestricted guest when L0 has them, VMCS
+    shadowing, virtualize APIC accesses;
+  - exit: host address-space size, acknowledge interrupt, save/load EFER
+    and PAT, save the preemption timer value; "save debug controls" may be
+    0 (TRUE_EXIT_CTLS);
+  - entry: IA-32e mode, load EFER and PAT; "load debug controls" may be 0
+    (TRUE_ENTRY_CTLS);
+  - IA32_VMX_MISC: the preemption-timer rate, the HLT activity state (when
+    L0 has it), 4 CR3 targets, MSR lists of up to 512 entries;
+  - IA32_VMX_EPT_VPID_CAP: 4-level EPT with WB/UC, 2 MiB and 1 GiB pages,
+    single-context and global INVEPT, INVVPID of every type, and EPT
+    accessed/dirty flags and execute-only pages when L0's processor has
+    them.
+
+  VMFUNC and PROCBASED_CTLS3 raise #GP. VMWRITE to read-only fields is not
+  reported.
 
 ### VMX instructions
 
 VMXON, VMXOFF, VMCLEAR, VMPTRLD, VMPTRST, VMREAD, VMWRITE, VMLAUNCH,
 VMRESUME, INVEPT, INVVPID and VMCALL (in VMX root operation: VMfailValid 1)
 are emulated with their #UD/#GP checks and VMsucceed, VMfailInvalid and
-VMfailValid with the architectural error numbers (2, 3, 4, 5, 7, 8, 9, 10,
-11, 12, 13, 15, 26, 28). Memory operands are decoded from the VM-exit
-instruction information and read or written through L1's 4-level paging
-page by page: a translation failure injects #PF, an operand outside guest
-RAM #GP. L1 running 32-bit or PAE paging cannot use memory operands (#GP).
-VMCS12 is cached while current and written back on VMCLEAR, on VMPTRLD of
-another VMCS and on VMXOFF.
+VMfailValid with the architectural error numbers. Memory operands are
+decoded from the VM-exit instruction information and read or written
+through L1's 4-level paging page by page: a translation failure injects
+#PF, an operand outside guest RAM #GP. VMCS12 is cached while current and
+written back on VMCLEAR, on VMPTRLD of another VMCS and on VMXOFF.
+
+In L2, a VMX instruction is a VM exit to L1 with its exit qualification
+and instruction information (Test 20), which is what L1 needs to run L3
+itself. QuantaVirt does not run an L3 in its tests.
+
+### VMCS shadowing
+
+VMCS02 never uses the processor's VMCS shadowing: every VMREAD/VMWRITE in
+L2 exits to L0, which applies L1's VMREAD/VMWRITE bitmaps
+(`nvmx_shadow_route()`): a set bit, or a field encoding above bit 14,
+exits to L1; otherwise L0 performs the access on the shadow VMCS named by
+VMCS12's link pointer, in L1 memory, and writes back only that field (a
+link pointer of ~0 gives VMfailInvalid). VMPTRLD takes a region with the
+shadow-VMCS indicator only when shadowing is offered, and VMLAUNCH or
+VMRESUME of a shadow VMCS fails.
 
 ### VM entry and exit
 
-VMLAUNCH/VMRESUME check VMCS12 (listed in `vmx_nested_core.c`):
+VMLAUNCH/VMRESUME check VMCS12 against the SDM's VM-entry checks; the full
+list is in the header of `boot/common/vmx_nested_core.c`, and each check
+function cites its SDM sections:
 
-- controls (error 7): reserved and unsupported bits against the reported
-  capabilities, secondary controls only with "activate secondary
-  controls", unrestricted guest only with EPT, EPTP (memory type, 4-level
-  walk, no A/D, address width), VPID non-zero, CR3-target count, I/O and
-  MSR bitmap alignment and width, event injection (type, vector, error
-  code, instruction length), and zero MSR-load/store counts;
-- host state (error 8): CR0/CR4 fixed bits, CR3 width, canonical bases and
-  RIP, selectors (RPL/TI, CS and TR non-zero), host address-space size
-  against L1's mode, host EFER when loaded;
-- guest state (a VM-entry-failure exit, reason 33 with bit 31): CR0/CR4
-  fixed bits (PE/PG relaxed by unrestricted guest), IA-32e mode
-  consistency, CR3 and DR7, EFER when loaded, RFLAGS, activity and
-  interruptibility state, pending debug exceptions, VMCS link pointer,
-  CS/SS/TR/LDTR access rights, canonical bases, RIP, GDTR/IDTR limits.
+- controls (VMfailValid 7): allowed-0/allowed-1 settings, bitmaps, TPR
+  shadow and APIC-virtualization dependencies, virtual NMIs, VPID, EPTP,
+  the preemption timer, MSR-area alignment and width, event injection;
+- host state (VMfailValid 8): CR0/CR4 fixed bits, CR3, EFER and PAT,
+  SYSENTER, selectors, canonical bases, the address-space size rules;
+- guest state (a VM-entry-failure exit, reason 33 with bit 31, and the
+  SDM's exit qualification): control and debug registers, MSRs, the full
+  segment-register rules (types, S, P, DPL against RPL and SS, limit
+  against granularity, virtual-8086 and real mode), descriptor tables,
+  RIP and RFLAGS, activity and interruptibility state, pending debug
+  exceptions, the VMCS link pointer, and the PDPTEs of a PAE guest.
 
-Not checked: the full segment-register matrix (types, S, DPL against RPL,
-limit against G for every register) and the PDPTEs. The processor checks
-VMCS02 again when L0 enters it; a failure there reaches L1 as a VMfail or a
-VM-entry-failure exit.
+The VM-entry MSR-load area is loaded after the guest state; a bad entry
+fails the entry with exit reason 34 and the entry's index (1-based) as
+the qualification. On a VM exit to L1 the VM-exit MSR-store area receives
+L2's values and the VM-exit MSR-load area is loaded; a failure there is a
+VMX abort (L1's VMCS12 abort indicator, and L1 shuts down).
 
 VMCS02 keeps L0's controls and adds the exits L1 asked for: every I/O port
-and MSR access exits (L1's bitmaps are read on the exit), HLT always exits,
-VMCS02 owns every CR0/CR4 bit (L2 reads L1's read shadow for the bits L1
-owns), the exception bitmaps are combined, TSC offsets add up, and L2 runs
-on EPT02 (or EPT01 when L1 does not use EPT) with its own VPID. An L2 exit
-goes to L1 when its controls ask for it: VMCS02 guest state is copied back
-to VMCS12, the exit information recorded, and L1's host state loaded into
+and MSR access exits (L1's bitmaps are read on the exit), VMCS02 owns
+every CR0/CR4 bit (L2 reads L1's read shadow for the bits L1 owns), the
+exception bitmaps are combined, TSC offsets add up, and L2 runs on EPT02
+(or EPT01 when L1 does not use EPT) with its own VPID. An L2 exit goes to
+L1 when its controls ask for it: VMCS02 guest state is copied back to
+VMCS12, the exit information recorded, and L1's host state loaded into
 VMCS01. Otherwise L0 handles it on VMCS02 and resumes L2, re-injecting an
-event whose delivery the exit interrupted.
+event whose delivery the exit interrupted. An interrupt L0 has for L1
+while L2 runs is an external-interrupt exit to L1 (with the vector when
+L1 acknowledges interrupts on exit).
+
+The VMX-preemption timer runs on VMCS02's real timer: VMCS02 gets the
+nearer of L1's deadline and L0's own, and when L1's expires the exit is
+reflected to L1, with the remaining value saved into VMCS12 when L1 asked
+for it.
+
+### APIC virtualization
+
+With the TPR shadow, VMCS02 uses the host address of L1's virtual-APIC
+page and L1's TPR threshold, so L2's CR8 and TPR accesses update L1's page
+in hardware; TPR-below-threshold exits go to L1. With "virtualize APIC
+accesses", EPT02 maps a page of L0's own wherever EPT12 maps L1's
+APIC-access page, and the processor's APIC-access exits go to L1 (without
+EPT12, L1's page is used directly, or L0's page with APIC-access exits
+made from the EPT violation when L1's page is not RAM).
+
+Not offered: APIC-register virtualization, virtual-interrupt delivery,
+posted interrupts and virtualize-x2APIC mode. They need L0 to keep a
+virtual APIC for L2 in step with L1's (the virtual-APIC page's IRR/ISR,
+EOI exits, posted-interrupt descriptors in L1 memory), which is not
+emulated, so the capability MSRs report them as 0.
 
 ### Nested EPT
 
 EPT02 starts empty. An EPT violation in L2 walks EPT12 in L1 memory and
 then EPT01; when both allow the access, EPT02 gets a 4 KiB entry with the
 intersection of their permissions and EPT01's memory type. When EPT12 does
-not allow it, the EPT violation is reflected to L1 with EPT12's permissions
-in the exit qualification; an EPT12 misconfiguration is reflected as one.
-An EPT12 page that maps to an L1 address that is not RAM (L2 MMIO through
-L1) is not supported and stops the guest. INVEPT (single-context for the
-shadowed EPTP12, or global) and a new EPTP12 drop EPT02; INVVPID, an
-entry with VPID off in VMCS12, or a different VPID12 flush L2's VPID.
+not allow it, the EPT violation is reflected to L1 with EPT12's
+permissions in the exit qualification; an EPT12 misconfiguration is
+reflected as an EPT misconfiguration (exit 49). An EPT12 page that maps to
+an L1 address L0 emulates (MMIO) is handled by L0's device model: the
+instruction is fetched from L2 memory through EPT12 and the access goes to
+the L1 address. With EPTP12 bit 6, L0 sets the accessed and dirty flags in
+EPT12 as it walks it; execute-only EPT12 pages are execute-only in EPT02.
+INVEPT (single-context for the shadowed EPTP12, or global) and a new
+EPTP12 drop EPT02; INVVPID, an entry with VPID off in VMCS12, or a
+different VPID12 flush L2's VPID.
+
+### SMP L1
+
+Each vCPU has its own VMCS02, EPT02 and VPID02. The VMCS12 cache is shared
+by the vCPUs of one VM (keyed on the VM and the VMCS pointer): VMPTRLD of
+a VMCS current on another vCPU sees its latest VMWRITEs, and VMCLEAR on
+any vCPU writes it back and marks it clear for all. INVEPT and INVVPID
+are local to the logical processor that runs them, architecturally as on
+real processors, so they drop only that vCPU's EPT02 and VPID02; L1
+hypervisors already send them on every CPU that may hold the
+translations. The booted hypervisor runs one physical CPU, so the vCPUs
+of an SMP L1 take turns (Test 23).
 
 ### Not emulated
 
-VMCS shadowing, the VM-entry/exit MSR-load and -store areas of VMCS12,
-activity states other than active, the VMX-preemption timer, posted
-interrupts, APIC virtualization, PML, VMFUNC, EPT A/D bits, execute-only
-EPT, L2 running VMX itself, SMM dual-monitor treatment, and nested VMX for
-SMP guests or Linux guests.
+PML, VMFUNC, APIC-register virtualization, virtual-interrupt delivery,
+posted interrupts, virtualize x2APIC mode, activity states other than
+active and HLT, VMWRITE to read-only fields, SMM dual-monitor treatment,
+and AMD nested SVM.
 
 ### Testing
 
 - `tests/unit/test_vmx_nested.c` (host): field encodings and slots,
   VMREAD/VMWRITE errors, capability MSRs, the instruction and VM-entry
-  checks, the control merge, exit routing with L1 I/O and MSR bitmaps, the
-  host-state load and EPT12 × EPT01 composition (4 KiB/2 MiB/1 GiB pages,
-  permissions, misconfigurations, L1 MMIO).
-- VMX Test 13 (`boot/common/vmx_nested_guest.asm`), run under Bochs in CI
-  (`security.yml`, job `vmx-bochs`): a 64-bit L1 hypervisor checks the VMX
-  instructions' results and error numbers, launches a real-mode L2 on
-  EPT12 and handles the five exits reflected to it (VM-entry failure,
-  CPUID, HLT, EPT violation, HLT), remapping an EPT12 page under INVEPT and
-  running INVVPID in between.
-
-Nested VMX has not been run on real VT-x hardware; Bochs' VMX emulation is
-the only processor it has met.
+  checks, the control merge, exit routing with L1 I/O and MSR bitmaps,
+  shadow-VMCS routing, the MSR areas, the host-state load and EPT12 ×
+  EPT01 composition (4 KiB/2 MiB/1 GiB pages, permissions,
+  misconfigurations, L1 MMIO, A/D flags, execute-only).
+- Boot self-tests (`boot/common/vmx_nested_guest.asm`, a 64-bit L1
+  hypervisor; required in CI): Test 13 (VMX instructions and error numbers,
+  a real-mode L2 on EPT12, five reflected exits, INVEPT/INVVPID), 14 (MSR
+  areas), 15 (preemption timer), 16 (EPT A/D), 17 (execute-only), 18 (L2
+  MMIO through EPT12), 19 (EPT12 misconfiguration), 20 (VMX instructions
+  in L2), 21 (VMCS shadowing), 22 (TPR shadow and APIC-access
+  virtualization), 23 (two vCPUs of one L1 sharing a VMCS12).
+- They run under Bochs on every CI run (`security.yml`, job `vmx-bochs`),
+  and on real VT-x under KVM (job `kvm-hw`) when the runner is an Intel
+  machine: QEMU with `-enable-kvm -cpu host` on the runner's processor,
+  through the runner's KVM nesting. That is real VT-x hardware under KVM
+  and the cloud's hypervisor, not bare metal. On an AMD runner the job runs
+  the SVM self-tests instead; on a runner without KVM it is skipped.
 
 ## Device Passthrough
 

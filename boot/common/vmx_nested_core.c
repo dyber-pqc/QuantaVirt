@@ -9,43 +9,69 @@
  * vmx_nested.c feeds it hardware state; tests/unit/test_vmx_nested.c
  * compiles this file on the host.
  *
- * VM-entry checks made (SDM Vol. 3C ch. 27; the processor checks VMCS02
- * again when L0 enters it, and a failure there is reported to L1 too):
+ * VM-entry checks made on VMCS12 by VMLAUNCH/VMRESUME, in SDM order (Vol.
+ * 3C, 26.2-26.3; each function below cites its sections). The processor
+ * checks VMCS02 again when L0 enters it; a failure there reaches L1 too.
  *
- *  Controls (VMfailValid 7)
+ *  Controls, 26.2.1 (VMfailValid 7) - nvmx_check_controls()
  *   - pin, primary, secondary (when activated), exit and entry controls
- *     against the allowed-0/allowed-1 settings reported to L1
- *   - CR3-target count <= 4
- *   - I/O and MSR bitmap addresses 4 KiB aligned, within MAXPHYADDR
- *   - EPTP: memory type UC or WB, 4-level walk, no A/D flag, reserved
- *     bits 11:7 and bits above MAXPHYADDR clear
- *   - VPID != 0 when "enable VPID"; EPT on when "unrestricted guest"
- *   - VM-entry event injection: type, vector, deliver-error-code against
- *     type/vector/CR0.PE, error code bits 31:16, reserved bits 30:12,
+ *     against the allowed-0/allowed-1 settings reported to L1 (the TRUE_*
+ *     MSRs, so CR3-load/store exiting, "save debug controls" and "load
+ *     debug controls" may be 0)
+ *   - CR3-target count; I/O, MSR, VMREAD and VMWRITE bitmaps page-aligned
+ *     within MAXPHYADDR
+ *   - TPR shadow: virtual-APIC page, TPR threshold bits 31:4, threshold
+ *     against VTPR in L1's virtual-APIC page; x2APIC / APIC-register
+ *     virtualization / virtual-interrupt delivery need the TPR shadow;
+ *     APIC-access page; posted-interrupt rules
+ *   - virtual NMIs need NMI exiting, NMI-window exiting needs virtual NMIs
+ *   - VPID non-zero; EPTP (memory type UC/WB as reported, 4-level walk,
+ *     A/D only when reported, reserved bits, MAXPHYADDR); unrestricted
+ *     guest needs EPT
+ *   - "save VMX-preemption timer value" needs the timer
+ *   - MSR-load/store areas 16-byte aligned, the whole area within
+ *     MAXPHYADDR
+ *   - event injection: type, vector, deliver-error-code against type,
+ *     vector and CR0.PE, error-code bits 31:16, reserved bits 30:12,
  *     instruction length 1-15 for software events
- *   - MSR-load/store counts must be 0 (the MSR areas are not emulated)
- *  Host state (VMfailValid 8)
- *   - CR0/CR4 fixed bits, CR3 within MAXPHYADDR
- *   - "host address-space size" equal to L1's IA-32e mode; 0 forbids
- *     "IA-32e mode guest"; 1 requires CR4.PAE
- *   - host IA32_EFER (when loaded): reserved bits, LMA/LME vs address size
- *   - selectors RPL/TI 0, CS and TR non-null, SS non-null in 32-bit host
- *   - FS/GS/TR/GDTR/IDTR bases, SYSENTER ESP/EIP and RIP canonical
- *     (64-bit host), RIP bits 63:32 clear (32-bit host)
- *  Guest state (VM-entry failure exit, reason 33)
+ *  Host state, 26.2.2-26.2.4 (VMfailValid 8) - nvmx_check_host_state()
+ *   - CR0/CR4 fixed bits, CR4.CET needs CR0.WP, CR3 within MAXPHYADDR
+ *   - SYSENTER ESP/EIP canonical, IA32_PAT (when loaded), IA32_EFER (when
+ *     loaded): reserved bits, LMA/LME equal to the host address-space size
+ *   - selectors RPL/TI 0, CS and TR non-null, SS non-null in a 32-bit host
+ *   - FS/GS/TR/GDTR/IDTR bases canonical
+ *   - "host address-space size" equal to L1's IA-32e mode; a 32-bit host
+ *     forbids "IA-32e mode guest", CR4.PCIDE and RIP bits 63:32; a 64-bit
+ *     host needs CR4.PAE and a canonical RIP
+ *  Guest state, 26.3.1 (a VM-entry-failure exit, reason 33, with the exit
+ *  qualification of 27.8) - nvmx_check_guest_state()
  *   - CR0/CR4 fixed bits (PE/PG exempt with unrestricted guest), PG needs
- *     PE, IA-32e needs PG and PAE, PCIDE only in IA-32e, CR3 width
- *   - DR7 bits 63:32 (with "load debug controls"), IA32_EFER (when loaded)
- *   - RFLAGS reserved bits and bit 1, VM, IF for injected interrupts
- *   - activity state active (the only one reported), interruptibility
- *     reserved bits and STI/MOV-SS combinations, pending debug exceptions
- *   - VMCS link pointer all ones (no shadow VMCS)
- *   - CS usable, CS.L with CS.D in IA-32e, TR and LDTR types, TR/LDTR TI,
- *     SS.DPL 0 in real mode, canonical bases in IA-32e, RIP width,
- *     GDTR/IDTR limits
- *  Not checked: the full segment-register matrix (types, S, DPL vs RPL,
- *  limit vs G for every register), PDPTEs, the VMX-preemption timer and
- *  posted interrupts (neither is reported).
+ *     PE, CET needs WP, IA-32e needs PG and PAE, PCIDE only in IA-32e, CR3
+ *     width, IA32_DEBUGCTL and DR7 (with "load debug controls"), SYSENTER
+ *     ESP/EIP canonical, IA32_PAT and IA32_EFER (when loaded)
+ *   - segment registers: TR/LDTR TI, SS.RPL = CS.RPL; virtual-8086 bases,
+ *     limits and access rights; canonical TR/FS/GS/LDTR bases, CS/SS/DS/ES
+ *     bases bits 63:32; CS type (3 only with unrestricted guest), S, P,
+ *     DPL against SS.DPL by type, L with D/B, reserved bits; SS type, DPL
+ *     against RPL and against real mode; DS/ES/FS/GS type, S, P, DPL
+ *     against RPL; TR and LDTR type, S, P; limit against granularity for
+ *     every usable register
+ *   - GDTR/IDTR bases canonical, limits bits 31:16
+ *   - RIP width (canonical with CS.L in IA-32e), RFLAGS reserved bits and
+ *     bit 1, VM only in protected non-IA-32e mode, IF for an injected
+ *     external interrupt
+ *   - activity state (active, or HLT when reported, with SS.DPL 0 and the
+ *     events HLT may be injected with), interruptibility reserved bits and
+ *     STI/MOV-SS combinations, NMI injection under virtual-NMI blocking
+ *     (qualification 3), pending debug exceptions (reserved bits, BS
+ *     against TF and BTF)
+ *   - VMCS link pointer: ~0, or a VMCS in RAM whose shadow-VMCS indicator
+ *     matches "VMCS shadowing" (qualification 4)
+ *   - PDPTEs of a PAE guest (from the VMCS with EPT, else from guest CR3):
+ *     reserved bits of present entries (qualification 2)
+ *  Not checked here: what the processor's own check of VMCS02 covers
+ *  (bit 16 of the pending debug exceptions, RTM; SMM and enclave state,
+ *  neither of which is reported to L1).
  * ===========================================================================
  */
 

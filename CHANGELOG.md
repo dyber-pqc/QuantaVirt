@@ -452,33 +452,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     random.
 
 ### Added
-- **Nested Intel VMX: a guest hypervisor can run its own guests. Not
-  tested on real VT-x hardware: CI emulates VMX with Bochs.**
-  - Nested VMX has only run under Bochs' software VMX (CI job `vmx-bochs`,
-    Haswell model with EPT and unrestricted guest). It has never run on an
-    Intel processor.
+- **Nested Intel VMX: a guest hypervisor can run its own guests. Tested
+  on real VT-x under KVM and emulated by Bochs in CI; not tested on bare
+  metal.**
+  - CI runs the nested-VMX self-tests under Bochs' software VMX on every
+    run (job `vmx-bochs`), and on real VT-x under KVM when the runner is
+    an Intel machine (job `kvm-hw`): QEMU with `-enable-kvm -cpu host`, on
+    the runner's own Xeon processor through the runner's KVM nesting. That
+    is real VT-x hardware under KVM and the cloud's hypervisor, not bare
+    metal. On an AMD runner the job runs the SVM self-tests instead.
   - On the VMX path the hypervisor boots, a guest hypervisor (L1) can use
     VMXON, VMXOFF, VMCLEAR, VMPTRLD, VMPTRST, VMREAD, VMWRITE, VMLAUNCH,
     VMRESUME, INVEPT and INVVPID. Each gets its architectural result:
     VMsucceed, VMfailInvalid, or VMfailValid with the right error number.
     Memory operands are read through L1's own page tables.
-  - VMLAUNCH and VMRESUME check L1's VMCS (controls, host state and guest
-    state), then run the L2 guest on a VMCS the hypervisor builds from
-    L1's and its own. L2 exits that L1 asked for go to L1, with the exit
-    information and L2's state in L1's VMCS; the hypervisor handles the
-    rest.
+  - VMLAUNCH and VMRESUME make the SDM's VM-entry checks on L1's VMCS:
+    controls, host state, and guest state including the segment-register
+    rules and the PDPTEs of a PAE guest. Then the L2 guest runs on a VMCS
+    the hypervisor builds from L1's and its own. L2 exits that L1 asked for
+    go to L1, with the exit information and L2's state in L1's VMCS; the
+    hypervisor handles the rest.
   - L2 memory goes through L1's EPT and the hypervisor's own (a shadow
-    EPT, filled on demand). EPT violations in L1's tables go to L1.
-    INVEPT and INVVPID invalidate for real.
+    EPT, filled on demand). EPT violations and misconfigurations in L1's
+    tables go to L1. L2 reaches the hypervisor's emulated devices through
+    L1's EPT (L2 MMIO). EPT accessed/dirty flags and execute-only pages
+    work and are reported when the processor has them. INVEPT and INVVPID
+    invalidate for real.
+  - Also emulated: the VM-entry MSR-load area and the VM-exit MSR-store and
+    MSR-load areas (an entry failure names the bad entry; a failed exit
+    load is a VMX abort), the VMX-preemption timer with "save timer
+    value", virtual NMIs, VMCS shadowing (VMREAD/VMWRITE bitmaps and the
+    shadow VMCS), the TPR shadow and APIC-access virtualization for L2,
+    and VMX instructions in L2, which exit to L1 so it can run an L3.
+  - SMP guest hypervisors: each vCPU has its own nested state; a VMCS is
+    shared by the vCPUs that load it, and VMCLEAR on one clears it for
+    all. INVEPT and INVVPID act on the vCPU that runs them, as on real
+    processors.
   - L1 sees VMX in CPUID, IA32_FEATURE_CONTROL and capability MSRs that
-    describe what is emulated, not the host CPU. Other guests do not see
-    VMX, and their VMX instructions now raise #UD (they used to stop the
-    guest).
-  - Off by default: only the boot self-test turns it on today. Linux
-    guests are not offered VMX yet. Not emulated: VMCS shadowing, the VMCS
-    MSR-load/store areas, activity states other than active, the
-    preemption timer, APIC virtualization, and L2 MMIO through L1's EPT.
-    See `docs/architecture/virtualization.md`.
+    describe what is emulated, not the host CPU, including the TRUE_*
+    capability MSRs (IA32_VMX_BASIC bit 55). Other guests do not see VMX,
+    and their VMX instructions raise #UD (they used to stop the guest).
+  - Off by default. The Linux guest gets it with `nested_vmx=1` on the
+    hypervisor's signed command line (`QV_HV_CMDLINE` in
+    `create-test-iso.sh`).
+  - On CI's Intel runners, the runner's own Linux kernel booted as the
+    guest with `nested_vmx=1` finds VMX: it reads IA32_FEATURE_CONTROL and
+    the VMX capability MSRs, which Linux does only when CPUID reports VMX.
+    Under the runner's KVM it boots too slowly to reach user space in CI,
+    so a Linux guest hypervisor running its own guests has not been
+    tested; the self-tests' own guest hypervisor has. AMD hosts run the
+    Linux guest on SVM, which has no nested virtualization yet.
+  - Not offered: APIC-register virtualization, virtual-interrupt
+    delivery, posted interrupts, x2APIC virtualization, PML and VMFUNC.
+    The capability MSRs report them as 0. See
+    `docs/architecture/virtualization.md`.
 - **Scheduled backups.** QuantaCenter runs protection policies on their
   cron schedules (`[backup]` in `quantacenter.toml`). Each VM gets one
   backup at a time, and it is incremental when the chain allows it.
@@ -572,13 +599,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - Waits on the SMMU now time out.
 
 ### Testing
-- **Nested VMX.** Host unit tests (`tests/unit/test_vmx_nested.c`, 802
+- **Nested VMX.** Host unit tests (`tests/unit/test_vmx_nested.c`, 1073
   checks) cover VMCS field encoding, the capability MSRs, the VM-entry
-  checks, the control merge, which exits go to L1, and EPT composition.
-  Under Bochs in CI, a small 64-bit guest hypervisor (VMX Test 13) checks
-  the VMX instructions' results, launches a real-mode L2 on its own EPT
-  and handles the exits it gets back, including an EPT violation and
-  INVEPT after remapping a page.
+  checks, the control merge, which exits go to L1, shadow-VMCS routing,
+  the MSR areas and EPT composition. Boot self-tests 13-23 run a small
+  64-bit guest hypervisor (`boot/common/vmx_nested_guest.asm`): VMX
+  instructions and error numbers, a real-mode L2 on its own EPT, MSR
+  areas, the preemption timer, EPT A/D flags and execute-only pages, L2
+  MMIO, EPT misconfigurations, VMX instructions in L2, VMCS shadowing, the
+  TPR shadow and APIC-access exits, and two vCPUs of one L1 sharing a VMCS.
+  CI requires them by name under Bochs and, on Intel runners, on real VT-x
+  under KVM.
 - **AArch64 coverage.** The AArch64 code now has unit, boot and fuzz tests
   in CI, as the x86_64 code does.
   - Host unit tests run the real sources on the CI host with hardware

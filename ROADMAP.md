@@ -74,7 +74,18 @@ and finishing the data-protection stack.
 - [x] Nested VMX: VMXON/VMXOFF state machine, VMCS12 shadowing
 - [x] VMLAUNCH/VMRESUME L1→L2 entry and exit routing
 - [x] Nested EPT and INVEPT/INVVPID emulation
-- [x] Nested-VMX capability MSR reporting
+- [x] Nested-VMX capability MSR reporting, including the TRUE_* MSRs
+- [x] Full SDM VM-entry checks (segment registers, PDPTEs, host and guest state)
+- [x] VM-entry/VM-exit MSR-load and MSR-store areas, VMX-preemption timer
+- [x] VMCS shadowing for L1 (VMREAD/VMWRITE bitmaps, shadow VMCS)
+- [x] TPR shadow and APIC-access virtualization for L2
+- [ ] APIC-register virtualization, virtual-interrupt delivery and posted interrupts for L2
+- [x] L2 MMIO through L1's EPT; EPT accessed/dirty flags and execute-only pages
+- [x] VMX instructions in L2 exit to L1 (L1 can run an L3)
+- [x] SMP L1 guests: per-vCPU nested state, VMCS shared across vCPUs
+- [x] Per-VM opt-in (`nested_vmx=1`) for the Linux guest
+- [x] Nested VMX tested in CI on real VT-x under KVM (Intel runners) as well as Bochs
+- [ ] Nested VMX tested on bare-metal Intel hardware
 - [ ] AMD nested SVM (parity track)
 
 ## v2.0.0 — Production Bare-Metal
