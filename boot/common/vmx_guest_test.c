@@ -26,6 +26,7 @@
 #include <boot/types.h>
 #include <boot/vmx.h>
 #include <boot/vmx_nested.h>
+#include <boot/multiboot2.h>
 #include <boot/cpu.h>
 #include <boot/print.h>
 #include <boot/memory.h>
@@ -2588,6 +2589,22 @@ static uint64_t setup_ept_for_linux(uint64_t guest_mem_base,
     return eptp;
 }
 
+/* Nested VMX in the Linux guest (nested_vmx=1): a LAPIC timer vector that
+ * fired while L2 ran and is not yet delivered to L1. */
+static int g_linux_lapic_pending = -1;
+
+/* nvmx_l1_interrupt()'s @take: acknowledge L1's next interrupt. */
+static int vmx_linux_take_irq(void *ctx)
+{
+    (void)ctx;
+    if (g_linux_lapic_pending >= 0) {
+        int v = g_linux_lapic_pending;
+        g_linux_lapic_pending = -1;
+        return v;
+    }
+    return guest_pic_has_irq() ? guest_pic_get_vector() : -1;
+}
+
 /**
  * Handle VMX exit for Linux guest.
  * Returns: 0 = continue, 1 = halt, -1 = error
@@ -2595,6 +2612,24 @@ static uint64_t setup_ept_for_linux(uint64_t guest_mem_base,
 static int vmx_linux_handle_exit(vmx_vcpu_t *vcpu)
 {
     uint32_t reason = vcpu->last_exit_reason & 0xFFFF;
+
+    /* Nested VMX: an exit while L2 runs is reflected to L1 or handled
+     * there; what is left is handled below on VMCS02. */
+    if (nvmx_in_l2(vcpu)) {
+        int r = nvmx_handle_l2_exit(vcpu);
+        if (r == NVMX_RES_CONTINUE)
+            return 0;
+        if (r == NVMX_RES_ERROR)
+            return -1;
+        if (r == NVMX_RES_MMIO)
+            return vmx_handle_l2_mmio(vcpu);
+        if (reason == VMX_EXIT_HLT) {
+            /* L2's HLT, not intercepted by L1: L1's interrupts reach it
+             * from the run loop (nvmx_l1_interrupt) */
+            vmx_skip_instruction();
+            return 0;
+        }
+    }
 
     switch (reason) {
     case VMX_EXIT_HLT: {
@@ -2656,9 +2691,11 @@ static int vmx_linux_handle_exit(vmx_vcpu_t *vcpu)
             regs.ecx &= ~(1U << 21);
             /* Mask TSC-Deadline — force periodic LAPIC timer mode */
             regs.ecx &= ~(1U << 24);
-            /* VMX and SMX are not offered (nested VMX is not supported,
-             * and the guest may not set CR4.VMXE/SMXE) */
+            /* SMX is not offered (the guest may not set CR4.SMXE); VMX
+             * only with nested VMX (nested_vmx=1) */
             regs.ecx &= ~((1U << 5) | (1U << 6));
+            if (nvmx_cpuid_vmx(vcpu))
+                regs.ecx |= 1U << 5;
         }
 
         /* Check which secondary controls are active */
@@ -2733,6 +2770,9 @@ static int vmx_linux_handle_exit(vmx_vcpu_t *vcpu)
     }
 
     case VMX_EXIT_VMCALL:
+        /* In VMX operation VMCALL is L1's VMX instruction (VMfail). */
+        if (nvmx_handle_l1_exit(vcpu, reason) == NVMX_RES_CONTINUE)
+            return 0;
         kprintf("[LINUX] VMCALL at RIP=0x%llx\n",
                 (unsigned long long)vmread(VMCS_GUEST_RIP));
         vmx_skip_instruction();
@@ -2977,6 +3017,10 @@ static int vmx_linux_handle_exit(vmx_vcpu_t *vcpu)
         return 0;
 
     case VMX_EXIT_GETSEC:
+        /* SMX is hidden from the guest (CPUID above): #UD. */
+        vmx_inject_ud();
+        return 0;
+
     case VMX_EXIT_VMCLEAR:
     case VMX_EXIT_VMLAUNCH:
     case VMX_EXIT_VMPTRLD:
@@ -2987,10 +3031,16 @@ static int vmx_linux_handle_exit(vmx_vcpu_t *vcpu)
     case VMX_EXIT_VMXOFF:
     case VMX_EXIT_VMXON:
     case VMX_EXIT_INVEPT:
-    case VMX_EXIT_INVVPID:
-        /* VMX and SMX are hidden from the guest (CPUID above): #UD. */
-        vmx_inject_ud();
+    case VMX_EXIT_INVVPID: {
+        /* Emulated with nested VMX (nested_vmx=1); else VMX is hidden
+         * from the guest (CPUID above): #UD. */
+        int r = nvmx_handle_l1_exit(vcpu, reason);
+        if (r == NVMX_RES_ERROR)
+            return -1;
+        if (r == NVMX_RES_NOT_MINE)
+            vmx_inject_ud();
         return 0;
+    }
 
     case VMX_EXIT_INVLPG:
         /* INVLPG — TLB invalidation, skip since EPT handles TLB */
@@ -3806,23 +3856,56 @@ int vmx_run_linux_guest(void *info)
     vmx_vmptrld(vcpu->vmcs_pa);
     uint64_t injected_count = 0;
 
+    /* Nested VMX for this guest: off unless the hypervisor's (signed)
+     * command line has nested_vmx=1. The guest then sees VMX in CPUID,
+     * IA32_FEATURE_CONTROL and the VMX capability MSRs, and may run its
+     * own guests (vmx_nested.c). */
+    if (cmdline_has_token(multiboot2_get_cmdline((multiboot2_info_t *)info),
+                          "nested_vmx=1")) {
+        if (!caps->unrestricted_guest)
+            kprintf("[LINUX] nested_vmx=1: not offered (nested VMX needs "
+                    "EPT and unrestricted guest)\n");
+        else if (nvmx_enable(vcpu) != 0)
+            kprintf("[LINUX] nested_vmx=1: nested VMX setup failed\n");
+        else {
+            nvmx_set_msr_ops(vmx_guest_rdmsr, vmx_guest_wrmsr);
+            kprintf("[LINUX] Nested VMX on (nested_vmx=1): the guest sees VMX\n");
+        }
+    } else {
+        kprintf("[LINUX] Nested VMX off (enable with nested_vmx=1)\n");
+    }
+
     do {
         long entry_result;
 
         /* Check timers and inject pending interrupts */
         guest_pit_check_timer();
 
+        /* Nested VMX: while L2 runs, an interrupt for L1 is an
+         * external-interrupt exit to L1 if L1 asks for one (else it goes
+         * to L2 below, as on hardware). */
+        bool l1_irq_later = false;
+        if (nvmx_in_l2(vcpu)) {
+            if (g_linux_lapic_pending < 0)
+                g_linux_lapic_pending = guest_lapic_timer_check();
+            if (g_linux_lapic_pending >= 0 || guest_pic_has_irq())
+                l1_irq_later = nvmx_l1_interrupt(vcpu, vmx_linux_take_irq,
+                                                 NULL) == NVMX_IRQ_LATER;
+        }
+
         /* An exception queued by the last exit handler (#GP from the MSR,
          * CR or XSETBV checks, a reflected #PF) is in the VM-entry
          * interruption field; do not overwrite it with an interrupt this
          * time round. VM exit clears its valid bit. */
-        bool event_pending =
+        bool event_pending = l1_irq_later ||
             (vmread(VMCS_ENTRY_INTR_INFO) & VMX_INTR_INFO_VALID) != 0;
 
         /* Check LAPIC timer — highest priority interrupt source */
         bool injected_this_iter = event_pending;
         if (!event_pending) {
-            int lapic_vec = guest_lapic_timer_check();
+            int lapic_vec = g_linux_lapic_pending >= 0 ? g_linux_lapic_pending
+                                                       : guest_lapic_timer_check();
+            g_linux_lapic_pending = -1;
             if (lapic_vec >= 0) {
                 uint64_t rflags = vmread(VMCS_GUEST_RFLAGS);
                 uint64_t interruptibility = vmread(VMCS_GUEST_INTERRUPTIBILITY);
@@ -3842,6 +3925,10 @@ int vmx_run_linux_guest(void *info)
                         vmwrite(VMCS_PROC_BASED_CTLS, proc);
                     }
                 } else {
+                    /* With nested VMX the vector stays pending (L1 may
+                     * have just exited from L2 with IF=0) */
+                    if (nvmx_enabled(vcpu))
+                        g_linux_lapic_pending = lapic_vec;
                     /* IF=0 — request interrupt window exit */
                     uint32_t proc = (uint32_t)vmread(VMCS_PROC_BASED_CTLS);
                     if (!(proc & VMX_PROC_INTR_WINDOW_EXITING)) {
@@ -3915,7 +4002,11 @@ int vmx_run_linux_guest(void *info)
         __asm__ volatile("cli" ::: "memory");
         guest_fpu_enter(vcpu->fpu_area, vcpu->xcr0);
 
-        if (!vcpu->launched) {
+        /* VMCS01's, or VMCS02's while a nested guest (L2) runs */
+        bool *launched_p = nvmx_launched_flag(vcpu);
+        nvmx_prepare_entry(vcpu);
+
+        if (!*launched_p) {
             __asm__ __volatile__ (
                 "push %%rbx\n\t"
                 "push %%rbp\n\t"
@@ -3986,7 +4077,7 @@ int vmx_run_linux_guest(void *info)
                   "r8", "r9", "r10", "r11", "memory", "cc"
             );
             if (entry_result == 0)
-                vcpu->launched = true;
+                *launched_p = true;
         } else {
             __asm__ __volatile__ (
                 "push %%rbx\n\t"
@@ -4073,6 +4164,12 @@ int vmx_run_linux_guest(void *info)
         if (g_vmx_msr_area_used > VMX_MSR_AREA_TSC_AUX)
             vcpu->msr_tsc_aux = g_vmexit_msr_store[VMX_MSR_AREA_TSC_AUX].value;
 
+        if (entry_result < 0 && nvmx_in_l2(vcpu)) {
+            /* Entering L2 failed: L1's VMLAUNCH/VMRESUME fails */
+            nvmx_entry_failed(vcpu);
+            exit_nr++;
+            continue;
+        }
         if (entry_result < 0) {
             uint64_t err = vmread(0x4400);
             uint32_t exit_reason = (uint32_t)vmread(VMCS_EXIT_REASON);

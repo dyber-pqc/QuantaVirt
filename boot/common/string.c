@@ -206,6 +206,25 @@ int strncmp(const char *s1, const char *s2, size_t n) {
     return (unsigned char)*s1 - (unsigned char)*s2;
 }
 
+bool cmdline_has_token(const char *cmdline, const char *token)
+{
+    size_t tlen = strlen(token);
+    const char *p = cmdline;
+
+    if (!cmdline)
+        return false;
+    while (*p) {
+        while (*p == ' ' || *p == '\t')
+            p++;
+        const char *start = p;
+        while (*p && *p != ' ' && *p != '\t')
+            p++;
+        if ((size_t)(p - start) == tlen && strncmp(start, token, tlen) == 0)
+            return true;
+    }
+    return false;
+}
+
 /**
  * strcasecmp - Case-insensitive string comparison
  * @s1: First string

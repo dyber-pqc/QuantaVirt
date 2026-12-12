@@ -27,7 +27,11 @@ ISO_DIR="$BUILD_DIR/iso"
 ISO_OUTPUT="${QV_ISO_OUTPUT:-$BUILD_DIR/quantavirt.iso}"
 SIGN_TOOL="${QV_SIGN_TOOL:-$ROOT_DIR/tools/pqc-sign/sign-kernel}"
 
-LINUX_CMDLINE="console=ttyS0 earlyprintk=serial,ttyS0,115200 nokaslr noapic pci=noacpi lpj=1000000 tsc=reliable clocksource=jiffies"
+# The hypervisor's own command line (signed into the manifest), e.g.
+# QV_HV_CMDLINE="nested_vmx=1" to offer VMX to the Linux guest.
+HV_CMDLINE="${QV_HV_CMDLINE:-}"
+
+LINUX_CMDLINE="${QV_LINUX_CMDLINE:-console=ttyS0 earlyprintk=serial,ttyS0,115200 nokaslr noapic pci=noacpi lpj=1000000 tsc=reliable clocksource=jiffies}"
 
 # Colors
 RED='\033[0;31m'
@@ -92,7 +96,8 @@ if [ -n "${QV_SIGN_KEY:-}" ]; then
         exit 1
     fi
     SIGN_ARGS=(--key "$QV_SIGN_KEY" --elf "$ISO_DIR/boot/quantavirt.elf"
-               --output "$ISO_DIR/boot/quantavirt.sig" --svn "${QV_SVN:-1}")
+               --output "$ISO_DIR/boot/quantavirt.sig" --svn "${QV_SVN:-1}"
+               --cmdline "$HV_CMDLINE")
     for i in "${!MOD_PATHS[@]}"; do
         SIGN_ARGS+=(--module "$ISO_DIR/boot/${MOD_PATHS[$i]}=${MOD_CMDS[$i]}")
     done
@@ -112,7 +117,7 @@ TITLE="QuantaVirt Hypervisor"
     echo "set default=0"
     echo ""
     echo "menuentry \"$TITLE\" {"
-    echo "    multiboot2 /boot/quantavirt.elf"
+    echo "    multiboot2 /boot/quantavirt.elf${HV_CMDLINE:+ $HV_CMDLINE}"
     for i in "${!MOD_PATHS[@]}"; do
         if [ -n "${MOD_CMDS[$i]}" ]; then
             echo "    module2 /boot/${MOD_PATHS[$i]} ${MOD_CMDS[$i]}"

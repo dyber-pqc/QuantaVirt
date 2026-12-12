@@ -32,25 +32,6 @@
 #include <boot/types.h>
 #include <boot/string.h>
 
-/* True if @cmdline has @token as a whole space-separated word. */
-static bool cmdline_has_token(const char *cmdline, const char *token)
-{
-    size_t tlen = strlen(token);
-    const char *p = cmdline;
-
-    if (!cmdline)
-        return false;
-    while (*p) {
-        while (*p == ' ' || *p == '\t')
-            p++;
-        const char *start = p;
-        while (*p && *p != ' ' && *p != '\t')
-            p++;
-        if ((size_t)(p - start) == tlen && strncmp(start, token, tlen) == 0)
-            return true;
-    }
-    return false;
-}
 
 #ifdef QV_DEBUG_MONITOR_BUILD
 

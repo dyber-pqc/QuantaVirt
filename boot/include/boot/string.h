@@ -514,4 +514,10 @@ char *guid_to_string(const uint8_t *guid, char *str);
  */
 int string_to_guid(const char *str, uint8_t *guid);
 
+/**
+ * True if @cmdline (may be NULL) has @token as a whole space-separated
+ * word, e.g. "debug_monitor=1" or "nested_vmx=1".
+ */
+bool cmdline_has_token(const char *cmdline, const char *token);
+
 #endif /* QUANTAVIRT_BOOT_STRING_H */

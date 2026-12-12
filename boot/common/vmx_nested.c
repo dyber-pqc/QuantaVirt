@@ -114,6 +114,8 @@ typedef struct {
     bool            apic_synth;
 
     nvmx_stats_t    stats;
+    bool            logged_fc;          /* first IA32_FEATURE_CONTROL read */
+    bool            logged_caps;        /* first capability-MSR read */
 } nv_ctx_t;
 
 static void nv_v12_drop(nv_ctx_t *c);
@@ -284,9 +286,20 @@ int nvmx_rdmsr(vmx_vcpu_t *vcpu, uint32_t msr, uint64_t *value)
         return 0;
     if (msr == 0x3A) {                  /* IA32_FEATURE_CONTROL */
         *value = 0x5;                   /* locked, VMX outside SMX */
+        if (!c->logged_fc) {
+            c->logged_fc = true;
+            kprintf("[NVMX] vCPU %u read IA32_FEATURE_CONTROL: 0x5 (locked, "
+                    "VMX outside SMX)\n", vcpu->vpid);
+        }
         return 1;
     }
-    return nvmx_caps_rdmsr(&c->caps, msr, value);
+    int r = nvmx_caps_rdmsr(&c->caps, msr, value);
+    if (r > 0 && !c->logged_caps) {
+        c->logged_caps = true;
+        kprintf("[NVMX] vCPU %u reads the VMX capability MSRs (first: 0x%x = "
+                "0x%llx)\n", vcpu->vpid, msr, (unsigned long long)*value);
+    }
+    return r;
 }
 
 uint64_t nvmx_cr4_allowed(const vmx_vcpu_t *vcpu)
