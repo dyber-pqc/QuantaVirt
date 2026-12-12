@@ -15,6 +15,8 @@
 # the guest's end), and then KVM_HW_LINUX_REQUIRED (one string per line)
 # must appear after the hypervisor starts the Linux guest.
 #
+# KVM_HW_MEM sets QEMU's RAM (default 1G).
+#
 # Exits 0 without booting, with a notice, when the runner has no usable KVM
 # or no hardware virtualization: the job is not made flaky by the runner
 # pool. Writes the mode it ran (vmx, svm or skipped) to $KVM_HW_MODE_FILE
@@ -68,7 +70,7 @@ for p in ept unrestricted_guest vpid enable_shadow_vmcs preemption_timer enable_
 done
 
 : > "$LOG"
-qemu-system-x86_64 -machine q35,accel=kvm -enable-kvm -cpu host -smp 1 -m 1G \
+qemu-system-x86_64 -machine q35,accel=kvm -enable-kvm -cpu host -smp 1 -m "${KVM_HW_MEM:-1G}" \
     -cdrom "$ISO" -serial "file:$LOG" -display none -no-reboot "${EXTRA[@]}" &
 QEMU_PID=$!
 start=$(date +%s)
