@@ -1233,6 +1233,9 @@ static int vmx_run_guest_at(vmx_vcpu_t *vcpu, const uint8_t *code,
                 "push %%r13\n\t"
                 "push %%r14\n\t"
                 "push %%r15\n\t"
+                /* The guest GPR array pointer first: the compiler may have put
+                 * it in RBX, which the HOST_RSP/HOST_RIP writes below use. */
+                "mov %[gprs_addr], %%r15\n\t"
 
                 /* Set HOST_RSP to current RSP */
                 "mov $0x6C14, %%rbx\n\t"
@@ -1244,8 +1247,7 @@ static int vmx_run_guest_at(vmx_vcpu_t *vcpu, const uint8_t *code,
                 "mov $0x6C16, %%rbx\n\t"
                 "vmwrite %%rax, %%rbx\n\t"
 
-                /* Load guest GPRs from gprs array */
-                "mov %[gprs_addr], %%r15\n\t"
+                /* Load guest GPRs */
                 "mov 0(%%r15), %%rax\n\t"
                 "mov 8(%%r15), %%rbx\n\t"
                 "mov 16(%%r15), %%rcx\n\t"
@@ -1333,6 +1335,9 @@ static int vmx_run_guest_at(vmx_vcpu_t *vcpu, const uint8_t *code,
                 "push %%r13\n\t"
                 "push %%r14\n\t"
                 "push %%r15\n\t"
+                /* The guest GPR array pointer first: the compiler may have put
+                 * it in RBX, which the HOST_RSP/HOST_RIP writes below use. */
+                "mov %[gprs_addr], %%r15\n\t"
 
                 /* Set HOST_RSP */
                 "mov $0x6C14, %%rbx\n\t"
@@ -1345,7 +1350,6 @@ static int vmx_run_guest_at(vmx_vcpu_t *vcpu, const uint8_t *code,
                 "vmwrite %%rax, %%rbx\n\t"
 
                 /* Load guest GPRs */
-                "mov %[gprs_addr], %%r15\n\t"
                 "mov 0(%%r15), %%rax\n\t"
                 "mov 8(%%r15), %%rbx\n\t"
                 "mov 16(%%r15), %%rcx\n\t"
@@ -4014,13 +4018,15 @@ int vmx_run_linux_guest(void *info)
                 "push %%r13\n\t"
                 "push %%r14\n\t"
                 "push %%r15\n\t"
+                /* The guest GPR array pointer first: the compiler may have put
+                 * it in RBX, which the HOST_RSP/HOST_RIP writes below use. */
+                "mov %[gprs_addr], %%r15\n\t"
                 "mov $0x6C14, %%rbx\n\t"
                 "mov %%rsp, %%rax\n\t"
                 "vmwrite %%rax, %%rbx\n\t"
                 "lea 1f(%%rip), %%rax\n\t"
                 "mov $0x6C16, %%rbx\n\t"
                 "vmwrite %%rax, %%rbx\n\t"
-                "mov %[gprs_addr], %%r15\n\t"
                 "mov 0(%%r15), %%rax\n\t"
                 "mov 8(%%r15), %%rbx\n\t"
                 "mov 16(%%r15), %%rcx\n\t"
@@ -4086,13 +4092,15 @@ int vmx_run_linux_guest(void *info)
                 "push %%r13\n\t"
                 "push %%r14\n\t"
                 "push %%r15\n\t"
+                /* The guest GPR array pointer first: the compiler may have put
+                 * it in RBX, which the HOST_RSP/HOST_RIP writes below use. */
+                "mov %[gprs_addr], %%r15\n\t"
                 "mov $0x6C14, %%rbx\n\t"
                 "mov %%rsp, %%rax\n\t"
                 "vmwrite %%rax, %%rbx\n\t"
                 "lea 1f(%%rip), %%rax\n\t"
                 "mov $0x6C16, %%rbx\n\t"
                 "vmwrite %%rax, %%rbx\n\t"
-                "mov %[gprs_addr], %%r15\n\t"
                 "mov 0(%%r15), %%rax\n\t"
                 "mov 8(%%r15), %%rbx\n\t"
                 "mov 16(%%r15), %%rcx\n\t"
