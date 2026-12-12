@@ -305,7 +305,8 @@ jobs:
 
       # Required by name: VMX guest MSR allow-list, XSETBV validation, nested
       # VMX (an L1 hypervisor running an L2; the model has the preemption
-      # timer, EPT A/D and execute-only, so Tests 14-23 must pass, not skip)
+      # timer, EPT A/D and execute-only and APIC virtualization, so Tests
+      # 14-28 must pass, not skip)
       # and the hypervisor's own page protections (NX, CR0.WP). The Haswell model has XSAVE, EPT and
       # unrestricted guest, so the XSETBV and nested tests must run, not skip.
       - name: Required VMX policy self-tests
@@ -324,6 +325,11 @@ jobs:
                    "Test 21 PASSED: nested VMCS shadowing: L2's VMREAD/VMWRITE on L1's shadow VMCS, bitmap exit to L1, VMLAUNCH of a shadow VMCS fails" \
                    "Test 22 PASSED: nested TPR shadow and APIC-access virtualization: L2's TPR write in L1's virtual-APIC page, TPR-below-threshold and APIC-access exits" \
                    "Test 23 PASSED: nested VMX on two vCPUs of one L1: a VMCS12 current on both shares its state, VMCLEAR on one clears it" \
+                   "Test 24 PASSED: nested APIC-register virtualization: L2 reads L1's virtual-APIC page without an exit, a write is an APIC-write exit to L1" \
+                   "Test 25 PASSED: nested virtual-interrupt delivery: RVI delivered to L2 at VM entry, its EOI virtualized, EOI-induced exit to L1" \
+                   "Test 26 PASSED: nested x2APIC virtualization: L2's TPR/ID RDMSR, TPR WRMSR, self-IPI and EOI on L1's virtual-APIC page" \
+                   "Test 27 PASSED: nested posted interrupts: L1's notification vector while L2 runs delivers the descriptor's vector to L2" \
+                   "Test 28 PASSED: nested posted interrupts from another vCPU of L1" \
                    "[HARDEN] EFER.NXE=1 CR0.WP=1" \
                    "[HARDEN] stack protector: on" \
                    "[SPEC] retpoline: on" \
@@ -365,7 +371,7 @@ jobs:
   kvm-hw:
     name: Real VT-x / AMD-V under KVM (guest self-tests)
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
@@ -403,7 +409,9 @@ jobs:
           QV_SIGN_KEY="$RUNNER_TEMP/qvkey/boot_sk.bin" \
             bash scripts/testing/create-test-iso.sh build-kernel
 
-      # Intel: Tests 7-23 (nested VMX included) must pass, not skip. AMD:
+      # Intel: Tests 7-28 (nested VMX included) must pass, not skip; the
+      # APIC-virtualization ones (22, 24-28) where the runner's KVM has
+      # APICv. AMD:
       # the SVM tests. The script logs the CPU and the mode it ran.
       - name: Boot under KVM (guest self-tests)
         if: steps.cpu.outputs.kvm == '1'
@@ -417,34 +425,47 @@ jobs:
             Test 19 PASSED: nested EPT misconfiguration in L1's EPT12 reflected to L1
             Test 20 PASSED: VMX instructions in L2 (VMXON, VMREAD) exit to L1 with their qualification and instruction information
             Test 21 PASSED: nested VMCS shadowing: L2's VMREAD/VMWRITE on L1's shadow VMCS, bitmap exit to L1, VMLAUNCH of a shadow VMCS fails
-            Test 22 PASSED: nested TPR shadow and APIC-access virtualization: L2's TPR write in L1's virtual-APIC page, TPR-below-threshold and APIC-access exits
             Test 23 PASSED: nested VMX on two vCPUs of one L1: a VMCS12 current on both shares its state, VMCLEAR on one clears it
+          KVM_HW_VMX_REQUIRED_APICV: |
+            Test 22 PASSED: nested TPR shadow and APIC-access virtualization: L2's TPR write in L1's virtual-APIC page, TPR-below-threshold and APIC-access exits
+            Test 24 PASSED: nested APIC-register virtualization: L2 reads L1's virtual-APIC page without an exit, a write is an APIC-write exit to L1
+            Test 25 PASSED: nested virtual-interrupt delivery: RVI delivered to L2 at VM entry, its EOI virtualized, EOI-induced exit to L1
+            Test 26 PASSED: nested x2APIC virtualization: L2's TPR/ID RDMSR, TPR WRMSR, self-IPI and EOI on L1's virtual-APIC page
+            Test 27 PASSED: nested posted interrupts: L1's notification vector while L2 runs delivers the descriptor's vector to L2
+            Test 28 PASSED: nested posted interrupts from another vCPU of L1
         run: bash scripts/testing/kvm-hw-boot.sh build-kernel/quantavirt.iso serial-kvm.log 900
 
       # Intel: the runner's own Linux kernel as the hypervisor's guest, with
-      # nested_vmx=1 on the hypervisor's signed command line. Linux reads
-      # IA32_FEATURE_CONTROL and the VMX capability MSRs at boot only when
-      # CPUID reports VMX, so the hypervisor's log of those reads shows the
-      # guest found VMX; the run stops there. (Under the runner's KVM the
-      # guest is too slow to reach user space in CI time, so its own KVM
-      # module is not loaded here.)
-      - name: Linux guest sees VMX (nested_vmx=1)
+      # nested_vmx=1 on the hypervisor's signed command line, boots to an
+      # initramfs (scripts/testing/make-kvm-initrd.sh) that loads the
+      # guest's own kvm-intel on the VMX the hypervisor emulates and runs
+      # a minimal KVM guest (scripts/testing/kvm-l2-test.c): the Linux
+      # guest is L1 and runs an L2. The hypervisor's log shows the guest
+      # found VMX; the test prints QV-KVM-L2-PASS after checking L2's
+      # exits. (initcall_blacklist=acpi_button_init: with the hypervisor's
+      # ACPI tables the button driver's probe fails and its cleanup waits
+      # in synchronize_srcu() without end, with or without nested VMX.)
+      - name: Linux guest runs a KVM guest (nested_vmx=1)
         if: steps.cpu.outputs.vmx == '1'
         env:
           KVM_HW_LINUX: '1'
-          KVM_HW_DONE: 'reads the VMX capability MSRs'
+          KVM_HW_DONE: 'QV-KVM-L2-DONE|QV-KVM-L2-FAIL'
           KVM_HW_LINUX_REQUIRED: |
             [LINUX] Nested VMX on (nested_vmx=1): the guest sees VMX
             read IA32_FEATURE_CONTROL: 0x5 (locked, VMX outside SMX)
             reads the VMX capability MSRs (first: 0x48
+            QV-LINUX-INIT
+            QV-KVM-L2-PASS: KVM in QuantaVirt's Linux guest ran an L2 (OUT, then HLT)
         run: |
           sudo cp "/boot/vmlinuz-$(uname -r)" vmlinuz
           sudo chmod 644 vmlinuz
+          bash scripts/testing/make-kvm-initrd.sh kvm-initrd.img
           QV_HV_CMDLINE="nested_vmx=1" QV_ISO_OUTPUT="$PWD/quantavirt-linux.iso" \
+            QV_LINUX_CMDLINE="console=ttyS0 earlyprintk=serial,ttyS0,115200 nokaslr noapic pci=noacpi lpj=1000000 tsc=reliable clocksource=jiffies initcall_blacklist=acpi_button_init" \
             QV_SIGN_KEY="$RUNNER_TEMP/qvkey/boot_sk.bin" \
-            bash scripts/testing/create-test-iso.sh build-kernel "$PWD/vmlinuz"
+            bash scripts/testing/create-test-iso.sh build-kernel "$PWD/vmlinuz" "$PWD/kvm-initrd.img"
           rm -rf "$RUNNER_TEMP/qvkey"
-          bash scripts/testing/kvm-hw-boot.sh quantavirt-linux.iso serial-kvm-linux.log 900
+          bash scripts/testing/kvm-hw-boot.sh quantavirt-linux.iso serial-kvm-linux.log 1500
       - name: Upload serial logs
         if: always() && steps.cpu.outputs.kvm == '1'
         uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3

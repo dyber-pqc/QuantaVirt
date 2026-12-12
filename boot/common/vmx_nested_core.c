@@ -119,17 +119,19 @@
  * executive VMCS pointer) so that a VMREAD/VMWRITE of them behaves.
  */
 static const uint16_t nvmx_fields[] = {
-    VMCS_VPID,
+    VMCS_VPID, VMCS_POSTED_INTR_NV,
     VMCS_GUEST_ES_SELECTOR, VMCS_GUEST_CS_SELECTOR, VMCS_GUEST_SS_SELECTOR,
     VMCS_GUEST_DS_SELECTOR, VMCS_GUEST_FS_SELECTOR, VMCS_GUEST_GS_SELECTOR,
-    VMCS_GUEST_LDTR_SELECTOR, VMCS_GUEST_TR_SELECTOR,
+    VMCS_GUEST_LDTR_SELECTOR, VMCS_GUEST_TR_SELECTOR, VMCS_GUEST_INTR_STATUS,
     VMCS_HOST_ES_SELECTOR, VMCS_HOST_CS_SELECTOR, VMCS_HOST_SS_SELECTOR,
     VMCS_HOST_DS_SELECTOR, VMCS_HOST_FS_SELECTOR, VMCS_HOST_GS_SELECTOR,
     VMCS_HOST_TR_SELECTOR,
     VMCS_IO_BITMAP_A, VMCS_IO_BITMAP_B, VMCS_MSR_BITMAP,
     VMCS_EXIT_MSR_STORE_ADDR, VMCS_EXIT_MSR_LOAD_ADDR, VMCS_ENTRY_MSR_LOAD_ADDR,
     VMCS_EXECUTIVE_VMCS_PTR, VMCS_TSC_OFFSET, VMCS_VIRTUAL_APIC_PAGE,
-    VMCS_APIC_ACCESS_ADDR, VMCS_EPTP, VMCS_VMREAD_BITMAP, VMCS_VMWRITE_BITMAP,
+    VMCS_APIC_ACCESS_ADDR, VMCS_POSTED_INTR_DESC, VMCS_EPTP,
+    VMCS_EOI_EXIT_BITMAP0, VMCS_EOI_EXIT_BITMAP1, VMCS_EOI_EXIT_BITMAP2,
+    VMCS_EOI_EXIT_BITMAP3, VMCS_VMREAD_BITMAP, VMCS_VMWRITE_BITMAP,
     VMCS_GUEST_PHYS_ADDR,
     VMCS_VMCS_LINK_PTR, VMCS_GUEST_DEBUGCTL, VMCS_GUEST_PAT, VMCS_GUEST_EFER,
     VMCS_GUEST_PERF_GLOBAL_CTRL, VMCS_GUEST_PDPTE0, VMCS_GUEST_PDPTE1,
@@ -313,17 +315,27 @@ void nvmx_caps_build(const nvmx_host_caps_t *h, nvmx_caps_t *c)
         if (h->unrestricted_guest)
             may |= VMX_PROC2_UNRESTRICTED_GUEST;
         /* Virtualize APIC accesses: VMCS02 names a host page of L0's own
-         * that EPT02 maps wherever EPT12 maps L1's APIC-access page. Not
-         * offered: APIC-register virtualization, virtual-interrupt
-         * delivery, posted interrupts, virtualize x2APIC mode. */
-        may |= VMX_PROC2_VIRT_APIC_ACCESS;
+         * that EPT02 maps wherever EPT12 maps L1's APIC-access page.
+         * APIC-register virtualization and virtual-interrupt delivery:
+         * VMCS02 uses L0's processor's, on L1's virtual-APIC page, with
+         * L1's guest interrupt status (RVI/SVI) and EOI-exit bitmaps. */
+        may |= VMX_PROC2_VIRT_APIC_ACCESS | VMX_PROC2_APIC_REG_VIRT |
+               VMX_PROC2_VIRT_INTR_DELIVERY;
     }
     c->proc2_1 = may & h->proc2_1;
     /* VMCS shadowing is emulated: VMCS02 never uses it, so every VMREAD /
      * VMWRITE of L2 exits to L0, which applies L1's bitmaps and the shadow
-     * VMCS in L1 memory (nvmx_shadow_route). */
+     * VMCS in L1 memory (nvmx_shadow_route). Virtualize x2APIC mode is
+     * emulated too: every RDMSR/WRMSR of L2 exits to L0, which virtualizes
+     * the x2APIC MSRs L1's bitmap lets through (nvmx_x2apic_msr). */
     if (h->ept)
-        c->proc2_1 |= VMX_PROC2_VMCS_SHADOWING;
+        c->proc2_1 |= VMX_PROC2_VMCS_SHADOWING | VMX_PROC2_VIRT_X2APIC;
+    /* Posted interrupts are emulated (nvmx_pi_process): a notification
+     * for L1 while L2 runs moves the descriptor's PIR into L1's
+     * virtual-APIC page, and VMCS02's virtual-interrupt delivery delivers
+     * it. They need virtual-interrupt delivery. */
+    if (c->proc2_1 & VMX_PROC2_VIRT_INTR_DELIVERY)
+        c->pin1 |= VMX_PIN_POSTED_INTR;
 
     /* Exit: "save debug controls" may be 0 (TRUE_EXIT_CTLS). IA32_PAT is
      * the vCPU's virtual PAT (L0 keeps its own PAT in hardware), so saving
@@ -1247,7 +1259,8 @@ void nvmx_merge_controls(const nvmx_vmcs12_t *v, const nvmx_l0_ctls_t *l0,
     /* Secondary: L0 always translates L2 with EPT (EPT02, or EPT01 itself
      * when L1 does not use EPT); unrestricted guest only if L1 asked. */
     uint32_t proc2 = VMX_PROC2_EPT |
-                     (proc2_12 & (VMX_PROC2_UNRESTRICTED_GUEST | VMX_PROC2_VIRT_APIC_ACCESS));
+                     (proc2_12 & (VMX_PROC2_UNRESTRICTED_GUEST | VMX_PROC2_VIRT_APIC_ACCESS |
+                                  VMX_PROC2_APIC_REG_VIRT | VMX_PROC2_VIRT_INTR_DELIVERY));
     if (l0->vpid02)
         proc2 |= VMX_PROC2_VPID;
     o->proc2 = nv_adjust(proc2, l0->proc2_0, l0->proc2_1);
@@ -1424,9 +1437,13 @@ int nvmx_exit_owner(const nvmx_vmcs12_t *v, const nvmx_exit_t *e,
     case VMX_EXIT_OTHER_SMI:
     case VMX_EXIT_PREEMPTION_TIMER:
     case VMX_EXIT_MONITOR_TRAP_FLAG:
-    case VMX_EXIT_VIRT_EOI:
-    case VMX_EXIT_APIC_WRITE:
         return NVMX_EXIT_TO_L0;
+    /* VMCS02 has virtual-interrupt delivery and APIC-register
+     * virtualization only when L1 set them. */
+    case VMX_EXIT_VIRT_EOI:
+        return BY_L1(proc2 & VMX_PROC2_VIRT_INTR_DELIVERY);
+    case VMX_EXIT_APIC_WRITE:
+        return BY_L1(proc2 & (VMX_PROC2_APIC_REG_VIRT | VMX_PROC2_VIRT_INTR_DELIVERY));
     /* VMCS02 has these controls only when L1 set them. */
     case VMX_EXIT_TPR_BELOW_THRESHOLD:
         return BY_L1(proc & VMX_PROC_TPR_SHADOW);
@@ -1754,4 +1771,139 @@ uint32_t nvmx_msr_store(uint64_t addr, uint64_t count, nvmx_read_fn rd,
             return (uint32_t)i + 1;
     }
     return 0;
+}
+
+/* ===========================================================================
+ * APIC virtualization for L2 (SDM Vol. 3C 30.1-30.6)
+ * ===========================================================================
+ */
+
+#define NV_VAPIC_TPR    0x080
+#define NV_VAPIC_ISR    0x100
+#define NV_VAPIC_IRR    0x200
+
+static uint32_t nv_vapic_rd(const uint8_t *page, unsigned off)
+{
+    uint32_t v;
+    __builtin_memcpy(&v, page + off, 4);
+    return v;
+}
+
+static void nv_vapic_wr(uint8_t *page, unsigned off, uint32_t v)
+{
+    __builtin_memcpy(page + off, &v, 4);
+}
+
+/* Highest vector set in the 256-bit register at @base (ISR, IRR), or -1. */
+static int nv_vapic_highest(const uint8_t *page, unsigned base)
+{
+    for (int i = 7; i >= 0; i--) {
+        uint32_t w = nv_vapic_rd(page, base + 0x10 * (unsigned)i);
+        if (w)
+            return i * 32 + 31 - __builtin_clz(w);
+    }
+    return -1;
+}
+
+static void nv_vapic_set(uint8_t *page, unsigned base, unsigned vec, bool on)
+{
+    unsigned off = base + 0x10 * (vec / 32);
+    uint32_t w = nv_vapic_rd(page, off), b = 1u << (vec % 32);
+    nv_vapic_wr(page, off, on ? (w | b) : (w & ~b));
+}
+
+int nvmx_pi_process(uint8_t *page, uint8_t *pid, uint16_t *status)
+{
+    int top = -1;
+
+    pid[32] &= (uint8_t)~1u;                    /* ON */
+    for (unsigned i = 0; i < 8; i++) {
+        uint32_t w;
+        __builtin_memcpy(&w, pid + 4 * i, 4);
+        if (!w)
+            continue;
+        unsigned off = NV_VAPIC_IRR + 0x10 * i;
+        nv_vapic_wr(page, off, nv_vapic_rd(page, off) | w);
+        top = (int)(i * 32 + 31 - (unsigned)__builtin_clz(w));
+        __builtin_memset(pid + 4 * i, 0, 4);
+    }
+    if (top >= 0 && (unsigned)top > (*status & 0xFFu))
+        *status = (uint16_t)((*status & 0xFF00u) | (unsigned)top);
+    return top;
+}
+
+/* x2APIC MSRs RDMSR reads from the virtual-APIC page with
+ * APIC-register virtualization (SDM 30.5): the MSR's offset is
+ * (msr & 0xFF) << 4. */
+static bool nv_x2apic_readable(uint32_t msr)
+{
+    switch (msr) {
+    case 0x802: case 0x803: case 0x808: case 0x80A: case 0x80D: case 0x80F:
+    case 0x828: case 0x82F: case 0x830: case 0x838: case 0x83E:
+        return true;
+    default:
+        return (msr >= 0x810 && msr <= 0x827) || (msr >= 0x832 && msr <= 0x837);
+    }
+}
+
+int nvmx_x2apic_msr(const nvmx_apicv_t *a, bool write, uint32_t msr,
+                    uint64_t *value, uint8_t *page, uint16_t *status)
+{
+    bool regv = (a->proc2 & VMX_PROC2_APIC_REG_VIRT) != 0;
+    bool vid = (a->proc2 & VMX_PROC2_VIRT_INTR_DELIVERY) != 0;
+
+    if (!(a->proc2 & VMX_PROC2_VIRT_X2APIC) || msr < 0x800 || msr > 0x8FF)
+        return NVMX_X2_NORMAL;
+
+    if (!write) {
+        if (msr == 0x808 || (regv && nv_x2apic_readable(msr))) {
+            unsigned off = (msr & 0xFF) << 4;
+            *value = msr == 0x808 ? (nv_vapic_rd(page, off) & 0xFF) :
+                     msr == 0x830 ? ((uint64_t)nv_vapic_rd(page, 0x310) << 32) |
+                                    nv_vapic_rd(page, 0x300) :
+                     nv_vapic_rd(page, off);
+            return NVMX_X2_DONE;
+        }
+        return NVMX_X2_NORMAL;
+    }
+
+    switch (msr) {
+    case 0x808:                                 /* TPR */
+        if (*value >> 8)
+            return NVMX_X2_GP;
+        nv_vapic_wr(page, NV_VAPIC_TPR, (uint32_t)*value);
+        /* TPR virtualization: without virtual-interrupt delivery, a VTPR
+         * below the threshold is a trap-like exit to L1. */
+        if (!vid && ((*value >> 4) & 0xF) < (a->tpr_threshold & 0xF))
+            return NVMX_X2_TPR_EXIT;
+        return NVMX_X2_DONE;
+    case 0x80B: {                               /* EOI */
+        if (!vid)
+            return NVMX_X2_NORMAL;
+        if (*value)
+            return NVMX_X2_GP;
+        unsigned vec = *status >> 8;            /* SVI */
+        nv_vapic_set(page, NV_VAPIC_ISR, vec, false);
+        int next = nv_vapic_highest(page, NV_VAPIC_ISR);
+        *status = (uint16_t)((*status & 0xFFu) | ((next > 0 ? (unsigned)next : 0u) << 8));
+        if ((a->eoi_exit[vec / 64] >> (vec % 64)) & 1) {
+            *value = vec;
+            return NVMX_X2_EOI_EXIT;
+        }
+        return NVMX_X2_DONE;
+    }
+    case 0x83F: {                               /* SELF IPI */
+        if (!vid)
+            return NVMX_X2_NORMAL;
+        if (*value >> 8)
+            return NVMX_X2_GP;
+        unsigned vec = (unsigned)*value & 0xFF;
+        nv_vapic_set(page, NV_VAPIC_IRR, vec, true);
+        if (vec > (*status & 0xFFu))
+            *status = (uint16_t)((*status & 0xFF00u) | vec);
+        return NVMX_X2_DONE;
+    }
+    default:
+        return NVMX_X2_NORMAL;
+    }
 }

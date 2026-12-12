@@ -41,6 +41,24 @@
 ;          the TPR through L1's APIC-access page; the processor puts it in
 ;          L1's virtual-APIC page and, below L1's threshold, exits to L1
 ;          (reason 43); a read at offset 0x30 is an APIC-access exit (44)
+;   bit 9  APIC-register virtualization: L2 reads the virtual APIC ID from
+;          L1's virtual-APIC page without an exit; its write to the divide
+;          configuration lands in the page and is an APIC-write exit (56)
+; L2 then runs in real mode, its interrupts through the IVT at L2 0:
+;   bit 10 virtual-interrupt delivery: L1 sets VIRR and RVI for vector
+;          0x51; L2 takes it at VM entry, its EOI (APIC-access page) is
+;          virtualized and, with the EOI-exit bitmap bit, an EOI-induced
+;          exit (45) to L1 with the vector
+;   bit 11 virtualize x2APIC mode: L2's RDMSR of the TPR and APIC ID and
+;          WRMSR of the TPR use L1's virtual-APIC page; its self-IPI
+;          (WRMSR 83FH) of vector 0x52 is delivered, its EOI (WRMSR 80BH)
+;          is an EOI-induced exit
+;   bit 12 posted interrupts: L2 has L0 raise L1's notification vector
+;          (test port 0x5F0); the descriptor's vector 0x53 reaches L2
+;   bit 13 posted interrupts from another vCPU: L1 stops (HLT, step 151)
+;          and L0 runs a second vCPU of this L1 (nvmx_pi_send) that posts
+;          vector 0x54 and sends the notification vector to this vCPU,
+;          where it stays pending (IF=0) until L1 enters L2
 ; Then VMCLEAR, VMXOFF and VMCALL 1. Any failure stores its step number
 ; and executes HLT (VMX Test 13 then reports the step).
 ;
@@ -52,8 +70,10 @@ bits 64
 default rel
 
 ; L1 physical (= linear) layout
-L1_BASE         equ 0x20000         ; this code (< 8 KiB)
-HOST_STACK      equ 0x23000         ; HOST_RSP of VMCS12 (stack 0x22000-0x22FFF)
+L1_BASE         equ 0x20000         ; this code (L1_CODE_MAX)
+L1_CODE_MAX     equ 0x3000          ; this code: < 12 KiB
+HOST_STACK      equ 0x2E000         ; HOST_RSP of VMCS12 (the L1 code never
+                                    ; pushes: stack 0x2D000-0x2DFFF)
 VMXON_REGION    equ 0x23000
 VMCS12_REGION   equ 0x24000
 BAD_REGION      equ 0x25000         ; wrong revision
@@ -65,13 +85,19 @@ SCRATCH         equ 0x2E000         ; memory operands
 RESULT          equ 0x2F000         ; +0 magic, +4 step, +8 exits, +16 L2 RAX,
                                     ; +24 link-pointer entry failure seen,
                                     ; +28 phase-1 exits, +32 passed bits,
-                                    ; +36 skipped bits, +40 phase-2 handler
+                                    ; +36 skipped bits, +40 phase-2 handler,
+                                    ; +44 last exit reason, +48 its qualification,
+                                    ; +52 its L2 RIP
 MSR_AREAS       equ 0x37000         ; MSR-load/store areas
 SHADOW_VMCS     equ 0x38000         ; shadow VMCS (indicator bit 31)
 VMREAD_BM       equ 0x39000
 VMWRITE_BM      equ 0x3A000
 VAPIC_PAGE      equ 0x3B000         ; virtual-APIC page
 APIC_ACCESS     equ 0x3C000         ; APIC-access page (L2 0xA000)
+MSR_BITMAP      equ 0x3D000         ; all zero: no RDMSR/WRMSR exits
+PID             equ 0x3E000         ; posted-interrupt descriptor
+PI_NV           equ 0xF2            ; L1's notification vector
+IPI_PORT        equ 0x5F0           ; L0 test port: OUT (vCPU << 8) | vector
 L2_BASE         equ 0x30000         ; L2 GPA 0 -> L1 0x30000
 
 ; SCRATCH slots
@@ -95,7 +121,7 @@ EPT_RWX_WB      equ 0x37
 
 ; VMCS field encodings
 F_VPID          equ 0x0000
-F_POSTED_NV     equ 0x0002
+F_EPTP_INDEX    equ 0x0004          ; (#VE: not supported)
 F_GUEST_ES_SEL  equ 0x0800
 F_HOST_ES_SEL   equ 0x0C00
 F_HOST_CS_SEL   equ 0x0C02
@@ -109,6 +135,11 @@ F_EPTP          equ 0x201A
 F_VMREAD_BM     equ 0x2026
 F_VMWRITE_BM    equ 0x2028
 F_VAPIC         equ 0x2012
+F_MSR_BM        equ 0x2004
+F_PI_NV         equ 0x0002
+F_PI_DESC       equ 0x2016
+F_EOI_EXIT1     equ 0x201E          ; vectors 64-127
+F_INTR_STATUS   equ 0x0810
 F_APIC_ACCESS   equ 0x2014
 F_TPR_THRESHOLD equ 0x401C
 F_GUEST_PHYS    equ 0x2400
@@ -128,6 +159,8 @@ F_EXIT_INFO     equ 0x440E
 F_GUEST_LIMIT   equ 0x4800          ; + 2 * segment (ES CS SS DS FS GS LDTR TR)
 F_GDTR_LIMIT    equ 0x4810
 F_IDTR_LIMIT    equ 0x4812
+F_IDTR_BASE     equ 0x6818
+F_GUEST_ES_BASE equ 0x6806          ; + 2 * segment
 F_GUEST_AR      equ 0x4814          ; + 2 * segment
 F_GUEST_SYSCS   equ 0x482A
 F_TIMER         equ 0x482E
@@ -260,7 +293,7 @@ nvmx_test_l1_start:
     mov     ecx, 0x2000 / 8
     rep stosq
     mov     edi, L2_BASE            ; L2 memory 0x30000-0x35FFF, MSR areas,
-    mov     ecx, 0xD000 / 8         ; shadow VMCS, bitmaps, APIC pages
+    mov     ecx, 0xF000 / 8         ; shadow VMCS, bitmaps, APIC pages, PID
     rep stosq
     STEP    5                       ; (the stores above cleared it)
 
@@ -342,7 +375,7 @@ nvmx_test_l1_start:
     vmwrite rdx, rax
     EXPECT_FAIL_VALID 13
     STEP    19                      ; unsupported field
-    mov     edx, F_POSTED_NV
+    mov     edx, F_EPTP_INDEX
     vmread  rax, rdx
     EXPECT_FAIL_VALID 12
     STEP    20                      ; memory operands, 16-bit field truncation
@@ -432,9 +465,9 @@ nvmx_test_l1_start:
     VMW     F_IDTR_LIMIT, 0xFFFF
 
     ; ---- VM-entry checks -------------------------------------------------
-    STEP    24                      ; pin control L0 does not allow
+    STEP    24                      ; reserved pin control (bit 8)
     mov     rax, r12
-    or      eax, 1 << 7             ; process posted interrupts
+    or      eax, 1 << 8
     VMW     F_PIN, rax
     vmlaunch
     EXPECT_FAIL_VALID 7
@@ -458,6 +491,31 @@ launch_l2:
 ; ---------------------------------------------------------------------------
 l1_exit_handler:
     mov     [abs RESULT + 16], rax
+    mov     edx, F_EXIT_REASON      ; the last exit, for the report
+    vmread  rax, rdx
+    mov     [abs RESULT + 44], eax
+    mov     edx, F_EXIT_QUAL
+    vmread  rax, rdx
+    mov     [abs RESULT + 48], eax
+    mov     edx, F_GUEST_RIP
+    vmread  rax, rdx
+    mov     [abs RESULT + 52], eax
+    movzx   eax, word [abs L2_BASE + 0x1B10]    ; DEBUG-VID
+    mov     [abs RESULT + 56], eax
+    mov     eax, [abs L2_BASE + 0x51 * 4]
+    mov     [abs RESULT + 60], eax
+    mov     eax, [abs L2_BASE + 0xEFA]
+    mov     [abs RESULT + 64], eax
+    movzx   eax, word [abs L2_BASE + 0xEFE]
+    mov     [abs RESULT + 68], eax
+    mov     edx, 0x681C             ; RSP
+    vmread  rax, rdx
+    mov     [abs RESULT + 72], eax
+    mov     edx, F_INTR_STATUS
+    vmread  rax, rdx
+    mov     [abs RESULT + 76], eax
+    mov     eax, [abs VAPIC_PAGE + 0x120]
+    mov     [abs RESULT + 80], eax
     inc     dword [abs RESULT + 8]
     mov     eax, [abs RESULT + 8]
     cmp     eax, 1
@@ -503,6 +561,26 @@ l1_exit_handler:
     je      exit_apic_access
     cmp     eax, 16
     je      exit_apic_hlt
+    cmp     eax, 17
+    je      exit_regv_write
+    cmp     eax, 18
+    je      exit_regv_hlt
+    cmp     eax, 19
+    je      exit_vid_eoi
+    cmp     eax, 20
+    je      exit_vid_hlt
+    cmp     eax, 21
+    je      exit_x2_eoi
+    cmp     eax, 22
+    je      exit_x2_hlt
+    cmp     eax, 23
+    je      exit_pi_eoi
+    cmp     eax, 24
+    je      exit_pi_hlt
+    cmp     eax, 25
+    je      exit_pi2_eoi
+    cmp     eax, 26
+    je      exit_pi2_hlt
     STEP    99                      ; unexpected exit
     jmp     fail
 
@@ -654,6 +732,15 @@ L2_MISCONF      equ 0x1000 + (l2_misconf - nvmx_test_l2_start)
 L2_VMX          equ 0x1000 + (l2_vmx - nvmx_test_l2_start)
 L2_SHADOW       equ 0x1000 + (l2_shadow - nvmx_test_l2_start)
 L2_APIC         equ 0x1000 + (l2_apic - nvmx_test_l2_start)
+L2_REGV         equ 0x1000 + (l2_regv - nvmx_test_l2_start)
+L2_X2           equ 0x1000 + (l2_x2 - nvmx_test_l2_start)
+L2_PI           equ 0x1000 + (l2_pi - nvmx_test_l2_start)
+L2_ISR51        equ 0x1000 + (l2_isr51 - nvmx_test_l2_start)
+L2_ISR52        equ 0x1000 + (l2_isr52 - nvmx_test_l2_start)
+L2_ISR53        equ 0x1000 + (l2_isr53 - nvmx_test_l2_start)
+L2_ISR54        equ 0x1000 + (l2_isr54 - nvmx_test_l2_start)
+L2_WAIT51       equ 0x1000 + (l2_wait51 - nvmx_test_l2_start)
+L2_WAIT54       equ 0x1000 + (l2_wait54 - nvmx_test_l2_start)
 
 %macro L2_SKIP 0                    ; L2 RIP += instruction length
     VMR     F_EXIT_LEN
@@ -1003,7 +1090,7 @@ test_apic:
     bt      edx, 0
     jc      .apic
 .no_apic:
-    or      dword [abs RESULT + 36], 256
+    or      dword [abs RESULT + 36], 256 | 512 | 1024 | 2048 | 4096 | 8192
     jmp     finish
 .apic:
     mov     byte [abs VAPIC_PAGE + 0x80], 0x50          ; VTPR 5 >= threshold
@@ -1056,11 +1143,290 @@ exit_apic_hlt:
     cmp     eax, 12
     jne     fail
     or      dword [abs RESULT + 32], 256
+
+    ; ---- APIC-register virtualization ------------------------------------
+test_regv:
+    STEP    130
+    mov     ecx, 0x48B              ; PROCBASED_CTLS2: bit 8 may be 1?
+    rdmsr
+    bt      edx, 8
+    jc      .regv
+    or      dword [abs RESULT + 36], 512
+    jmp     test_vid
+.regv:
+    mov     dword [abs VAPIC_PAGE + 0x20], 0x0A000000   ; virtual APIC ID
+    VMR     F_PROC2
+    or      eax, 1 << 8
+    VMW     F_PROC2, rax
+    RESUME_AT 17, L2_REGV
+
+exit_regv_write:
+    STEP    131                     ; the divide configuration write
+    VMR     F_EXIT_REASON
+    cmp     eax, 56
+    jne     fail
+    VMR     F_EXIT_QUAL
+    and     eax, 0xFFF
+    cmp     eax, 0x3E0
+    jne     fail
+    STEP    132                     ; in the page; trap-like (after the MOV)
+    cmp     dword [abs VAPIC_PAGE + 0x3E0], 0xB
+    jne     fail
+    VMR     F_GUEST_RIP
+    cmp     rax, L2_REGV + 20
+    jne     fail
+    STEP    133                     ; the read of the ID did not exit
+    cmp     dword [abs L2_BASE + 0x1B00], 0x0A000000
+    jne     fail
+    mov     dword [abs RESULT + 40], 18
+    vmresume
+    jmp     fail
+
+exit_regv_hlt:
+    STEP    134
+    VMR     F_EXIT_REASON
+    cmp     eax, 12
+    jne     fail
+    or      dword [abs RESULT + 32], 512
+
+    ; ---- Virtual-interrupt delivery --------------------------------------
+    ; L2 back to real mode: its interrupts go through the IVT at L2 0.
+test_vid:
+    STEP    135
+    VMW     F_GUEST_CR0, 0x30
+    VMW     F_GUEST_AR + 0 * 2, 0x93
+    VMW     F_GUEST_AR + 1 * 2, 0x9B
+    VMW     F_GUEST_AR + 2 * 2, 0x93
+    VMW     F_GUEST_AR + 3 * 2, 0x93
+    VMW     F_GUEST_LIMIT + 0 * 2, 0xFFFF
+    VMW     F_GUEST_LIMIT + 1 * 2, 0xFFFF
+    VMW     F_GUEST_LIMIT + 2 * 2, 0xFFFF
+    VMW     F_GUEST_LIMIT + 3 * 2, 0xFFFF
+    xor     ebx, ebx                ; ES CS SS DS: selector 0, base 0
+.rmseg:
+    lea     edx, [F_GUEST_ES_SEL + rbx * 2]
+    xor     eax, eax
+    vmwrite rdx, rax
+    jbe     fail
+    lea     edx, [F_GUEST_ES_BASE + rbx * 2]
+    vmwrite rdx, rax
+    jbe     fail
+    inc     ebx
+    cmp     ebx, 4
+    jb      .rmseg
+    VMW     F_IDTR_BASE, 0          ; the IVT at L2 0
+    VMW     F_IDTR_LIMIT, 0x3FF
+    mov     dword [abs L2_BASE + 0x51 * 4], L2_ISR51    ; 0000:offset
+    mov     dword [abs L2_BASE + 0x52 * 4], L2_ISR52
+    mov     dword [abs L2_BASE + 0x53 * 4], L2_ISR53
+    mov     dword [abs L2_BASE + 0x54 * 4], L2_ISR54
+    mov     ecx, 0x48B              ; PROCBASED_CTLS2: bit 9 may be 1?
+    rdmsr
+    bt      edx, 9
+    jc      .vid
+    ; x2APIC (bit 11) and posted interrupts (12, 13) take their
+    ; interrupts by virtual-interrupt delivery too.
+    or      dword [abs RESULT + 36], 1024 | 2048 | 4096 | 8192
+    jmp     finish
+.vid:
+    mov     byte [abs VAPIC_PAGE + 0x80], 0x10          ; VTPR 1
+    or      dword [abs VAPIC_PAGE + 0x220], 1 << (0x51 - 64)    ; VIRR
+    VMW     F_INTR_STATUS, 0x51                         ; RVI
+    VMW     F_EOI_EXIT1, 1 << (0x51 - 64)
+    VMR     F_PROC2
+    or      eax, (1 << 8) | (1 << 9)
+    VMW     F_PROC2, rax
+    VMW     F_GUEST_RFLAGS, 0x202
+    RESUME_AT 19, L2_WAIT51
+
+exit_vid_eoi:
+    STEP    136                     ; L2's EOI: EOI-induced exit, vector
+    VMR     F_EXIT_REASON
+    cmp     eax, 45
+    jne     fail
+    VMR     F_EXIT_QUAL
+    cmp     rax, 0x51
+    jne     fail
+    STEP    137                     ; L2 ran the handler; VISR, VIRR, RVI, SVI 0
+    cmp     word [abs L2_BASE + 0x1B10], 0x5151
+    jne     fail
+    cmp     dword [abs VAPIC_PAGE + 0x120], 0
+    jne     fail
+    cmp     dword [abs VAPIC_PAGE + 0x220], 0
+    jne     fail
+    VMR     F_INTR_STATUS
+    test    eax, eax
+    jnz     fail
+    mov     dword [abs RESULT + 40], 20
+    vmresume
+    jmp     fail
+
+exit_vid_hlt:
+    STEP    138
+    VMR     F_EXIT_REASON
+    cmp     eax, 12
+    jne     fail
+    or      dword [abs RESULT + 32], 1024
+
+    ; ---- Virtualize x2APIC mode ------------------------------------------
+test_x2apic:
+    STEP    140
+    mov     ecx, 0x48B              ; PROCBASED_CTLS2: bit 4 may be 1?
+    rdmsr
+    bt      edx, 4
+    jc      .x2
+    or      dword [abs RESULT + 36], 2048 | 4096 | 8192
+    jmp     finish
+.x2:
+    VMW     F_MSR_BM, MSR_BITMAP
+    VMR     F_PROC
+    or      eax, 1 << 28            ; use MSR bitmaps (all 0: no exits)
+    VMW     F_PROC, rax
+    VMR     F_PROC2                 ; x2APIC mode, no APIC-access page
+    and     eax, ~1
+    or      eax, 1 << 4
+    VMW     F_PROC2, rax
+    mov     byte [abs VAPIC_PAGE + 0x80], 0x20          ; VTPR 2
+    VMW     F_EOI_EXIT1, 1 << (0x52 - 64)
+    VMW     F_GUEST_RFLAGS, 0x202
+    RESUME_AT 21, L2_X2
+
+exit_x2_eoi:
+    STEP    141                     ; WRMSR 80BH: EOI-induced exit
+    VMR     F_EXIT_REASON
+    cmp     eax, 45
+    jne     fail
+    VMR     F_EXIT_QUAL
+    cmp     rax, 0x52
+    jne     fail
+    STEP    142                     ; RDMSR 808H and 802H from the page
+    cmp     dword [abs L2_BASE + 0x1B20], 0x20
+    jne     fail
+    cmp     dword [abs L2_BASE + 0x1B24], 0x0A000000
+    jne     fail
+    STEP    143                     ; WRMSR 808H wrote VTPR
+    cmp     dword [abs VAPIC_PAGE + 0x80], 0x30
+    jne     fail
+    STEP    144                     ; the self-IPI was delivered, and EOIed
+    cmp     word [abs L2_BASE + 0x1B28], 0x5252
+    jne     fail
+    cmp     dword [abs VAPIC_PAGE + 0x120], 0
+    jne     fail
+    cmp     dword [abs VAPIC_PAGE + 0x220], 0
+    jne     fail
+    mov     dword [abs RESULT + 40], 22
+    vmresume
+    jmp     fail
+
+exit_x2_hlt:
+    STEP    145
+    VMR     F_EXIT_REASON
+    cmp     eax, 12
+    jne     fail
+    or      dword [abs RESULT + 32], 2048
+
+    ; ---- Posted interrupts -----------------------------------------------
+test_posted:
+    STEP    146
+    mov     ecx, 0x48D              ; TRUE_PINBASED: bit 7 may be 1?
+    rdmsr
+    bt      edx, 7
+    jc      .pi
+    or      dword [abs RESULT + 36], 4096 | 8192
+    jmp     finish
+.pi:
+    or      dword [abs PID + 8], 1 << (0x53 - 64)       ; PIR
+    or      byte [abs PID + 32], 1                      ; ON
+    VMW     F_PI_NV, PI_NV
+    VMW     F_PI_DESC, PID
+    mov     rax, r12
+    or      eax, 1 << 7
+    VMW     F_PIN, rax
+    VMR     F_EXIT_CTLS
+    or      eax, 1 << 15            ; acknowledge interrupt on exit
+    VMW     F_EXIT_CTLS, rax
+    VMW     F_EOI_EXIT1, 1 << (0x53 - 64)
+    VMW     F_GUEST_RFLAGS, 0x202
+    RESUME_AT 23, L2_PI
+
+exit_pi_eoi:
+    STEP    147
+    VMR     F_EXIT_REASON
+    cmp     eax, 45
+    jne     fail
+    VMR     F_EXIT_QUAL
+    cmp     rax, 0x53
+    jne     fail
+    STEP    148                     ; delivered; the descriptor processed
+    cmp     word [abs L2_BASE + 0x1B30], 0x5353
+    jne     fail
+    test    byte [abs PID + 32], 1
+    jnz     fail
+    cmp     dword [abs PID + 8], 0
+    jne     fail
+    mov     dword [abs RESULT + 40], 24
+    vmresume
+    jmp     fail
+
+exit_pi_hlt:
+    STEP    149
+    VMR     F_EXIT_REASON
+    cmp     eax, 12
+    jne     fail
+    or      dword [abs RESULT + 32], 4096
+
+    ; ---- Posted interrupt from another vCPU ------------------------------
+    STEP    151
+    hlt                             ; L0 runs nvmx_pi_send on a second vCPU
+    STEP    152                     ; it posted 0x54 and sent PI_NV (pending)
+    test    byte [abs PID + 32], 1
+    jz      fail
+    VMW     F_EOI_EXIT1, 1 << (0x54 - 64)
+    VMW     F_GUEST_RFLAGS, 0x202
+    RESUME_AT 25, L2_WAIT54         ; the notification arrives in L2
+
+exit_pi2_eoi:
+    STEP    153
+    VMR     F_EXIT_REASON
+    cmp     eax, 45
+    jne     fail
+    VMR     F_EXIT_QUAL
+    cmp     rax, 0x54
+    jne     fail
+    STEP    154
+    cmp     word [abs L2_BASE + 0x1B34], 0x5454
+    jne     fail
+    test    byte [abs PID + 32], 1
+    jnz     fail
+    cmp     dword [abs PID + 8], 0
+    jne     fail
+    mov     dword [abs RESULT + 40], 26
+    vmresume
+    jmp     fail
+
+exit_pi2_hlt:
+    STEP    155
+    VMR     F_EXIT_REASON
+    cmp     eax, 12
+    jne     fail
+    or      dword [abs RESULT + 32], 8192
     jmp     finish
 
 fail:
     hlt
     jmp     fail
+
+; Real-mode L2: wait (a bounded loop) until the interrupt handler stored
+; %2 at %1, then HLT. The interrupt may come at VM entry or a few
+; instructions later.
+%macro L2_WAIT 2
+    db 0xB9, 0xFF, 0xFF                     ; mov cx, 0xFFFF
+    db 0x81, 0x3E, (%1) & 0xFF, (%1) >> 8   ; cmp word [%1], %2
+    db (%2) & 0xFF, (%2) >> 8
+    db 0x74, 0x02                           ; je .done
+    db 0xE2, 0xF6                           ; loop .cmp
+    db 0xF4                                 ; .done: hlt
+%endmacro
 
 ; L2 (16-bit real mode), copied to L2 GPA 0x1000
 nvmx_test_l2_start:
@@ -1112,9 +1478,80 @@ l2_apic:                                    ; 32-bit protected mode
     db 0x10, 0x00, 0x00, 0x00               ;   (TPR)
     db 0xA1, 0x30, 0xA0, 0x00, 0x00         ; mov eax, [0xA030]
     db 0xF4                                 ; hlt
+l2_regv:                                    ; 32-bit protected mode
+    db 0xA1, 0x20, 0xA0, 0x00, 0x00         ; mov eax, [0xA020] (APIC ID)
+    db 0xA3, 0x00, 0x1B, 0x00, 0x00         ; mov [0x1B00], eax
+    db 0xC7, 0x05, 0xE0, 0xA3, 0x00, 0x00   ; mov dword [0xA3E0], 0xB
+    db 0x0B, 0x00, 0x00, 0x00               ;   (divide configuration)
+    db 0xF4                                 ; hlt
+; Real mode from here on
+l2_x2:
+    db 0x66, 0xB9, 0x08, 0x08, 0x00, 0x00   ; mov ecx, 0x808 (TPR)
+    db 0x0F, 0x32                           ; rdmsr
+    db 0x66, 0xA3, 0x20, 0x1B               ; mov [0x1B20], eax
+    db 0x66, 0xB9, 0x02, 0x08, 0x00, 0x00   ; mov ecx, 0x802 (APIC ID)
+    db 0x0F, 0x32                           ; rdmsr
+    db 0x66, 0xA3, 0x24, 0x1B               ; mov [0x1B24], eax
+    db 0x66, 0xB9, 0x08, 0x08, 0x00, 0x00   ; mov ecx, 0x808
+    db 0x66, 0xB8, 0x30, 0x00, 0x00, 0x00   ; mov eax, 0x30
+    db 0x66, 0x31, 0xD2                     ; xor edx, edx
+    db 0x0F, 0x30                           ; wrmsr (TPR 0x30)
+    db 0x66, 0xB9, 0x3F, 0x08, 0x00, 0x00   ; mov ecx, 0x83F (SELF IPI)
+    db 0x66, 0xB8, 0x52, 0x00, 0x00, 0x00   ; mov eax, 0x52
+    db 0x0F, 0x30                           ; wrmsr
+    L2_WAIT 0x1B28, 0x5252
+l2_pi:
+    db 0xBA, 0xF0, 0x05                     ; mov dx, IPI_PORT
+    db 0xB8, PI_NV, 0x00                    ; mov ax, PI_NV (to this vCPU)
+    db 0xEF                                 ; out dx, ax
+    L2_WAIT 0x1B30, 0x5353
+l2_wait51:
+    L2_WAIT 0x1B10, 0x5151
+l2_wait54:
+    L2_WAIT 0x1B34, 0x5454
+l2_isr51:                                   ; EOI through the APIC-access page
+    db 0xC7, 0x06, 0x10, 0x1B, 0x51, 0x51   ; mov word [0x1B10], 0x5151
+    db 0x66, 0xC7, 0x06, 0xB0, 0xA0         ; mov dword [0xA0B0], 0
+    db 0x00, 0x00, 0x00, 0x00
+    db 0xCF                                 ; iret
+l2_isr52:                                   ; EOI by WRMSR 80BH
+    db 0xC7, 0x06, 0x28, 0x1B, 0x52, 0x52   ; mov word [0x1B28], 0x5252
+    db 0xEB, l2_eoi - l2_isr53              ; jmp l2_eoi
+l2_isr53:
+    db 0xC7, 0x06, 0x30, 0x1B, 0x53, 0x53   ; mov word [0x1B30], 0x5353
+    db 0xEB, l2_eoi - l2_isr54              ; jmp l2_eoi
+l2_isr54:
+    db 0xC7, 0x06, 0x34, 0x1B, 0x54, 0x54   ; mov word [0x1B34], 0x5454
+l2_eoi:
+    db 0x66, 0xB9, 0x0B, 0x08, 0x00, 0x00   ; mov ecx, 0x80B (EOI)
+    db 0x66, 0x31, 0xC0                     ; xor eax, eax
+    db 0x66, 0x31, 0xD2                     ; xor edx, edx
+    db 0x0F, 0x30                           ; wrmsr
+    db 0xCF                                 ; iret
 nvmx_test_l2_end:
 
 nvmx_test_l1_end:
+
+%if nvmx_test_l1_end - nvmx_test_l1_start > L1_CODE_MAX
+%error "L1 code too large"
+%endif
+
+; ===========================================================================
+; VMX Test 28's second vCPU of the Test 13 L1 (not in VMX operation),
+; copied to L1 0x40000: posts vector 0x54 in the descriptor, sends L1's
+; notification vector to vCPU 1 (the Test 13 vCPU) and ends.
+; ===========================================================================
+global nvmx_pi_send_start
+global nvmx_pi_send_end
+nvmx_pi_send_start:
+    lock or dword [abs PID + 8], 1 << (0x54 - 64)       ; PIR
+    lock or byte [abs PID + 32], 1                      ; ON
+    mov     dx, IPI_PORT
+    mov     ax, (1 << 8) | PI_NV
+    out     dx, ax
+    mov     eax, 1
+    vmcall
+nvmx_pi_send_end:
 
 ; ===========================================================================
 ; VMX Test 23: two vCPUs of one L1 (one VM, one EPT01) and one VMCS12.

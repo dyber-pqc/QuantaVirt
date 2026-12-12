@@ -502,10 +502,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     so a Linux guest hypervisor running its own guests has not been
     tested; the self-tests' own guest hypervisor has. AMD hosts run the
     Linux guest on SVM, which has no nested virtualization yet.
-  - Not offered: APIC-register virtualization, virtual-interrupt
-    delivery, posted interrupts, x2APIC virtualization, PML and VMFUNC.
-    The capability MSRs report them as 0. See
-    `docs/architecture/virtualization.md`.
+  - APIC virtualization for L2 beyond the TPR shadow, offered with EPT:
+    - APIC-register virtualization and virtual-interrupt delivery run in
+      hardware on L1's virtual-APIC page. L0 carries RVI/SVI and the
+      EOI-exit bitmaps between VMCS12 and VMCS02; EOI-induced and
+      APIC-write exits go to L1. Offered when L0's processor has them.
+    - Virtualize x2APIC mode is emulated on L2's x2APIC RDMSR/WRMSR: TPR,
+      the readable registers, EOI and self-IPI on L1's virtual-APIC page.
+    - Posted interrupts are emulated: L1's notification vector arriving
+      while L2 runs moves the descriptor's PIR into L2's virtual IRR, from
+      the same vCPU or another vCPU of L1. Offered with virtual-interrupt
+      delivery.
+  - Not offered: PML and VMFUNC. The capability MSRs report them as 0.
+    See `docs/architecture/virtualization.md`.
 - **Scheduled backups.** QuantaCenter runs protection policies on their
   cron schedules (`[backup]` in `quantacenter.toml`). Each VM gets one
   backup at a time, and it is incremental when the chain allows it.
@@ -561,6 +570,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   corrected the same way.
 
 ### Fixed
+- **Linux guest timer.** The runner's Linux kernel booted as the
+  hypervisor's guest got about 600 timer interrupts in 25 minutes and
+  stalled before `/init`. Three bugs in the guest's LAPIC timer:
+  - A timer interrupt that came due while the guest had interrupts off
+    (IF=0), or while the hypervisor handled a nested guest's HLT, was
+    dropped instead of kept pending. A one-shot timer was then never
+    re-armed, and the guest waited for a tick that never came.
+  - Delivering a PIC interrupt cleared the interrupt-window request a
+    pending LAPIC timer interrupt still needed.
+  - The timer counted 20 TSC ticks per timer tick, while CPUID 15H tells
+    the guest 80 (a 25 MHz crystal), so Linux's periodic tick ran 4x fast.
+  Now the guest gets its programmed 1000 interrupts a second, with
+  `nested_vmx=1` and without. A host unit test
+  (`tests/unit/test_guest_lapic_timer.c`) covers the rate, the modes and
+  the pending interrupt.
+- **Guest page-table walks with 5-level paging (LA57).** The hypervisor's
+  walk of guest page tables (instruction fetch for MMIO decoding, VMX
+  instruction operands) assumed 4 levels; Linux kernels that enable LA57
+  failed their first MMIO access.
+- **Nested VMX: an event lost on an EPT02 fill.** When L2 took an EPT
+  violation that L0 resolved itself (filling EPT02) while an interrupt or
+  exception was being delivered to L2, L0 resumed L2 without delivering
+  the event again; the interrupt was lost. Found by self-test 25, whose
+  virtual interrupt's stack push and IVT read hit a page not yet in EPT02.
 - **AArch64 hypervisor code (`hypervisor/arch/aarch64`).** It had never run
   against real hardware or an emulator. Writing tests for it found these
   bugs:
@@ -599,7 +632,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - Waits on the SMMU now time out.
 
 ### Testing
-- **Nested VMX.** Host unit tests (`tests/unit/test_vmx_nested.c`, 1073
+- **Nested VMX.** Host unit tests (`tests/unit/test_vmx_nested.c`, 1186
   checks) cover VMCS field encoding, the capability MSRs, the VM-entry
   checks, the control merge, which exits go to L1, shadow-VMCS routing,
   the MSR areas and EPT composition. Boot self-tests 13-23 run a small
@@ -608,8 +641,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   areas, the preemption timer, EPT A/D flags and execute-only pages, L2
   MMIO, EPT misconfigurations, VMX instructions in L2, VMCS shadowing, the
   TPR shadow and APIC-access exits, and two vCPUs of one L1 sharing a VMCS.
-  CI requires them by name under Bochs and, on Intel runners, on real VT-x
-  under KVM.
+  Self-tests 24-28 cover APIC-register virtualization, virtual-interrupt
+  delivery, virtualize x2APIC mode and posted interrupts (also sent from a
+  second vCPU of L1). CI requires them by name under Bochs and, on Intel
+  runners, on real VT-x under KVM (24-28 and 22 where the runner's KVM
+  has APIC virtualization).
 - **AArch64 coverage.** The AArch64 code now has unit, boot and fuzz tests
   in CI, as the x86_64 code does.
   - Host unit tests run the real sources on the CI host with hardware

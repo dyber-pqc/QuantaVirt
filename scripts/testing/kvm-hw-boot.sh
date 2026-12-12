@@ -15,6 +15,10 @@
 # the guest's end), and then KVM_HW_LINUX_REQUIRED (one string per line)
 # must appear after the hypervisor starts the Linux guest.
 #
+# KVM_HW_VMX_REQUIRED and KVM_HW_VMX_REQUIRED_APICV (one string per line)
+# name self-test lines that must appear on Intel; the second list only
+# when the runner's KVM has APIC virtualization (kvm_intel.enable_apicv).
+#
 # Exits 0 without booting, with a notice, when the runner has no usable KVM
 # or no hardware virtualization: the job is not made flaky by the runner
 # pool. Writes the mode it ran (vmx, svm or skipped) to $KVM_HW_MODE_FILE
@@ -118,6 +122,18 @@ if [ "$MODE" = vmx ]; then
         "Test 13 PASSED: nested VMX: L1 ran L2 on EPT12, 5 reflected exits handled, INVEPT/INVVPID emulated"
     )
     [ -n "${KVM_HW_VMX_REQUIRED:-}" ] && while IFS= read -r l; do [ -n "$l" ] && REQUIRED+=("$l"); done <<< "$KVM_HW_VMX_REQUIRED"
+    # Tests that need APIC virtualization in the VT-x this KVM exposes:
+    # required only where the runner's KVM has it (enable_apicv=Y; some
+    # runner pools run with it off, and the hypervisor then offers L1 none
+    # of the APIC controls, so those tests skip).
+    APICV=$(cat /sys/module/kvm_intel/parameters/enable_apicv 2>/dev/null || echo N)
+    if [ -n "${KVM_HW_VMX_REQUIRED_APICV:-}" ]; then
+        if [ "$APICV" = Y ]; then
+            while IFS= read -r l; do [ -n "$l" ] && REQUIRED+=("$l"); done <<< "$KVM_HW_VMX_REQUIRED_APICV"
+        else
+            echo "::notice::kvm_intel.enable_apicv=$APICV on $CPU: the APIC-virtualization tests may skip"
+        fi
+    fi
 else
     REQUIRED=(
         "Test 12 PASSED: SVM unlisted-MSR WRMSR raised #GP"

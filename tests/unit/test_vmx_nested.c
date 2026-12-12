@@ -129,7 +129,11 @@ static void test_field_encoding(void)
     CHECK(nvmx_field_index(VMCS_GUEST_RIP | 1) < 0);        /* natural: no high */
     CHECK(nvmx_field_index(VMCS_GUEST_CS_LIMIT | 1) < 0);   /* 32-bit: no high */
     CHECK(nvmx_field_index(VMCS_IO_BITMAP_A_HIGH) == nvmx_field_index(VMCS_IO_BITMAP_A));
-    CHECK(nvmx_field_index(VMCS_POSTED_INTR_NV) < 0);       /* not supported */
+    CHECK(nvmx_field_index(0x0004) < 0);                    /* EPTP index: not supported */
+    CHECK(nvmx_field_index(VMCS_POSTED_INTR_NV) >= 0);
+    CHECK(nvmx_field_index(VMCS_GUEST_INTR_STATUS) >= 0);
+    CHECK(nvmx_field_index(VMCS_EOI_EXIT_BITMAP3_HIGH) >= 0);
+    CHECK(nvmx_field_index(VMCS_POSTED_INTR_DESC) >= 0);
     CHECK(nvmx_field_index(0x100000000ULL | VMCS_GUEST_RIP) < 0);  /* bits 63:32 */
     CHECK(nvmx_field_index(VMCS_GUEST_RIP | 0x1000) < 0);   /* bit 12 */
     CHECK(nvmx_field_index(VMCS_GUEST_RIP | 0x8000) < 0);   /* bit 15 */
@@ -156,8 +160,8 @@ static void test_vmread_vmwrite(void)
     CHECK(nvmx_vmread(&v, VMCS_EPTP, &x) == 0 && x == 0xAABBCCDD55667788ULL);
 
     /* Errors: unsupported field 12, read-only field 13. */
-    CHECK(nvmx_vmwrite(&v, VMCS_POSTED_INTR_NV, 1) == VMX_INSTR_ERROR_VMREAD_VMWRITE_INVALID);
-    CHECK(nvmx_vmread(&v, VMCS_POSTED_INTR_NV, &x) == VMX_INSTR_ERROR_VMREAD_VMWRITE_INVALID);
+    CHECK(nvmx_vmwrite(&v, 0x0004, 1) == VMX_INSTR_ERROR_VMREAD_VMWRITE_INVALID);
+    CHECK(nvmx_vmread(&v, 0x0004, &x) == VMX_INSTR_ERROR_VMREAD_VMWRITE_INVALID);
     CHECK(nvmx_vmwrite(&v, VMCS_EXIT_REASON, 1) == VMX_INSTR_ERROR_VMWRITE_READONLY);
     CHECK(nvmx_vmwrite(&v, VMCS_GUEST_PHYS_ADDR, 1) == VMX_INSTR_ERROR_VMWRITE_READONLY);
     nvmx_set(&v, VMCS_EXIT_REASON, 48);                   /* L0 may */
@@ -235,11 +239,28 @@ static void test_caps(void)
     CHECK((uint32_t)x == 0);
     CHECK((x >> 32) == (VMX_PROC2_EPT | VMX_PROC2_VPID | VMX_PROC2_UNRESTRICTED_GUEST |
                         VMX_PROC2_VMCS_SHADOWING |      /* emulated, no host bit */
+                        VMX_PROC2_VIRT_X2APIC |         /* emulated, no host bit */
                         VMX_PROC2_VIRT_APIC_ACCESS));   /* the host's */
-    /* Never offered: APIC-register virtualization, virtual-interrupt
-     * delivery, virtualize x2APIC mode, posted interrupts. */
-    CHECK(!((x >> 32) & (VMX_PROC2_VIRT_X2APIC | VMX_PROC2_APIC_REG_VIRT |
-                         VMX_PROC2_VIRT_INTR_DELIVERY)));
+    /* This host has no APIC-register virtualization or virtual-interrupt
+     * delivery, so neither they nor posted interrupts are offered. */
+    CHECK(!((x >> 32) & (VMX_PROC2_APIC_REG_VIRT | VMX_PROC2_VIRT_INTR_DELIVERY)));
+    CHECK(!(c.pin1 & VMX_PIN_POSTED_INTR));
+    {
+        nvmx_host_caps_t h3 = h;
+        nvmx_caps_t c3;
+        h3.proc2_1 |= VMX_PROC2_APIC_REG_VIRT | VMX_PROC2_VIRT_INTR_DELIVERY;
+        nvmx_caps_build(&h3, &c3);
+        CHECK(c3.proc2_1 & VMX_PROC2_APIC_REG_VIRT);
+        CHECK(c3.proc2_1 & VMX_PROC2_VIRT_INTR_DELIVERY);
+        CHECK(c3.pin1 & VMX_PIN_POSTED_INTR);       /* emulated, with VID */
+        h3.pin1 &= ~(uint32_t)VMX_PIN_POSTED_INTR;
+        nvmx_caps_build(&h3, &c3);
+        CHECK(c3.pin1 & VMX_PIN_POSTED_INTR);       /* not the host's */
+        h3.ept = false;
+        nvmx_caps_build(&h3, &c3);
+        CHECK(!(c3.proc2_1 & (VMX_PROC2_VIRT_X2APIC | VMX_PROC2_VIRT_INTR_DELIVERY)));
+        CHECK(!(c3.pin1 & VMX_PIN_POSTED_INTR));
+    }
     {
         nvmx_host_caps_t h2 = h;
         nvmx_caps_t c2;
@@ -1611,6 +1632,149 @@ static void test_shadow_route(void)
     CHECK(nvmx_check_guest_state(&g_caps, &v, l1_read, NULL) != 0);
 }
 
+/* APIC virtualization for L2: the VMCS02 merge, exit routing, posted
+ * interrupts and x2APIC virtualization on the virtual-APIC page. */
+static uint32_t vp_rd(const uint8_t *p, unsigned off)
+{
+    uint32_t v;
+    memcpy(&v, p + off, 4);
+    return v;
+}
+
+static void test_apicv(void)
+{
+    nvmx_vmcs12_t v;
+    nvmx_exit_t e;
+    nvmx_l0_ctls_t l0;
+    nvmx_ctls02_t o;
+
+    /* Merge: APIC-register virtualization and virtual-interrupt delivery
+     * pass to VMCS02 (the processor runs them on L1's page); virtualize
+     * x2APIC mode never does (L0 emulates it on the MSR exits). */
+    memset(&l0, 0, sizeof(l0));
+    l0.pin = VMX_PIN_EXTERNAL_INTR | VMX_PIN_NMI_EXITING | 0x16;
+    l0.proc = VMX_PROC_HLT_EXITING | VMX_PROC_SECONDARY_CTLS;
+    l0.proc2 = VMX_PROC2_EPT;
+    l0.exit = 0x36DFF | VMX_EXIT_HOST_ADDR_SPACE_SIZE | VMX_EXIT_ACK_INTR_ON_EXIT;
+    l0.entry = 0x11FF | VMX_ENTRY_IA32E_MODE;
+    l0.pin0 = 0x16; l0.pin1 = 0xFF;
+    l0.proc0 = 0x04006172; l0.proc1 = 0xFFF9FFFE;
+    l0.proc2_0 = 0; l0.proc2_1 = 0x37FF;
+    l0.exit0 = 0x36DFF; l0.exit1 = 0x3FFFFF;
+    l0.entry0 = 0x11FF; l0.entry1 = 0xFFFF;
+    baseline(&v);
+    nvmx_set(&v, VMCS_PIN_BASED_CTLS, nvmx_get(&v, VMCS_PIN_BASED_CTLS) |
+                                      VMX_PIN_EXTERNAL_INTR | VMX_PIN_POSTED_INTR);
+    nvmx_set(&v, VMCS_PROC_BASED_CTLS, nvmx_get(&v, VMCS_PROC_BASED_CTLS) |
+                                       VMX_PROC_TPR_SHADOW);
+    nvmx_set(&v, VMCS_PROC_BASED_CTLS2, nvmx_get(&v, VMCS_PROC_BASED_CTLS2) |
+             VMX_PROC2_APIC_REG_VIRT | VMX_PROC2_VIRT_INTR_DELIVERY | VMX_PROC2_VIRT_X2APIC);
+    nvmx_merge_controls(&v, &l0, &o);
+    CHECK(o.proc2 & VMX_PROC2_APIC_REG_VIRT);
+    CHECK(o.proc2 & VMX_PROC2_VIRT_INTR_DELIVERY);
+    CHECK(!(o.proc2 & VMX_PROC2_VIRT_X2APIC));
+    CHECK(!(o.pin & VMX_PIN_POSTED_INTR));      /* emulated by L0 */
+    CHECK(o.pin & VMX_PIN_EXTERNAL_INTR);
+
+    /* Exit routing: EOI-induced and APIC-write exits are L1's when it set
+     * the controls that cause them. */
+    memset(&e, 0, sizeof(e));
+    e.reason = VMX_EXIT_VIRT_EOI;
+    CHECK(nvmx_exit_owner(&v, &e, l1_read, NULL) == NVMX_EXIT_TO_L1);
+    e.reason = VMX_EXIT_APIC_WRITE;
+    CHECK(nvmx_exit_owner(&v, &e, l1_read, NULL) == NVMX_EXIT_TO_L1);
+    baseline(&v);
+    e.reason = VMX_EXIT_VIRT_EOI;
+    CHECK(nvmx_exit_owner(&v, &e, l1_read, NULL) == NVMX_EXIT_TO_L0);
+    e.reason = VMX_EXIT_APIC_WRITE;
+    CHECK(nvmx_exit_owner(&v, &e, l1_read, NULL) == NVMX_EXIT_TO_L0);
+
+    /* Posted-interrupt processing */
+    static uint8_t page[4096];
+    uint8_t pid[64];
+    uint16_t st;
+    memset(page, 0, sizeof(page));
+    memset(pid, 0, sizeof(pid));
+    st = 0x0030;
+    CHECK(nvmx_pi_process(page, pid, &st) == -1 && st == 0x0030);
+    pid[0x51 / 8] |= 1u << (0x51 % 8);
+    pid[0xE3 / 8] |= 1u << (0xE3 % 8);
+    pid[32] = 1;                                /* ON */
+    page[0x200 + 0x10 * 2] = 0x01;              /* VIRR 0x40 already set */
+    CHECK(nvmx_pi_process(page, pid, &st) == 0xE3);
+    CHECK(st == 0x00E3);                        /* RVI raised */
+    CHECK(pid[32] == 0);
+    for (unsigned i = 0; i < 32; i++)
+        CHECK(pid[i] == 0);
+    CHECK(vp_rd(page, 0x220) == (1u | (1u << 0x11)));     /* 0x40, 0x51 */
+    CHECK(vp_rd(page, 0x270) == 1u << 3);                 /* 0xE3 */
+    pid[0x40 / 8] |= 1;                         /* below RVI: RVI stays */
+    CHECK(nvmx_pi_process(page, pid, &st) == 0x40 && st == 0x00E3);
+
+    /* x2APIC virtualization */
+    nvmx_apicv_t a;
+    uint64_t val;
+    memset(&a, 0, sizeof(a));
+    memset(page, 0, sizeof(page));
+    page[0x80] = 0x20;                          /* VTPR */
+    page[0x20 + 3] = 0x05;                      /* ID 0x05000000 */
+    page[0x300] = 0x11; page[0x310] = 0x22;     /* ICR */
+    st = 0;
+    val = 0;
+    CHECK(nvmx_x2apic_msr(&a, false, 0x808, &val, page, &st) == NVMX_X2_NORMAL);
+    a.proc2 = VMX_PROC2_VIRT_X2APIC;
+    CHECK(nvmx_x2apic_msr(&a, false, 0x808, &val, page, &st) == NVMX_X2_DONE && val == 0x20);
+    CHECK(nvmx_x2apic_msr(&a, false, 0x802, &val, page, &st) == NVMX_X2_NORMAL);
+    CHECK(nvmx_x2apic_msr(&a, false, 0x7FF, &val, page, &st) == NVMX_X2_NORMAL);
+    CHECK(nvmx_x2apic_msr(&a, false, 0x900, &val, page, &st) == NVMX_X2_NORMAL);
+    val = 0x80B;
+    CHECK(nvmx_x2apic_msr(&a, true, 0x80B, &val, page, &st) == NVMX_X2_NORMAL); /* no VID */
+    /* TPR write: bits 63:8 #GP; below the threshold a trap-like exit */
+    val = 0x100;
+    CHECK(nvmx_x2apic_msr(&a, true, 0x808, &val, page, &st) == NVMX_X2_GP);
+    a.tpr_threshold = 3;
+    val = 0x30;
+    CHECK(nvmx_x2apic_msr(&a, true, 0x808, &val, page, &st) == NVMX_X2_DONE);
+    CHECK(page[0x80] == 0x30);
+    val = 0x2F;
+    CHECK(nvmx_x2apic_msr(&a, true, 0x808, &val, page, &st) == NVMX_X2_TPR_EXIT);
+    CHECK(page[0x80] == 0x2F);
+    /* APIC-register virtualization: reads from the page */
+    a.proc2 |= VMX_PROC2_APIC_REG_VIRT;
+    CHECK(nvmx_x2apic_msr(&a, false, 0x802, &val, page, &st) == NVMX_X2_DONE &&
+          val == 0x05000000);
+    CHECK(nvmx_x2apic_msr(&a, false, 0x830, &val, page, &st) == NVMX_X2_DONE &&
+          val == 0x0000002200000011ULL);
+    CHECK(nvmx_x2apic_msr(&a, false, 0x839, &val, page, &st) == NVMX_X2_NORMAL);
+    CHECK(nvmx_x2apic_msr(&a, false, 0x80B, &val, page, &st) == NVMX_X2_NORMAL);
+    /* Virtual-interrupt delivery: self-IPI, EOI */
+    a.proc2 |= VMX_PROC2_VIRT_INTR_DELIVERY;
+    val = 0x2F;                                 /* no threshold exit with VID */
+    CHECK(nvmx_x2apic_msr(&a, true, 0x808, &val, page, &st) == NVMX_X2_DONE);
+    val = 0x152;
+    CHECK(nvmx_x2apic_msr(&a, true, 0x83F, &val, page, &st) == NVMX_X2_GP);
+    val = 0x52;
+    CHECK(nvmx_x2apic_msr(&a, true, 0x83F, &val, page, &st) == NVMX_X2_DONE);
+    CHECK(vp_rd(page, 0x220) == 1u << 0x12 && st == 0x0052);
+    val = 0x31;                                 /* lower: RVI stays */
+    CHECK(nvmx_x2apic_msr(&a, true, 0x83F, &val, page, &st) == NVMX_X2_DONE && st == 0x0052);
+    /* EOI: ISR 0x52 and 0x31 in service, SVI 0x52 */
+    page[0x100 + 0x20 + 2] = 0x04;              /* VISR 0x52 */
+    page[0x100 + 0x10 + 2] = 0x02;              /* VISR 0x31 */
+    st = 0x5200;
+    val = 1;
+    CHECK(nvmx_x2apic_msr(&a, true, 0x80B, &val, page, &st) == NVMX_X2_GP);
+    val = 0;
+    CHECK(nvmx_x2apic_msr(&a, true, 0x80B, &val, page, &st) == NVMX_X2_DONE);
+    CHECK(st == 0x3100 && vp_rd(page, 0x120) == 0 && vp_rd(page, 0x110) == 1u << 0x11);
+    a.eoi_exit[0] = 1ULL << 0x31;               /* EOI-exit bitmap bit 0x31 */
+    val = 0;
+    CHECK(nvmx_x2apic_msr(&a, true, 0x80B, &val, page, &st) == NVMX_X2_EOI_EXIT);
+    CHECK(val == 0x31 && st == 0x0000 && vp_rd(page, 0x110) == 0);
+    val = 0;
+    CHECK(nvmx_x2apic_msr(&a, true, 0x80C, &val, page, &st) == NVMX_X2_NORMAL);
+}
+
 int main(void)
 {
     nvmx_host_caps_t h;
@@ -1634,6 +1798,7 @@ int main(void)
     test_msr_areas();
     test_ept_ad();
     test_shadow_route();
+    test_apicv();
 
     free(g_l1mem);
     free(g_l0mem);

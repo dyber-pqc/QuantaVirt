@@ -822,6 +822,13 @@ static bool nv_ept02_map(nv_ctx_t *c, uint64_t gpa2, uint64_t hpa,
  * ===========================================================================
  */
 
+/* VMCS12's secondary controls (0 without "activate secondary controls"). */
+static uint32_t nv_v12_proc2(const nvmx_vmcs12_t *v)
+{
+    return (nvmx_get(v, VMCS_PROC_BASED_CTLS) & VMX_PROC_SECONDARY_CTLS)
+           ? (uint32_t)nvmx_get(v, VMCS_PROC_BASED_CTLS2) : 0;
+}
+
 /* VMCS02 guest state -> VMCS12 (current VMCS: VMCS02). */
 static void nv_sync_02_to_12(vmx_vcpu_t *vcpu, nv_ctx_t *c)
 {
@@ -858,6 +865,11 @@ static void nv_sync_02_to_12(vmx_vcpu_t *vcpu, nv_ctx_t *c)
         nvmx_set(v, VMCS_GUEST_PDPTE2, nv_rd(VMCS_GUEST_PDPTE2));
         nvmx_set(v, VMCS_GUEST_PDPTE3, nv_rd(VMCS_GUEST_PDPTE3));
     }
+
+    /* The guest interrupt status (RVI/SVI) with virtual-interrupt
+     * delivery. */
+    if (nv_v12_proc2(v) & VMX_PROC2_VIRT_INTR_DELIVERY)
+        nvmx_set(v, VMCS_GUEST_INTR_STATUS, nv_rd(VMCS_GUEST_INTR_STATUS));
 
     /* "IA-32e mode guest" follows the guest's EFER.LMA on exit. */
     uint64_t entry12 = nvmx_get(v, VMCS_ENTRY_CTLS) & ~(uint64_t)VMX_ENTRY_IA32E_MODE;
@@ -1114,6 +1126,15 @@ static void nv_enter_l2(vmx_vcpu_t *vcpu, nv_ctx_t *c)
         nv_l1_page_hpa(c, c->eptp01, nvmx_get(v, VMCS_VIRTUAL_APIC_PAGE), &hpa);
         nv_wr(VMCS_VIRTUAL_APIC_PAGE, hpa);
         nv_wr(VMCS_TPR_THRESHOLD, nvmx_get(v, VMCS_TPR_THRESHOLD));
+    }
+    /* Virtual-interrupt delivery: L1's RVI/SVI and EOI-exit bitmaps (the
+     * processor works on L1's virtual-APIC page). */
+    if (o.proc2 & VMX_PROC2_VIRT_INTR_DELIVERY) {
+        nv_wr(VMCS_GUEST_INTR_STATUS, nvmx_get(v, VMCS_GUEST_INTR_STATUS));
+        nv_wr(VMCS_EOI_EXIT_BITMAP0, nvmx_get(v, VMCS_EOI_EXIT_BITMAP0));
+        nv_wr(VMCS_EOI_EXIT_BITMAP1, nvmx_get(v, VMCS_EOI_EXIT_BITMAP1));
+        nv_wr(VMCS_EOI_EXIT_BITMAP2, nvmx_get(v, VMCS_EOI_EXIT_BITMAP2));
+        nv_wr(VMCS_EOI_EXIT_BITMAP3, nvmx_get(v, VMCS_EOI_EXIT_BITMAP3));
     }
     c->apic_gpa1 = NV_NO_VMCS;
     c->apic_synth = false;
@@ -1636,6 +1657,36 @@ int nvmx_handle_l1_exit(vmx_vcpu_t *vcpu, uint32_t reason)
  * ===========================================================================
  */
 
+/* L0 handled an L2 exit on VMCS02 and resumes L2: an event that was being
+ * delivered when the exit happened (an interrupt, a virtual interrupt of
+ * virtual-interrupt delivery, an exception) is delivered again, as the
+ * exit lost it. */
+static void nv_redeliver(void)
+{
+    uint32_t idt = (uint32_t)nv_rd(VMCS_IDT_VECTORING_INFO);
+    if (idt & VMX_INTR_INFO_VALID) {
+        static int dbg_n;   /* DEBUG-VID */
+        if (dbg_n++ < 8)
+            kprintf("[NVMX] DEBUG-VID redeliver 0x%x exit %u gpa 0x%llx rip 0x%llx rsp 0x%llx "
+                    "cs 0x%x/0x%llx ss 0x%x/0x%llx status 0x%x idtr 0x%llx/0x%x cs_lim 0x%x\n", idt,
+                    (uint32_t)nv_rd(VMCS_EXIT_REASON),
+                    (unsigned long long)nv_rd(VMCS_GUEST_PHYS_ADDR),
+                    (unsigned long long)nv_rd(VMCS_GUEST_RIP),
+                    (unsigned long long)nv_rd(VMCS_GUEST_RSP),
+                    (uint32_t)nv_rd(VMCS_GUEST_CS_SELECTOR),
+                    (unsigned long long)nv_rd(VMCS_GUEST_CS_BASE),
+                    (uint32_t)nv_rd(VMCS_GUEST_SS_SELECTOR),
+                    (unsigned long long)nv_rd(VMCS_GUEST_SS_BASE),
+                    (uint32_t)nv_rd(VMCS_GUEST_INTR_STATUS),
+                    (unsigned long long)nv_rd(VMCS_GUEST_IDTR_BASE),
+                    (uint32_t)nv_rd(VMCS_GUEST_IDTR_LIMIT),
+                    (uint32_t)nv_rd(VMCS_GUEST_CS_LIMIT));
+        nv_wr(VMCS_ENTRY_INTR_INFO, idt & ~(1u << 12));
+        nv_wr(VMCS_ENTRY_EXCEPTION_ERRCODE, nv_rd(VMCS_IDT_VECTORING_ERROR_CODE));
+        nv_wr(VMCS_ENTRY_INSTR_LEN, nv_rd(VMCS_EXIT_INSTR_LEN));
+    }
+}
+
 /* An EPT violation with EPT12 in use: fill EPT02, or reflect. */
 static int nv_ept02_fault(vmx_vcpu_t *vcpu, nv_ctx_t *c, uint32_t full_reason,
                           uint64_t qual)
@@ -1655,6 +1706,7 @@ static int nv_ept02_fault(vmx_vcpu_t *vcpu, nv_ctx_t *c, uint32_t full_reason,
         c->apic_gpa1 != NV_NO_VMCS && (r.gpa1 & ~0xFFFULL) == c->apic_gpa1) {
         if (!nv_ept02_map(c, gpa2, virt_to_phys(c->apic_page), r.perms12 & 7, 6))
             return NVMX_RES_ERROR;
+        nv_redeliver();
         return NVMX_RES_CONTINUE;
     }
     switch (r.status) {
@@ -1668,6 +1720,7 @@ static int nv_ept02_fault(vmx_vcpu_t *vcpu, nv_ctx_t *c, uint32_t full_reason,
             perms &= (uint8_t)~2u;
         if (!nv_ept02_map(c, gpa2, r.hpa, perms, r.memtype))
             return NVMX_RES_ERROR;
+        nv_redeliver();
         return NVMX_RES_CONTINUE;
     }
     case NVMX_EPT_VIOLATION:
@@ -1748,6 +1801,29 @@ void nvmx_prepare_entry(vmx_vcpu_t *vcpu)
     nv_wr(VMCS_PREEMPTION_TIMER, c->t_prog);
 }
 
+/* L1's posted-interrupt notification vector arrived while L2 runs:
+ * posted-interrupt processing (SDM 30.6) on L1's descriptor and
+ * virtual-APIC page; VMCS02's virtual-interrupt delivery then delivers the
+ * interrupts at the next VM entry. VMCS02 is current. */
+static bool nv_posted(nv_ctx_t *c)
+{
+    static uint8_t page[4096];
+    uint8_t pid[64];
+    uint64_t vapic = nvmx_get(c->v12, VMCS_VIRTUAL_APIC_PAGE) & ~0xFFFULL;
+    uint64_t desc = nvmx_get(c->v12, VMCS_POSTED_INTR_DESC) & ~0x3FULL;
+    uint16_t st = (uint16_t)nv_rd(VMCS_GUEST_INTR_STATUS);
+
+    if (!nv_l1_read(NULL, desc, pid, sizeof(pid)) ||
+        !nv_l1_read(NULL, vapic, page, sizeof(page)))
+        return false;
+    nvmx_pi_process(page, pid, &st);
+    if (!nv_l1_write(desc, pid, sizeof(pid)) || !nv_l1_write(vapic, page, sizeof(page)))
+        return false;
+    nv_wr(VMCS_GUEST_INTR_STATUS, st);
+    c->stats.posted++;
+    return true;
+}
+
 /* L0 has an interrupt for L1 while L2 runs (see the header). */
 int nvmx_l1_interrupt(vmx_vcpu_t *vcpu, int (*take)(void *ctx), void *ctx)
 {
@@ -1765,11 +1841,16 @@ int nvmx_l1_interrupt(vmx_vcpu_t *vcpu, int (*take)(void *ctx), void *ctx)
     memset(&r, 0, sizeof(r));
     r.reason = VMX_EXIT_EXTERNAL_INTR;
     /* "Acknowledge interrupt on exit": the vector is taken now and the
-     * exit carries it; otherwise it stays pending for L1. */
+     * exit carries it; otherwise it stays pending for L1. (Posted
+     * interrupts need it: VM entry checks.) */
     if (nvmx_get(c->v12, VMCS_EXIT_CTLS) & VMX_EXIT_ACK_INTR_ON_EXIT) {
         int vec = take(ctx);
         if (vec < 0)
             return NVMX_IRQ_LATER;
+        if ((nvmx_get(c->v12, VMCS_PIN_BASED_CTLS) & VMX_PIN_POSTED_INTR) &&
+            (unsigned)vec == (nvmx_get(c->v12, VMCS_POSTED_INTR_NV) & 0xFF) &&
+            nv_posted(c))
+            return NVMX_IRQ_POSTED;
         r.intr_info = VMX_INTR_INFO_VALID | (uint8_t)vec;
     }
     c->stats.l1_irq_exits++;
@@ -1945,6 +2026,57 @@ static bool nv_l2_shadow(vmx_vcpu_t *vcpu, nv_ctx_t *c, bool write)
     return true;
 }
 
+/* An RDMSR/WRMSR of L2 that L1's MSR bitmap lets through, with
+ * "virtualize x2APIC mode" in VMCS12: done on L1's virtual-APIC page
+ * (nvmx_x2apic_msr). False: not virtualized, L1's own MSR. */
+static bool nv_l2_x2apic(vmx_vcpu_t *vcpu, nv_ctx_t *c, bool write)
+{
+    static uint8_t page[4096];
+    nvmx_vmcs12_t *v = c->v12;
+    nvmx_apicv_t a;
+    uint32_t msr = (uint32_t)vcpu->rcx;
+    uint64_t value = (vcpu->rdx << 32) | (uint32_t)vcpu->rax;
+    uint64_t vapic = nvmx_get(v, VMCS_VIRTUAL_APIC_PAGE) & ~0xFFFULL;
+
+    a.proc2 = nv_v12_proc2(v);
+    if (!(a.proc2 & VMX_PROC2_VIRT_X2APIC) || msr < 0x800 || msr > 0x8FF)
+        return false;
+    a.tpr_threshold = (uint32_t)nvmx_get(v, VMCS_TPR_THRESHOLD);
+    a.eoi_exit[0] = nvmx_get(v, VMCS_EOI_EXIT_BITMAP0);
+    a.eoi_exit[1] = nvmx_get(v, VMCS_EOI_EXIT_BITMAP1);
+    a.eoi_exit[2] = nvmx_get(v, VMCS_EOI_EXIT_BITMAP2);
+    a.eoi_exit[3] = nvmx_get(v, VMCS_EOI_EXIT_BITMAP3);
+    /* VMCS02 holds the live RVI/SVI. */
+    uint16_t st = (a.proc2 & VMX_PROC2_VIRT_INTR_DELIVERY)
+                  ? (uint16_t)nv_rd(VMCS_GUEST_INTR_STATUS) : 0;
+    if (!nv_l1_read(NULL, vapic, page, sizeof(page)))
+        return false;
+
+    int r = nvmx_x2apic_msr(&a, write, msr, &value, page, &st);
+    if (r == NVMX_X2_NORMAL)
+        return false;
+    c->stats.x2apic++;
+    if (r == NVMX_X2_GP) {
+        nv_l2_exception(vcpu, c, 13, true, 0, 0);
+        return true;
+    }
+    if (write)
+        nv_l1_write(vapic, page, sizeof(page));
+    else {
+        vcpu->rax = (uint32_t)value;
+        vcpu->rdx = value >> 32;
+    }
+    if (a.proc2 & VMX_PROC2_VIRT_INTR_DELIVERY)
+        nv_wr(VMCS_GUEST_INTR_STATUS, st);
+    nv_skip();
+    /* Trap-like exits to L1, after the WRMSR. */
+    if (r == NVMX_X2_TPR_EXIT)
+        nv_reflect(vcpu, c, VMX_EXIT_TPR_BELOW_THRESHOLD, 0, 0);
+    else if (r == NVMX_X2_EOI_EXIT)
+        nv_reflect(vcpu, c, VMX_EXIT_VIRT_EOI, value, 0);
+    return true;
+}
+
 int nvmx_handle_l2_exit(vmx_vcpu_t *vcpu)
 {
     nv_ctx_t *c = nv_ctx(vcpu);
@@ -2024,14 +2156,12 @@ int nvmx_handle_l2_exit(vmx_vcpu_t *vcpu)
         break;
     }
 
-    /* L0 handles it on VMCS02 and resumes L2. An event that was being
-     * delivered when the exit happened is delivered again. */
-    uint32_t idt = (uint32_t)nv_rd(VMCS_IDT_VECTORING_INFO);
-    if (idt & VMX_INTR_INFO_VALID) {
-        nv_wr(VMCS_ENTRY_INTR_INFO, idt & ~(1u << 12));
-        nv_wr(VMCS_ENTRY_EXCEPTION_ERRCODE, nv_rd(VMCS_IDT_VECTORING_ERROR_CODE));
-        nv_wr(VMCS_ENTRY_INSTR_LEN, nv_rd(VMCS_EXIT_INSTR_LEN));
-    }
+    if ((e.reason == VMX_EXIT_RDMSR || e.reason == VMX_EXIT_WRMSR) &&
+        nv_l2_x2apic(vcpu, c, e.reason == VMX_EXIT_WRMSR))
+        return c->aborted ? NVMX_RES_ERROR : NVMX_RES_CONTINUE;
+
+    /* L0 handles it on VMCS02 and resumes L2. */
+    nv_redeliver();
 
     /* An exception only L1's #PF mask/match made exit and that L0 does not
      * intercept for itself: deliver it to L2. */

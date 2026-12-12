@@ -415,6 +415,41 @@ uint32_t nvmx_msr_store(uint64_t addr, uint64_t count, nvmx_read_fn rd,
                         nvmx_write_fn wr, void *mctx, nvmx_msr_get_fn get,
                         void *gctx);
 
+/* ---------------------------------------------------------------------------
+ * APIC virtualization for L2 on L1's virtual-APIC page (4 KiB, @page).
+ * The guest interrupt status is RVI (bits 7:0) and SVI (bits 15:8).
+ * ---------------------------------------------------------------------------
+ */
+
+/* Posted-interrupt processing (SDM Vol. 3C 30.6) on L1's descriptor @pid
+ * (64 bytes: PIR bits 255:0, ON bit 256): clears ON, ORs PIR into VIRR,
+ * clears PIR and raises RVI to the highest posted vector. Returns that
+ * vector, or -1 if PIR was empty. */
+int nvmx_pi_process(uint8_t *page, uint8_t *pid, uint16_t *status);
+
+/* An RDMSR/WRMSR of L2 that L1's MSR bitmap does not intercept, with
+ * "virtualize x2APIC mode" in VMCS12 (SDM Vol. 3C 30.5):
+ *  NVMX_X2_NORMAL    not virtualized: L1's own x2APIC MSR (L0 handles it);
+ *  NVMX_X2_DONE      done on the virtual-APIC page (RDMSR: *value);
+ *  NVMX_X2_GP        #GP(0) to L2;
+ *  NVMX_X2_TPR_EXIT  done, then a TPR-below-threshold exit to L1;
+ *  NVMX_X2_EOI_EXIT  done, then an EOI-induced exit to L1 (*value: the
+ *                    vector, its exit qualification).
+ * With virtual-interrupt delivery the caller lets VM entry do PPR
+ * virtualization and the evaluation of pending virtual interrupts. */
+#define NVMX_X2_NORMAL      0
+#define NVMX_X2_DONE        1
+#define NVMX_X2_GP          2
+#define NVMX_X2_TPR_EXIT    3
+#define NVMX_X2_EOI_EXIT    4
+typedef struct {
+    uint32_t proc2;             /* VMCS12 secondary controls */
+    uint32_t tpr_threshold;
+    uint64_t eoi_exit[4];       /* EOI-exit bitmap 0-3 */
+} nvmx_apicv_t;
+int nvmx_x2apic_msr(const nvmx_apicv_t *a, bool write, uint32_t msr,
+                    uint64_t *value, uint8_t *page, uint16_t *status);
+
 /* ===========================================================================
  * Glue (boot/common/vmx_nested.c)
  * ===========================================================================
@@ -484,11 +519,16 @@ void nvmx_set_msr_ops(nvmx_vcpu_msr_rd_fn rd, nvmx_vcpu_msr_wr_fn wr);
  *                       gave the vector (the exit carries it), else the
  *                       interrupt is still pending for L1;
  *  NVMX_IRQ_LATER       not now (an event L1 injected into L2 goes
- *                       first, or @take had none): try after the next exit.
+ *                       first, or @take had none): try after the next exit;
+ *  NVMX_IRQ_POSTED      the vector was L1's posted-interrupt notification
+ *                       vector: the descriptor's interrupts are now L2's
+ *                       pending virtual interrupts; L2 resumes.
  * @take returns the vector it acknowledges, or < 0. */
 #define NVMX_IRQ_TO_CURRENT 0
 #define NVMX_IRQ_EXITED     1
 #define NVMX_IRQ_LATER      2
+#define NVMX_IRQ_POSTED     3   /* L1's posted-interrupt notification vector:
+                                   processed into L2's virtual interrupts */
 int nvmx_l1_interrupt(vmx_vcpu_t *vcpu, int (*take)(void *ctx), void *ctx);
 
 /* VMLAUNCH/VMRESUME of VMCS02 failed (VMfail): report it to L1. */
@@ -508,6 +548,8 @@ typedef struct {
                                    vCPU of the VM (shared cache) */
     uint64_t l1_irq_exits;      /* L1 interrupts delivered as
                                    external-interrupt exits from L2 */
+    uint64_t posted;            /* posted-interrupt notifications processed */
+    uint64_t x2apic;            /* L2 x2APIC MSR accesses virtualized */
 } nvmx_stats_t;
 
 void nvmx_get_stats(const vmx_vcpu_t *vcpu, nvmx_stats_t *out);

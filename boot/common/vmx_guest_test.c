@@ -967,6 +967,51 @@ static int vmx_emulate_cr_access(vmx_vcpu_t *vcpu)
     return 0;
 }
 
+/* Interrupts for a nested-VMX L1 (VMX Tests 27, 28): the guest's OUT of
+ * (target << 8) | vector to this port raises the vector for vCPU
+ * g_test_ipi_vcpu[target] (target 0: the vCPU itself). The run loop
+ * delivers it while that vCPU runs L2 (nvmx_l1_interrupt); an L1 of these
+ * tests has IF=0, so until then it stays pending. */
+#define VMX_TEST_IPI_PORT   0x5F0
+static vmx_vcpu_t *g_test_ipi_vcpu[4];
+static struct { vmx_vcpu_t *vcpu; int vector; } g_test_irq[4];
+
+static void vmx_test_ipi(vmx_vcpu_t *from, uint16_t value)
+{
+    unsigned target = (value >> 8) & 3;
+    vmx_vcpu_t *to = target ? g_test_ipi_vcpu[target] : from;
+
+    for (unsigned i = 0; to && i < 4; i++) {
+        if (!g_test_irq[i].vcpu) {
+            g_test_irq[i].vcpu = to;
+            g_test_irq[i].vector = value & 0xFF;
+            return;
+        }
+    }
+    kprintf("  [IPI] vector 0x%x to vCPU %u dropped\n", value & 0xFF, target);
+}
+
+/* nvmx_l1_interrupt()'s @take for a g_test_irq slot. */
+static int vmx_test_irq_take(void *ctx)
+{
+    int *vector = ctx;
+    int v = *vector;
+    *vector = -1;
+    return v;
+}
+
+/* Before a VM entry of @vcpu: a pending test interrupt while it runs L2. */
+static void vmx_test_irq_deliver(vmx_vcpu_t *vcpu)
+{
+    for (unsigned i = 0; i < 4; i++) {
+        if (g_test_irq[i].vcpu != vcpu || !nvmx_in_l2(vcpu))
+            continue;
+        nvmx_l1_interrupt(vcpu, vmx_test_irq_take, &g_test_irq[i].vector);
+        if (g_test_irq[i].vector < 0)
+            g_test_irq[i].vcpu = NULL;
+    }
+}
+
 /**
  * Handle a single VMX exit for test guests
  */
@@ -1049,7 +1094,9 @@ static int vmx_test_handle_exit(vmx_vcpu_t *vcpu)
         uint8_t size = (uint8_t)((qual & 0x7) + 1);
         bool is_out = !(qual & (1ULL << 3));
 
-        if (is_out) {
+        if (is_out && port == VMX_TEST_IPI_PORT) {
+            vmx_test_ipi(vcpu, (uint16_t)vcpu->rax);
+        } else if (is_out) {
             if (!g_vmx_quiet)
                 kprintf("  [EXIT] OUT port=0x%x size=%u\n", port, size);
             uint64_t mask = (size < 4) ? ((1ULL << (size * 8)) - 1) : 0xFFFFFFFF;
@@ -1204,6 +1251,7 @@ static int vmx_run_guest_at(vmx_vcpu_t *vcpu, const uint8_t *code,
 
     while (exit_count < max_exits) {
         long entry_result;
+        vmx_test_irq_deliver(vcpu);
         /* VMCS01's, or VMCS02's while a nested guest (L2) runs */
         bool *launched_p = nvmx_launched_flag(vcpu);
         nvmx_prepare_entry(vcpu);
@@ -2062,9 +2110,13 @@ static int vmx_test_mmio_decode_long_mode(void)
  */
 extern const uint8_t nvmx_test_l1_start[];
 extern const uint8_t nvmx_test_l1_end[];
+extern const uint8_t nvmx_pi_send_start[];     /* Test 28's second vCPU */
+extern const uint8_t nvmx_pi_send_end[];
+#define NVMX_PI_SEND_ADDR       0x40000ULL
+static vmx_vcpu_t *vmx_nested_smp_vcpu(void);
 
 #define NVMX_TEST_L1_ADDR       0x20000ULL
-#define NVMX_TEST_L1_MAX        0x2000ULL       /* stack page follows */
+#define NVMX_TEST_L1_MAX        0x3000ULL       /* VMXON region follows */
 #define NVMX_TEST_RESULT        0x2F000ULL
 #define NVMX_TEST_MAGIC         0x5453454EU     /* "NEST" */
 
@@ -2109,10 +2161,29 @@ static int vmx_test_nested(void)
 
     bool quiet = g_vmx_quiet;
     g_vmx_quiet = true;
-    int result = vmx_run_guest_at(vcpu, NULL, 0, NVMX_TEST_L1_ADDR, 600);
+    const volatile uint32_t *res = (const volatile uint32_t *)(uintptr_t)NVMX_TEST_RESULT;
+    memset(g_test_irq, 0, sizeof(g_test_irq));
+    g_test_ipi_vcpu[1] = vcpu;
+    int result = vmx_run_guest_at(vcpu, NULL, 0, NVMX_TEST_L1_ADDR, 1000);
+    /* Test 28: L1 stops at step 151; a second vCPU of this L1 posts an
+     * interrupt and sends the notification vector to the first, which
+     * then goes on after its HLT. */
+    int send = 0;
+    if (result == VMX_TEST_HALT && res[1] == 151) {
+        uint64_t rip = vmread(VMCS_GUEST_RIP) + 1;
+        size_t n = (size_t)(nvmx_pi_send_end - nvmx_pi_send_start);
+        memcpy((void *)(uintptr_t)NVMX_PI_SEND_ADDR, nvmx_pi_send_start, n);
+        vmx_vcpu_t *b = vmx_nested_smp_vcpu();
+        send = b ? vmx_run_guest_at(b, NULL, 0, NVMX_PI_SEND_ADDR, 20) : VMX_TEST_ERROR;
+        if (b)
+            vmx_vcpu_destroy(b);
+        vmx_vmptrld(vcpu->vmcs_pa);
+        result = vmx_run_guest_at(vcpu, NULL, 0, rip, 1000);
+    }
+    g_test_ipi_vcpu[1] = NULL;
+    memset(g_test_irq, 0, sizeof(g_test_irq));
     g_vmx_quiet = quiet;
 
-    const volatile uint32_t *res = (const volatile uint32_t *)(uintptr_t)NVMX_TEST_RESULT;
     nvmx_stats_t st;
     nvmx_get_stats(vcpu, &st);
     /* Phase 1 (Test 13): RESULT+28 is the exit count when it ended. */
@@ -2151,20 +2222,37 @@ static int vmx_test_nested(void)
                "bitmap exit to L1, VMLAUNCH of a shadow VMCS fails" },
         { 256, "nested TPR shadow and APIC-access virtualization: L2's TPR write "
                "in L1's virtual-APIC page, TPR-below-threshold and APIC-access exits" },
+        /* Tests 24-28 (Test 23 is the two-vCPU test below) */
+        { 512, "nested APIC-register virtualization: L2 reads L1's virtual-APIC "
+               "page without an exit, a write is an APIC-write exit to L1" },
+        { 1024, "nested virtual-interrupt delivery: RVI delivered to L2 at VM "
+                "entry, its EOI virtualized, EOI-induced exit to L1" },
+        { 2048, "nested x2APIC virtualization: L2's TPR/ID RDMSR, TPR WRMSR, "
+                "self-IPI and EOI on L1's virtual-APIC page" },
+        { 4096, "nested posted interrupts: L1's notification vector while L2 "
+                "runs delivers the descriptor's vector to L2" },
+        { 8192, "nested posted interrupts from another vCPU of L1" },
     };
     for (unsigned i = 0; i < sizeof(t2) / sizeof(t2[0]); i++) {
+        unsigned num = i < 9 ? 14 + i : 15 + i;
         if (skip2 & t2[i].bit) {
             kprintf("Test %u SKIPPED: %s (not offered: L0's processor lacks it)\n",
-                    14 + i, t2[i].what);
+                    num, t2[i].what);
         } else if ((ok2 & t2[i].bit) &&
-                   (t2[i].bit != 16 || device_mmio_test_scratch() == 0x12345678)) {
-            kprintf("Test %u PASSED: %s\n", 14 + i, t2[i].what);
+                   (t2[i].bit != 16 || device_mmio_test_scratch() == 0x12345678) &&
+                   (t2[i].bit != 8192 || send == VMX_TEST_HYPERCALL_EXIT)) {
+            kprintf("Test %u PASSED: %s\n", num, t2[i].what);
         } else {
-            kprintf("Test %u FAILED: %s (L1 stopped at step %u)\n",
-                    14 + i, t2[i].what, res[1]);
+            kprintf("Test %u FAILED: %s (L1 stopped at step %u; last L2 exit "
+                    "%u, qualification 0x%x, L2 RIP 0x%x) DEBUG-VID marker 0x%x ivt51 0x%x "
+                    "stk 0x%x 0x%x rsp 0x%x status 0x%x visr2 0x%x\n",
+                    num, t2[i].what, res[1], res[11], res[12], res[13], res[14], res[15],
+                    res[16], res[17], res[18], res[19], res[20]);
             passed = false;
         }
     }
+    kprintf("[NVMX] posted-interrupt notifications %llu, x2APIC MSRs virtualized %llu\n",
+            (unsigned long long)st.posted, (unsigned long long)st.x2apic);
 
     vmx_vcpu_destroy(vcpu);
     return passed ? 0 : -1;
@@ -2486,8 +2574,8 @@ extern uint8_t guest_pic_get_master_imr(void);
 extern uint8_t guest_pic_get_master_irr(void);
 extern uint8_t guest_pic_get_master_isr(void);
 extern uint8_t guest_pic_get_master_offset(void);
-extern int guest_lapic_timer_check(void);
-extern void guest_lapic_timer_ack(void);
+extern int guest_lapic_irq_check(void);
+extern void guest_lapic_irq_ack(int vector);
 extern void guest_lapic_timer_set_ratio(uint32_t tsc_num, uint32_t tsc_den);
 extern bool guest_pic_has_irq(void);
 extern int  guest_pic_get_vector(void);
@@ -2599,9 +2687,9 @@ static uint64_t setup_ept_for_linux(uint64_t guest_mem_base,
 static int vmx_linux_take_irq(void *ctx)
 {
     (void)ctx;
-    int v = guest_lapic_timer_check();
+    int v = guest_lapic_irq_check();
     if (v >= 0) {
-        guest_lapic_timer_ack();
+        guest_lapic_irq_ack(v);
         return v;
     }
     return guest_pic_has_irq() ? guest_pic_get_vector() : -1;
@@ -2669,13 +2757,13 @@ static int vmx_linux_handle_exit(vmx_vcpu_t *vcpu)
         guest_pit_check_timer();
         /* Check LAPIC timer */
         {
-            int lapic_vec = guest_lapic_timer_check();
+            int lapic_vec = guest_lapic_irq_check();
             if (lapic_vec >= 0) {
                 uint64_t rflags = vmread(VMCS_GUEST_RFLAGS);
                 if (rflags & (1ULL << 9)) {
                     vmwrite(VMCS_ENTRY_INTR_INFO,
                             VMX_INTR_INFO_INTERRUPT((uint8_t)lapic_vec));
-                    guest_lapic_timer_ack();
+                    guest_lapic_irq_ack(lapic_vec);
                     return 0;
                 }
                 /* IF=0: it stays pending for the run loop */
@@ -3907,7 +3995,7 @@ int vmx_run_linux_guest(void *info)
          * to L2 below, as on hardware). */
         bool l1_irq_later = false;
         if (nvmx_in_l2(vcpu)) {
-            if (guest_lapic_timer_check() >= 0 || guest_pic_has_irq())
+            if (guest_lapic_irq_check() >= 0 || guest_pic_has_irq())
                 l1_irq_later = nvmx_l1_interrupt(vcpu, vmx_linux_take_irq,
                                                  NULL) == NVMX_IRQ_LATER;
         }
@@ -3926,7 +4014,7 @@ int vmx_run_linux_guest(void *info)
             /* A pending timer interrupt stays pending until it is
              * injected (it used to be dropped when the guest had IF=0,
              * and a one-shot timer then never fired again). */
-            int lapic_vec = guest_lapic_timer_check();
+            int lapic_vec = guest_lapic_irq_check();
             if (lapic_vec >= 0) {
                 uint64_t rflags = vmread(VMCS_GUEST_RFLAGS);
                 uint64_t interruptibility = vmread(VMCS_GUEST_INTERRUPTIBILITY);
@@ -3945,7 +4033,7 @@ int vmx_run_linux_guest(void *info)
                         proc &= ~VMX_PROC_INTR_WINDOW_EXITING;
                         vmwrite(VMCS_PROC_BASED_CTLS, proc);
                     }
-                    guest_lapic_timer_ack();
+                    guest_lapic_irq_ack(lapic_vec);
                 } else {
                     /* IF=0 or blocked: it stays pending; exit as soon as
                      * the guest can take it */

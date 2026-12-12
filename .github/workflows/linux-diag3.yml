@@ -1,0 +1,76 @@
+name: Nested VMX scratch
+on:
+  push:
+    branches: [ci/nested-vmx-scratch]
+permissions:
+  contents: read
+jobs:
+  diag:
+    name: Linux diag ${{ matrix.v }} ${{ matrix.n }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3]
+        v: [apicv, noapicv]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Vendor
+        id: v
+        run: |
+          grep -m1 "model name" /proc/cpuinfo
+          if grep -qw vmx /proc/cpuinfo; then echo "intel=1" >> "$GITHUB_OUTPUT"; else echo "intel=0" >> "$GITHUB_OUTPUT"; fi
+      - name: Deps
+        if: steps.v.outputs.intel == '1'
+        run: |
+          sudo apt-get update || true
+          sudo apt-get install -y cmake nasm gcc-13 libssl-dev uuid-dev grub-pc-bin grub-common xorriso mtools qemu-system-x86 busybox-static zstd cpio kmod
+          grep -E "CONFIG_HZ=|CONFIG_NO_HZ|CONFIG_X86_X2APIC=|CONFIG_KVM_INTEL=|CONFIG_KVM=" /boot/config-$(uname -r) || true
+          cat /sys/module/kvm_intel/parameters/{nested,enable_shadow_vmcs,preemption_timer,enable_apicv} 2>/dev/null || true
+      - name: Build
+        if: steps.v.outputs.intel == '1'
+        run: |
+          make -C tools/pqc-sign CC=gcc-13
+          mkdir -p "$RUNNER_TEMP/qvkey"
+          tools/pqc-sign/pqc-keygen --output-dir "$RUNNER_TEMP/qvkey"
+          cmake -B build-kernel -DCMAKE_C_COMPILER=gcc-13 -DCMAKE_BUILD_TYPE=Release -DBUILD_KERNEL=ON -DQV_BOOT_PUBKEY="$RUNNER_TEMP/qvkey/boot_pk.bin"
+          cmake --build build-kernel --parallel --target quantavirt-mb.elf
+          sudo cp "/boot/vmlinuz-$(uname -r)" vmlinuz && sudo chmod 644 vmlinuz
+          sudo cat "/boot/System.map-$(uname -r)" > System.map
+          A=""; [ "${{ matrix.v }}" = noapicv ] && A="enable_apicv=0"
+          bash scripts/testing/make-kvm-initrd.sh initrd.img "$A"
+          B="console=ttyS0 earlyprintk=serial,ttyS0,115200 nokaslr noapic pci=noacpi lpj=1000000 tsc=reliable"
+          L="$B clocksource=jiffies initcall_blacklist=acpi_button_init hung_task_timeout_secs=60"
+          echo "cmdline: $L"
+          QV_HV_CMDLINE="nested_vmx=1" QV_LINUX_CMDLINE="$L" QV_ISO_OUTPUT="$PWD/qv-off.iso" QV_SIGN_KEY="$RUNNER_TEMP/qvkey/boot_sk.bin" bash scripts/testing/create-test-iso.sh build-kernel "$PWD/vmlinuz" "$PWD/initrd.img"
+      - name: Boot (nested_vmx=1)
+        if: steps.v.outputs.intel == '1'
+        run: KVM_HW_LINUX=1 KVM_HW_DONE='QV-KVM-L2-DONE|Guest exited|end Kernel panic' bash scripts/testing/kvm-hw-boot.sh qv-off.iso serial-off.log 900 || true
+      - name: Resolve RIPs
+        if: always() && steps.v.outputs.intel == '1'
+        run: |
+          for f in serial-on.log serial-off.log; do
+            [ -f $f ] || continue
+            grep -aoE "ffffffff8[0-9a-f]{7}" $f | sort | uniq -c | sort -rn | head -40 > rips.txt || true
+            python3 - "$f" <<'PY' >> syms.txt
+          import sys, bisect
+          syms=[]
+          for l in open('System.map'):
+              p=l.split()
+              if len(p)>=3 and p[1] in 'tTwW': syms.append((int(p[0],16),p[2]))
+          syms.sort(); keys=[a for a,_ in syms]
+          print("== "+sys.argv[1])
+          for l in open('rips.txt'):
+              n,a=l.split(); v=int(a,16); i=bisect.bisect_right(keys,v)-1
+              print(n, a, syms[i][1]+"+0x%x"%(v-syms[i][0]) if i>=0 else "?")
+          PY
+          done
+          cat syms.txt
+      - uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
+        if: always() && steps.v.outputs.intel == '1'
+        with:
+          name: diag-${{ matrix.v }}-${{ matrix.n }}
+          path: |
+            serial-*.log
+            syms.txt

@@ -79,7 +79,8 @@ and finishing the data-protection stack.
 - [x] VM-entry/VM-exit MSR-load and MSR-store areas, VMX-preemption timer
 - [x] VMCS shadowing for L1 (VMREAD/VMWRITE bitmaps, shadow VMCS)
 - [x] TPR shadow and APIC-access virtualization for L2
-- [ ] APIC-register virtualization, virtual-interrupt delivery and posted interrupts for L2
+- [x] APIC-register virtualization, virtual-interrupt delivery, posted interrupts and x2APIC virtualization for L2
+- [ ] PML and VMFUNC (EPTP switching) for L1
 - [x] L2 MMIO through L1's EPT; EPT accessed/dirty flags and execute-only pages
 - [x] VMX instructions in L2 exit to L1 (L1 can run an L3)
 - [x] SMP L1 guests: per-vCPU nested state, VMCS shared across vCPUs
