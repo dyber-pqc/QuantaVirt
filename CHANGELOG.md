@@ -501,10 +501,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     Under the runner's KVM it boots too slowly to reach user space in CI,
     so a Linux guest hypervisor running its own guests has not been
     tested; the self-tests' own guest hypervisor has. AMD hosts run the
-    Linux guest on SVM, which has no nested virtualization yet.
+    Linux guest on SVM, where `nested_svm=1` applies instead (below).
   - Not offered: APIC-register virtualization, virtual-interrupt
     delivery, posted interrupts, x2APIC virtualization, PML and VMFUNC.
     The capability MSRs report them as 0. See
+    `docs/architecture/virtualization.md`.
+- **Nested AMD SVM: a guest hypervisor can run its own guests on AMD.
+  Tested under QEMU's emulated SVM (TCG) and on real AMD-V under KVM in
+  CI; not tested on bare metal.**
+  - CI runs the nested-SVM self-tests under QEMU TCG (`-cpu
+    qemu64,+svm,+npt`) on every run (job `boot-smoke`), and on real AMD-V
+    under KVM when the runner is an AMD machine (job `kvm-hw`): QEMU with
+    `-enable-kvm -cpu host` on the runner's AMD EPYC processor, through the
+    runner's KVM nesting. That is real AMD-V under KVM and the cloud's
+    hypervisor, not bare metal. On an Intel runner the job logs that the
+    SVM checks did not run.
+  - On the SVM path the hypervisor boots, a guest hypervisor (L1) can set
+    EFER.SVME and use VM_CR, VM_HSAVE_PA, VMRUN, VMLOAD, VMSAVE, VMMCALL,
+    STGI, CLGI and INVLPGA. SKINIT raises #UD.
+  - VMRUN makes the APM's consistency checks on L1's VMCB; a failure ends
+    in VMEXIT_INVALID, and the log names the check. Then L2 runs on a VMCB
+    the hypervisor builds from L1's and its own. L2 exits that L1
+    intercepts go to L1, through L1's I/O and MSR permission maps, with
+    EXITCODE, EXITINFO1/2 and EXITINTINFO in L1's VMCB and L1's state
+    restored; the hypervisor handles the rest.
+  - L2 memory goes through L1's nested page tables and the hypervisor's
+    own (a shadow NPT, filled on demand, 4 KiB pages). #NPF in L1's tables
+    goes to L1, with accessed and dirty bits set as the processor would.
+    L2 reaches the hypervisor's emulated devices through L1's tables.
+    TLB_CONTROL, ASIDs and INVLPGA are honoured.
+  - Events: L1's EVENTINJ, EXITINTINFO when an exit interrupts a delivery
+    (re-delivered when the hypervisor handles that exit), exceptions the
+    hypervisor raises in L2 that L1 intercepts, V_IRQ and V_TPR, and L1's
+    own interrupts as #VMEXIT(INTR).
+  - SMP guest hypervisors: each vCPU has its own nested state.
+  - L1 sees SVM in CPUID 8000_0001h and 8000_000Ah with: nested paging,
+    VMCB clean bits, flush by ASID, and NRIP save when the processor has
+    it. Reported absent, because they are not emulated: decode assists,
+    virtual GIF, virtual VMLOAD/VMSAVE, vNMI, AVIC, LBR virtualization,
+    pause filter, TSC ratio, SVM lock, GMET and SKINIT. Other guests do
+    not see SVM, and VM_HSAVE_PA still raises #GP for them.
+  - Off by default. The Linux guest gets it with `nested_svm=1` on the
+    hypervisor's signed command line (`QV_HV_CMDLINE` in
+    `create-test-iso.sh`).
+  - On CI's AMD runners, the runner's own Linux kernel booted as the guest
+    with `nested_svm=1` is told SVM is present when it reads CPUID at boot.
+    It uses SVM only from kvm-amd, which it does not reach in CI time, so
+    a Linux guest hypervisor running its own guests has not been tested;
+    the self-tests' own guest hypervisor has.
+  - Not emulated: a third level (SVM instructions in L2 that L1 does not
+    intercept raise #UD), nested paging for an L1 outside long mode, and
+    L1's VM_HSAVE_PA page as a store. See
     `docs/architecture/virtualization.md`.
 - **Scheduled backups.** QuantaCenter runs protection policies on their
   cron schedules (`[backup]` in `quantacenter.toml`). Each VM gets one
@@ -610,6 +657,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   TPR shadow and APIC-access exits, and two vCPUs of one L1 sharing a VMCS.
   CI requires them by name under Bochs and, on Intel runners, on real VT-x
   under KVM.
+- **Nested SVM.** Host unit tests (`tests/unit/test_svm_nested.c`, 272
+  checks) cover CPUID and the SVM MSRs, the VMRUN consistency checks, the
+  VMCB02 build, which exits go to L1 through the I/O and MSR permission
+  maps, the #VMEXIT record and host load, VMLOAD/VMSAVE, the TLB flush
+  decision and the NPT walk. Boot self-tests 15-16 (SVM) run a small
+  guest hypervisor (`boot/common/svm_nested_guest.asm`): SVM instructions
+  and MSRs, illegal VMCBs, and an L2 on its own nested page tables whose
+  exits go through L1's maps, #NPF, EXITINTINFO, V_IRQ/V_TPR and L2 MMIO;
+  then one L1 on two vCPUs. CI requires them by name under QEMU TCG and,
+  on AMD runners, on real AMD-V under KVM.
 - **AArch64 coverage.** The AArch64 code now has unit, boot and fuzz tests
   in CI, as the x86_64 code does.
   - Host unit tests run the real sources on the CI host with hardware
