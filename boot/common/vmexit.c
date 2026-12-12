@@ -495,12 +495,18 @@ vmexit_result_t handle_exit_cpuid(svm_vcpu_t *vcpu)
              * nsvm_caps_build(); otherwise hidden and leaf 8000000Ah
              * reads 0. SKINIT is never offered. */
             nsvm_cpuid(vcpu, leaf, &regs);
-            if (leaf == 0x8000000A && vcpu->linux_guest && nsvm_enabled(vcpu)) {
-                /* Evidence (CI) that a Linux guest found SVM: it reads
-                 * this leaf at boot only when 8000_0001h reports SVM. */
-                static bool logged;
-                if (!logged) {
-                    logged = true;
+            if (vcpu->linux_guest && nsvm_enabled(vcpu)) {
+                /* For CI: what the Linux guest was told, once per leaf.
+                 * (Linux reads both leaves at boot whether or not SVM
+                 * is reported; nothing it does at boot uses SVM.) */
+                static bool logged_1, logged_a;
+                if (leaf == 0x80000001 && !logged_1) {
+                    logged_1 = true;
+                    kprintf("[LINUX] guest read CPUID 80000001h: SVM %s "
+                            "(ECX 0x%x)\n", (regs.ecx & (1u << 2)) ?
+                            "reported" : "not reported", regs.ecx);
+                } else if (leaf == 0x8000000A && !logged_a) {
+                    logged_a = true;
                     kprintf("[LINUX] guest read CPUID 8000000Ah: SVM revision %u, "
                             "%u ASIDs, features 0x%x\n",
                             regs.eax & 0xFF, regs.ebx, regs.edx);

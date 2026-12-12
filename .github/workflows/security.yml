@@ -461,17 +461,22 @@ jobs:
           bash scripts/testing/kvm-hw-boot.sh quantavirt-linux.iso serial-kvm-linux.log 900
 
       # --- AMD (nested SVM) ------------------------------------------------
-      # AMD: the same with nested_svm=1. Linux reads CPUID 8000_000Ah at
-      # boot only when 8000_0001h reports SVM; the hypervisor logs that
-      # read (revision, ASIDs, features) and the run stops there.
+      # AMD: the same with nested_svm=1. The hypervisor logs what the Linux
+      # guest's CPUID reads at boot were answered with: SVM in 8000_0001h,
+      # the revision, ASIDs and features in 8000_000Ah. Linux makes those
+      # reads either way and uses SVM only from kvm-amd, which is not
+      # loaded here, so this checks what the guest is offered, not its use.
+      # The SVM Linux guest has 1 GiB of RAM: QEMU gets 4G.
       - name: Linux guest sees SVM (nested_svm=1)
         if: steps.cpu.outputs.svm == '1'
         env:
           KVM_HW_LINUX: '1'
+          KVM_HW_MEM: 4G
           KVM_HW_DONE: 'guest read CPUID 8000000Ah'
           KVM_HW_LINUX_REQUIRED: |
             [LINUX] Nested SVM on (nested_svm=1): the guest sees SVM
-            [LINUX] guest read CPUID 8000000Ah: SVM revision
+            [LINUX] guest read CPUID 80000001h: SVM reported
+            [LINUX] guest read CPUID 8000000Ah: SVM revision 1,
         run: |
           sudo cp "/boot/vmlinuz-$(uname -r)" vmlinuz
           sudo chmod 644 vmlinuz
