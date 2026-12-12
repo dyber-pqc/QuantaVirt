@@ -1096,7 +1096,7 @@ extern const uint8_t nsvm_smp_l2_start[], nsvm_smp_l2_end[];
 #define NSVM_T_L1_ADDR      0x20000         /* L1 code */
 #define NSVM_T_L1_MAX       0xC000          /* below its stack and GDT */
 #define NSVM_T_L2_ADDR      0x51000         /* L1 address of L2's 0x1000 */
-#define NSVM_T_L2_MAX       0x2000
+#define NSVM_T_L2_MAX       0x1000          /* L2 page 2 is its page directory */
 #define NSVM_T_RESULT       0x2E000
 #define NSVM_T_MAGIC        0x4D56534EU     /* "NSVM" */
 #define NSVM_SMP_L2_ADDR    0x30000
