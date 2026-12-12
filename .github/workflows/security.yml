@@ -271,9 +271,10 @@ jobs:
     name: Bochs boot + guest self-tests (Intel VMX + EPT)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    # QEMU's TCG cannot emulate VT-x and hosted runners have no nested
-    # virtualization, so the Intel path runs under Bochs, which emulates VMX
-    # with EPT and unrestricted guest in software (slow, but complete).
+    # QEMU's TCG cannot emulate VT-x, and a hosted runner may be Intel or
+    # AMD, so the Intel path runs here under Bochs on every run, which
+    # emulates VMX with EPT and unrestricted guest in software (slow, but
+    # complete). kvm-hw below adds real VT-x under KVM when the runner has it.
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
@@ -351,6 +352,106 @@ jobs:
         with:
           name: boot-serial-log-bochs-vmx
           path: serial-bochs-vmx.log
+          retention-days: 14
+
+  # ---------------------------------------------------------------------------
+  # Real VT-x (or AMD-V) under KVM: QEMU with -enable-kvm -cpu host on the
+  # runner's own processor, exposed by the runner's KVM through nested
+  # virtualization (the runner is itself a VM: real VT-x under KVM, not bare
+  # metal). Hosted runners are a mix of Intel and AMD: on Intel the VMX
+  # self-tests run, nested VMX (Tests 13-23) included; on AMD the SVM
+  # self-tests. A runner without /dev/kvm, without VMX/SVM or without KVM
+  # nesting is skipped with a notice (scripts/testing/kvm-hw-boot.sh).
+  kvm-hw:
+    name: Real VT-x / AMD-V under KVM (guest self-tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Runner CPU
+        id: cpu
+        run: |
+          grep -m1 "model name" /proc/cpuinfo
+          if [ -e /dev/kvm ] && grep -qwE "vmx|svm" /proc/cpuinfo; then
+            echo "kvm=1" >> "$GITHUB_OUTPUT"
+            grep -qw vmx /proc/cpuinfo && echo "vmx=1" >> "$GITHUB_OUTPUT" || true
+          else
+            echo "::notice::no /dev/kvm or no VMX/SVM on this runner: real-hardware boot skipped"
+          fi
+
+      - name: Install dependencies
+        if: steps.cpu.outputs.kvm == '1'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake nasm gcc-13 libssl-dev uuid-dev \
+            grub-pc-bin grub-common xorriso mtools qemu-system-x86 \
+            busybox-static zstd cpio
+
+      - name: Build the hypervisor and a one-off signing key
+        if: steps.cpu.outputs.kvm == '1'
+        run: |
+          make -C tools/pqc-sign CC=gcc-13
+          mkdir -p "$RUNNER_TEMP/qvkey"
+          tools/pqc-sign/pqc-keygen --output-dir "$RUNNER_TEMP/qvkey"
+          cmake -B build-kernel \
+            -DCMAKE_C_COMPILER=gcc-13 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_KERNEL=ON \
+            -DQV_BOOT_PUBKEY="$RUNNER_TEMP/qvkey/boot_pk.bin"
+          cmake --build build-kernel --parallel --target quantavirt-mb.elf
+          QV_SIGN_KEY="$RUNNER_TEMP/qvkey/boot_sk.bin" \
+            bash scripts/testing/create-test-iso.sh build-kernel
+
+      # Intel: Tests 7-23 (nested VMX included) must pass, not skip. AMD:
+      # the SVM tests. The script logs the CPU and the mode it ran.
+      - name: Boot under KVM (guest self-tests)
+        if: steps.cpu.outputs.kvm == '1'
+        env:
+          KVM_HW_VMX_REQUIRED: |
+            Test 14 PASSED: nested VMX MSR areas: VM-entry MSR-load failure at entry 2, exit MSR store and load
+            Test 15 PASSED: nested VMX-preemption timer: L2 stopped by L1's timer, saved value 0
+            Test 16 PASSED: nested EPT accessed/dirty flags set in L1's EPT12
+            Test 17 PASSED: nested EPT execute-only page: L2 ran it, a read was an EPT violation
+            Test 18 PASSED: nested MMIO: L2 reached L0's MMIO test device through L1's EPT12
+            Test 19 PASSED: nested EPT misconfiguration in L1's EPT12 reflected to L1
+            Test 20 PASSED: VMX instructions in L2 (VMXON, VMREAD) exit to L1 with their qualification and instruction information
+            Test 21 PASSED: nested VMCS shadowing: L2's VMREAD/VMWRITE on L1's shadow VMCS, bitmap exit to L1, VMLAUNCH of a shadow VMCS fails
+            Test 22 PASSED: nested TPR shadow and APIC-access virtualization: L2's TPR write in L1's virtual-APIC page, TPR-below-threshold and APIC-access exits
+            Test 23 PASSED: nested VMX on two vCPUs of one L1: a VMCS12 current on both shares its state, VMCLEAR on one clears it
+        run: bash scripts/testing/kvm-hw-boot.sh build-kernel/quantavirt.iso serial-kvm.log 900
+
+      # Intel: the runner's own Linux kernel as the hypervisor's guest, with
+      # nested_vmx=1 on the hypervisor's signed command line. Linux reads
+      # IA32_FEATURE_CONTROL and the VMX capability MSRs at boot only when
+      # CPUID reports VMX, so the hypervisor's log of those reads shows the
+      # guest found VMX; the run stops there. (Under the runner's KVM the
+      # guest is too slow to reach user space in CI time, so its own KVM
+      # module is not loaded here.)
+      - name: Linux guest sees VMX (nested_vmx=1)
+        if: steps.cpu.outputs.vmx == '1'
+        env:
+          KVM_HW_LINUX: '1'
+          KVM_HW_DONE: 'reads the VMX capability MSRs'
+          KVM_HW_LINUX_REQUIRED: |
+            [LINUX] Nested VMX on (nested_vmx=1): the guest sees VMX
+            read IA32_FEATURE_CONTROL: 0x5 (locked, VMX outside SMX)
+            reads the VMX capability MSRs (first: 0x48
+        run: |
+          sudo cp "/boot/vmlinuz-$(uname -r)" vmlinuz
+          sudo chmod 644 vmlinuz
+          QV_HV_CMDLINE="nested_vmx=1" QV_ISO_OUTPUT="$PWD/quantavirt-linux.iso" \
+            QV_SIGN_KEY="$RUNNER_TEMP/qvkey/boot_sk.bin" \
+            bash scripts/testing/create-test-iso.sh build-kernel "$PWD/vmlinuz"
+          rm -rf "$RUNNER_TEMP/qvkey"
+          bash scripts/testing/kvm-hw-boot.sh quantavirt-linux.iso serial-kvm-linux.log 900
+      - name: Upload serial logs
+        if: always() && steps.cpu.outputs.kvm == '1'
+        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
+        with:
+          name: boot-serial-log-kvm-hw
+          path: serial-kvm*.log
+          if-no-files-found: ignore
           retention-days: 14
 
   # ---------------------------------------------------------------------------
