@@ -37,7 +37,7 @@ use sha2::{Digest, Sha256};
 pub const SHA256_HEADER: &str = "x-quantavirt-content-sha256";
 
 /// Size of the NBD writes (and of the zero check).
-const WRITE_CHUNK: usize = 4 << 20;
+pub(super) const WRITE_CHUNK: usize = 4 << 20;
 const RESTORE_NODE: &str = "qv-rs-dst";
 const RESTORE_EXPORT_ID: &str = "qv-rs-export";
 const RESTORE_EXPORT_NAME: &str = "qv-rs";

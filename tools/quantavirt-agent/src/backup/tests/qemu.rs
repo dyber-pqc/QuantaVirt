@@ -620,8 +620,9 @@ async fn restore_replaces_a_stopped_disk_only_when_the_image_is_whole() {
     let before = raw_image(&dir, &disk);
     let t = target(&dir, &disk, None);
     let part = restore::part_path(&disk);
-    // Smaller than the current disk: a backup from before a resize.
-    let image = restore_image(2 * MIB as usize, 0x5c);
+    // Another size than the current disk (a backup from before a resize),
+    // and three write chunks, the middle one all zeroes.
+    let image = restore_image(3 * restore::WRITE_CHUNK, 0x5c);
     let len = image.len() as u64;
 
     // A wrong checksum and a short body are refused; the disk is untouched.
