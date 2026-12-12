@@ -42,7 +42,7 @@ fi
 dis=$("$OBJDUMP" -dr --no-show-raw-insn "${libs[@]}")
 
 echo "== Indirect branches outside retpoline thunks (${#libs[@]} libraries)"
-bad=$(printf '%s\n' "$dis" | awk '
+bad=$(awk '
     /^In archive / { next }
     /^[^ ]+:[ \t]+file format/ { obj = $1; next }
     /^[0-9a-f]+ <[^>]+>:$/ {
@@ -54,7 +54,7 @@ bad=$(printf '%s\n' "$dis" | awk '
         sub(/^[ \t]+/, "")
         printf "%s %s: %s\n", obj, fn, $0
     }
-')
+' <<<"$dis")
 thunks=$("$OBJDUMP" -t "${libs[@]}" | grep -c '__x86_indirect_thunk' || true)
 
 if [ -n "$bad" ]; then
@@ -69,7 +69,7 @@ fi
 echo "   none; $thunks retpoline thunk symbol(s)"
 
 echo "== Returns outside the return thunk"
-rets=$(printf '%s\n' "$dis" | awk '
+rets=$(awk '
     /^In archive / { next }
     /^[^ ]+:[ \t]+file format/ { obj = $1; next }
     /^[0-9a-f]+ <[^>]+>:$/ {
@@ -81,8 +81,8 @@ rets=$(printf '%s\n' "$dis" | awk '
         sub(/^[ \t]+/, "")
         printf "%s %s: %s\n", obj, fn, $0
     }
-')
-jumps=$(printf '%s\n' "$dis" | grep -cE 'R_X86_64_(PLT|PC)32[[:space:]]+__x86_return_thunk' || true)
+' <<<"$dis")
+jumps=$(grep -cE 'R_X86_64_(PLT|PC)32[[:space:]]+__x86_return_thunk' <<<"$dis" || true)
 if [ -n "$rets" ]; then
     echo "$rets"
     echo "::error::$(echo "$rets" | wc -l) bare return(s) outside the return thunk"
@@ -97,7 +97,7 @@ echo "   none; $jumps return-thunk jump(s)"
 echo "== The C code references the SRSO thunks and the code that installs them"
 for sym in qv_srso_return_thunk qv_srso_alias_return_thunk qv_text_write8 qv_wrmsr_safe \
            qv_rdmsr_safe qv_vmexit_hygiene_selftest; do
-    n=$(printf '%s\n' "$dis" | grep -cE "R_X86_64_[A-Z0-9_]+[[:space:]]+${sym}([-+]|\$)" || true)
+    n=$(grep -cE "R_X86_64_[A-Z0-9_]+[[:space:]]+${sym}([-+]|\$)" <<<"$dis" || true)
     if [ "$n" -eq 0 ]; then
         echo "::error::no reference to $sym in the C code"
         exit 1
@@ -114,7 +114,7 @@ if [ "${#asmobjs[@]}" -ne 3 ]; then
 fi
 adis=$("$OBJDUMP" -dr --no-show-raw-insn "${asmobjs[@]}")
 # Only the thunks' own RETs may be bare: the shared one, and the two safe RETs.
-arets=$(printf '%s\n' "$adis" | awk '
+arets=$(awk '
     /^[^ ]+:[ \t]+file format/ { obj = $1; next }
     /^[0-9a-f]+ <[^>]+>:$/ { fn = $2; gsub(/[<>:]/, "", fn); next }
     /:\t(bnd |rep |repz )?ret[qlw]?([ \t]|$)/ {
@@ -123,16 +123,16 @@ arets=$(printf '%s\n' "$adis" | awk '
         sub(/^[ \t]+/, "")
         printf "%s %s: %s\n", obj, fn, $0
     }
-')
+' <<<"$adis")
 if [ -n "$arets" ]; then
     echo "$arets"
     echo "::error::bare return(s) in the VM-exit path's assembly"
     exit 1
 fi
-echo "   none outside the thunks; $(printf '%s\n' "$adis" | grep -cE 'R_X86_64_(PLT|PC)32[[:space:]]+__x86_return_thunk' || true) jump(s) to __x86_return_thunk"
+echo "   none outside the thunks; $(grep -cE 'R_X86_64_(PLT|PC)32[[:space:]]+__x86_return_thunk' <<<"$adis" || true) jump(s) to __x86_return_thunk"
 
 echo "== SRSO return thunks in the linked kernel"
-ELF=$(find "$BUILD_DIR" -name quantavirt-mb.elf | head -n1)
+ELF=$(find "$BUILD_DIR" -name quantavirt-mb.elf -print -quit)
 if [ -z "$ELF" ]; then
     echo "::error::no quantavirt-mb.elf under $BUILD_DIR"
     exit 1
@@ -141,7 +141,7 @@ NM=${NM:-nm}
 syms=$("$NM" "$ELF")
 addr() {
     local a
-    a=$(printf '%s\n' "$syms" | awk -v s="$1" '$3 == s { print $1; exit }')
+    a=$(awk -v s="$1" '$3 == s { print $1; exit }' <<<"$syms")
     if [ -z "$a" ]; then
         echo "::error::$1 is not in $ELF" >&2
         exit 1
@@ -186,16 +186,16 @@ expect "qv_srso_alias_untrain (NOP2; LFENCE; JMP)" "$a_untrain" 66900faee8e9
 expect "qv_srso_alias_safe_ret (LEA RSP+8; RET)" "$a_safe" 488d642408c3
 
 tdis=$("$OBJDUMP" -d "$ELF" --start-address=$(addr qv_srso_return_thunk) --stop-address=$(($(addr qv_srso_return_thunk) + 7)))
-printf '%s\n' "$tdis" | grep -q 'call.*<qv_srso_safe_ret>' \
+grep -q 'call.*<qv_srso_safe_ret>' <<<"$tdis" \
     || { echo "::error::qv_srso_return_thunk does not call qv_srso_safe_ret"; exit 1; }
 tdis=$("$OBJDUMP" -d "$ELF" --start-address=$(addr qv_srso_alias_return_thunk) --stop-address=$(($(addr qv_srso_alias_return_thunk) + 7)))
-printf '%s\n' "$tdis" | grep -q 'call.*<qv_srso_alias_safe_ret>' \
+grep -q 'call.*<qv_srso_alias_safe_ret>' <<<"$tdis" \
     || { echo "::error::qv_srso_alias_return_thunk does not call qv_srso_alias_safe_ret"; exit 1; }
 
 hdis=$("$OBJDUMP" -d "$ELF" --start-address="$hyg" --stop-address="$hyg_end")
 for want in '<qv_retbleed_untrain>' '<qv_srso_untrain>' '<qv_srso_alias_untrain>' \
             '<__x86_return_thunk>' 'wrmsr'; do
-    printf '%s\n' "$hdis" | grep -q -- "$want" \
+    grep -q -- "$want" <<<"$hdis" \
         || { echo "::error::the VM-exit hygiene routine has no $want"; exit 1; }
 done
 echo "   VM-exit hygiene reaches all three untrainings, IBPB and the thunk"
