@@ -25,7 +25,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     uint64_t cr3, la;
     memcpy(&cr3, data, 8);
     memcpy(&la, data + 8, 8);
-    int paging = data[16] % 3;
+    int paging = data[16] % 7;              /* every GUEST_PAGING_* mode */
     data += 17;
     size -= 17;
 
@@ -44,6 +44,10 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         if (gpa >> 52)
             abort();
     }
+
+    if (guest_walk_la(&ram, paging, cr3, la, &gpa) == 0 && paging != GUEST_PAGING_OFF &&
+        (gpa >> 52))
+        abort();
 
     uint8_t buf[15];
     int n = guest_fetch(&ram, paging, cr3, la, buf, (int)sizeof(buf));

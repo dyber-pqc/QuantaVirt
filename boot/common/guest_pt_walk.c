@@ -21,6 +21,7 @@
 #define PTE_2M_ADDR 0x000FFFFFFFE00000ULL
 
 #define CR0_PG      (1ULL << 31)
+#define CR4_PSE     (1ULL << 4)
 #define CR4_PAE     (1ULL << 5)
 #define CR4_LA57    (1ULL << 12)
 
@@ -56,7 +57,56 @@ int guest_paging_mode(uint64_t cr0, uint64_t cr4, bool lma)
         return GUEST_PAGING_OFF;
     if (lma && (cr4 & CR4_PAE))
         return (cr4 & CR4_LA57) ? GUEST_PAGING_5LEVEL : GUEST_PAGING_4LEVEL;
-    return GUEST_PAGING_UNSUPPORTED;
+    if (lma)
+        return GUEST_PAGING_UNSUPPORTED;
+    if (cr4 & CR4_PAE)
+        return GUEST_PAGING_PAE;
+    return (cr4 & CR4_PSE) ? GUEST_PAGING_32BIT_PSE : GUEST_PAGING_32BIT;
+}
+
+static bool read_entry(const guest_ram_t *ram, uint64_t table, unsigned idx,
+                       uint64_t *entry);
+
+/* 32-bit paging: 4-byte entries, a 4 MiB page when PSE is on and the PDE
+ * has PS (PSE-36: PDE bits 20:13 are physical address bits 39:32). */
+static int walk32(const guest_ram_t *ram, uint64_t cr3, uint32_t la, bool pse,
+                  uint64_t *gpa_out)
+{
+    uint32_t e;
+    if (!ram->read(ram->ctx, (cr3 & 0xFFFFF000ULL) + (la >> 22) * 4, &e, 4) ||
+        !(e & PTE_P))
+        return -1;
+    if (pse && (e & PTE_PS)) {
+        *gpa_out = (uint64_t)(e & 0xFFC00000u) |
+                   ((uint64_t)((e >> 13) & 0xFF) << 32) | (la & 0x3FFFFFu);
+        return 0;
+    }
+    if (!ram->read(ram->ctx, (uint64_t)(e & 0xFFFFF000u) + ((la >> 12) & 0x3FF) * 4,
+                   &e, 4) || !(e & PTE_P))
+        return -1;
+    *gpa_out = (uint64_t)(e & 0xFFFFF000u) | (la & 0xFFFu);
+    return 0;
+}
+
+/* PAE paging: four PDPTEs at CR3 (32-byte aligned), then a PD and a PT of
+ * 8-byte entries, 2 MiB pages in the PD. */
+static int walk_pae(const guest_ram_t *ram, uint64_t cr3, uint32_t la,
+                    uint64_t *gpa_out)
+{
+    uint64_t e;
+    if (!ram->read(ram->ctx, (cr3 & 0xFFFFFFE0ULL) + (la >> 30) * 8, &e, 8) ||
+        !(e & PTE_P))
+        return -1;
+    if (!read_entry(ram, e, (la >> 21) & 0x1FF, &e) || !(e & PTE_P))
+        return -1;
+    if (e & PTE_PS) {
+        *gpa_out = (e & PTE_2M_ADDR) | (la & 0x1FFFFFu);
+        return 0;
+    }
+    if (!read_entry(ram, e, (la >> 12) & 0x1FF, &e) || !(e & PTE_P))
+        return -1;
+    *gpa_out = (e & PTE_ADDR) | (la & 0xFFFu);
+    return 0;
 }
 
 static bool read_entry(const guest_ram_t *ram, uint64_t table, unsigned idx,
@@ -114,6 +164,11 @@ int guest_walk_la(const guest_ram_t *ram, int paging, uint64_t cr3,
     }
     if (paging == GUEST_PAGING_4LEVEL)
         return guest_walk_gva(ram, cr3, la, gpa_out);
+    if (paging == GUEST_PAGING_32BIT || paging == GUEST_PAGING_32BIT_PSE)
+        return walk32(ram, cr3, (uint32_t)la, paging == GUEST_PAGING_32BIT_PSE,
+                      gpa_out);
+    if (paging == GUEST_PAGING_PAE)
+        return walk_pae(ram, cr3, (uint32_t)la, gpa_out);
     if (paging != GUEST_PAGING_5LEVEL)
         return -1;
 

@@ -120,10 +120,12 @@ static void test_paging_mode(void)
 {
     assert(guest_paging_mode(0, 0, false) == GUEST_PAGING_OFF);
     assert(guest_paging_mode(1ULL << 31, 1ULL << 5, true) == GUEST_PAGING_4LEVEL);
-    assert(guest_paging_mode(1ULL << 31, 0, false) == GUEST_PAGING_UNSUPPORTED);
+    assert(guest_paging_mode(1ULL << 31, 0, false) == GUEST_PAGING_32BIT);
+    assert(guest_paging_mode(1ULL << 31, 1ULL << 4, false) == GUEST_PAGING_32BIT_PSE);
     assert(guest_paging_mode(1ULL << 31, (1ULL << 5) | (1ULL << 12), true) ==
            GUEST_PAGING_5LEVEL);
-    assert(guest_paging_mode(1ULL << 31, 1ULL << 5, false) == GUEST_PAGING_UNSUPPORTED);
+    assert(guest_paging_mode(1ULL << 31, 1ULL << 5, false) == GUEST_PAGING_PAE);
+    assert(guest_paging_mode(1ULL << 31, 0, true) == GUEST_PAGING_UNSUPPORTED);
     printf("  [PASS] paging mode selection\n");
 }
 
@@ -166,6 +168,59 @@ static void test_five_level(void)
     printf("  [PASS] 5-level (LA57) translations, canonical and reserved-bit checks\n");
 }
 
+static void put32(uint64_t gpa, uint32_t v) { memcpy(ram_buf + gpa, &v, 4); }
+
+/* 32-bit paging (PD at 0x9000, PT at 0xA000) and PAE paging (PDPT at
+ * 0xB020, PD at 0xC000, PT at 0xD000). Regression: the SVM MMIO and I/O
+ * decoders could not fetch from a 32-bit paged guest (a nested SVM L2). */
+static void test_32bit_and_pae(void)
+{
+    uint64_t gpa = 0;
+    uint8_t buf[4];
+    memset(ram_buf, 0, RAM_SIZE);
+    put32(0x9000 + 0 * 4, 0x00000083);              /* 0-4M: 4 MiB page */
+    put32(0x9000 + 1 * 4, 0x0000A000 | 1);          /* 4M-8M: PT */
+    put32(0xA000 + 3 * 4, 0x00007000 | 1);          /* 0x403000 -> 0x7000 */
+    assert(guest_walk_la(&ram, GUEST_PAGING_32BIT_PSE, 0x9000, 0x123456, &gpa) == 0 &&
+           gpa == 0x123456);
+    assert(guest_walk_la(&ram, GUEST_PAGING_32BIT_PSE, 0x9000, 0x403ABC, &gpa) == 0 &&
+           gpa == 0x7ABC);
+    assert(guest_walk_la(&ram, GUEST_PAGING_32BIT_PSE, 0x9000, 0x404000, &gpa) != 0);
+    assert(guest_walk_la(&ram, GUEST_PAGING_32BIT_PSE, 0x9000, 0x800000, &gpa) != 0);
+    /* Without CR4.PSE the PS bit is ignored: PDE 0 points to a PT at 0 */
+    put32(0x0000 + 5 * 4, 0x00006000 | 1);
+    assert(guest_walk_la(&ram, GUEST_PAGING_32BIT, 0x9000, 0x5123, &gpa) == 0 &&
+           gpa == 0x6123);
+    /* PSE-36: PDE bits 20:13 are address bits 39:32 */
+    put32(0x9000 + 2 * 4, 0x00400083 | (1u << 13));
+    assert(guest_walk_la(&ram, GUEST_PAGING_32BIT_PSE, 0x9000, 0x800010, &gpa) == 0 &&
+           gpa == 0x100400010ULL);
+    /* Only the low 32 bits of the linear address count */
+    assert(guest_walk_la(&ram, GUEST_PAGING_32BIT_PSE, 0x9000, 0x100000010ULL, &gpa) == 0 &&
+           gpa == 0x10);
+    /* A PT past guest RAM */
+    put32(0x9000 + 3 * 4, 0x7FFFF000u | 1);
+    assert(guest_walk_la(&ram, GUEST_PAGING_32BIT_PSE, 0x9000, 0xC00000, &gpa) != 0);
+    /* Fetch across a 4 MiB page and a 4K page */
+    memset(ram_buf + 0x3FFFFE, 0xAA, 2);
+    put32(0xA000 + 0 * 4, 0x00008000 | 1);          /* 0x400000 -> 0x8000 */
+    memset(ram_buf + 0x8000, 0xBB, 2);
+    assert(guest_fetch(&ram, GUEST_PAGING_32BIT_PSE, 0x9000, 0x3FFFFE, buf, 4) == 4);
+    assert(buf[0] == 0xAA && buf[1] == 0xAA && buf[2] == 0xBB && buf[3] == 0xBB);
+
+    put64(0xB020 + 1 * 8, 0xC000 | 1);              /* PDPTE 1: 1G-2G */
+    put64(0xC000 + 0 * 8, 0xD000 | 1);
+    put64(0xC000 + 1 * 8, 0x200000 | 0x80 | 1);     /* 2M page */
+    put64(0xD000 + 2 * 8, 0x5000 | 1);
+    assert(guest_walk_la(&ram, GUEST_PAGING_PAE, 0xB020, 0x40002123, &gpa) == 0 &&
+           gpa == 0x5123);
+    assert(guest_walk_la(&ram, GUEST_PAGING_PAE, 0xB020, 0x40212345, &gpa) == 0 &&
+           gpa == 0x212345);
+    assert(guest_walk_la(&ram, GUEST_PAGING_PAE, 0xB020, 0x00002123, &gpa) != 0);
+    assert(guest_walk_la(&ram, GUEST_PAGING_PAE, 0xB020, 0x40003000, &gpa) != 0);
+    printf("  [PASS] 32-bit (4K, 4M, PSE-36) and PAE translations\n");
+}
+
 int main(void)
 {
     printf("QuantaVirt guest page-table walk tests\n");
@@ -182,6 +237,7 @@ int main(void)
     test_window_reader();
     test_paging_mode();
     test_five_level();
+    test_32bit_and_pae();
     free(ram_buf);
     printf("All guest page-table walk tests passed.\n");
     return 0;
