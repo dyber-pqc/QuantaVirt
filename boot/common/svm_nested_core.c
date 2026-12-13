@@ -1038,3 +1038,80 @@ void nsvm_vgif_exit(const nsvm_vgif_t *g, vmcb_ctrl_t *c12)
     if (g->held_irq)
         c12->v_irq = 1;
 }
+
+/* ===========================================================================
+ * Virtual VMLOAD/VMSAVE
+ * ===========================================================================
+ */
+
+bool nsvm_virt_vmload_on(const nsvm_caps_t *c, const vmcb_ctrl_t *c12)
+{
+    return (c->features & NSVM_F_VMSAVE_VIRT) && c12->virt_vmsave_vmload &&
+           c12->np_enable;
+}
+
+/* ===========================================================================
+ * Virtual NMI
+ * ===========================================================================
+ */
+
+#define NS_EVT_TYPE_NMI     2
+
+void nsvm_vnmi_enter(const nsvm_caps_t *c, const vmcb_ctrl_t *c12,
+                     nsvm_vnmi_t *g)
+{
+    g->on = (c->features & NSVM_F_VNMI) && c12->v_nmi_enable;
+    g->pending = g->on && c12->v_nmi;
+    g->mask = g->on && c12->v_nmi_mask;
+    g->iret = false;
+    g->iret_rip = 0;
+    if (g->on && (c12->event_inj & NS_EVT_VALID) &&
+        NS_EVT_TYPE(c12->event_inj) == NS_EVT_TYPE_NMI)
+        g->mask = true;
+}
+
+void nsvm_vnmi_iret(nsvm_vnmi_t *g, uint64_t rip)
+{
+    if (!g->on || !g->mask)
+        return;
+    g->iret = true;
+    g->iret_rip = rip;
+}
+
+/* An IRET that exited is done once L2 has moved past it. */
+static void ns_vnmi_sync(nsvm_vnmi_t *g, uint64_t rip)
+{
+    if (g->iret && rip != g->iret_rip) {
+        g->iret = false;
+        g->mask = false;
+    }
+}
+
+unsigned nsvm_vnmi_entry(nsvm_vnmi_t *g, uint64_t rip, bool event,
+                         bool shadow, bool gif)
+{
+    unsigned f = 0;
+
+    if (!g->on)
+        return 0;
+    ns_vnmi_sync(g, rip);
+    if (g->pending && !g->mask && gif && !event && !shadow) {
+        g->pending = false;
+        g->mask = true;
+        f |= NSVM_VNMI_INJECT;
+    }
+    if (g->mask && !g->iret)
+        f |= NSVM_VNMI_ICPT_IRET;
+    if (g->pending && gif && g->iret)
+        f |= NSVM_VNMI_STEP;
+    return f;
+}
+
+void nsvm_vnmi_exit(nsvm_vnmi_t *g, uint64_t rip, vmcb_ctrl_t *c12)
+{
+    if (!g->on)
+        return;
+    ns_vnmi_sync(g, rip);
+    c12->v_nmi = g->pending ? 1 : 0;
+    c12->v_nmi_mask = g->mask ? 1 : 0;
+}

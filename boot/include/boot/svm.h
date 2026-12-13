@@ -657,13 +657,17 @@ typedef struct __attribute__((packed)) {
     uint8_t  v_tpr;                 /* 0x060: Virtual TPR (Task Priority Register) */
     uint8_t  v_irq    : 1;          /* 0x061[0]: Virtual interrupt pending */
     uint8_t  vgif     : 1;          /* 0x061[1]: Virtual GIF value */
-    uint8_t  reserved_3 : 6;        /* 0x061[7:2]: Reserved */
+    uint8_t  reserved_3 : 1;        /* 0x061[2]: Reserved */
+    uint8_t  v_nmi    : 1;          /* 0x061[3]: Virtual NMI pending (vNMI) */
+    uint8_t  v_nmi_mask : 1;        /* 0x061[4]: Virtual NMI blocked (vNMI) */
+    uint8_t  reserved_3b : 3;       /* 0x061[7:5]: Reserved */
     uint8_t  v_intr_prio    : 4;    /* 0x062[3:0]: Virtual interrupt priority */
     uint8_t  v_ign_tpr      : 1;    /* 0x062[4]: Ignore V_TPR */
     uint8_t  reserved_4     : 3;    /* 0x062[7:5]: Reserved */
     uint8_t  v_intr_masking : 1;    /* 0x063[0]: Interrupt masking mode */
     uint8_t  vgif_enable    : 1;    /* 0x063[1]: Virtual GIF enable */
-    uint8_t  reserved_5     : 5;    /* 0x063[6:2]: Reserved */
+    uint8_t  v_nmi_enable   : 1;    /* 0x063[2]: Virtual NMI enable */
+    uint8_t  reserved_5     : 4;    /* 0x063[6:3]: Reserved */
     uint8_t  avic_enable    : 1;    /* 0x063[7]: AVIC enable */
     uint8_t  v_intr_vector;         /* 0x064: Virtual interrupt vector */
     uint8_t  reserved_6[3];         /* 0x065-0x067 */

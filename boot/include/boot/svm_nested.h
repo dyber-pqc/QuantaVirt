@@ -271,7 +271,7 @@ void nsvm_vmload_state(vmcb_state_t *dst, const vmcb_state_t *src,
                        unsigned la_bits);
 
 /* ===========================================================================
- * Decode assists (APM 15.33), for L2 exits reflected to L1
+ * Decode assists (AMD APM vol. 2, "Decode Assists"), for L2 exits to L1
  * ===========================================================================
  * When L0's processor has decode assists, VMCB02's exit information is the
  * processor's and is passed on. Without them L0 decodes the L2 instruction
@@ -302,7 +302,7 @@ bool nsvm_decode_info1(uint64_t code, const uint8_t *insn, unsigned len,
                        const nsvm_insn_ctx_t *x, uint64_t *info1);
 
 /* ===========================================================================
- * Virtual GIF for L2 (APM 15.17)
+ * Virtual GIF for L2 (AMD APM vol. 2, "Global Interrupt Flag")
  * ===========================================================================
  * With V_GIF_ENABLE in VMCB12, STGI and CLGI that L2 runs (EFER.SVME set,
  * CPL 0) and L1 does not intercept set and clear V_GIF in VMCB12 instead
@@ -323,6 +323,58 @@ void nsvm_vgif_enter(const nsvm_caps_t *c, const vmcb_ctrl_t *c12,
 void nsvm_vgif_set(nsvm_vgif_t *g, vmcb_ctrl_t *c02, bool gif);
 /* At #VMEXIT, after nsvm_vmexit_record(): V_GIF and a held V_IRQ. */
 void nsvm_vgif_exit(const nsvm_vgif_t *g, vmcb_ctrl_t *c12);
+
+/* ===========================================================================
+ * Virtual VMLOAD/VMSAVE for L2 (AMD APM vol. 2, "VMSAVE and VMLOAD
+ * Virtualization")
+ * ===========================================================================
+ * With the enable bit in VMCB12 (offset 0B8h bit 1) and nested paging on,
+ * VMLOAD and VMSAVE that L2 runs and L1 does not intercept take rAX as an
+ * L2 address, translated through NPT12, instead of exiting: L0 emulates
+ * them on VMCB02 (a fault in NPT12 is a #NPF to L1). Without nested paging
+ * the bit is ignored, as on the processor.
+ */
+bool nsvm_virt_vmload_on(const nsvm_caps_t *c, const vmcb_ctrl_t *c12);
+
+/* ===========================================================================
+ * Virtual NMI for L2 (AMD APM vol. 2, "NMI Virtualization")
+ * ===========================================================================
+ * With V_NMI_ENABLE in VMCB12, L1 makes an NMI pending for L2 with V_NMI;
+ * it is taken when V_NMI_MASK is clear (and V_GIF set), which sets the
+ * mask; L2's IRET clears it. Emulated without the processor's vNMI: L0
+ * injects the NMI through VMCB02's EVENTINJ, intercepts L2's IRET while
+ * the mask is set, and counts the mask as cleared once L2 has left the
+ * IRET (RIP moved on). An NMI pending behind an IRET that has exited but
+ * not run yet is taken right after it: L0 single-steps the IRET (TF, #DB
+ * intercepted). One pending behind another injected event or an interrupt
+ * shadow is taken at L2's next exit.
+ */
+typedef struct {
+    bool     on;                /* V_NMI_ENABLE in VMCB12, vNMI offered */
+    bool     pending;           /* V_NMI */
+    bool     mask;              /* V_NMI_MASK */
+    bool     iret;              /* IRET seen with the mask set, not done */
+    uint64_t iret_rip;
+} nsvm_vnmi_t;
+
+#define NSVM_VNMI_INJECT        (1u << 0)   /* inject an NMI now */
+#define NSVM_VNMI_ICPT_IRET     (1u << 1)   /* intercept L2's IRET */
+#define NSVM_VNMI_STEP          (1u << 2)   /* single-step the IRET */
+
+/* At VMRUN: V_NMI and V_NMI_MASK from VMCB12; an NMI L1 injects with
+ * EVENTINJ sets the mask. */
+void nsvm_vnmi_enter(const nsvm_caps_t *c, const vmcb_ctrl_t *c12,
+                     nsvm_vnmi_t *g);
+/* L2's IRET exited (L0's intercept) at @rip. */
+void nsvm_vnmi_iret(nsvm_vnmi_t *g, uint64_t rip);
+/* Before an entry into L2 at @rip: NSVM_VNMI_* to do. @event: VMCB02 has
+ * an event to inject; @shadow: interrupt shadow; @gif: L2's V_GIF (true
+ * without virtual GIF). */
+unsigned nsvm_vnmi_entry(nsvm_vnmi_t *g, uint64_t rip, bool event,
+                         bool shadow, bool gif);
+/* At #VMEXIT with L2 at @rip, after nsvm_vmexit_record(): V_NMI and
+ * V_NMI_MASK into VMCB12. */
+void nsvm_vnmi_exit(nsvm_vnmi_t *g, uint64_t rip, vmcb_ctrl_t *c12);
 
 /* ===========================================================================
  * Nested paging: NPT12 (in L1 memory) composed with L0's NPT01
@@ -380,6 +432,9 @@ typedef struct {
     uint64_t reinjected;        /* EXITINTINFO events re-injected into L2 */
     uint64_t decoded;           /* decode assists L0 filled in itself */
     uint64_t vgif;              /* STGI/CLGI in L2 on virtual GIF */
+    uint64_t vvmload, vvmsave;  /* L2's VMLOAD/VMSAVE, virtualized */
+    uint64_t vnmi;              /* virtual NMIs injected into L2 */
+    uint64_t vnmi_steps;        /* single steps for an NMI window */
     uint64_t vmload, vmsave, stgi, clgi, invlpga;
 } nsvm_stats_t;
 

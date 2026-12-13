@@ -11,6 +11,7 @@
  */
 
 #include <assert.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -934,6 +935,122 @@ static void test_vgif(void)
     CHECK(!g.on && v02->control.v_irq == 0 && !g.held_irq);
 }
 
+static void test_virt_vmload(void)
+{
+    vmcb_ctrl_t k;
+    nsvm_caps_t c = g_caps;
+
+    memset(&k, 0, sizeof(k));
+    c.features |= NSVM_F_VMSAVE_VIRT;
+    CHECK(!nsvm_virt_vmload_on(&c, &k));
+    k.virt_vmsave_vmload = 1;
+    CHECK(!nsvm_virt_vmload_on(&c, &k));                /* needs NP */
+    k.np_enable = 1;
+    CHECK(nsvm_virt_vmload_on(&c, &k));
+    c.features &= ~NSVM_F_VMSAVE_VIRT;
+    CHECK(!nsvm_virt_vmload_on(&c, &k));                /* not offered */
+    /* The bits sit where the APM puts them. */
+    CHECK(offsetof(vmcb_ctrl_t, n_cr3) == 0xB0);
+    {
+        uint8_t raw[0x100];
+        vmcb_ctrl_t *r = (vmcb_ctrl_t *)raw;
+        memset(raw, 0, sizeof(raw));
+        r->virt_vmsave_vmload = 1;
+        CHECK(raw[0xB8] == 2);
+        memset(raw, 0, sizeof(raw));
+        r->v_nmi = 1;
+        CHECK(raw[0x61] == 1u << 3);                    /* int_ctl bit 11 */
+        memset(raw, 0, sizeof(raw));
+        r->v_nmi_mask = 1;
+        CHECK(raw[0x61] == 1u << 4);                    /* int_ctl bit 12 */
+        memset(raw, 0, sizeof(raw));
+        r->v_nmi_enable = 1;
+        CHECK(raw[0x63] == 1u << 2);                    /* int_ctl bit 26 */
+    }
+}
+
+static void test_vnmi(void)
+{
+    vmcb_ctrl_t k;
+    nsvm_vnmi_t g;
+    nsvm_caps_t c = g_caps;
+    unsigned f;
+
+    c.features |= NSVM_F_VNMI;
+    memset(&k, 0, sizeof(k));
+
+    /* Off: nothing, and VMCB12 is left alone. */
+    k.v_nmi = 1;
+    nsvm_vnmi_enter(&c, &k, &g);
+    CHECK(!g.on && nsvm_vnmi_entry(&g, 0x1000, false, false, true) == 0);
+    nsvm_vnmi_exit(&g, 0x1000, &k);
+    CHECK(k.v_nmi == 1 && k.v_nmi_mask == 0);
+    k.v_nmi_enable = 1;
+    c.features &= ~NSVM_F_VNMI;
+    nsvm_vnmi_enter(&c, &k, &g);
+    CHECK(!g.on);
+    c.features |= NSVM_F_VNMI;
+
+    /* Pending, unmasked: injected, the mask set, IRET intercepted. */
+    nsvm_vnmi_enter(&c, &k, &g);
+    CHECK(g.on && g.pending && !g.mask);
+    f = nsvm_vnmi_entry(&g, 0x1000, false, false, true);
+    CHECK(f == (NSVM_VNMI_INJECT | NSVM_VNMI_ICPT_IRET));
+    CHECK(!g.pending && g.mask);
+    nsvm_vnmi_exit(&g, 0x2000, &k);
+    CHECK(k.v_nmi == 0 && k.v_nmi_mask == 1);
+
+    /* Masked (in the handler): a new one waits for the IRET. */
+    k.v_nmi = 1;
+    nsvm_vnmi_enter(&c, &k, &g);
+    CHECK(g.pending && g.mask);
+    f = nsvm_vnmi_entry(&g, 0x2003, false, false, true);
+    CHECK(f == NSVM_VNMI_ICPT_IRET);
+    nsvm_vnmi_iret(&g, 0x2010);
+    CHECK(g.iret && g.mask);
+    f = nsvm_vnmi_entry(&g, 0x2010, false, false, true);   /* IRET not run */
+    CHECK(f == NSVM_VNMI_STEP);
+    f = nsvm_vnmi_entry(&g, 0x2010, false, false, true);   /* still not */
+    CHECK(f == NSVM_VNMI_STEP);
+    f = nsvm_vnmi_entry(&g, 0x1005, false, false, true);   /* past it */
+    CHECK(f == (NSVM_VNMI_INJECT | NSVM_VNMI_ICPT_IRET));
+    CHECK(!g.pending && g.mask && !g.iret);
+
+    /* An IRET with nothing pending: no step; the mask ends once past it. */
+    nsvm_vnmi_iret(&g, 0x2010);
+    CHECK(nsvm_vnmi_entry(&g, 0x2010, false, false, true) == 0);
+    nsvm_vnmi_exit(&g, 0x2010, &k);                         /* not past */
+    CHECK(k.v_nmi == 0 && k.v_nmi_mask == 1);
+    nsvm_vnmi_exit(&g, 0x1007, &k);
+    CHECK(k.v_nmi == 0 && k.v_nmi_mask == 0 && !g.iret);
+    CHECK(nsvm_vnmi_entry(&g, 0x1007, false, false, true) == 0);
+
+    /* An IRET without the mask is not tracked. */
+    nsvm_vnmi_iret(&g, 0x3000);
+    CHECK(!g.iret);
+
+    /* Blocked by V_GIF, another event or an interrupt shadow: waits. */
+    k.v_nmi = 1;
+    k.v_nmi_mask = 0;
+    nsvm_vnmi_enter(&c, &k, &g);
+    CHECK(nsvm_vnmi_entry(&g, 0x1000, false, false, false) == 0);
+    CHECK(nsvm_vnmi_entry(&g, 0x1000, true, false, true) == 0);
+    CHECK(nsvm_vnmi_entry(&g, 0x1000, false, true, true) == 0);
+    CHECK(g.pending && !g.mask);
+    CHECK(nsvm_vnmi_entry(&g, 0x1000, false, false, true) & NSVM_VNMI_INJECT);
+
+    /* An NMI L1 injects with EVENTINJ sets the mask. */
+    k.v_nmi = 0;
+    k.v_nmi_mask = 0;
+    k.event_inj = NS_EVT_VALID | (2u << 8) | 2;
+    nsvm_vnmi_enter(&c, &k, &g);
+    CHECK(g.mask && !g.pending);
+    k.event_inj = NS_EVT_VALID | 0x30;                      /* INTR: no */
+    nsvm_vnmi_enter(&c, &k, &g);
+    CHECK(!g.mask);
+    k.event_inj = 0;
+}
+
 static void test_passthrough(void)
 {
     CHECK(nsvm_passthrough_count == 10);
@@ -962,6 +1079,8 @@ int main(void)
     test_npt();
     test_decode();
     test_vgif();
+    test_virt_vmload();
+    test_vnmi();
     test_passthrough();
 
     free(g_l1mem);
