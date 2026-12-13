@@ -19,6 +19,8 @@ in the `Authorization` header unless noted otherwise.
 - [Networks](#networks)
 - [Images](#images)
 - [Monitoring and Metrics](#monitoring-and-metrics)
+- [Migrations](#migrations)
+- [High Availability](#high-availability)
 - [Cluster](#cluster)
 - [Users](#users)
 - [Audit](#audit)
@@ -263,8 +265,46 @@ Authorization: Bearer <token>
 
 **Request body:**
 ```json
-{ "maintenance": true }
+{ "enable": true }
 ```
+
+Maintenance is entered from online, suspect, offline or registering, and
+left only to online. A faulted, fencing or fenced host answers 409: HA
+decides when it returns. Heartbeats do not end maintenance. To also move
+the host's VMs away, use evacuation.
+
+### Evacuate Host
+
+```
+POST /api/v1/hosts/:id/evacuate
+Authorization: Bearer <token>
+```
+
+Puts the host in maintenance and moves its VMs to online hosts:
+
+- running VMs by live migration, queued under the `[migration]` limits;
+- stopped VMs by reassignment.
+
+Placement respects free capacity and HA anti-affinity groups.
+
+**Request body (optional):** migration options for the moves:
+
+```json
+{ "max_bandwidth_mbps": 1000, "downtime_limit_ms": 300, "auto_converge": true }
+```
+
+**Response (200):**
+```json
+{
+  "host_id": "...",
+  "state": "maintenance",
+  "migrations": [ { "id": "...", "vm_id": "...", "state": "queued", "reason": "evacuation", "...": "..." } ],
+  "reassigned": [ { "vm_id": "...", "reason": "<new host id>" } ],
+  "unplaced": [ { "vm_id": "...", "reason": "no host outside anti-affinity group 'db' ..." } ]
+}
+```
+
+A faulted, fencing or fenced host answers 409.
 
 ### Deregister Host
 
@@ -332,10 +372,13 @@ POST /api/v1/vms/:id/start
 Authorization: Bearer <token>
 ```
 
-**Response (200):**
-```json
-{ "id": "...", "status": "running" }
-```
+**Response (200):** the VM object, `"state": "running"`.
+
+The VM starts on its host if that host is online. Otherwise it starts on
+the online host that placement picks (capacity, HA anti-affinity), and the
+VM moves to that host. If the agent does not start the VM, the call fails
+(502) and the VM stays stopped. One reason is an HA VM on a host without its
+cluster quorum lease. 503 means no host can take the VM.
 
 ### Stop VM
 
@@ -755,6 +798,164 @@ Authorization: Bearer <token>
 GET /api/v1/metrics/alerts/firing
 Authorization: Bearer <token>
 ```
+
+---
+
+## Migrations
+
+Live migration between agents. QEMU's stream is carried agent to agent
+through a TLS 1.3 tunnel restricted to `X25519MLKEM768` with mutual
+certificate pinning. Disks must be on shared storage. See
+`docs/admin_guide/cluster_ha.md`.
+
+### Start a Migration
+
+```
+POST /api/v1/migrations/trigger
+Authorization: Bearer <token>
+```
+
+```json
+{
+  "vm_id": "...",
+  "dst_host_id": "...",
+  "max_bandwidth_mbps": 1000,
+  "downtime_limit_ms": 300,
+  "auto_converge": true
+}
+```
+
+The last three fields are optional; unset ones come from `[migration]`.
+
+The VM must be running and the destination online. A VM that already has a
+migration under way answers 409.
+
+**Response (202):** the migration record, `"state": "queued"`. It runs once
+a slot is free under `[migration] max_concurrent` and, for both hosts,
+`max_per_host`.
+
+### List and Get Migrations
+
+```
+GET /api/v1/migrations
+GET /api/v1/migrations/:id
+Authorization: Bearer <token>
+```
+
+```json
+{
+  "id": "...", "vm_id": "...", "src_host": "...", "dst_host": "...",
+  "state": "in_progress",
+  "reason": "manual",
+  "options": { "max_bandwidth_mbps": 1000, "downtime_limit_ms": 300, "auto_converge": true },
+  "progress": {
+    "status": "active",
+    "ram": { "transferred": 734003200, "remaining": 52428800, "total": 1082130432,
+             "mbps": 941.2, "dirty-sync-count": 3 },
+    "cpu-throttle-percentage": 20
+  },
+  "started_at": "...", "updated_at": "...", "completed_at": null, "error": null
+}
+```
+
+- `state` is `queued`, `in_progress`, `completed`, `failed` or `cancelled`.
+- `progress` is QEMU's last `query-migrate` answer.
+- `reason` is `manual` or `evacuation`.
+
+### Cancel a Migration
+
+```
+POST /api/v1/migrations/:id/cancel
+Authorization: Bearer <token>
+```
+
+Cancels a queued or running migration. The VM keeps running on its source,
+and the waiting copy on the destination is stopped and removed. A migration
+that is no longer running answers 409.
+
+---
+
+## High Availability
+
+### HA Status
+
+```
+GET /api/v1/ha/status
+Authorization: Bearer <token>
+```
+
+```json
+{
+  "enabled": true,
+  "hosts_protected": 2, "vms_protected": 5, "hosts_faulted": 1, "hosts_fenced": 0,
+  "lease_ttl_secs": 30, "fence_command": false,
+  "cluster": {
+    "cluster_id": "9f2c...", "members": ["h1", "h2", "h3"], "reachable": ["h2", "h3"],
+    "majority": 2, "has_quorum": true,
+    "fencing": [ { "host_id": "h1", "method": "quorum_lease", "acks": ["h2", "h3"],
+                   "acks_needed": 2, "fenced_in_secs": 12, "blocked": null } ],
+    "last_check": "..."
+  }
+}
+```
+
+`has_quorum` false means QuantaCenter reaches only a minority of the
+members. It then fences and restarts nothing.
+
+### VM HA Policy
+
+```
+GET /api/v1/ha/vms/:vm_id
+PUT /api/v1/ha/vms/:vm_id
+Authorization: Bearer <token>
+```
+
+```json
+{ "enabled": true, "priority": 10, "anti_affinity_group": "db" }
+```
+
+HA VMs in the same `anti_affinity_group` are never placed on the same host
+by HA restart, evacuation or start placement. The group is 1-64 characters
+of `A-Z a-z 0-9 - _ .`; `""` removes it, and leaving the field out keeps it
+unchanged.
+
+### Confirm a Host Fenced
+
+```
+POST /api/v1/ha/hosts/:host_id/confirm-fenced
+Authorization: Bearer <token>
+```
+
+An admin states that a faulted or fencing host is powered off. Its HA VMs
+then restart elsewhere. Use this only when the host cannot be fenced
+automatically, that is through the quorum lease or `[ha] fence_command`.
+
+**Response (200):** the host, `"state": "fenced"`, `"fence_method": "manual"`.
+A host in any other state answers 409.
+
+### Simulate a Host Failure
+
+```
+POST /api/v1/ha/simulate/:host_id
+Authorization: Bearer <token>
+```
+
+Shows where the host's VMs would restart (`would_recover`, `would_fail`,
+`would_skip` for VMs without HA). Changes nothing.
+
+### HA Events
+
+```
+GET /api/v1/ha/events
+Authorization: Bearer <token>
+```
+
+These events are recorded:
+
+- `host_faulted`, `host_fencing`, `host_fenced`, `fence_aborted`,
+  `host_rejoined`;
+- `vm_restart_claimed`, `vm_restarted`, `vm_unplaced`;
+- `ha_blocked`, `fence_command_failed`.
 
 ---
 

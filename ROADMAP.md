@@ -106,7 +106,17 @@ and finishing the data-protection stack.
 - [ ] Production bare-metal deployment and installer hardening
 - [ ] QUAC100 silicon support (hardware PQC acceleration in the field)
 - [ ] Confidential computing validated end-to-end (SEV-SNP, TDX, ARM CCA)
-- [ ] Multi-node cluster, HA, and live-migration at scale
+- [x] Cluster quorum lease between agents (ML-KEM TLS, majority of members); a host that loses it self-fences its HA VMs
+- [x] Fencing before HA restart: quorum-lease revocation, fence command (IPMI/PDU script) or admin confirmation; fence watchdog kills HA VMs of a dead agent
+- [x] HA restart exactly once, on healthy hosts, by priority, capacity and anti-affinity; a minority partition restarts nothing
+- [x] Live migration with shared storage: concurrency limits, bandwidth caps, auto-converge, progress and cancel (API and CLI), over the PQ tunnel
+- [x] Host evacuation and maintenance mode
+- [x] Tested in CI on three emulated nodes on one runner (migration under memory load, evacuation, fencing, partition)
+- [ ] Block migration of VMs on local disks
+- [ ] Postcopy migration
+- [ ] Fencing that survives a QuantaCenter restart, and redundant QuantaCenter
+- [ ] Fence watchdog packaged as a systemd unit
+- [ ] Validated on a real multi-host cluster with shared storage and power fencing
 - [ ] Independent security assessment; FIPS 140-3 (CMVP) submission only after the vetted implementations are in
 - [ ] Complete documentation suite
 
