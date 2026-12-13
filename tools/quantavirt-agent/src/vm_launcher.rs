@@ -1968,23 +1968,43 @@ impl VmManager {
     }
 
     /// Stop a VM. Sends ACPI shutdown via QMP, waits up to 10 seconds,
-    /// then forcefully kills the process.
+    /// then forcefully kills the process. A guest that is not running (it
+    /// migrated away and sits in `postmigrate`, or is paused) cannot handle
+    /// ACPI, so it is killed at once.
+    ///
+    /// The VM table's lock is not held while waiting: every other VM
+    /// operation (heartbeats, the cluster lease's PID list, other VMs'
+    /// requests) would otherwise stall for the whole wait.
     pub fn stop_vm(&self, id: &str) -> Result<(), String> {
-        let mut vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
-        let vm = vms
-            .get_mut(id)
-            .ok_or_else(|| format!("VM {} not found", id))?;
-
-        if vm.state != VmProcessState::Running {
-            return Err(format!("VM {} is not running (state: {:?})", id, vm.state));
-        }
+        let (monitor_socket, pid) = {
+            let vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
+            let vm = vms.get(id).ok_or_else(|| format!("VM {} not found", id))?;
+            if vm.state != VmProcessState::Running {
+                return Err(format!("VM {} is not running (state: {:?})", id, vm.state));
+            }
+            (vm.monitor_socket.clone(), vm.pid)
+        };
 
         tracing::info!("Stopping VM {}...", id);
 
+        let run_state = if monitor_socket.exists() {
+            Self::qmp_send(
+                &monitor_socket,
+                &serde_json::json!({ "execute": "query-status" }),
+            )
+            .ok()
+            .and_then(|r| r.get("return")?.get("status")?.as_str().map(str::to_string))
+        } else {
+            None
+        };
+
         // Try graceful ACPI shutdown via QMP
         let mut graceful_ok = false;
-        if vm.monitor_socket.exists() {
-            match Self::qmp_shutdown(&vm.monitor_socket) {
+        match run_state.as_deref() {
+            Some(status) if status != "running" => {
+                tracing::info!("VM {} is {}: it cannot shut down by itself", id, status);
+            }
+            _ if monitor_socket.exists() => match Self::qmp_shutdown(&monitor_socket) {
                 Ok(()) => {
                     tracing::info!("ACPI shutdown sent to VM {}, waiting...", id);
                     graceful_ok = true;
@@ -1992,33 +2012,56 @@ impl VmManager {
                 Err(e) => {
                     tracing::warn!("QMP shutdown failed for VM {}: {}", id, e);
                 }
-            }
+            },
+            _ => {}
         }
 
         // Wait for process to exit (up to 10 seconds)
-        if graceful_ok {
-            if let Some(pid) = vm.pid {
-                let deadline = Instant::now() + Duration::from_secs(10);
-                while Instant::now() < deadline {
+        if graceful_ok && pid.is_some() {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while Instant::now() < deadline {
+                {
+                    let mut vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
+                    let Some(vm) = vms.get_mut(id) else {
+                        return Ok(());
+                    };
+                    if vm.state != VmProcessState::Running || vm.pid != pid {
+                        // Stopped (or killed by a self-fence) meanwhile.
+                        return Ok(());
+                    }
                     if !Self::vm_alive(vm) {
-                        tracing::info!("VM {} shut down gracefully (PID {})", id, pid);
+                        tracing::info!("VM {} shut down gracefully (PID {:?})", id, pid);
                         vm.state = VmProcessState::Stopped;
                         vm.pid = None;
+                        vm.child = None;
                         vm.started_at = None;
                         Self::cleanup_vm_runtime(&vm.monitor_socket, &vm.pid_file);
                         return Ok(());
                     }
-                    std::thread::sleep(Duration::from_millis(500));
                 }
-                tracing::warn!("VM {} did not shut down within 10s, force killing", id);
+                std::thread::sleep(Duration::from_millis(500));
             }
+            tracing::warn!("VM {} did not shut down within 10s, force killing", id);
+        }
+
+        let mut vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
+        let Some(vm) = vms.get_mut(id) else {
+            return Ok(());
+        };
+        if vm.state != VmProcessState::Running || vm.pid != pid {
+            return Ok(());
         }
 
         // Force kill via SIGKILL (or TerminateProcess on Windows)
         if let Some(pid) = vm.pid {
             Self::kill_process(pid);
-            // Brief wait to confirm
-            std::thread::sleep(Duration::from_millis(500));
+            if let Some(child) = vm.child.as_mut() {
+                let _ = child.wait();
+                vm.child = None;
+            } else {
+                // Brief wait to confirm
+                std::thread::sleep(Duration::from_millis(500));
+            }
             if Self::vm_alive(vm) {
                 tracing::error!("VM {} (PID {}) could not be killed!", id, pid);
                 vm.state = VmProcessState::Error;
