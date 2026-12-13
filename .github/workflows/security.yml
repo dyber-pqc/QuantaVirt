@@ -243,7 +243,7 @@ jobs:
             done
             # Nested SVM (SVM Test 15): the line ends with a count of
             # reflected exits, so the prefix is matched.
-            if ! grep -qE "^Test 15 PASSED: nested SVM: L1 ran L2 with VMRUN, [0-9]+ exits reflected \(I/O and MSR maps, #NPF, EXITINTINFO, V_IRQ, decode assists, vGIF\), 4 illegal VMCB12s refused" "$LOG"; then
+            if ! grep -qE "^Test 15 PASSED: nested SVM: L1 ran L2 with VMRUN, [0-9]+ exits reflected \(I/O and MSR maps, #NPF, EXITINTINFO, V_IRQ, decode assists, vGIF, virtual VMLOAD/VMSAVE, vNMI\), 4 illegal VMCB12s refused" "$LOG"; then
               echo "::error::${MEM}: required self-test output missing: Test 15 PASSED: nested SVM"
               rc=1
             fi

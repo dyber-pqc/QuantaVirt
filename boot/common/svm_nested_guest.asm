@@ -10,9 +10,9 @@
 ; boot/common/svm_nested.c. L0 copies the L2 code to L1 0x51000.
 ;
 ; Phase 1, L1 alone:
-;   CPUID: SVM in 8000_0001h, NP, decode assists and vGIF and no AVIC/
-;   LBRV/pause filter/vNMI in 8000_000Ah; VMRUN and STGI #UD before
-;   EFER.SVME;
+;   CPUID: SVM in 8000_0001h, NP, decode assists, vGIF, virtual VMLOAD/
+;   VMSAVE and vNMI and no AVIC/LBRV/pause filter in 8000_000Ah; VMRUN
+;   and STGI #UD before EFER.SVME;
 ;   VM_CR (SVMDIS clear); EFER.SVME on; VM_HSAVE_PA (a misaligned value
 ;   is #GP); VMRUN of a misaligned rAX is #GP; four illegal VMCB12s
 ;   (EFER.SVME clear, ASID 0, EVENTINJ "exception" vector 2, no VMRUN
@@ -53,6 +53,14 @@
 ;   CLGI, VMMCALL                  V_GIF clear; L1 sets V_IRQ 0x32
 ;   STI, VMMCALL                   still pending: V_GIF holds it
 ;   STGI, STI, VMMCALL             taken, V_GIF set
+; Virtual VMLOAD/VMSAVE (enable bit in VMCB12, VMLOAD not intercepted):
+;   VMSAVE/VMLOAD at L2 0x7000     KernelGsBase through L2's save area
+;   VMSAVE at L2 0x9000            #NPF to L1 (not in NPT12); L1 maps it
+;   VMMCALL                        the save area at L1 0x58000; L1 sets
+;                                  V_NMI_ENABLE and V_NMI
+; vNMI: L2's NMI handler runs and does VMMCALL: V_NMI_MASK set; L1 sets
+;   V_NMI again, which waits for the handler's IRET (no nested NMI), then
+;   runs the handler a second time; VMMCALL: both clear
 ;   HLT
 ; Every VMRUN is between CLGI and STGI. Instruction intercepts check
 ; NRIP when CPUID offers NRIP save. Then RESULT gets the magic and L1
@@ -82,6 +90,7 @@ NPT12_PD        equ 0x4C000
 NPT12_PT        equ 0x4D000
 L2_RAM          equ 0x50000         ; L2 GPA 0 (pages 0-7)
 L2_PAGE3_NEW    equ 0x5E000         ; L2 0x3000 after the remap
+VVM_PAGE        equ 0x58000         ; L2 0x9000 after the #NPF
 MMIO_TEST       equ 0xA00000        ; L0's MMIO test device
 
 ; RESULT block (read by Test 15)
@@ -120,6 +129,7 @@ C_EXITINTINFO   equ 0x088
 C_NP            equ 0x090
 C_EVENTINJ      equ 0x0A8
 C_NCR3          equ 0x0B0
+C_VIRT_VMLOAD   equ 0x0B8
 C_NRIP          equ 0x0C8
 C_INSN_LEN      equ 0x0D0
 C_INSN          equ 0x0D1
@@ -297,8 +307,12 @@ nsvm_test_l1_start:
     jnc     fail
     bt      edx, 16                         ; vGIF
     jnc     fail
-    ; LBRV, pause filter, AVIC, vNMI: not offered
-    test    edx, (1 << 1) | (1 << 10) | (1 << 13) | (1 << 25)
+    bt      edx, 15                         ; virtual VMLOAD/VMSAVE
+    jnc     fail
+    bt      edx, 25                         ; vNMI
+    jnc     fail
+    ; LBRV, pause filter, AVIC: not offered
+    test    edx, (1 << 1) | (1 << 10) | (1 << 13)
     jnz     fail
     xor     eax, eax
     bt      edx, 3                          ; NRIP save
@@ -386,6 +400,7 @@ nsvm_test_l1_start:
     L2_GATE 0x30, l2_isr30
     L2_GATE 0x31, l2_isr31
     L2_GATE 0x32, l2_isr32
+    L2_GATE 2, l2_nmi
 
     ; IOPM12: port 0x1234; MSRPM12: RDMSR 0x10
     or      byte [abs IOPM12 + 0x1234 / 8], 1 << (0x1234 % 8)
@@ -742,7 +757,58 @@ nsvm_test_l1_start:
     cmp     dword [abs L2_RAM + 0x7F10], 0x32
     jne     fail
     add     qword [abs VMCB12 + S_RIP], 3
-    STEP    45                              ; HLT
+
+    ; ---- Virtual VMLOAD/VMSAVE -------------------------------------------------
+    and     dword [abs VMCB12 + C_ICPT_MISC2], ~(1 << 2)    ; VMLOAD
+    or      byte [abs VMCB12 + C_VIRT_VMLOAD], 1 << 1
+    STEP    45                              ; VMSAVE at 0x9000: #NPF
+    RUN
+    EXPECT_EXIT EXIT_NPF
+    L2_AT   l2_vmsave_npf
+    cmp     qword [abs VMCB12 + C_EXITINFO2], 0x9000
+    jne     fail
+    test    byte [abs VMCB12 + C_EXITINFO1], 1 << 1 ; a write
+    jz      fail
+    cmp     dword [abs L2_RAM + 0x7000 + S_KGS], 0xABCD0002
+    jne     fail
+    mov     qword [abs NPT12_PT + 9 * 8], VVM_PAGE | NPT_RWU
+    STEP    46                              ; VMMCALL: saved at L1 0x58000
+    RUN
+    EXPECT_EXIT EXIT_VMMCALL
+    L2_AT   l2_vvm_done
+    cmp     dword [abs VVM_PAGE + S_KGS], 0xABCD0002
+    jne     fail
+    cmp     dword [abs VVM_PAGE + S_KGS + 4], 0
+    jne     fail
+    add     qword [abs VMCB12 + S_RIP], 3
+
+    ; ---- vNMI ----------------------------------------------------------------
+    or      byte [abs VMCB12 + C_V_MASKING], 1 << 2 ; V_NMI_ENABLE
+    or      byte [abs VMCB12 + C_V_IRQ], 1 << 3     ; V_NMI
+    STEP    47                              ; in L2's NMI handler
+    RUN
+    EXPECT_EXIT EXIT_VMMCALL
+    L2_AT   l2_nmi_vmmcall
+    mov     al, [abs VMCB12 + C_V_IRQ]
+    and     al, 0x18
+    cmp     al, 1 << 4                      ; V_NMI_MASK, V_NMI clear
+    jne     fail
+    cmp     dword [abs L2_RAM + 0x7F14], 1
+    jne     fail
+    add     qword [abs VMCB12 + S_RIP], 3
+    or      byte [abs VMCB12 + C_V_IRQ], 1 << 3     ; another, while masked
+    STEP    48                              ; both taken, one at a time
+    RUN
+    EXPECT_EXIT EXIT_VMMCALL
+    L2_AT   l2_nmi_done
+    test    byte [abs VMCB12 + C_V_IRQ], 0x18
+    jnz     fail
+    cmp     dword [abs L2_RAM + 0x7F14], 2
+    jne     fail
+    cmp     dword [abs L2_RAM + 0x7F00], 0  ; no NMI inside the handler
+    jne     fail
+    add     qword [abs VMCB12 + S_RIP], 3
+    STEP    49                              ; HLT
     RUN
     EXPECT_EXIT EXIT_HLT
     L2_AT   l2_end
@@ -890,6 +956,30 @@ l2_vgif_held:
     cli
 l2_vgif_taken:
     vmmcall                                 ; L1: taken
+    mov     ecx, 0xC0000102                 ; KernelGsBase
+    mov     eax, 0xABCD0001
+    xor     edx, edx
+    wrmsr
+    mov     eax, 0x7000
+    vmsave                                  ; L0 (virtual): to L2 0x7000
+    cmp     dword [0x7620], 0xABCD0001
+    jne     l2_fail
+    mov     dword [0x7620], 0xABCD0002
+    mov     eax, 0x7000
+    vmload                                  ; L0 (virtual)
+    mov     ecx, 0xC0000102
+    rdmsr
+    cmp     eax, 0xABCD0002
+    jne     l2_fail
+    mov     eax, 0x9000
+l2_vmsave_npf:
+    vmsave                                  ; #NPF to L1, then L0
+l2_vvm_done:
+    vmmcall                                 ; L1: V_NMI (taken right after)
+    nop
+    nop
+l2_nmi_done:
+    vmmcall                                 ; L1: both NMIs ran
 l2_end:
     hlt
 l2_fail:
@@ -907,6 +997,22 @@ l2_isr31:
     iretd
 l2_isr32:
     mov     dword [0x7F10], 0x32
+    iretd
+l2_nmi:                                     ; vNMI: count, never nested
+    cmp     dword [0x7F18], 0
+    jne     l2_nmi_nested
+    mov     dword [0x7F18], 1
+    inc     dword [0x7F14]
+    cmp     dword [0x7F14], 1
+    jne     l2_nmi_out
+l2_nmi_vmmcall:
+    vmmcall                                 ; L1: masked; V_NMI again
+    nop
+l2_nmi_out:
+    mov     dword [0x7F18], 0
+    iretd
+l2_nmi_nested:
+    mov     dword [0x7F00], 0xBAD2
     iretd
 nsvm_test_l2_end:
 

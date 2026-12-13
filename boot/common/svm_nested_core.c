@@ -95,10 +95,13 @@ void nsvm_caps_build(const nsvm_host_caps_t *h, nsvm_caps_t *c)
      * the L2 instruction (nsvm_decode_info1).
      * Virtual GIF: emulated (nsvm_vgif_*), VMCB02 does not use the
      * processor's.
+     * Virtual VMLOAD/VMSAVE and vNMI: emulated (nsvm_virt_vmload_on,
+     * nsvm_vnmi_*), the same way.
      * Not offered: LBR virtualization, SVM lock, TSC ratio, pause filter,
-     * AVIC, virtual VMLOAD/VMSAVE, GMET, vNMI. */
+     * AVIC, GMET. */
     c->features = NSVM_F_NP | NSVM_F_VMCBCLEAN | NSVM_F_FLUSHBYASID |
-                  NSVM_F_DECODE | NSVM_F_VGIF | (h->features & NSVM_F_NRIPS);
+                  NSVM_F_DECODE | NSVM_F_VGIF | NSVM_F_VMSAVE_VIRT |
+                  NSVM_F_VNMI | (h->features & NSVM_F_NRIPS);
 }
 
 void nsvm_cpuid_adjust(const nsvm_caps_t *c, uint32_t leaf, uint32_t *eax,

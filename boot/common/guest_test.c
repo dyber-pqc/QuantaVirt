@@ -1191,19 +1191,26 @@ static int svm_test_nested_svm(void)
             (unsigned long long)st.decoded,
             svm_get_state()->has_decode_assists ? "yes" : "no",
             (unsigned long long)st.vgif);
+    kprintf("  L0: L2 VMLOAD %llu, VMSAVE %llu virtualized; %llu vNMIs "
+            "injected, %llu IRET single steps\n",
+            (unsigned long long)st.vvmload, (unsigned long long)st.vvmsave,
+            (unsigned long long)st.vnmi, (unsigned long long)st.vnmi_steps);
 
     /* L1 checks the decode-assist information itself; L0's decoder runs
      * when the processor has none (CR3, CR0 x2, DR7, INTn, INVLPG, #PF and
-     * the two #NPFs). */
+     * the two #NPFs from L2 memory accesses), and for the #NPF of a
+     * virtual VMSAVE. */
     bool passed = result == VMEXIT_HYPERCALL_EXIT && magic == NSVM_T_MAGIC &&
                   mmio == 0x12345678 && st.vmrun_invalid == 4 &&
-                  st.npf_reflected == 2 && st.reinjected >= 1 &&
-                  st.vgif == 2 &&
-                  (svm_get_state()->has_decode_assists || st.decoded >= 9);
+                  st.npf_reflected == 3 && st.reinjected >= 1 &&
+                  st.vgif == 2 && st.vvmload == 1 && st.vvmsave == 2 &&
+                  st.vnmi == 2 && st.vnmi_steps == 1 &&
+                  st.decoded >= (svm_get_state()->has_decode_assists ? 1u : 10u);
     if (passed)
         kprintf("Test 15 PASSED: nested SVM: L1 ran L2 with VMRUN, %llu exits "
                 "reflected (I/O and MSR maps, #NPF, EXITINTINFO, V_IRQ, "
-                "decode assists, vGIF), 4 illegal VMCB12s refused\n",
+                "decode assists, vGIF, virtual VMLOAD/VMSAVE, vNMI), "
+                "4 illegal VMCB12s refused\n",
                 (unsigned long long)st.reflected);
     else {
         const vmcb_t *v12 = (const vmcb_t *)(gmem + 0x40000);

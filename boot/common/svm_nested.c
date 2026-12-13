@@ -28,6 +28,10 @@
  *   they add is decoded here from the L2 instruction (L2's paging, then
  *   NPT12) when the exit is reflected. Virtual GIF: L2's STGI and CLGI
  *   are emulated on VMCB12's V_GIF, which holds V_IRQ out of VMCB02.
+ *   Virtual VMLOAD/VMSAVE: L2's are emulated on VMCB02 at an L2 address
+ *   through NPT12. vNMI: L0 injects V_NMI into L2 with EVENTINJ, and
+ *   tracks V_NMI_MASK by intercepting L2's IRET (single-stepping it when
+ *   another NMI waits).
  *
  *   GPRs other than RAX and RSP are not switched by VMRUN or #VMEXIT, so
  *   L1 and L2 share the vCPU's. Neither are FS, GS, TR, LDTR and the
@@ -36,8 +40,8 @@
  *
  * Not emulated (documented in docs/architecture/virtualization.md): SVM
  * instructions that L2 runs and L1 does not intercept get #UD (a third
- * level would need them), except STGI/CLGI on virtual GIF; SKINIT; the
- * hsave page is not written.
+ * level would need them), except STGI/CLGI on virtual GIF and VMLOAD/
+ * VMSAVE when virtualized; SKINIT; the hsave page is not written.
  * ===========================================================================
  */
 
@@ -78,6 +82,10 @@ typedef struct {
     unsigned            npt02_used;
     uint64_t            reinject;       /* EXITINTINFO to deliver to L2 */
     nsvm_vgif_t         vgif;           /* L2's virtual GIF */
+    nsvm_vnmi_t         vnmi;           /* L2's virtual NMI */
+    bool                step;           /* single-stepping L2's IRET */
+    uint64_t            step_rip;       /* ... at this RIP */
+    uint64_t            step_dr6;       /* L2's DR6 before it */
     nsvm_stats_t        stats;
 } nsvm_ctx_t;
 
@@ -259,7 +267,8 @@ int nsvm_enable(svm_vcpu_t *vcpu)
         const nsvm_caps_t *k = nsvm_caps();
         kprintf("SVM: nested SVM on for vCPU %u: revision %u, %u ASIDs, "
                 "features 0x%x (NP%s, VMCB clean, flush by ASID, decode "
-                "assists%s, vGIF), VMCB02 ASID %u\n",
+                "assists%s, vGIF, virtual VMLOAD/VMSAVE, vNMI), "
+                "VMCB02 ASID %u\n",
                 vcpu->vcpu_id, k->revision, k->nasid, k->features,
                 (k->features & NSVM_F_NRIPS) ? ", NRIP save" : "",
                 svm_get_state()->has_decode_assists ? "" : " (decoded by L0)",
@@ -522,11 +531,26 @@ static void decode_assist(svm_vcpu_t *vcpu, nsvm_ctx_t *c, nsvm_exit_t *e,
     c->stats.decoded++;
 }
 
+/* End a single step of L2's IRET: L2's DR6 back, and the TF L0 set
+ * cleared if the IRET has not run (once it has, RFLAGS are L2's own). */
+static void step_end(nsvm_ctx_t *c)
+{
+    vmcb_state_t *s = &c->vmcb02->state;
+
+    if (!c->step)
+        return;
+    if (s->rip == c->step_rip)
+        s->rflags &= ~(uint64_t)RFLAGS_TF;
+    s->dr6 = c->step_dr6;
+    c->step = false;
+}
+
 static void nsvm_vmexit(svm_vcpu_t *vcpu, nsvm_ctx_t *c, nsvm_exit_t *e,
                         bool hw)
 {
     vmcb_t *v01 = c->vmcb01, *v02 = c->vmcb02;
 
+    step_end(c);
     decode_assist(vcpu, c, e, hw);
 
     /* VMCB12 in L1 memory: everything L1 wrote stays, the exit fields and
@@ -534,6 +558,7 @@ static void nsvm_vmexit(svm_vcpu_t *vcpu, nsvm_ctx_t *c, nsvm_exit_t *e,
     if (l1_read(vcpu, c->vmcb12_pa, c->scratch, sizeof(vmcb_t))) {
         nsvm_vmexit_record(nsvm_caps(), c->scratch, v02, e, c->l2_svme);
         nsvm_vgif_exit(&c->vgif, &c->scratch->control);
+        nsvm_vnmi_exit(&c->vnmi, v02->state.rip, &c->scratch->control);
         l1_write(vcpu, c->vmcb12_pa, c->scratch, sizeof(vmcb_t));
     }
 
@@ -682,6 +707,8 @@ static void emulate_vmrun(svm_vcpu_t *vcpu, nsvm_ctx_t *c)
     p.tlb_control = (flush & NSVM_FLUSH_TLB) ? flush_ctl() : SVM_TLB_CTRL_NONE;
     nsvm_build_vmcb02(caps, v01, c->v12, &p, c->vmcb02);
     nsvm_vgif_enter(caps, &c->v12->control, &c->vmcb02->control, &c->vgif);
+    nsvm_vnmi_enter(caps, &c->v12->control, &c->vnmi);
+    c->step = false;
 
     c->l2_svme = (c->v12->state.efer & EFER_SVME) != 0;
     c->in_l2 = true;
@@ -857,6 +884,60 @@ static void l2_vgif_insn(svm_vcpu_t *vcpu, nsvm_ctx_t *c, bool stgi)
     vmexit_advance_rip(vcpu, 3);
 }
 
+/* VMLOAD/VMSAVE in L2 with virtual VMLOAD/VMSAVE on in VMCB12 (L1 does
+ * not intercept them): rAX is an L2 address, through NPT12. */
+static void l2_virt_vmload_vmsave(svm_vcpu_t *vcpu, nsvm_ctx_t *c, bool load)
+{
+    vmcb_t *v02 = c->vmcb02;
+    const nsvm_caps_t *caps = nsvm_caps();
+    int pre = nsvm_insn_precheck(c->l2_svme, v02->state.cr0,
+                                 v02->state.rflags, v02->state.cpl);
+    uint64_t gpa2 = l1_rax_address(v02);
+    nsvm_npt_walk_t w;
+
+    if (pre == NSVM_INSN_UD) {
+        svm_inject_exception(vcpu, 6);
+        return;
+    }
+    if (pre == NSVM_INSN_GP || !nsvm_vmcb_pa_ok(caps, gpa2)) {
+        inject_gp0(vcpu);
+        return;
+    }
+    nsvm_npt_walk(l1_read, vcpu, c->v12->control.n_cr3, gpa2,
+                  load ? 0 : NSVM_ACC_WRITE, l1_nxe(c), caps->maxphyaddr, &w);
+    if (w.status != NSVM_NPT_OK) {
+        /* The VMCB access faults in NPT12: #NPF to L1 at that address (a
+         * final, user, read or write access). */
+        nsvm_exit_t e;
+        memset(&e, 0, sizeof(e));
+        e.code = SVM_EXIT_NPF;
+        e.info1 = nsvm_npf_info1(SVM_NPF_US | SVM_NPF_GPA_VALID |
+                                 (load ? 0 : SVM_NPF_RW), &w);
+        e.info2 = gpa2;
+        e.int_shadow = v02->control.interrupt_shadow != 0;
+        c->stats.npf_reflected++;
+        nsvm_vmexit(vcpu, c, &e, false);
+        return;
+    }
+    nsvm_npt_set_ad(&w, !load, l1_or64, vcpu);
+    if (!l1_ptr(vcpu, w.gpa1, PAGE_SIZE)) {
+        inject_gp0(vcpu);                   /* a VMCB in MMIO: unsupported */
+        return;
+    }
+    l1_read(vcpu, w.gpa1, c->scratch, sizeof(vmcb_t));
+    if (load) {
+        nsvm_vmload_state(&v02->state, &c->scratch->state,
+                          gcp_host_caps()->la57 ? 57 : 48);
+        c->stats.vvmload++;
+    } else {
+        nsvm_vmload_state(&c->scratch->state, &v02->state, 0);
+        l1_write(vcpu, w.gpa1 + VMCB_STATE_OFFSET, &c->scratch->state,
+                 sizeof(vmcb_state_t));
+        c->stats.vvmsave++;
+    }
+    vmexit_advance_rip(vcpu, 3);
+}
+
 bool nsvm_handle_exit(svm_vcpu_t *vcpu, vmexit_result_t *res)
 {
     nsvm_ctx_t *c = vcpu ? ctx_of(vcpu) : NULL;
@@ -885,6 +966,13 @@ bool nsvm_handle_exit(svm_vcpu_t *vcpu, vmexit_result_t *res)
         return true;
     }
 
+    if (code == SVM_EXIT_EXCP_DB && c->step) {
+        /* L0's single step of L2's IRET: the NMI waiting for it goes in
+         * at the next entry. */
+        step_end(c);
+        return true;
+    }
+
     owner = nsvm_exit_owner(&c->v12->control, code,
                             v02->control.exit_info_1, vcpu->rcx, l1_read, vcpu);
     if (!vcpu->linux_guest && !g_vmexit_quiet)
@@ -908,6 +996,19 @@ bool nsvm_handle_exit(svm_vcpu_t *vcpu, vmexit_result_t *res)
      * again at the next entry. */
     c->reinject = to_reinject(v02->control.exit_int_info);
     switch (code) {
+    case SVM_EXIT_IRET:
+        /* Only L0's vNMI intercept (L1's goes to L1): the IRET runs at the
+         * next entry, and ends V_NMI_MASK once L2 is past it. */
+        nsvm_vnmi_iret(&c->vnmi, v02->state.rip);
+        return true;
+    case SVM_EXIT_VMLOAD:
+    case SVM_EXIT_VMSAVE:
+        if (nsvm_virt_vmload_on(nsvm_caps(), &c->v12->control)) {
+            l2_virt_vmload_vmsave(vcpu, c, code == SVM_EXIT_VMLOAD);
+            return true;
+        }
+        svm_inject_exception(vcpu, 6);
+        return true;
     case SVM_EXIT_STGI:
     case SVM_EXIT_CLGI:
         if (c->vgif.on) {
@@ -916,8 +1017,6 @@ bool nsvm_handle_exit(svm_vcpu_t *vcpu, vmexit_result_t *res)
         }
         /* fall through */
     case SVM_EXIT_VMMCALL:                  /* not intercepted: #UD */
-    case SVM_EXIT_VMLOAD:
-    case SVM_EXIT_VMSAVE:
     case SVM_EXIT_SKINIT:
     case SVM_EXIT_INVLPGA:
         /* A third level is not emulated: L2's own SVM instructions that L1
@@ -934,6 +1033,48 @@ bool nsvm_handle_exit(svm_vcpu_t *vcpu, vmexit_result_t *res)
  * Before each entry
  * ===========================================================================
  */
+
+/* vNMI before an entry into L2: inject V_NMI, intercept the IRET that
+ * ends V_NMI_MASK, single-step that IRET when another NMI waits. */
+static void vnmi_prepare(nsvm_ctx_t *c)
+{
+    vmcb_ctrl_t *k = &c->vmcb02->control;
+    vmcb_state_t *s = &c->vmcb02->state;
+    uint32_t iret = (c->vmcb01->control.intercept_misc1 |
+                     c->v12->control.intercept_misc1) & SVM_INTERCEPT_IRET;
+    uint32_t db = (c->vmcb01->control.intercept_exceptions |
+                   c->v12->control.intercept_exceptions) & (1u << 1);
+    unsigned f;
+
+    if (!c->vnmi.on)
+        return;
+    if (c->step && s->rip != c->step_rip)
+        step_end(c);
+    f = nsvm_vnmi_entry(&c->vnmi, s->rip,
+                        (k->event_inj & SVM_EVTINJ_VALID) != 0,
+                        k->interrupt_shadow != 0,
+                        !c->vgif.on || c->vgif.gif);
+    if (f & NSVM_VNMI_INJECT) {
+        k->event_inj = SVM_EVTINJ_VALID | SVM_EVTINJ_TYPE_NMI | 2;
+        c->stats.vnmi++;
+    }
+    if (f & NSVM_VNMI_ICPT_IRET)
+        iret = SVM_INTERCEPT_IRET;
+    /* (not when L2 single-steps itself: its own #DB comes first) */
+    if ((f & NSVM_VNMI_STEP) && !c->step &&
+        !(s->rflags & RFLAGS_TF)) {
+        c->step = true;
+        c->step_rip = s->rip;
+        c->step_dr6 = s->dr6;
+        s->rflags |= RFLAGS_TF;
+        c->stats.vnmi_steps++;
+    }
+    if (c->step)
+        db = 1u << 1;
+    k->intercept_misc1 = (k->intercept_misc1 & ~SVM_INTERCEPT_IRET) | iret;
+    k->intercept_exceptions = (k->intercept_exceptions & ~(1u << 1)) | db;
+    k->vmcb_clean &= ~VMCB_CLEAN_INTERCEPTS;
+}
 
 void nsvm_prepare_entry(svm_vcpu_t *vcpu)
 {
@@ -980,4 +1121,5 @@ void nsvm_prepare_entry(svm_vcpu_t *vcpu)
         c->stats.reinjected++;
     }
     c->reinject = 0;
+    vnmi_prepare(c);
 }
