@@ -150,3 +150,4 @@ QUAC100 PCIe Accelerator
 - [Configuration](../user_guide/configuration.md)
 - [Security Hardening](security.md)
 - [Monitoring](monitoring.md)
+- [Cluster, HA and Live Migration](cluster_ha.md)

@@ -479,6 +479,61 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     random.
 
 ### Added
+- **Multi-node cluster: quorum fencing, HA restart, evacuation, and live
+  migration with limits, progress and cancel. Tested only on three
+  emulated nodes (network and mount namespaces, nested KVM) on one CI
+  runner, not on a real multi-host cluster.** See
+  `docs/admin_guide/cluster_ha.md`.
+  - **Quorum lease.** Agents grant each other a lease over TLS 1.3 with
+    `X25519MLKEM768` only and mutual certificate pinning; QuantaCenter
+    pushes the membership. A host holds its lease while a majority of the
+    members granted it within the TTL. A host that loses it kills its HA VMs
+    (self-fence) and refuses to start HA VMs until it holds it again.
+  - **Fence watchdog** (`quantavirt-agent --fence-watchdog
+    [--hw-watchdog DEV]`): kills the HA VMs' QEMU once the lease deadline
+    passes, even if the agent is dead; it can stop petting a hardware
+    watchdog if a VM survives.
+  - **Fencing before restart.** QuantaCenter restarts a failed host's HA
+    VMs only after the host is fenced: its lease revoked by enough members
+    that no majority can renew it, plus the TTL; or `[ha] fence_command`
+    succeeded; or an admin confirmed it
+    (`POST /api/v1/ha/hosts/:id/confirm-fenced`). Before, HA restarted VMs
+    elsewhere as soon as heartbeats stopped, with no fencing, so a
+    partitioned host could keep running the same VM.
+  - **No split brain.** QuantaCenter in a minority partition fences and
+    restarts nothing (`GET /api/v1/ha/status` shows `cluster.has_quorum`).
+    A host that returns before its fence took hold goes back online; a
+    fenced host that returns is cleaned of VMs restarted elsewhere first.
+  - **HA restart exactly once** per failure (compare-and-swap claim,
+    `ha_restarts`), placed by priority, free capacity and
+    `anti_affinity_group`. Self-fenced VMs restart in place once their host
+    has its lease back.
+  - **Live migration at scale.** Migrations queue under
+    `[migration] max_concurrent` and `max_per_host`; per-migration
+    `max_bandwidth_mbps`, `downtime_limit_ms` and `auto_converge`; QEMU's
+    progress is recorded; `POST /api/v1/migrations/:id/cancel` cancels and
+    leaves the VM on its source. Still only over the agents' ML-KEM tunnel.
+    The CLI has `quantavirt migrate start|list|status|cancel`.
+  - **Evacuation and maintenance.** `POST /api/v1/hosts/:id/evacuate`
+    (`quantavirt cluster evacuate`) puts a host in maintenance and moves its
+    running VMs by live migration and its stopped VMs by reassignment.
+    Heartbeats no longer end maintenance; faulted, fencing and fenced hosts
+    cannot enter or leave it.
+  - **Fixed:** `POST /api/v1/vms/:id/start` reported "running" even when the
+    agent failed to start the VM, and started VMs on offline hosts. It now
+    answers 502 on failure and places a VM whose host is not online on one
+    that is.
+  - **CI:** the new `Multi-node HA` workflow runs three agents with the
+    QuantaVirt QEMU, their fence watchdogs, and QuantaCenter on one runner.
+    It checks that a guest live-migrates under memory load with no lost
+    writes, that a capped migration can be cancelled, that evacuating a node
+    moves all its VMs, that killing a node's agent and network fences it
+    and restarts its HA VMs elsewhere exactly once, and that a minority
+    partition restarts nothing.
+  - **Not done:** block migration of local disks, postcopy, fencing state
+    that survives a QuantaCenter restart, a redundant QuantaCenter, a
+    packaged watchdog unit, and any test on real separate hosts, real
+    shared storage or power fencing.
 - **Nested Intel VMX: a guest hypervisor can run its own guests. Tested
   on real VT-x under KVM and emulated by Bochs in CI; not tested on bare
   metal.**

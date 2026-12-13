@@ -252,13 +252,59 @@ Sequence (driven by QuantaCenter):
    authenticated source connects within `incoming_timeout_secs` (default
    120), it stops the waiting QEMU.
 3. `POST /api/v1/vms/:id/migrate {"dest_host", "dest_port",
-   "dest_cert_sha256"}` on the source agent. The source completes the
+   "dest_cert_sha256", "max_bandwidth_mbps", "downtime_limit_ms",
+   "auto_converge"}` on the source agent (the last three optional; they set
+   QEMU's `max-bandwidth`, `downtime-limit` and the `auto-converge`
+   capability). The source completes the
    handshake and waits for the destination's confirmation (sent only after
    it has verified the source certificate and attached its QEMU) before it
    issues QMP `migrate` to its local socket. Connections that fail
    authentication do not cancel the destination's wait.
-4. Poll `GET /api/v1/vms/:id/migrate/status` on the source until
-   `completed`, then stop the source VM.
+4. Poll `GET /api/v1/vms/:id/migrate/status` on the source; it returns
+   QEMU's `query-migrate` (status, RAM transferred/remaining/total, rate,
+   dirty-sync count, CPU throttle, downtime). On `completed`, stop the
+   source VM.
+
+`POST /api/v1/vms/:id/migrate/cancel` on the source issues QMP
+`migrate_cancel` and closes the tunnel. The source VM keeps running, and the
+destination's waiting QEMU sees its incoming stream end and exits; the
+destination agent then removes it. QuantaCenter drives this from
+`POST /api/v1/migrations/:id/cancel` and records progress, limits and the
+outcome per migration (`docs/API_REFERENCE.md`, "Migrations").
+
+Postcopy is not used; convergence relies on auto-converge. Disks must be on
+storage both hosts share: block migration of local disks is not
+implemented.
+
+## Cluster Quorum Lease
+
+Agents in a QuantaCenter cluster also hold a quorum lease over a channel
+built the same way: TLS 1.3, `X25519MLKEM768` only, each side pinning the
+other's agent certificate. The channel listens on `[cluster] port`
+(default 49151). A member asks every other member for a grant with one line,
+`QVLEASE1 <cluster_id>`; the answer is a grant, or a refusal when the
+requester is not a member, is revoked, or names another cluster id.
+
+QuantaCenter sets the membership with `PUT /api/v1/cluster/membership` on
+each agent:
+
+```json
+{
+  "cluster_id": "<sha-256 prefix of the member list>",
+  "self_host_id": "...",
+  "members": [ { "host_id": "...", "peer_addr": "10.0.0.11:49151", "cert_sha256": "AB:CD:..." } ],
+  "revoked": ["<host id>"],
+  "ha_vms": ["<vm id>"],
+  "lease_ttl_ms": 30000,
+  "renew_interval_ms": 2000
+}
+```
+
+`GET /api/v1/cluster/status` returns the lease (`holds_lease`,
+`lease_remaining_ms`, `votes` of `votes_needed`), each peer's last grant or
+error, and `self_fenced_at` / `self_fenced_vms`. The full design (lease arithmetic,
+self-fencing, the fence watchdog, how QuantaCenter fences) is in
+`docs/admin_guide/cluster_ha.md`.
 
 Agent configuration:
 
