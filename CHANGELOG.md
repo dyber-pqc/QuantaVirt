@@ -646,6 +646,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   corrected the same way.
 
 ### Fixed
+- **Linux guest timer.** The runner's Linux kernel booted as the
+  hypervisor's guest got about 600 timer interrupts in 25 minutes and
+  stalled before `/init`. Three bugs in the guest's LAPIC timer:
+  - A timer interrupt that came due while the guest had interrupts off
+    (IF=0), or while the hypervisor handled a nested guest's HLT, was
+    dropped instead of kept pending. A one-shot timer was then never
+    re-armed, and the guest waited for a tick that never came.
+  - Delivering a PIC interrupt cleared the interrupt-window request a
+    pending LAPIC timer interrupt still needed.
+  - The timer counted 20 TSC ticks per timer tick, while CPUID 15H tells
+    the guest 80 (a 25 MHz crystal), so Linux's periodic tick ran 4x fast.
+  Now the guest gets its programmed 1000 interrupts a second, with
+  `nested_vmx=1` and without. A host unit test
+  (`tests/unit/test_guest_lapic_timer.c`) covers the rate, the modes and
+  the pending interrupt.
 - **Linux guest self-IPIs.** The guest's writes to its LAPIC's interrupt
   command register were stored and ignored, so the self-IPIs Linux sends
   for `irq_work` (vector 0xF6) never arrived. SRCU grace periods wait on
@@ -672,6 +687,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Bochs records a stale event, not the interrupt, in the IDT-vectoring
   information of such an exit, so Tests 25-28 now write L2's stack page
   before their interrupt can arrive, and run the same under Bochs and KVM.
+- **Guest page-table walks with 5-level paging (LA57).** The hypervisor's
+  walk of guest page tables (instruction fetch for MMIO decoding, VMX
+  instruction operands) assumed 4 levels; Linux kernels that enable LA57
+  failed their first MMIO access.
 - **CI: nested-VMX tests on Intel runners without the feature.** Job
   `kvm-hw` required Tests 16, 17 and 22 on every Intel runner. On the
   Xeon Platinum 8573C runners, the VT-x that the runner's KVM exposes has
