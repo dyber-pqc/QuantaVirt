@@ -67,14 +67,18 @@ pub async fn poll_all_hosts(
                 // Only mark offline if host was previously reachable (has last_seen).
                 // Freshly registered hosts without a successful check-in keep their state.
                 if host.last_seen.is_some() {
-                    tracing::warn!(
-                        "Host {} returned status {}, marking offline",
-                        host.name,
-                        resp.status()
-                    );
-                    let _ = db
+                    // Only an online host goes offline here; a host in
+                    // maintenance or in HA's hands keeps its state.
+                    if let Ok(true) = db
                         .cas_host_state(&host.id, &["online", "registering"], "offline")
-                        .await;
+                        .await
+                    {
+                        tracing::warn!(
+                            "Host {} returned status {}, marked offline",
+                            host.name,
+                            resp.status()
+                        );
+                    }
                 } else {
                     tracing::debug!(
                         "Host {} returned {} (never polled, keeping state)",
@@ -85,10 +89,12 @@ pub async fn poll_all_hosts(
             }
             Err(e) => {
                 if host.last_seen.is_some() {
-                    tracing::warn!("Host {} unreachable: {}, marking offline", host.name, e);
-                    let _ = db
+                    if let Ok(true) = db
                         .cas_host_state(&host.id, &["online", "registering"], "offline")
-                        .await;
+                        .await
+                    {
+                        tracing::warn!("Host {} unreachable: {}, marked offline", host.name, e);
+                    }
                 } else {
                     tracing::debug!(
                         "Host {} unreachable (never polled, keeping state): {}",
