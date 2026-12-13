@@ -523,9 +523,10 @@ Features in leaf 8000_000Ah:EDX:
 | TSC ratio | no | TSC_RATIO MSR not emulated |
 | SVM lock | no | VM_CR LOCK is emulated, the SVM_KEY MSR is not |
 | AVIC | no | L2 would need a virtual APIC backed by L1's AVIC pages |
-| Virtual VMLOAD/VMSAVE | no | VMLOAD/VMSAVE in L2 always exit |
+| Virtual VMLOAD/VMSAVE | yes | L2's VMLOAD/VMSAVE emulated on VMCB02 at an address through NPT12 |
 | Virtual GIF | yes | L2's STGI/CLGI emulated on VMCB12's V_GIF |
-| GMET, vNMI | no | not emulated |
+| vNMI | yes | injected by L0, V_NMI_MASK tracked through L2's IRET |
+| GMET | no | not emulated |
 
 ### SVM instructions
 
@@ -582,9 +583,20 @@ NRIP (when offered), the instruction bytes (decode assists), V_TPR/V_IRQ,
 V_GIF and L2's state into VMCB12, then restores L1 from what VMRUN saved,
 with CPL 0, DR7 0x400 and GIF clear, as the APM describes.
 
+Events:
+
+- From L1 to L2: EVENTINJ. If its delivery causes an exit, EXITINTINFO
+  carries it to L1 (or back to L2 when L0 handles that exit).
+- From L0 to L2: an exception L0 raises while L2 runs (for example #GP from
+  an MSR L0 refuses) becomes a #VMEXIT to L1 when L1 intercepts the vector,
+  with the error code in EXITINFO1 and CR2 in EXITINFO2 for #PF.
+- L1's own interrupts while L2 runs: when L1 intercepts INTR (the normal
+  setup) the next entry is a #VMEXIT(INTR) to L1, which takes the interrupt
+  after STGI. Without the intercept L0 delivers it at L2 exit.
+
 ### Decode assists
 
-With decode assists (APM 15.33) an exit gives L1 what it would otherwise
+With decode assists (AMD APM vol. 2, "Decode Assists") an exit gives L1 what it would otherwise
 decode from the L2 instruction itself. When L0's processor has them the
 processor's information in VMCB02 is passed on. Otherwise (QEMU TCG, and
 KVM, which does not offer them to its guests) L0 reads up to 15 bytes at
@@ -615,16 +627,35 @@ back on #VMEXIT. VMCB02 does not use the processor's own vGIF, so it
 works the same on hosts without it. Physical interrupts and L1's EVENTINJ
 are not affected, as on the processor.
 
-Events:
+### Virtual VMLOAD/VMSAVE
 
-- From L1 to L2: EVENTINJ. If its delivery causes an exit, EXITINTINFO
-  carries it to L1 (or back to L2 when L0 handles that exit).
-- From L0 to L2: an exception L0 raises while L2 runs (for example #GP from
-  an MSR L0 refuses) becomes a #VMEXIT to L1 when L1 intercepts the vector,
-  with the error code in EXITINFO1 and CR2 in EXITINFO2 for #PF.
-- L1's own interrupts while L2 runs: when L1 intercepts INTR (the normal
-  setup) the next entry is a #VMEXIT(INTR) to L1, which takes the interrupt
-  after STGI. Without the intercept L0 delivers it at L2 exit.
+With the enable bit in VMCB12 (offset 0B8h bit 1) and nested paging on,
+VMLOAD and VMSAVE that L2 runs and L1 does not intercept move the state
+between L2 and an L2 address instead of exiting to L1 or raising #UD. L0
+checks them as in L1 (#UD, #GP above CPL 0 or for a misaligned or too
+high rAX), translates rAX through NPT12 (accessed and, for VMSAVE, dirty
+bits set there) and does the copy on VMCB02. A fault in NPT12 is a #NPF
+to L1 at that address. A save area outside L1 RAM raises #GP (L0 does
+not emulate it as MMIO). Without nested paging in VMCB12 the bit is
+ignored, as on the processor.
+
+### Virtual NMI
+
+With V_NMI_ENABLE in VMCB12, L1 makes an NMI pending for L2 with V_NMI.
+L2 takes it when V_NMI_MASK is clear and V_GIF set: L0 injects it through
+VMCB02's EVENTINJ and sets the mask; an NMI L1 injects itself with
+EVENTINJ sets it too. While the mask is set L0 intercepts L2's IRET, and
+the mask ends once L2 has run past that IRET (its RIP moved). An NMI that
+waits for that IRET is taken right after it: L0 single-steps the IRET
+(TF set, #DB intercepted, L2's DR6 kept). V_NMI and V_NMI_MASK go back to
+VMCB12 on #VMEXIT. Limits of the emulation:
+
+- An NMI blocked by another event L0 is injecting, or by an interrupt
+  shadow, is taken at L2's next exit, not after the next instruction.
+- An IRET that faults ends the mask too (RIP moved), as KVM does without
+  vNMI.
+- When L2 single-steps itself across that IRET, L0 does not step it; the
+  waiting NMI is taken at the next exit.
 
 ### Nested paging
 
@@ -657,21 +688,23 @@ alternates them exit by exit).
 ### Not emulated
 
 LBR virtualization, pause filtering, TSC ratio, the SVM lock key, AVIC,
-virtual VMLOAD/VMSAVE, GMET, vNMI (all reported absent in CPUID), SKINIT,
-L1's VM_HSAVE_PA page as a store (L0 keeps the host state itself), a
-third level (SVM instructions in L2 that L1 does not intercept raise #UD,
-except STGI/CLGI on virtual GIF), nested paging for an L1 outside long
-mode, and VMCB clean bits as a cache (VMCB02 is always rebuilt).
+GMET (all reported absent in CPUID), SKINIT, L1's VM_HSAVE_PA page as a
+store (L0 keeps the host state itself), a third level (SVM instructions
+in L2 that L1 does not intercept raise #UD, except STGI/CLGI on virtual
+GIF and VMLOAD/VMSAVE when virtualized), nested paging for an L1 outside
+long mode, and VMCB clean bits as a cache (VMCB02 is always rebuilt).
 
 ### Testing
 
-- `tests/unit/test_svm_nested.c` (host, 371 checks): CPUID and the SVM
+- `tests/unit/test_svm_nested.c` (host, 408 checks): CPUID and the SVM
   MSRs, instruction prechecks, EVENTINJ validity, every VMRUN consistency
   check, the VMCB02 build, exit routing through IOPM and MSRPM, the flush
   decision, the #VMEXIT record and host load, VMLOAD/VMSAVE, the NPT12
   walk with A/D bits and #NPF EXITINFO1, the decode-assist decoder (MOV
   CR/DR with REX and LOCK, CLTS/LMSW/SMSW, INTn, INVLPG in 16-, 32- and
-  64-bit addressing, INVLPGA, cut and mismatched bytes), virtual GIF, and
+  64-bit addressing, INVLPGA, cut and mismatched bytes), virtual GIF,
+  virtual VMLOAD/VMSAVE, vNMI (injection, the IRET intercept and step,
+  blocking by V_GIF, events and shadows; the VMCB bit positions), and
   the MSR passthrough list.
 - Boot self-tests (`boot/common/svm_nested_guest.asm`, required in CI):
   - Test 15: a 64-bit L1 hypervisor checks CPUID, EFER.SVME, VM_CR,
@@ -685,7 +718,10 @@ mode, and VMCB clean bits as a cache (VMCB02 is always rebuilt).
     not intercept (port 0x80, APIC_BASE, INT3) stay with L0 or L2. Then
     decode assists (MOV CR3, MOV from CR0, SMSW, MOV DR7, INT 0x42, INVLPG
     with SIB and displacement, and the instruction bytes of a #PF and a
-    #NPF), and virtual GIF: L2's CLGI holds a V_IRQ until its STGI.
+    #NPF), virtual GIF (L2's CLGI holds a V_IRQ until its STGI), virtual
+    VMSAVE/VMLOAD of KernelGsBase at an L2 address (one faulting in NPT12
+    first), and vNMI: an NMI made pending while L2's handler runs waits
+    for the handler's IRET, then runs it again, never nested.
   - Test 16: one L1 on two vCPUs at once, each with its own VMCB12, hsave
     and ASID, alternated exit by exit for 24 VMRUN/#VMEXIT rounds each.
 - They run under QEMU's emulated SVM (TCG, `-cpu qemu64,+svm,+npt`) on

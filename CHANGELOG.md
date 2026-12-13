@@ -580,10 +580,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     hypervisor decodes the L2 instruction itself.
   - Virtual GIF: with V_GIF_ENABLE in L1's VMCB, STGI and CLGI in L2 set
     and clear V_GIF, which holds L1's V_IRQ while clear.
+  - Virtual VMLOAD/VMSAVE: with the enable bit and nested paging in L1's
+    VMCB, VMLOAD and VMSAVE in L2 use an L2 address through L1's nested
+    page tables (a fault there is a #NPF to L1).
+  - vNMI: with V_NMI_ENABLE in L1's VMCB, L1 makes an NMI pending for L2
+    with V_NMI; it is delivered when V_NMI_MASK is clear, which it sets,
+    and L2's IRET clears the mask. The hypervisor emulates this without
+    the processor's vNMI: it intercepts that IRET, and single-steps it
+    when another NMI waits. An NMI blocked by another injected event or
+    an interrupt shadow waits for L2's next exit.
   - L1 sees SVM in CPUID 8000_0001h and 8000_000Ah with: nested paging,
-    VMCB clean bits, flush by ASID, decode assists, virtual GIF, and NRIP
-    save when the processor has it. Reported absent, because they are not
-    emulated: virtual VMLOAD/VMSAVE, vNMI, AVIC, LBR virtualization, pause
+    VMCB clean bits, flush by ASID, decode assists, virtual GIF, virtual
+    VMLOAD/VMSAVE, vNMI, and NRIP save when the processor has it. Reported
+    absent, because they are not emulated: AVIC, LBR virtualization, pause
     filter, TSC ratio, SVM lock, GMET and SKINIT. Other guests do not see
     SVM, and VM_HSAVE_PA still raises #GP for them.
   - Off by default. The Linux guest gets it with `nested_svm=1` on the
@@ -595,7 +604,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     a Linux guest hypervisor running its own guests has not been tested;
     the self-tests' own guest hypervisor has.
   - Not emulated: a third level (SVM instructions in L2 that L1 does not
-    intercept raise #UD, except STGI/CLGI on virtual GIF), nested paging
+    intercept raise #UD, except STGI/CLGI on virtual GIF and virtualized
+    VMLOAD/VMSAVE), nested paging
     for an L1 outside long mode, and
     L1's VM_HSAVE_PA page as a store. See
     `docs/architecture/virtualization.md`.
@@ -794,17 +804,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   second vCPU of L1). CI requires them by name under Bochs and, on Intel
   runners, on real VT-x under KVM (16, 17, 22 and 24-28 where the runner's
   VT-x has the feature they need).
-- **Nested SVM.** Host unit tests (`tests/unit/test_svm_nested.c`, 371
+- **Nested SVM.** Host unit tests (`tests/unit/test_svm_nested.c`, 408
   checks) cover CPUID and the SVM MSRs, the VMRUN consistency checks, the
   VMCB02 build, which exits go to L1 through the I/O and MSR permission
   maps, the #VMEXIT record and host load, VMLOAD/VMSAVE, the TLB flush
-  decision, the NPT walk, the decode-assist decoder and virtual GIF. Boot
+  decision, the NPT walk, the decode-assist decoder, virtual GIF, virtual
+  VMLOAD/VMSAVE and vNMI. Boot
   self-tests 15-16 (SVM) run a small guest hypervisor
   (`boot/common/svm_nested_guest.asm`): SVM instructions and MSRs, illegal
   VMCBs, and an L2 on its own nested page tables whose exits go through
   L1's maps, #NPF, EXITINTINFO, V_IRQ/V_TPR, L2 MMIO, decode assists
-  (MOV CR/DR, SMSW, INTn, INVLPG, #PF and #NPF bytes) and virtual GIF;
-  then one L1 on two vCPUs. CI requires them by name under QEMU TCG and,
+  (MOV CR/DR, SMSW, INTn, INVLPG, #PF and #NPF bytes), virtual GIF,
+  virtual VMLOAD/VMSAVE and vNMI (a second NMI waits for the first
+  handler's IRET); then one L1 on two vCPUs. CI requires them by name under QEMU TCG and,
   on AMD runners, on real AMD-V under KVM.
 - **AArch64 coverage.** The AArch64 code now has unit, boot and fuzz tests
   in CI, as the x86_64 code does.

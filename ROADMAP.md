@@ -95,7 +95,8 @@ and finishing the data-protection stack.
 - [x] Per-VM opt-in (`nested_svm=1`) for the Linux guest
 - [x] Nested SVM tested in CI under QEMU TCG and on real AMD-V under KVM (AMD runners)
 - [x] Nested SVM: decode assists (decoded by L0 when the processor has none) and virtual GIF for L2
-- [ ] Nested SVM: virtual VMLOAD/VMSAVE, vNMI, LBR virtualization, pause filter, TSC ratio
+- [x] Nested SVM: virtual VMLOAD/VMSAVE and vNMI for L2 (emulated, without the processor's)
+- [ ] Nested SVM: LBR virtualization, pause filter, TSC ratio
 - [ ] Nested SVM: AVIC for L2
 - [ ] Nested SVM: a third level (SVM instructions in L2 that L1 does not intercept)
 - [ ] Nested SVM tested on bare-metal AMD hardware
