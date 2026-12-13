@@ -18,8 +18,8 @@ fn frames<'a>(data: &'a [u8], max: u64, what: &str) -> Result<Vec<&'a [u8]>> {
     let mut out = Vec::new();
     let mut off = 0usize;
     while (out.len() as u64) < max && off + 4 <= data.len() {
-        let len = u32::from_le_bytes([data[off], data[off + 1], data[off + 2], data[off + 3]])
-            as usize;
+        let len =
+            u32::from_le_bytes([data[off], data[off + 1], data[off + 2], data[off + 3]]) as usize;
         off += 4;
         if len > data.len() - off {
             bail!("truncated {} data for block {}", what, out.len());
@@ -198,7 +198,10 @@ impl RestoreEngine {
 
             let disk_offset = block_idx as usize * block_size;
             if disk_offset >= disk.len() {
-                bail!("incremental block {} is past the end of the disk", block_idx);
+                bail!(
+                    "incremental block {} is past the end of the disk",
+                    block_idx
+                );
             }
             let end = (disk_offset + decompressed.len()).min(disk.len());
             let copy_len = end - disk_offset;

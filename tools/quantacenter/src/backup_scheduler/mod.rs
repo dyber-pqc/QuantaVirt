@@ -1129,6 +1129,11 @@ mod tests {
         db.insert_backup_target(&tgt, &tgt, "local", &cfg, None)
             .await
             .unwrap();
+        // Unencrypted (no backup KEK in tests), no schedule.
+        let pol = format!("pol-rs-{n}");
+        db.insert_protection_policy(&pol, &pol, &tgt, None, 0, 10, 7, false, "lz4")
+            .await
+            .unwrap();
         let vm = db
             .insert_vm(
                 &format!("vm-rs-{n}"),
@@ -1154,7 +1159,7 @@ mod tests {
         for i in 0..3u8 {
             let id = format!("rs-{n}-{i}");
             let ty = if i == 0 { "full" } else { "incremental" };
-            db.insert_backup(&id, &vm.id, None, Some(&tgt), ty, None)
+            db.insert_backup(&id, &vm.id, Some(&pol), Some(&tgt), ty, None)
                 .await
                 .unwrap();
             let disk = sched.disks.state.lock().unwrap().0.clone();
