@@ -695,6 +695,7 @@ mod tests {
             agent_http: crate::agent::client::AgentHttp::new(&Default::default()).unwrap(),
             agent_token: Some(token.into()),
             agent_auto_register: auto_register,
+            restore_jobs: Default::default(),
         })
     }
 

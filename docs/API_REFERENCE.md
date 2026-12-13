@@ -13,6 +13,7 @@ in the `Authorization` header unless noted otherwise.
 - [Hosts](#hosts)
 - [Virtual Machines](#virtual-machines)
 - [Snapshots](#snapshots)
+- [Backups (QuantaProtect)](#backups-quantaprotect)
 - [Templates](#templates)
 - [Storage](#storage)
 - [Networks](#networks)
@@ -411,6 +412,93 @@ Authorization: Bearer <token>
 DELETE /api/v1/snapshots/:id
 Authorization: Bearer <token>
 ```
+
+---
+
+## Backups (QuantaProtect)
+
+Backups are written to backup targets by QuantaCenter's backup scheduler.
+Every request below about a backup or a VM needs a role in the VM's project
+(viewer to read, member or above to act); a global admin may act on any VM.
+
+### Backup Targets
+
+```
+POST   /api/v1/protect/targets        (admin)
+GET    /api/v1/protect/targets
+DELETE /api/v1/protect/targets/:id    (admin)
+```
+
+Targets hold storage credentials and paths on the QuantaCenter host, so
+only admins add or remove them. Responses never contain an S3
+`secret_access_key` stored in a target's config: it reads `<redacted>`.
+Keep keys in the vault (`credential_id`) rather than in the config.
+
+### Run a Backup
+
+```
+POST /api/v1/protect/jobs
+{"vm_id": "...", "target_id": "...", "backup_type": "full" | "incremental"}
+```
+
+Queues a backup (202); the scheduler runs it on its next tick. A VM with an
+encrypted disk is always backed up encrypted.
+
+### List and Inspect Backups
+
+```
+GET /api/v1/protect/jobs                 recent backups (of VMs you can see)
+GET /api/v1/protect/jobs/:id
+GET /api/v1/protect/vms/:vm_id/backups
+GET /api/v1/protect/backups/:id
+DELETE /api/v1/protect/backups/:id
+```
+
+### Verify a Backup
+
+```
+POST /api/v1/protect/backups/:id/verify
+```
+
+Rebuilds the backup's disk from its chain on the target (the full and every
+incremental up to it) and discards it. Every manifest is authenticated and
+every layer's data must match its SHA3-256 before anything is decrypted or
+decompressed.
+
+```json
+{"backup_id": "...", "valid": false, "errors": ["... checksum mismatch ..."]}
+```
+
+### Restore a Backup
+
+```
+POST /api/v1/protect/restore
+{"backup_id": "..."}
+```
+
+Restores a completed backup onto its own VM (`target_vm_id`, if given, must
+be that VM). The VM must be stopped (409 otherwise, or while a backup of it
+is queued or running). Answers 202 with a job; the restore runs in the
+background:
+
+```
+GET /api/v1/protect/restore/:job_id
+```
+
+```json
+{"id": "...", "backup_id": "...", "target_vm_id": "...",
+ "state": "running" | "completed" | "failed", "requested_by": "...",
+ "started_at": "...", "finished_at": "...", "size_bytes": 4294967296,
+ "bytes_written": 1203765248, "encrypted_disk": true, "error": null}
+```
+
+QuantaCenter rebuilds the disk as for verification and sends it to the VM's
+host agent with its SHA-256. The agent writes it to a new image beside the
+disk, encrypted with the VM's own passphrase if the disk is encrypted, and
+replaces the disk only once the whole image has arrived and matches; a
+failed restore leaves the disk as it was. The VM cannot be started while
+its disk is being restored. The next backup after a restore is a full one.
+Restore jobs live in QuantaCenter's memory and are forgotten on restart.
 
 ---
 

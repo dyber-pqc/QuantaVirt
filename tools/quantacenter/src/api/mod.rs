@@ -81,6 +81,8 @@ pub struct AppState {
     /// Whether a heartbeat from an unknown host registers it
     /// (`[agent] auto_register`).
     pub agent_auto_register: bool,
+    /// QuantaProtect restores started through the API (in memory).
+    pub restore_jobs: protect::RestoreJobs,
 }
 
 /// Build the full API router.

@@ -12,6 +12,45 @@ use anyhow::{bail, Context, Result};
 use lz4_flex::decompress_size_prepended;
 use sha3::{Digest, Sha3_256};
 
+/// The length-framed stored blocks of a backup's data (4-byte LE length,
+/// then the block), at most `max` of them.
+fn frames<'a>(data: &'a [u8], max: u64, what: &str) -> Result<Vec<&'a [u8]>> {
+    let mut out = Vec::new();
+    let mut off = 0usize;
+    while (out.len() as u64) < max && off + 4 <= data.len() {
+        let len = u32::from_le_bytes([data[off], data[off + 1], data[off + 2], data[off + 3]])
+            as usize;
+        off += 4;
+        if len > data.len() - off {
+            bail!("truncated {} data for block {}", what, out.len());
+        }
+        out.push(&data[off..off + len]);
+        off += len;
+    }
+    Ok(out)
+}
+
+/// SECURITY: the stored blocks must match the manifest's SHA3-256 before
+/// any of them is decrypted or decompressed: corrupted or tampered data is
+/// refused as a whole, never fed to the decoders.
+fn check_data(frames: &[&[u8]], manifest: &Manifest, what: &str) -> Result<()> {
+    let mut h = Sha3_256::new();
+    for f in frames {
+        h.update(f);
+    }
+    let actual = hex::encode(h.finalize());
+    if actual != manifest.checksums.data {
+        bail!(
+            "{} data checksum mismatch (manifest {:?}, computed {}) — \
+             refusing to restore corrupted/tampered data",
+            what,
+            manifest.checksums.data,
+            actual
+        );
+    }
+    Ok(())
+}
+
 #[allow(dead_code)]
 pub struct RestoreEngine {
     decrypt: bool,
@@ -82,29 +121,9 @@ impl RestoreEngine {
         let mut dec = crate::crypto::open_manifest(manifest)?.map(DecryptStream::new);
         let mut disk = vec![0u8; disk_size];
 
-        let mut offset = 0;
-        // Hash the stored ciphertext blocks to verify integrity against the
-        // manifest before trusting the restored data.
-        let mut data_hasher = Sha3_256::new();
-        for block_idx in 0..total_blocks {
-            // Each stored block is length-framed with a 4-byte LE prefix.
-            if offset + 4 > data.len() {
-                break;
-            }
-            let block_len = u32::from_le_bytes([
-                data[offset],
-                data[offset + 1],
-                data[offset + 2],
-                data[offset + 3],
-            ]) as usize;
-            offset += 4;
-            if offset + block_len > data.len() {
-                bail!("truncated backup data for block {}", block_idx);
-            }
-            let chunk = &data[offset..offset + block_len];
-            offset += block_len;
-            data_hasher.update(chunk);
-
+        let stored = frames(&data, total_blocks, "backup")?;
+        check_data(&stored, manifest, "backup")?;
+        for (block_idx, chunk) in stored.into_iter().enumerate() {
             let decrypted = if let Some(ref mut d) = dec {
                 d.decrypt_block_data(chunk).context("decrypt block")?
             } else {
@@ -118,22 +137,13 @@ impl RestoreEngine {
                 decrypted
             };
 
-            let disk_offset = block_idx as usize * block_size;
+            let disk_offset = block_idx * block_size;
+            if disk_offset >= disk_size {
+                break;
+            }
             let end = (disk_offset + decompressed.len()).min(disk_size);
             let copy_len = end - disk_offset;
             disk[disk_offset..disk_offset + copy_len].copy_from_slice(&decompressed[..copy_len]);
-        }
-
-        // SECURITY: fail closed if the stored data does not match the manifest's
-        // recorded SHA3-256 — detects corruption or tampering of the backup.
-        let actual = hex::encode(data_hasher.finalize());
-        if actual != manifest.checksums.data {
-            bail!(
-                "backup data checksum mismatch (manifest {:?}, computed {}) — \
-                 refusing to restore corrupted/tampered data",
-                manifest.checksums.data,
-                actual
-            );
         }
 
         Ok(disk)
@@ -169,27 +179,10 @@ impl RestoreEngine {
         let block_size = manifest.blocks.block_size as usize;
         let decompress = self.decompresses(manifest);
 
-        let mut data_offset = 0;
-        let mut data_hasher = Sha3_256::new();
-        for block_idx in bitmap.dirty_block_iter() {
-            // Each stored block is length-framed with a 4-byte LE prefix.
-            if data_offset + 4 > data.len() {
-                break;
-            }
-            let block_len = u32::from_le_bytes([
-                data[data_offset],
-                data[data_offset + 1],
-                data[data_offset + 2],
-                data[data_offset + 3],
-            ]) as usize;
-            data_offset += 4;
-            if data_offset + block_len > data.len() {
-                bail!("truncated incremental data for block {}", block_idx);
-            }
-            let chunk = &data[data_offset..data_offset + block_len];
-            data_offset += block_len;
-            data_hasher.update(chunk);
-
+        let dirty: Vec<u64> = bitmap.dirty_block_iter().collect();
+        let stored = frames(&data, dirty.len() as u64, "incremental")?;
+        check_data(&stored, manifest, "incremental")?;
+        for (block_idx, chunk) in dirty.into_iter().zip(stored) {
             let decrypted = if let Some(ref mut d) = dec {
                 d.decrypt_block_data(chunk).context("decrypt inc block")?
             } else {
@@ -204,20 +197,12 @@ impl RestoreEngine {
             };
 
             let disk_offset = block_idx as usize * block_size;
+            if disk_offset >= disk.len() {
+                bail!("incremental block {} is past the end of the disk", block_idx);
+            }
             let end = (disk_offset + decompressed.len()).min(disk.len());
             let copy_len = end - disk_offset;
             disk[disk_offset..disk_offset + copy_len].copy_from_slice(&decompressed[..copy_len]);
-        }
-
-        // SECURITY: verify the incremental's stored data against its manifest.
-        let actual = hex::encode(data_hasher.finalize());
-        if actual != manifest.checksums.data {
-            bail!(
-                "incremental data checksum mismatch (manifest {:?}, computed {}) — \
-                 refusing to apply corrupted/tampered increment",
-                manifest.checksums.data,
-                actual
-            );
         }
 
         Ok(())

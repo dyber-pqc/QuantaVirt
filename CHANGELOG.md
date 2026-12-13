@@ -8,6 +8,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **QuantaProtect backups can be restored, and verification is real.**
+  - `POST /api/v1/protect/restore` used to answer 202 and do nothing, and
+    `POST /api/v1/protect/backups/:id/verify` always answered "valid". A
+    restore now rebuilds the disk from the backup chain on the target and
+    sends it to the VM's agent; verification rebuilds it and reports what
+    failed. Poll a restore with `GET /api/v1/protect/restore/:id`.
+  - The restore engine checks each layer's SHA3-256 before it decrypts or
+    decompresses anything, so tampered data is refused as a whole.
+  - The agent's new `PUT /api/v1/vms/:id/disks/:disk/restore` replaces a
+    stopped VM's disk only once the whole image has arrived and its SHA-256
+    matches; the VM cannot start meanwhile. An encrypted disk's new image
+    is LUKS-encrypted with the VM's own passphrase, and plaintext is never
+    written to the host's disks.
+  - Stopped encrypted VMs can now be backed up: the agent opens the disk
+    in a helper QEMU with the VM's sealed passphrase.
+  - CI runs the agent's real-QEMU tests against the pinned QuantaVirt QEMU
+    release too, which restores an encrypted disk with the real ML-KEM
+    sealed key.
+- **QuantaProtect API: tenant isolation and target secrets.**
+  - Backup reads, runs, deletions, verification and restores now require a
+    role in the VM's project; `GET /protect/jobs` lists only backups of VMs
+    the caller can see. Before, any operator could act on any VM's backups.
+  - Backup targets are added and removed by admins only, and the API never
+    returns an S3 `secret_access_key` stored in a target's config (it was
+    shown to every viewer).
+  - `quantavirt protect verify` reports a failed verification as a failure
+    and no longer prints "integrity OK" when QuantaCenter is unreachable.
 - **Backups of encrypted VM disks never leave plaintext behind.**
   - The agent's temporary backup overlay (copy-before-write fleecing of a
     running VM) held the old content of blocks the guest rewrote, in clear,

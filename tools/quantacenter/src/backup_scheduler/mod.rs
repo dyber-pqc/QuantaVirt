@@ -31,6 +31,8 @@
 //
 // On start, rows left 'running' by a previous process are marked failed.
 
+pub mod restore;
+
 use crate::agent::client::AgentHttp;
 use crate::config::BackupSchedulerConfig;
 use crate::db::backups::{
@@ -686,20 +688,7 @@ impl<D: DiskSource> BackupScheduler<D> {
             .clone()
             .or_else(|| policy.as_ref().map(|p| p.target_id.clone()))
             .context("backup has neither a target nor a policy")?;
-        let row = self
-            .db
-            .get_backup_target(&target_id)
-            .await
-            .context("load backup target")?;
-        if !row.enabled {
-            bail!("backup target {:?} is disabled", row.name);
-        }
-        let creds = self.resolve_credentials(&row).await?;
-        let config = target_config(&row.target_type, &row.config, creds)?;
-        let target = quantaprotect::target::open(&config)
-            .await
-            .context("open backup target")?;
-
+        let target = open_target(&self.db, self.vault_key.as_deref(), &target_id).await?;
         let vm = self.db.get_vm(&b.vm_id).await.context("load VM")?;
         let capture = self.disks.capture(&vm).await.context("read VM disk")?;
 
@@ -719,47 +708,69 @@ impl<D: DiskSource> BackupScheduler<D> {
         )
         .await
     }
+}
 
-    /// S3 keys not stored inline in the target config come from the vault
-    /// secret named by `credential_id` (JSON `{"access_key_id",
-    /// "secret_access_key"}`), else from AWS_ACCESS_KEY_ID /
-    /// AWS_SECRET_ACCESS_KEY in QuantaCenter's environment.
-    async fn resolve_credentials(&self, row: &TargetRow) -> Result<Option<(String, String)>> {
-        if row.target_type != "s3" || has_inline_keys(&row.config) {
-            return Ok(None);
+/// Open a backup target by id: refuses a disabled one; S3 keys come from
+/// the target, the vault or the environment (see resolve_credentials).
+pub async fn open_target(
+    db: &Database,
+    vault_key: Option<&Zeroizing<[u8; 32]>>,
+    target_id: &str,
+) -> Result<Box<dyn quantaprotect::target::BackupTarget>> {
+    let row = db
+        .get_backup_target(target_id)
+        .await
+        .context("load backup target")?;
+    if !row.enabled {
+        bail!("backup target {:?} is disabled", row.name);
+    }
+    let creds = resolve_credentials(db, vault_key, &row).await?;
+    let config = target_config(&row.target_type, &row.config, creds)?;
+    quantaprotect::target::open(&config)
+        .await
+        .context("open backup target")
+}
+
+/// S3 keys not stored inline in the target config come from the vault
+/// secret named by `credential_id` (JSON `{"access_key_id",
+/// "secret_access_key"}`), else from AWS_ACCESS_KEY_ID /
+/// AWS_SECRET_ACCESS_KEY in QuantaCenter's environment.
+async fn resolve_credentials(
+    db: &Database,
+    vault_key: Option<&Zeroizing<[u8; 32]>>,
+    row: &TargetRow,
+) -> Result<Option<(String, String)>> {
+    if row.target_type != "s3" || has_inline_keys(&row.config) {
+        return Ok(None);
+    }
+    if let Some(secret_id) = &row.credential_id {
+        let key = vault_key
+            .context("backup target credentials are in the vault, but the vault is sealed")?;
+        let (version, enc) = db
+            .get_current_version_encrypted(secret_id)
+            .await?
+            .with_context(|| format!("credential secret {} not found", secret_id))?;
+        let plain = crate::api::vault::decrypt_value(key, secret_id, version, &enc)
+            .map_err(|_| anyhow::anyhow!("cannot decrypt credential secret {}", secret_id))?;
+        #[derive(serde::Deserialize)]
+        struct S3Keys {
+            access_key_id: String,
+            secret_access_key: String,
         }
-        if let Some(secret_id) = &row.credential_id {
-            let key = self
-                .vault_key
-                .as_ref()
-                .context("backup target credentials are in the vault, but the vault is sealed")?;
-            let (version, enc) = self
-                .db
-                .get_current_version_encrypted(secret_id)
-                .await?
-                .with_context(|| format!("credential secret {} not found", secret_id))?;
-            let plain = crate::api::vault::decrypt_value(key, secret_id, version, &enc)
-                .map_err(|_| anyhow::anyhow!("cannot decrypt credential secret {}", secret_id))?;
-            #[derive(serde::Deserialize)]
-            struct S3Keys {
-                access_key_id: String,
-                secret_access_key: String,
-            }
-            let k: S3Keys = serde_json::from_slice(&plain).with_context(|| {
-                format!(
-                    "credential secret {} must be JSON {{\"access_key_id\", \"secret_access_key\"}}",
-                    secret_id
-                )
-            })?;
-            return Ok(Some((k.access_key_id, k.secret_access_key)));
-        }
-        match (
-            std::env::var("AWS_ACCESS_KEY_ID"),
-            std::env::var("AWS_SECRET_ACCESS_KEY"),
-        ) {
-            (Ok(a), Ok(s)) if !a.is_empty() && !s.is_empty() => Ok(Some((a, s))),
-            _ => Ok(None),
-        }
+        let k: S3Keys = serde_json::from_slice(&plain).with_context(|| {
+            format!(
+                "credential secret {} must be JSON {{\"access_key_id\", \"secret_access_key\"}}",
+                secret_id
+            )
+        })?;
+        return Ok(Some((k.access_key_id, k.secret_access_key)));
+    }
+    match (
+        std::env::var("AWS_ACCESS_KEY_ID"),
+        std::env::var("AWS_SECRET_ACCESS_KEY"),
+    ) {
+        (Ok(a), Ok(s)) if !a.is_empty() && !s.is_empty() => Ok(Some((a, s))),
+        _ => Ok(None),
     }
 }
 
@@ -1103,6 +1114,86 @@ mod tests {
         assert_eq!(db.get_backup("p1").await.unwrap().state, "failed");
         assert!(db.claim_backup("p2").await.unwrap());
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn restores_rebuild_each_backup_exactly_and_refuse_tampering() {
+        let db = Database::connect_test().await.unwrap();
+        let n = uuid::Uuid::new_v4().to_string();
+        let dir = std::env::temp_dir()
+            .join("quantacenter-restore-it")
+            .join(&n);
+        let tgt = format!("tgt-rs-{n}");
+        let cfg = serde_json::json!({ "path": dir.to_string_lossy() }).to_string();
+        db.insert_backup_target(&tgt, &tgt, "local", &cfg, None)
+            .await
+            .unwrap();
+        let vm = db
+            .insert_vm(
+                &format!("vm-rs-{n}"),
+                None,
+                &crate::db::vms::CreateVm {
+                    name: format!("restore-vm-{n}"),
+                    vcpus: 1,
+                    memory_mb: 512,
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        let sched = Arc::new(BackupScheduler::new(
+            db.clone(),
+            FakeDisks::new(64 * 4096),
+            None,
+            1,
+        ));
+
+        // A full and two incrementals, the disk changing in between.
+        let mut taken = Vec::new();
+        for i in 0..3u8 {
+            let id = format!("rs-{n}-{i}");
+            let ty = if i == 0 { "full" } else { "incremental" };
+            db.insert_backup(&id, &vm.id, None, Some(&tgt), ty, None)
+                .await
+                .unwrap();
+            let disk = sched.disks.state.lock().unwrap().0.clone();
+            wait_all(sched.dispatch_pending().await.unwrap()).await;
+            let rec = db.get_backup(&id).await.unwrap();
+            assert_eq!(rec.state, "completed", "{:?}", rec.error);
+            assert_eq!(rec.backup_type, ty);
+            taken.push((rec, disk));
+            sched.disks.write_block(i as u64 + 1, 0xC0 + i);
+        }
+
+        // Each backup rebuilds the disk as it was when it was taken.
+        for (rec, disk) in &taken {
+            let got = restore::rebuild_disk(&db, None, rec).await.unwrap();
+            assert!(
+                got == *disk,
+                "backup {} restores its own point in time",
+                rec.id
+            );
+        }
+
+        // Tampered data in the middle of the chain: the full still
+        // restores, the later backups are refused.
+        let mid = taken[1].0.manifest_key.clone().unwrap();
+        let data = dir.join(&mid).join("data.qvbk");
+        let mut bytes = std::fs::read(&data).unwrap();
+        let last = bytes.len() - 1;
+        bytes[last] ^= 0xff;
+        std::fs::write(&data, bytes).unwrap();
+        assert!(restore::rebuild_disk(&db, None, &taken[0].0).await.is_ok());
+        for (rec, _) in &taken[1..] {
+            let err = restore::rebuild_disk(&db, None, rec).await.unwrap_err();
+            assert!(format!("{err:#}").contains("checksum"), "{err:#}");
+        }
+
+        // A backup row not completed is not restored.
+        let mut pending = taken[0].0.clone();
+        pending.state = "running".into();
+        assert!(restore::rebuild_disk(&db, None, &pending).await.is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

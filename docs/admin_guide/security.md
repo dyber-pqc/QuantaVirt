@@ -531,12 +531,34 @@ the agent's memory for the length of the read: plaintext never reaches the
 host's disk. CI checks this against a real QEMU
 (`encrypted_disk_fleeces_into_an_encrypted_overlay`).
 
-An encrypted VM can be backed up only while it runs: when it is stopped,
-no host holds its passphrase, and the read fails. Third-party backup tools
-reading through `GET /api/v1/backup/vms/{id}/disks/{disk}/read` get the
-plaintext too; that needs operator rights on the VM, which also allow
-reading its passphrase. Restoring a backup to an encrypted disk is not
-implemented yet.
+A stopped encrypted VM is read through a short-lived helper QEMU that the
+agent starts with the same `secret` and `secret_mlkem` objects the VM
+starts with (the host key through a one-shot pipe), so it can be backed up
+too. Third-party backup tools reading through
+`GET /api/v1/backup/vms/{id}/disks/{disk}/read` get the plaintext too;
+that needs operator rights on the VM, which also allow reading its
+passphrase.
+
+**Restores.** `POST /api/v1/protect/restore` restores a backup onto its own
+VM, which must be stopped. QuantaCenter rebuilds the disk from the backup
+chain, refusing any layer whose manifest does not authenticate or whose
+data does not match its SHA3-256, and sends the image with its SHA-256 to
+the VM's agent (over the agent's TLS connection; the image is the guest's
+plaintext, as a backup read is). The agent creates a new image beside the
+disk, LUKS-encrypted with the VM's own passphrase when the disk is
+encrypted, writes the data into it through a helper QEMU, and renames it
+over the disk only after every byte arrived and the checksum matched.
+Plaintext is not written to the host's disks. The VM cannot start during
+the restore, and changed-block tracking restarts, so the next backup is a
+full one. CI restores an encrypted disk this way with the QuantaVirt QEMU
+release and checks the result is LUKS, holds no plaintext, reads back
+through the stopped-VM path and does not open under another VM id
+(`encrypted_disk_restores_encrypted_and_reads_back_while_stopped`).
+
+Backups, restores and verification are scoped to the VM's project, and
+backup targets (which hold storage credentials and paths on the
+QuantaCenter host) are added and removed by admins only; S3 secret keys in
+a target's config are never returned by the API.
 
 ## Firewall Rules
 

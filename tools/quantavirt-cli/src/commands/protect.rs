@@ -384,16 +384,29 @@ async fn restore(ctx: &CliContext, backup_id: &str, target_vm: Option<&str>) -> 
     });
 
     match http_client().post(&url).json(&body).send().await {
-        Ok(resp) if resp.status().is_success() || resp.status() == 202 => {
-            print_success(&format!("Restore job queued from backup {}", backup_id));
-        }
-        Ok(resp) => print_error(&format!("Failed: {}", resp.status())),
-        Err(e) => {
-            print_demo_warning_for(&e);
+        Ok(resp) if resp.status().is_success() => {
+            let job: serde_json::Value = resp.json().await.unwrap_or_default();
             print_success(&format!(
-                "Restore job queued from backup {} (demo)",
-                backup_id
+                "Restore of backup {} onto VM {} started (job {}); follow it with GET /api/v1/protect/restore/{}",
+                backup_id,
+                job["target_vm_id"].as_str().unwrap_or("?"),
+                job["id"].as_str().unwrap_or("?"),
+                job["id"].as_str().unwrap_or("?"),
             ));
+        }
+        Ok(resp) => {
+            let status = resp.status();
+            let msg: serde_json::Value = resp.json().await.unwrap_or_default();
+            print_error(&format!(
+                "Restore refused ({}): {}",
+                status,
+                msg["error"].as_str().unwrap_or("")
+            ));
+        }
+        Err(e) => {
+            // Never report a restore that did not happen.
+            print_demo_warning_for(&e);
+            print_error("Restore not started: QuantaCenter could not be reached");
         }
     }
     Ok(())
@@ -405,15 +418,29 @@ async fn verify(ctx: &CliContext, backup_id: &str) -> Result<()> {
 
     match http_client().post(&url).send().await {
         Ok(resp) if resp.status().is_success() => {
-            print_success(&format!("Backup {} verified — integrity OK", backup_id));
+            let r: serde_json::Value = resp.json().await.unwrap_or_default();
+            if r["valid"].as_bool() == Some(true) {
+                print_success(&format!(
+                    "Backup {} verified: every layer of its chain matches its checksums",
+                    backup_id
+                ));
+            } else {
+                let errors: Vec<&str> = r["errors"]
+                    .as_array()
+                    .map(|a| a.iter().filter_map(|e| e.as_str()).collect())
+                    .unwrap_or_default();
+                print_error(&format!(
+                    "Backup {} FAILED verification: {}",
+                    backup_id,
+                    errors.join("; ")
+                ));
+            }
         }
         Ok(resp) => print_error(&format!("Verification failed: {}", resp.status())),
         Err(e) => {
+            // Never report integrity that was not checked.
             print_demo_warning_for(&e);
-            print_success(&format!(
-                "Backup {} verified — integrity OK (demo)",
-                backup_id
-            ));
+            print_error("Backup not verified: QuantaCenter could not be reached");
         }
     }
     Ok(())

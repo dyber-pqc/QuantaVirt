@@ -277,6 +277,7 @@ async fn main() -> Result<()> {
         agent_http: agent_http.clone(),
         agent_token,
         agent_auto_register: cfg.agent.auto_register,
+        restore_jobs: Default::default(),
     });
 
     // Build router with request tracing and unique request IDs
