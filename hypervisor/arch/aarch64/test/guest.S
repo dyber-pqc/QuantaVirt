@@ -171,6 +171,31 @@ guest_vectors:
 guest_msg:
     .asciz  "guest: hello from EL1 through the virtual UART\n"
 
+/* FP/SIMD switch test (qv_test_fp.c): two of these run as two vCPUs on
+ * one physical CPU. x0 = a seed: fill V0, V15, V31 and FPCR's rounding
+ * mode from it, let the other vCPU run (hvc #2), then report what the
+ * registers hold now (hvc #3: x1-x3 the vector halves, x4 FPCR). */
+    .balign 4
+    .globl  fp_guest_entry
+fp_guest_entry:
+    mov     x19, x0
+    mov     x1, #(3 << 20)          /* CPACR_EL1.FPEN: no EL1 trap */
+    msr     cpacr_el1, x1
+    isb
+    dup     v0.2d, x19              /* first FP use: traps to EL2 */
+    dup     v15.2d, x19
+    dup     v31.2d, x19
+    and     x1, x19, #0xC00000      /* FPCR.RMode */
+    msr     fpcr, x1
+    hvc     #2
+    umov    x1, v0.d[1]
+    umov    x2, v15.d[0]
+    umov    x3, v31.d[1]
+    mrs     x4, fpcr
+    hvc     #3
+1:  wfi
+    b       1b
+
     .balign 4096
 guest_stack:
     .space  4096

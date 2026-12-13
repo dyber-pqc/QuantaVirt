@@ -458,6 +458,9 @@ void gic_hyp_init(void);
  * an interrupt forwarded to a guest, by the guest through its list
  * register), and the virtual interface (gic_hyp_init). */
 void gic_hyp_cpu_init(void);
+/* A physical SPI the hypervisor passes through: group 1, priority 0x80,
+ * level-sensitive, left disabled (the guest's enable turns it on). */
+void gic_spi_hyp_setup(uint32_t intid);
 /* Physical SGI to CPU index cpu (el2_cpu_index numbering). */
 void gic_send_sgi(uint32_t cpu, uint32_t sgi);
 void gic_cpu_init(void);

@@ -67,6 +67,7 @@ void puts_(const char *s);
 void puthex(uint64_t v);
 /* qv_test_smmu.c: the SMMUv3 + edu DMA test */
 void qv_test_smmu(void);
+void qv_test_fp(void);
 #endif
 
 #endif /* QV_AARCH64_TEST_H */

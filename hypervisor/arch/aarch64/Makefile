@@ -46,23 +46,29 @@ CFLAGS := -std=gnu11 -march=armv8-a -mgeneral-regs-only -mstrict-align
 CFLAGS += -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie
 CFLAGS += -fno-common -fno-strict-aliasing
 CFLAGS += -Wall -Wextra -Werror -O2 -g $(COMPILER_FLAGS)
-CFLAGS += -Iinclude -Iel2 -Igic -Ismmu -Istage2
+CFLAGS += -Iinclude -Iel2 -Igic -Ismmu -Istage2 -Ivm
 CFLAGS += -MMD -MP
 
 ASFLAGS := -march=armv8-a -g -Iel2 -Itest -MMD -MP
 
 LIB_SRCS := $(wildcard el2/*.c) $(wildcard el2/*.S) $(wildcard gic/*.c) \
-            $(wildcard smmu/*.c) $(wildcard stage2/*.c)
-TEST_SRCS := test/boot.S test/guest.S test/qv_test_main.c test/qv_test_smmu.c
+            $(wildcard smmu/*.c) $(wildcard stage2/*.c) $(wildcard vm/*.c)
+TEST_SRCS := test/boot.S test/guest.S test/qv_test_main.c test/qv_test_smmu.c \
+             test/qv_test_fp.c
+# The Linux guest runner (test/linux/; the guest kernel and its /init are
+# built by scripts/testing/aarch64-linux-guest.sh)
+LINUX_SRCS := test/linux/boot.S test/linux/qv_linux_main.c
 
 obj = $(patsubst %,$(BUILDDIR)/%.o,$(basename $(1)))
 LIB_OBJS := $(call obj,$(LIB_SRCS))
 TEST_OBJS := $(call obj,$(TEST_SRCS))
+LINUX_OBJS := $(call obj,$(LINUX_SRCS))
 
 LIB := $(OUTDIR)/libarch_aarch64.a
 TEST_ELF := $(BUILDDIR)/qv_test.elf
+LINUX_ELF := $(BUILDDIR)/qv_linux.elf
 
-.PHONY: all test run-test clean
+.PHONY: all test linux run-test clean
 
 all: $(LIB)
 
@@ -78,6 +84,11 @@ test: $(TEST_ELF)
 $(TEST_ELF): $(TEST_OBJS) $(LIB_OBJS) test/linker.ld
 	$(LD) -nostdlib -static -T test/linker.ld -o $@ $(TEST_OBJS) $(LIB_OBJS)
 
+linux: $(LINUX_ELF)
+
+$(LINUX_ELF): $(LINUX_OBJS) $(LIB_OBJS) test/linux/linker.ld
+	$(LD) -nostdlib -static -T test/linux/linker.ld -o $@ $(LINUX_OBJS) $(LIB_OBJS)
+
 run-test: $(TEST_ELF)
 	../../../scripts/testing/aarch64-boot-test.sh $(TEST_ELF)
 
@@ -92,4 +103,4 @@ $(BUILDDIR)/%.o: %.S
 clean:
 	rm -rf $(BUILDDIR)
 
--include $(LIB_OBJS:.o=.d) $(TEST_OBJS:.o=.d)
+-include $(LIB_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(LINUX_OBJS:.o=.d)

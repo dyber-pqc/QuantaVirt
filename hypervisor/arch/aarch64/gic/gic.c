@@ -390,6 +390,19 @@ void gic_hyp_cpu_init(void) {
     gic_hyp_init();
 }
 
+void gic_spi_hyp_setup(uint32_t intid) {
+    if (intid < GIC_SPI_BASE || intid >= GIC_MAX_IRQS) {
+        return;
+    }
+    uint64_t d = gic.gicd_base;
+    mmio_write32(d + GICD_ICENABLER(intid / 32), 1u << (intid % 32));
+    mmio_write32(d + GICD_IGROUPR(intid / 32),
+                 mmio_read32(d + GICD_IGROUPR(intid / 32)) | (1u << (intid % 32)));
+    mmio_write32(d + GICD_ICFGR(intid / 16),
+                 mmio_read32(d + GICD_ICFGR(intid / 16)) & ~(2u << ((intid % 16) * 2)));
+    gic_set_irq_priority(intid, 0x80);
+}
+
 void gic_send_sgi(uint32_t cpu, uint32_t sgi) {
     uint64_t v = ((uint64_t)(cpu / 16) << 16) | (1ULL << (cpu % 16)) |
                  ((uint64_t)(sgi & 0xF) << 24);

@@ -165,7 +165,19 @@ static inline uint64_t dcache_line_size(void) {
  * Spinlock: ticket lock on load-acquire exclusive / store-release
  * (ARMv8.0, no LSE needed). Exclusives need Normal cacheable memory on
  * hardware: take locks only once the EL2 MMU is on.
+ *
+ * A waiter sleeps in WFE with the exclusive monitor armed on the owner
+ * word (LDAXR), so the releasing store itself wakes it (the monitor
+ * clearing is an event), as Linux's arm64 locks do: no SEV is needed,
+ * and none can be missed. The unlock's SEV is kept for anyone waiting
+ * in a plain WFE.
  */
+/* A plain WFE can sleep through a missed SEV: code that waits in one at
+ * EL2 also enables the timer event stream (CNTHCTL_EL2_EVNT), which wakes
+ * it within 2^(EVNTI+1) counter ticks whatever happens: EVNTEN (bit 2),
+ * EVNTI = 12 (8192 ticks: 8 us at 1 GHz, 330 us at 25 MHz). */
+#define CNTHCTL_EL2_EVNT ((1ULL << 2) | (12ULL << 4))
+
 typedef struct {
     volatile uint32_t next;
     volatile uint32_t owner;
@@ -186,8 +198,15 @@ static inline void qv_spin_lock(qv_spinlock_t *l) {
                      : "=&r"(ticket), "=&r"(tmp), "=&r"(fail)
                      : "r"(&l->next)
                      : "memory");
-    while (__atomic_load_n(&l->owner, __ATOMIC_ACQUIRE) != ticket)
-        __asm__ volatile("wfe" ::: "memory");
+    uint32_t cur;
+    __asm__ volatile("   sevl\n"
+                     "1: wfe\n"
+                     "   ldaxr   %w0, [%1]\n"
+                     "   cmp     %w0, %w2\n"
+                     "   b.ne    1b\n"
+                     : "=&r"(cur)
+                     : "r"(&l->owner), "r"(ticket)
+                     : "memory", "cc");
 }
 
 static inline void qv_spin_unlock(qv_spinlock_t *l) {

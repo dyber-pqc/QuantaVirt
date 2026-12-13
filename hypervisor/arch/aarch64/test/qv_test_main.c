@@ -15,6 +15,8 @@
  *   el2_vcpu_run (el2_entry.S)           world switch into an EL1 guest
  *   el2_handle_exit (el2_exit.c)         HVC and trapped-SMC PSCI, data
  *                                        aborts decoded for MMIO emulation
+ *   vm (vm/vm.c), qv_test_fp.c           two vCPUs time-sharing this CPU,
+ *                                        FP/SIMD registers switched lazily
  *   vgic                                 a virtual distributor the guest
  *                                        programs over trapped MMIO, and
  *                                        a virtual SPI delivered through a
@@ -451,6 +453,7 @@ void qv_test_main(void) {
 
     if (failures == 0) {
         check(run_guest() == 0, "guest ran to completion");
+        qv_test_fp();
     }
 
     if (*(volatile uint32_t *)(uintptr_t)QV_SMMU_FLAG_ADDR == QV_SMMU_FLAG_VALUE) {

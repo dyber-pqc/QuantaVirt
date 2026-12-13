@@ -104,7 +104,16 @@ static __attribute__((unused)) int host_sysreg_writes(const char *name) {
     return n;
 }
 
-uint64_t qv_hw_read_sysreg(const char *name) { return host_sysreg_get(name); }
+/* A test may supply reads itself (a register whose value changes on each
+ * read, like ICC_IAR1_EL1): return 1 and set *val to take the read. */
+static int (*host_sysreg_read_hook)(const char *name, uint64_t *val);
+
+uint64_t qv_hw_read_sysreg(const char *name) {
+    uint64_t v;
+    if (host_sysreg_read_hook && host_sysreg_read_hook(name, &v))
+        return v;
+    return host_sysreg_get(name);
+}
 
 void qv_hw_write_sysreg(const char *name, uint64_t val) {
     host_sysreg_set(name, val);

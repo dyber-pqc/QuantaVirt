@@ -12,6 +12,7 @@ AddressSanitizer and UndefinedBehaviorSanitizer. The older programs in
 | `fuzz_pt_walk` | `boot/common/guest_pt_walk.c`, `guest_mem_window.c` | Guest CR3, page tables and the linear address walked |
 | `fuzz_aarch64_exit` | `hypervisor/arch/aarch64/el2/el2_exit.c` | ESR_EL2/FAR_EL2/HPFAR_EL2 and the guest register file at an AArch64 exit; checks PC stepping, data-abort decode and the exact register value an emulated load leaves |
 | `fuzz_aarch64_stage2` | `hypervisor/arch/aarch64/stage2/stage2.c` | A sequence of stage-2 page/block maps, unmaps and write-protects (and table-allocation failures); checks every translation against a shadow map and that destroy frees every table |
+| `fuzz_aarch64_vgic` | `hypervisor/arch/aarch64/gic/vgic.c`, `vm/fdt.c` | Any interleaving of distributor/redistributor MMIO, ICC_SGI1R_EL1 writes, injected and hardware-backed interrupts, and vCPUs entering and leaving the guest (which acknowledges and completes what its list registers hold); checks an interrupt is in at most one LR, reads stay within their size, SGIs and routes name only existing vCPUs. Also reads corrupted guest DTBs: a property returned always lies inside the blob |
 
 The AArch64 harnesses run the code on the build host through
 `tests/unit/aarch64_host.h`, as the `tests/unit/test_aarch64_*` tests do.
