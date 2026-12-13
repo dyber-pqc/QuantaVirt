@@ -30,6 +30,134 @@ pub struct Config {
     pub vault: VaultConfig,
     #[serde(default)]
     pub backup: BackupSchedulerConfig,
+    #[serde(default)]
+    pub ha: HaSettings,
+    #[serde(default)]
+    pub migration: MigrationSettings,
+}
+
+/// High availability: failure detection, fencing and VM restart (ha/).
+#[derive(Debug, Deserialize, Clone)]
+pub struct HaSettings {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    /// How often the HA monitor runs (seconds).
+    #[serde(default = "default_ha_check")]
+    pub check_interval_secs: u64,
+    /// No heartbeat for this long: the host is `suspect`.
+    #[serde(default = "default_ha_suspect")]
+    pub suspect_after_secs: u64,
+    /// No heartbeat for this long: the host is `faulted` and gets fenced.
+    #[serde(default = "default_ha_faulted")]
+    pub faulted_after_secs: u64,
+    /// Quorum lease the agents hold (cluster.rs in the agent). A host that
+    /// cannot renew it within this time kills its HA VMs.
+    #[serde(default = "default_lease_ttl")]
+    pub lease_ttl_secs: u64,
+    /// How often agents renew their leases from each other (milliseconds).
+    #[serde(default = "default_lease_renew")]
+    pub lease_renew_ms: u64,
+    /// Extra wait after the lease TTL before a fenced host's VMs are
+    /// restarted (clock rate differences, kill latency).
+    #[serde(default = "default_fence_margin")]
+    pub fence_margin_secs: u64,
+    /// HA restarts run at once.
+    #[serde(default = "default_ha_restarts")]
+    pub max_concurrent_restarts: usize,
+    /// Optional STONITH hook, run as `<command> <host_id> <host_name>
+    /// <agent_address>`; exit status 0 means the host is powered off. Tried
+    /// before the quorum lease; e.g. an IPMI/Redfish power-off script.
+    #[serde(default)]
+    pub fence_command: Option<String>,
+}
+
+impl Default for HaSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            check_interval_secs: default_ha_check(),
+            suspect_after_secs: default_ha_suspect(),
+            faulted_after_secs: default_ha_faulted(),
+            lease_ttl_secs: default_lease_ttl(),
+            lease_renew_ms: default_lease_renew(),
+            fence_margin_secs: default_fence_margin(),
+            max_concurrent_restarts: default_ha_restarts(),
+            fence_command: None,
+        }
+    }
+}
+
+fn default_ha_check() -> u64 {
+    5
+}
+fn default_ha_suspect() -> u64 {
+    20
+}
+fn default_ha_faulted() -> u64 {
+    45
+}
+fn default_lease_ttl() -> u64 {
+    30
+}
+fn default_lease_renew() -> u64 {
+    2000
+}
+fn default_fence_margin() -> u64 {
+    10
+}
+fn default_ha_restarts() -> usize {
+    4
+}
+
+/// Live migration orchestration (migration/).
+#[derive(Debug, Deserialize, Clone)]
+pub struct MigrationSettings {
+    /// Migrations running at once in the whole cluster; more wait queued.
+    #[serde(default = "default_mig_global")]
+    pub max_concurrent: usize,
+    /// Migrations a single host takes part in at once (as source or
+    /// destination).
+    #[serde(default = "default_mig_per_host")]
+    pub max_per_host: usize,
+    /// Default bandwidth cap per migration, Mbit/s (none: QEMU's default).
+    #[serde(default)]
+    pub max_bandwidth_mbps: Option<u64>,
+    /// Default longest final pause, milliseconds.
+    #[serde(default = "default_downtime")]
+    pub downtime_limit_ms: u64,
+    /// Default for QEMU auto-converge (vCPU throttling when the guest
+    /// dirties memory faster than it can be sent).
+    #[serde(default = "default_true")]
+    pub auto_converge: bool,
+    /// Give up on a migration after this long (seconds).
+    #[serde(default = "default_mig_timeout")]
+    pub timeout_secs: u64,
+}
+
+impl Default for MigrationSettings {
+    fn default() -> Self {
+        Self {
+            max_concurrent: default_mig_global(),
+            max_per_host: default_mig_per_host(),
+            max_bandwidth_mbps: None,
+            downtime_limit_ms: default_downtime(),
+            auto_converge: true,
+            timeout_secs: default_mig_timeout(),
+        }
+    }
+}
+
+fn default_mig_global() -> usize {
+    4
+}
+fn default_mig_per_host() -> usize {
+    2
+}
+fn default_downtime() -> u64 {
+    300
+}
+fn default_mig_timeout() -> u64 {
+    1800
 }
 
 /// QuantaProtect backup scheduler (runs protection-policy schedules).
@@ -363,6 +491,8 @@ impl Config {
             rate_limit: RateLimitConfig::default(),
             vault: VaultConfig::default(),
             backup: BackupSchedulerConfig::default(),
+            ha: HaSettings::default(),
+            migration: MigrationSettings::default(),
         }
     }
 }
@@ -387,5 +517,26 @@ mod tests {
         assert_eq!(cfg.tls.pqc, PqcMode::Required);
         let err = toml::from_str::<Config>("[tls]\npqc = \"off\"\n").unwrap_err();
         assert!(err.to_string().contains("expected \"required\""), "{err}");
+    }
+
+    #[test]
+    fn ha_and_migration_sections() {
+        let cfg = Config::default_config();
+        assert!(cfg.ha.enabled);
+        assert!(cfg.ha.faulted_after_secs > cfg.ha.suspect_after_secs);
+        assert!(cfg.ha.lease_ttl_secs * 1000 >= 2 * cfg.ha.lease_renew_ms);
+        assert_eq!(cfg.migration.max_concurrent, 4);
+        let cfg: Config = toml::from_str(
+            "[ha]\nlease_ttl_secs = 8\nfence_command = \"/usr/local/bin/fence\"\n\
+             [migration]\nmax_per_host = 1\nmax_bandwidth_mbps = 500\n",
+        )
+        .unwrap();
+        assert_eq!(cfg.ha.lease_ttl_secs, 8);
+        assert_eq!(
+            cfg.ha.fence_command.as_deref(),
+            Some("/usr/local/bin/fence")
+        );
+        assert_eq!(cfg.migration.max_per_host, 1);
+        assert_eq!(cfg.migration.max_bandwidth_mbps, Some(500));
     }
 }

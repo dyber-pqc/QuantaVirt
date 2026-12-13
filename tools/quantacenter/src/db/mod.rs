@@ -329,6 +329,12 @@ impl Database {
             .batch_execute(sql_025)
             .await
             .context("Failed to run migration 025_host_agent_credentials")?;
+        // Cluster membership, fencing, anti-affinity, migration progress
+        let sql_026 = include_str!("../../migrations/026_cluster_ha.sql");
+        client
+            .batch_execute(sql_026)
+            .await
+            .context("Failed to run migration 026_cluster_ha")?;
         Ok(())
     }
 

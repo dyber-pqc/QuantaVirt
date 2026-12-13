@@ -1,182 +1,544 @@
 // ===========================================================================
-// QuantaCenter HA Fencing Coordinator
+// QuantaCenter HA Fencing
 // File: tools/quantacenter/src/ha/fence.rs
 // Copyright (c) 2024 Dyber, Inc.
 // SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
 // ===========================================================================
 //
-// Fencing ensures a faulted host is truly isolated before VMs are restarted
-// elsewhere. Prevents split-brain (same VM running on two hosts).
+// A faulted host's HA VMs are restarted elsewhere only once the host is
+// fenced: certain not to run them any more. Three ways, tried in order:
 //
-// Fencing strategies (in order of preference):
-// 1. Agent self-fence: ask the host agent to shut down VMs and power off
-// 2. IPMI/iLO power off: hardware management interface
-// 3. Storage fence: revoke storage access
-// 4. Assume fenced: admin override after timeout
+//   quorum_lease   The host is a cluster member that acknowledged the
+//                  current member set. QuantaCenter revokes its lease on the
+//                  other members; once `revocations_needed(N)` of them took
+//                  the revocation, no majority can renew the host's lease,
+//                  so within one lease TTL it has killed its HA VMs (the
+//                  agent, or its fence watchdog if the agent is gone, does
+//                  this on its own clock). QuantaCenter waits TTL + margin
+//                  from the last needed acknowledgement.
+//   fence_command  `[ha] fence_command` (e.g. an IPMI power-off script),
+//                  run with QV_HOST_ID / QV_HOST_NAME / QV_HOST_ADDRESS;
+//                  exit status 0 means the host is off.
+//   manual         An admin confirms the host is off:
+//                  POST /api/v1/ha/hosts/:id/confirm-fenced.
+//
+// There is no "assume fenced after a timeout".
 
-use crate::db::Database;
-use anyhow::Result;
-use serde::{Deserialize, Serialize};
+use super::{heartbeat, quorum, FenceView, Monitor, Push};
+use crate::api::AppState;
+use crate::db::hosts::Host;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
-/// Fencing method used to isolate a faulted host.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum FenceMethod {
-    AgentSelfFence,
-    Ipmi,
-    StorageFence,
-    ManualOverride,
+pub const QUORUM_LEASE: &str = "quorum_lease";
+pub const FENCE_COMMAND: &str = "fence_command";
+pub const MANUAL: &str = "manual";
+
+const FENCE_CMD_RETRY: Duration = Duration::from_secs(30);
+const FENCE_CMD_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// How a faulted host can be fenced.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Method {
+    QuorumLease,
+    Command,
+    /// Only an admin can.
+    Manual,
 }
 
-impl FenceMethod {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Self::AgentSelfFence => "agent_self_fence",
-            Self::Ipmi => "ipmi",
-            Self::StorageFence => "storage_fence",
-            Self::ManualOverride => "manual_override",
+/// Pick the fencing method for faulted host `host_id`.
+pub fn method_for(
+    host_id: &str,
+    members: &[quorum::Member],
+    cluster_id: &str,
+    acked: &HashMap<String, String>,
+    has_command: bool,
+) -> Method {
+    let member = members.iter().any(|m| m.host_id == host_id);
+    // The host must have taken the current member set: under an older set
+    // it might hold a lease the current members cannot revoke.
+    if member && members.len() >= 2 && acked.get(host_id).map(String::as_str) == Some(cluster_id) {
+        Method::QuorumLease
+    } else if has_command {
+        Method::Command
+    } else {
+        Method::Manual
+    }
+}
+
+/// A quorum-lease revocation under way.
+#[derive(Debug, Clone)]
+pub struct Revocation {
+    pub cluster_id: String,
+    /// Members (other than the host) that took a membership revoking it.
+    pub acks: HashSet<String>,
+    /// When the host's lease has certainly ended; set once enough members
+    /// acknowledged. From then on fencing is committed.
+    pub ready_at: Option<Instant>,
+}
+
+/// Outcome of counting one push round.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Tally {
+    /// Not enough acknowledgements yet.
+    Waiting { acks: usize, needed: usize },
+    /// Enough; the lease ends by `ready_at`.
+    Holding,
+    /// The lease has ended: the host is fenced.
+    Fenced,
+    /// The member set changed since the revocation began.
+    Stale,
+}
+
+impl Revocation {
+    pub fn new(cluster_id: &str) -> Self {
+        Revocation {
+            cluster_id: cluster_id.to_string(),
+            acks: HashSet::new(),
+            ready_at: None,
+        }
+    }
+
+    /// Count the members that took `push` (which revokes `host_id` if it
+    /// lists it) and decide. `hold` is the lease TTL plus margin.
+    pub fn record(&mut self, host_id: &str, push: &Push, hold: Duration, now: Instant) -> Tally {
+        if push.cluster_id != self.cluster_id {
+            return Tally::Stale;
+        }
+        if push.revoked.iter().any(|r| r == host_id) {
+            for p in &push.reachable {
+                if p != host_id && push.members.iter().any(|m| &m.host_id == p) {
+                    self.acks.insert(p.clone());
+                }
+            }
+        }
+        let n = push.members.len();
+        if self.ready_at.is_none() && quorum::can_fence(n, self.acks.len()) {
+            self.ready_at = Some(now + hold);
+        }
+        match self.ready_at {
+            Some(t) if now >= t => Tally::Fenced,
+            Some(_) => Tally::Holding,
+            None => Tally::Waiting {
+                acks: self.acks.len(),
+                needed: quorum::revocations_needed(n.max(1)),
+            },
         }
     }
 }
 
-/// Result of a fencing attempt.
-#[derive(Debug, Serialize)]
-pub struct FenceResult {
-    pub host_id: String,
-    pub method: FenceMethod,
-    pub success: bool,
-    pub message: String,
+fn fresh(state: &AppState, h: &Host) -> bool {
+    heartbeat::age_secs(h.last_seen.as_deref(), &chrono::Utc::now())
+        .is_some_and(|a| a < state.ha.suspect_after_secs as i64)
 }
 
-/// Attempt to fence a faulted host.
-///
-/// Tries fencing strategies in order until one succeeds.
-/// Currently implements agent self-fence (attempts to contact the host agent
-/// to shut down gracefully) and falls back to manual override.
-pub async fn fence_host(db: &Database, host_id: &str) -> Result<FenceResult> {
-    // Mark host as fencing
-    db.update_host_state(host_id, "fencing").await?;
-    let _ = db
-        .insert_event(
-            "host",
-            host_id,
-            "ha_fencing",
-            Some("Attempting to fence host"),
-        )
-        .await;
-
-    // Strategy 1: Agent self-fence (try to reach the agent shutdown endpoint)
-    let host = db.get_host(host_id).await?;
-    let agent_url = format!("{}/api/v1/system/shutdown", host.address);
-
-    // In practice this would be an async HTTP call; for now we simulate
-    // that the agent is unreachable (it's faulted after all)
-    tracing::info!(
-        "HA Fence: Attempting agent self-fence for {} at {}",
-        host.name,
-        agent_url
-    );
-
-    // Strategy 2: IPMI (stub — would send IPMI chassis power off)
-    tracing::info!(
-        "HA Fence: IPMI fencing not configured for {}, skipping",
-        host.name
-    );
-
-    // Strategy 3: Assume fenced (last resort)
-    // In a production system this would require admin confirmation.
-    // For now, auto-assume fenced after strategies 1-2 fail.
-    tracing::warn!(
-        "HA Fence: Auto-assuming host {} is fenced (no IPMI configured)",
-        host.name
-    );
-
-    db.update_host_state(host_id, "fenced").await?;
-    let _ = db
-        .insert_event(
-            "host",
-            host_id,
-            "ha_fenced",
-            Some("Assumed fenced (no IPMI)"),
-        )
-        .await;
-    let _ = db
-        .insert_ha_event(
-            "host_fenced",
-            host_id,
-            &format!("Host {} fenced via auto-assume", host.name),
-        )
-        .await;
-
-    Ok(FenceResult {
-        host_id: host_id.to_string(),
-        method: FenceMethod::ManualOverride,
-        success: true,
-        message: format!("Host {} assumed fenced (IPMI not configured)", host.name),
-    })
+/// Faulted hosts start fencing; fencing hosts that came back before their
+/// revocation took hold go back online.
+pub(crate) async fn begin(
+    state: &Arc<AppState>,
+    mon: &mut Monitor,
+    hosts: &[Host],
+    members: &[quorum::Member],
+    cluster_id: &str,
+) {
+    let db = &state.db;
+    for h in hosts {
+        match h.state.as_str() {
+            "faulted" => {
+                let method = method_for(
+                    &h.id,
+                    members,
+                    cluster_id,
+                    &mon.acked,
+                    state.ha.fence_command.is_some(),
+                );
+                if method == Method::Manual {
+                    let msg = format!(
+                        "host {} ({}) is faulted and cannot be fenced automatically (it is not a \
+                         cluster member on the current member set and no [ha] fence_command is \
+                         set); once it is powered off, confirm with \
+                         POST /api/v1/ha/hosts/{}/confirm-fenced",
+                        h.name, h.id, h.id
+                    );
+                    mon.once(state, format!("manual:{}", h.id), &h.id, &msg)
+                        .await;
+                    continue;
+                }
+                if !db
+                    .cas_host_state(&h.id, &["faulted"], "fencing")
+                    .await
+                    .unwrap_or(false)
+                {
+                    continue;
+                }
+                let how = match method {
+                    Method::QuorumLease => {
+                        mon.revocations
+                            .insert(h.id.clone(), Revocation::new(cluster_id));
+                        "revoking its quorum lease"
+                    }
+                    _ => "running the fence command",
+                };
+                let msg = format!("fencing host {} ({}): {how}", h.name, h.id);
+                tracing::warn!("HA: {msg}");
+                let _ = db
+                    .insert_event("host", &h.id, "ha_fencing", Some(&msg))
+                    .await;
+                let _ = db.insert_ha_event("host_fencing", &h.id, &msg).await;
+            }
+            "fencing" => {
+                let committed = mon
+                    .revocations
+                    .get(&h.id)
+                    .is_some_and(|r| r.ready_at.is_some());
+                if fresh(state, h)
+                    && !committed
+                    && db
+                        .cas_host_state(&h.id, &["fencing"], "online")
+                        .await
+                        .unwrap_or(false)
+                {
+                    mon.revocations.remove(&h.id);
+                    mon.fence_cmd.remove(&h.id);
+                    let msg = format!(
+                        "host {} ({}) is back before its fencing took hold; fencing aborted",
+                        h.name, h.id
+                    );
+                    tracing::warn!("HA: {msg}");
+                    let _ = db
+                        .insert_event("host", &h.id, "ha_fence_aborted", Some(&msg))
+                        .await;
+                    let _ = db.insert_ha_event("fence_aborted", &h.id, &msg).await;
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
-/// Manually confirm a host is fenced (admin override).
-pub async fn manual_fence_confirm(db: &Database, host_id: &str) -> Result<FenceResult> {
-    let host = db.get_host(host_id).await?;
+/// Advance fencing with this round's acknowledgements.
+pub(crate) async fn progress(
+    state: &Arc<AppState>,
+    mon: &mut Monitor,
+    hosts: &[Host],
+    push: &Push,
+) {
+    let db = &state.db;
+    let fencing: Vec<&Host> = hosts.iter().filter(|h| h.state == "fencing").collect();
+    mon.revocations
+        .retain(|id, _| fencing.iter().any(|h| &h.id == id));
+    mon.fence_cmd
+        .retain(|id, _| fencing.iter().any(|h| &h.id == id));
+    let hold = Duration::from_secs(state.ha.lease_ttl_secs + state.ha.fence_margin_secs);
+    let now = Instant::now();
 
-    if host.state != "fencing" && host.state != "faulted" {
+    for h in fencing {
+        if let Some(rev) = mon.revocations.get_mut(&h.id) {
+            let before = rev.ready_at;
+            match rev.record(&h.id, push, hold, now) {
+                Tally::Fenced => {
+                    mon.revocations.remove(&h.id);
+                    mark_fenced(
+                        state,
+                        h,
+                        QUORUM_LEASE,
+                        "a majority of members revoked its lease and one lease TTL passed",
+                    )
+                    .await;
+                }
+                Tally::Holding => {
+                    if before.is_none() {
+                        let acks: Vec<&String> = rev.acks.iter().collect();
+                        tracing::warn!(
+                            "HA: host {} ({}): lease revocation acknowledged by {:?}; \
+                             fenced in {}s",
+                            h.name,
+                            h.id,
+                            acks,
+                            hold.as_secs()
+                        );
+                    }
+                }
+                Tally::Waiting { acks, needed } => {
+                    let msg = format!(
+                        "fencing of host {} ({}) waits: {acks} of {needed} needed members \
+                         acknowledged its lease revocation (QuantaCenter reaches {} of {} \
+                         members)",
+                        h.name,
+                        h.id,
+                        push.reachable.len(),
+                        push.members.len()
+                    );
+                    mon.once(state, format!("wait:{}:{acks}", h.id), &h.id, &msg)
+                        .await;
+                }
+                Tally::Stale => {
+                    mon.revocations.remove(&h.id);
+                    let msg = format!(
+                        "the cluster member set changed while host {} ({}) was being fenced; \
+                         it may still hold a lease under the old set, so it needs the fence \
+                         command or an admin's confirmation",
+                        h.name, h.id
+                    );
+                    mon.once(state, format!("stale:{}", h.id), &h.id, &msg)
+                        .await;
+                }
+            }
+        } else if let Some(cmd) = state.ha.fence_command.clone() {
+            let due = mon
+                .fence_cmd
+                .get(&h.id)
+                .is_none_or(|t| t.elapsed() >= FENCE_CMD_RETRY);
+            if !due {
+                continue;
+            }
+            mon.fence_cmd.insert(h.id.clone(), Instant::now());
+            match run_fence_command(&cmd, h).await {
+                Ok(()) => mark_fenced(state, h, FENCE_COMMAND, "the fence command succeeded").await,
+                Err(e) => {
+                    tracing::error!("HA: fence command for host {} failed: {e}", h.name);
+                    let _ = db
+                        .insert_ha_event(
+                            "fence_command_failed",
+                            &h.id,
+                            &format!("fence command failed: {e}"),
+                        )
+                        .await;
+                }
+            }
+        } else {
+            let msg = format!(
+                "fencing of host {} ({}) cannot finish automatically (QuantaCenter restarted \
+                 during it, or its lease cannot be revoked); once it is powered off, confirm \
+                 with POST /api/v1/ha/hosts/{}/confirm-fenced",
+                h.name, h.id, h.id
+            );
+            mon.once(state, format!("manual:{}", h.id), &h.id, &msg)
+                .await;
+        }
+    }
+}
+
+async fn mark_fenced(state: &AppState, h: &Host, method: &str, why: &str) {
+    match state.db.set_host_fenced(&h.id, method).await {
+        Ok(true) => {
+            let msg = format!("host {} ({}) fenced ({method}): {why}", h.name, h.id);
+            tracing::warn!("HA: {msg}");
+            let _ = state
+                .db
+                .insert_event("host", &h.id, "ha_fenced", Some(&msg))
+                .await;
+            let _ = state.db.insert_ha_event("host_fenced", &h.id, &msg).await;
+        }
+        Ok(false) => {}
+        Err(e) => tracing::error!("HA: mark host {} fenced: {e}", h.name),
+    }
+}
+
+async fn run_fence_command(cmd: &str, h: &Host) -> Result<(), String> {
+    let mut c = tokio::process::Command::new("sh");
+    c.arg("-c")
+        .arg(cmd)
+        .env("QV_HOST_ID", &h.id)
+        .env("QV_HOST_NAME", &h.name)
+        .env("QV_HOST_ADDRESS", &h.address)
+        .kill_on_drop(true);
+    let out = tokio::time::timeout(FENCE_CMD_TIMEOUT, c.output())
+        .await
+        .map_err(|_| format!("timed out after {}s", FENCE_CMD_TIMEOUT.as_secs()))?
+        .map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{}: {}",
+            out.status,
+            String::from_utf8_lossy(&out.stderr).trim()
+        ))
+    }
+}
+
+/// An admin confirms that a faulted or fencing host is powered off.
+pub async fn manual_fence_confirm(state: &AppState, host_id: &str) -> anyhow::Result<Host> {
+    let host = state.db.get_host(host_id).await?;
+    if !state.db.set_host_fenced(host_id, MANUAL).await? {
         anyhow::bail!(
-            "Host {} is in state '{}', must be 'faulted' or 'fencing' to confirm fence",
+            "host {} is '{}'; only a faulted or fencing host can be confirmed fenced",
             host.name,
             host.state
         );
     }
-
-    db.update_host_state(host_id, "fenced").await?;
-    let _ = db
-        .insert_event(
-            "host",
-            host_id,
-            "ha_fenced",
-            Some("Manual fence confirmation by admin"),
-        )
+    let msg = format!(
+        "host {} ({}) confirmed fenced by an admin",
+        host.name, host.id
+    );
+    tracing::warn!("HA: {msg}");
+    let _ = state
+        .db
+        .insert_event("host", host_id, "ha_fenced", Some(&msg))
         .await;
+    let _ = state.db.insert_ha_event("host_fenced", host_id, &msg).await;
+    state.ha_kick.notify_one();
+    state.db.get_host(host_id).await
+}
 
-    Ok(FenceResult {
-        host_id: host_id.to_string(),
-        method: FenceMethod::ManualOverride,
-        success: true,
-        message: format!("Host {} manually confirmed as fenced", host.name),
-    })
+/// Fencing as the API reports it.
+pub(crate) fn views(mon: &Monitor, hosts: &[Host], push: &Push, now: Instant) -> Vec<FenceView> {
+    hosts
+        .iter()
+        .filter(|h| matches!(h.state.as_str(), "faulted" | "fencing"))
+        .map(|h| {
+            let needed = quorum::revocations_needed(push.members.len().max(1));
+            if let Some(r) = mon.revocations.get(&h.id) {
+                let mut acks: Vec<String> = r.acks.iter().cloned().collect();
+                acks.sort();
+                FenceView {
+                    host_id: h.id.clone(),
+                    method: QUORUM_LEASE.into(),
+                    blocked: (r.ready_at.is_none() && !push.has_quorum()).then(|| {
+                        "QuantaCenter does not reach enough members to revoke the lease".into()
+                    }),
+                    acks,
+                    acks_needed: needed,
+                    fenced_in_secs: r
+                        .ready_at
+                        .map(|t| t.saturating_duration_since(now).as_secs()),
+                }
+            } else {
+                let cmd = mon.fence_cmd.contains_key(&h.id);
+                FenceView {
+                    host_id: h.id.clone(),
+                    method: if cmd { FENCE_COMMAND } else { MANUAL }.into(),
+                    acks: vec![],
+                    acks_needed: needed,
+                    fenced_in_secs: None,
+                    blocked: (!cmd).then(|| "waiting for an admin's confirmation".into()),
+                }
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn fence_method_strings() {
-        assert_eq!(FenceMethod::AgentSelfFence.as_str(), "agent_self_fence");
-        assert_eq!(FenceMethod::Ipmi.as_str(), "ipmi");
-        assert_eq!(FenceMethod::StorageFence.as_str(), "storage_fence");
-        assert_eq!(FenceMethod::ManualOverride.as_str(), "manual_override");
+    fn members(n: usize) -> Vec<quorum::Member> {
+        (0..n)
+            .map(|i| quorum::Member {
+                host_id: format!("h{i}"),
+                peer_addr: format!("10.0.0.{i}:49151"),
+                cert_sha256: format!("C{i}"),
+            })
+            .collect()
     }
 
-    #[tokio::test]
-    async fn fence_host_integration() {
-        let db = Database::connect_test().await.unwrap();
-        let host_req = crate::db::hosts::CreateHost {
-            name: "faulted-host".into(),
-            address: "http://10.0.1.5:8080".into(),
-            vcpus_total: Some(16),
-            memory_mb: Some(32768),
-            pqc_capable: Some(true),
-        };
-        let host = db.insert_host("h-fence-1", &host_req).await.unwrap();
-        db.update_host_state(&host.id, "faulted").await.unwrap();
+    fn push(n: usize, revoked: &[&str], reachable: &[&str]) -> Push {
+        Push {
+            members: members(n),
+            cluster_id: "c1".into(),
+            revoked: revoked.iter().map(|s| s.to_string()).collect(),
+            reachable: reachable.iter().map(|s| s.to_string()).collect(),
+        }
+    }
 
-        let result = fence_host(&db, &host.id).await.unwrap();
-        assert!(result.success);
-        assert_eq!(result.method, FenceMethod::ManualOverride);
+    const HOLD: Duration = Duration::from_secs(15);
 
-        // Verify host state updated to fenced
-        let updated = db.get_host(&host.id).await.unwrap();
-        assert_eq!(updated.state, "fenced");
+    #[test]
+    fn method_needs_current_membership() {
+        let m = members(3);
+        let mut acked = HashMap::new();
+        // Never acknowledged a member set: command if any, else manual.
+        assert_eq!(method_for("h0", &m, "c1", &acked, false), Method::Manual);
+        assert_eq!(method_for("h0", &m, "c1", &acked, true), Method::Command);
+        // Acknowledged an older set.
+        acked.insert("h0".to_string(), "c0".to_string());
+        assert_eq!(method_for("h0", &m, "c1", &acked, false), Method::Manual);
+        // Acknowledged the current set.
+        acked.insert("h0".to_string(), "c1".to_string());
+        assert_eq!(
+            method_for("h0", &m, "c1", &acked, false),
+            Method::QuorumLease
+        );
+        assert_eq!(
+            method_for("h0", &m, "c1", &acked, true),
+            Method::QuorumLease
+        );
+        // Not a member, or a one-member cluster.
+        assert_eq!(method_for("h9", &m, "c1", &acked, false), Method::Manual);
+        assert_eq!(
+            method_for("h0", &members(1), "c1", &acked, false),
+            Method::Manual
+        );
+    }
+
+    #[test]
+    fn majority_side_fences_after_the_hold() {
+        // QuantaCenter with h1 and h2; h0 is cut off.
+        let t0 = Instant::now();
+        let mut r = Revocation::new("c1");
+        let p = push(3, &["h0"], &["h1", "h2"]);
+        assert_eq!(r.record("h0", &p, HOLD, t0), Tally::Holding);
+        assert_eq!(
+            r.record("h0", &p, HOLD, t0 + Duration::from_secs(14)),
+            Tally::Holding
+        );
+        assert_eq!(r.record("h0", &p, HOLD, t0 + HOLD), Tally::Fenced);
+    }
+
+    #[test]
+    fn minority_side_never_fences() {
+        // Split brain: QuantaCenter and h0 on one side, h1 and h2 on the
+        // other. QuantaCenter sees h1 and h2 fail and tries to fence both;
+        // only h0 can acknowledge, which is never enough.
+        let t0 = Instant::now();
+        for target in ["h1", "h2"] {
+            let mut r = Revocation::new("c1");
+            let p = push(3, &["h1", "h2"], &["h0"]);
+            for s in [0, 60, 600, 6000] {
+                assert_eq!(
+                    r.record(target, &p, HOLD, t0 + Duration::from_secs(s)),
+                    Tally::Waiting { acks: 1, needed: 2 }
+                );
+            }
+        }
+        // Five hosts, QuantaCenter with two of them: two acks of three.
+        let mut r = Revocation::new("c1");
+        let p = push(5, &["h4"], &["h0", "h1"]);
+        assert_eq!(
+            r.record("h4", &p, HOLD, t0),
+            Tally::Waiting { acks: 2, needed: 3 }
+        );
+    }
+
+    #[test]
+    fn acks_accumulate_and_ignore_the_fenced_host_and_strangers() {
+        let t0 = Instant::now();
+        let mut r = Revocation::new("c1");
+        // The host itself and a non-member do not count.
+        let p = push(3, &["h0"], &["h0", "h1", "h9"]);
+        assert_eq!(
+            r.record("h0", &p, HOLD, t0),
+            Tally::Waiting { acks: 1, needed: 2 }
+        );
+        // A push that does not revoke h0 is no acknowledgement.
+        let p = push(3, &[], &["h2"]);
+        assert_eq!(
+            r.record("h0", &p, HOLD, t0),
+            Tally::Waiting { acks: 1, needed: 2 }
+        );
+        // h2 takes a revoking push in a later round.
+        let p = push(3, &["h0"], &["h2"]);
+        assert_eq!(r.record("h0", &p, HOLD, t0), Tally::Holding);
+        // The hold counts from the last needed acknowledgement.
+        assert_eq!(r.record("h0", &p, HOLD, t0 + HOLD), Tally::Fenced);
+    }
+
+    #[test]
+    fn member_set_change_invalidates_the_revocation() {
+        let mut r = Revocation::new("c0");
+        let p = push(3, &["h0"], &["h1", "h2"]);
+        assert_eq!(r.record("h0", &p, HOLD, Instant::now()), Tally::Stale);
     }
 }

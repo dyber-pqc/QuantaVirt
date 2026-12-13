@@ -83,6 +83,14 @@ pub struct AppState {
     pub agent_auto_register: bool,
     /// QuantaProtect restores started through the API (in memory).
     pub restore_jobs: protect::RestoreJobs,
+    /// Live migrations: concurrency limits, cancellation (migration/).
+    pub migrations: Arc<crate::migration::MigrationManager>,
+    /// HA settings ([ha]) and a wake-up for the HA monitor (e.g. after a
+    /// VM moved, so the agents' HA VM lists follow at once).
+    pub ha: crate::config::HaSettings,
+    pub ha_kick: Arc<tokio::sync::Notify>,
+    /// What the HA monitor last saw (quorum, fencing), for the API.
+    pub ha_view: Arc<std::sync::Mutex<crate::ha::HaView>>,
 }
 
 /// Build the full API router.

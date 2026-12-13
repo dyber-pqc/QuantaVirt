@@ -7,6 +7,8 @@
 //
 // Spread placement: pick the online host with the most free resources.
 
+pub mod placement;
+
 use crate::db::Database;
 use anyhow::{bail, Result};
 

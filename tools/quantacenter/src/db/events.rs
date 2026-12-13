@@ -29,7 +29,45 @@ pub struct MigrationRecord {
     pub started_at: Option<String>,
     pub completed_at: Option<String>,
     pub error: Option<String>,
+    /// Bandwidth cap, downtime limit, auto-converge (JSON).
+    #[serde(default)]
+    pub options: Option<serde_json::Value>,
+    /// Last QEMU `query-migrate` report from the source agent.
+    #[serde(default)]
+    pub progress: Option<serde_json::Value>,
+    /// Why it ran: `manual`, `evacuation`.
+    #[serde(default)]
+    pub reason: Option<String>,
+    #[serde(default)]
+    pub updated_at: Option<String>,
 }
+
+const MIGRATION_COLS: &str = "id, vm_id, src_host, dst_host, state, started_at, completed_at, \
+    error, options, progress, reason, updated_at";
+
+fn map_migration(row: &tokio_postgres::Row) -> MigrationRecord {
+    let json = |i: usize| {
+        row.get::<_, Option<String>>(i)
+            .and_then(|s| serde_json::from_str(&s).ok())
+    };
+    MigrationRecord {
+        id: row.get(0),
+        vm_id: row.get(1),
+        src_host: row.get(2),
+        dst_host: row.get(3),
+        state: row.get(4),
+        started_at: row.get(5),
+        completed_at: row.get(6),
+        error: row.get(7),
+        options: json(8),
+        progress: json(9),
+        reason: row.get(10),
+        updated_at: row.get(11),
+    }
+}
+
+/// Migration states that are finished.
+pub const MIGRATION_DONE_STATES: &[&str] = &["completed", "failed", "cancelled"];
 
 impl Database {
     pub async fn insert_event(
@@ -119,8 +157,9 @@ impl Database {
         let client = self.pool.get().await?;
         client
             .execute(
-                "INSERT INTO migrations (id, vm_id, src_host, dst_host, state, started_at) \
-                 VALUES ($1, $2, $3, $4, $5, $6)",
+                "INSERT INTO migrations (id, vm_id, src_host, dst_host, state, started_at, \
+                 options, reason, updated_at) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $6)",
                 &[
                     &record.id.as_str(),
                     &record.vm_id.as_str(),
@@ -128,6 +167,8 @@ impl Database {
                     &record.dst_host.as_str(),
                     &record.state.as_str(),
                     &record.started_at as &(dyn tokio_postgres::types::ToSql + Sync),
+                    &record.options.as_ref().map(|o| o.to_string()),
+                    &record.reason,
                 ],
             )
             .await?;
@@ -141,11 +182,12 @@ impl Database {
         error: Option<&str>,
     ) -> Result<()> {
         let client = self.pool.get().await?;
-        if state == "completed" || state == "failed" {
-            let now = chrono::Utc::now().to_rfc3339();
+        let now = chrono::Utc::now().to_rfc3339();
+        if MIGRATION_DONE_STATES.contains(&state) {
             client
                 .execute(
-                    "UPDATE migrations SET state = $1, completed_at = $2, error = $3 WHERE id = $4",
+                    "UPDATE migrations SET state = $1, completed_at = $2, error = $3, \
+                     updated_at = $2 WHERE id = $4",
                     &[
                         &state,
                         &now.as_str(),
@@ -157,35 +199,69 @@ impl Database {
         } else {
             client
                 .execute(
-                    "UPDATE migrations SET state = $1 WHERE id = $2",
-                    &[&state, &id],
+                    "UPDATE migrations SET state = $1, updated_at = $2 WHERE id = $3",
+                    &[&state, &now.as_str(), &id],
                 )
                 .await?;
         }
         Ok(())
     }
 
+    /// Store the source agent's latest progress report.
+    pub async fn update_migration_progress(
+        &self,
+        id: &str,
+        progress: &serde_json::Value,
+    ) -> Result<()> {
+        let client = self.pool.get().await?;
+        let now = chrono::Utc::now().to_rfc3339();
+        client
+            .execute(
+                "UPDATE migrations SET progress = $1, updated_at = $2 WHERE id = $3",
+                &[&progress.to_string(), &now.as_str(), &id],
+            )
+            .await?;
+        Ok(())
+    }
+
+    pub async fn get_migration(&self, id: &str) -> Result<Option<MigrationRecord>> {
+        let client = self.pool.get().await?;
+        let row = client
+            .query_opt(
+                &format!("SELECT {MIGRATION_COLS} FROM migrations WHERE id = $1"),
+                &[&id],
+            )
+            .await?;
+        Ok(row.as_ref().map(map_migration))
+    }
+
+    /// Migrations not yet finished (queued or in progress).
+    pub async fn list_active_migrations(&self) -> Result<Vec<MigrationRecord>> {
+        let client = self.pool.get().await?;
+        let done: Vec<String> = MIGRATION_DONE_STATES
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let rows = client
+            .query(
+                &format!(
+                    "SELECT {MIGRATION_COLS} FROM migrations WHERE NOT (state = ANY($1)) \
+                     ORDER BY started_at"
+                ),
+                &[&done],
+            )
+            .await?;
+        Ok(rows.iter().map(map_migration).collect())
+    }
+
     pub async fn list_migrations(&self) -> Result<Vec<MigrationRecord>> {
         let client = self.pool.get().await?;
         let rows = client
             .query(
-                "SELECT id, vm_id, src_host, dst_host, state, started_at, completed_at, error \
-                 FROM migrations ORDER BY started_at DESC",
+                &format!("SELECT {MIGRATION_COLS} FROM migrations ORDER BY started_at DESC"),
                 &[],
             )
             .await?;
-        Ok(rows
-            .iter()
-            .map(|row| MigrationRecord {
-                id: row.get(0),
-                vm_id: row.get(1),
-                src_host: row.get(2),
-                dst_host: row.get(3),
-                state: row.get(4),
-                started_at: row.get(5),
-                completed_at: row.get(6),
-                error: row.get(7),
-            })
-            .collect())
+        Ok(rows.iter().map(map_migration).collect())
     }
 }
