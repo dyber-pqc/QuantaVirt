@@ -14,6 +14,11 @@ pub struct HaStatus {
     pub hosts_protected: i64,
     pub vms_protected: i64,
     pub hosts_faulted: i64,
+    #[serde(default)]
+    pub hosts_fenced: i64,
+    /// Quorum, membership and fencing (QuantaCenter's HA monitor).
+    #[serde(default)]
+    pub cluster: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -43,12 +48,65 @@ pub enum HaCommands {
     Status,
     /// List recent HA events
     Events,
+    /// Set a VM's HA protection: restart it elsewhere if its host fails
+    Protect {
+        /// VM id
+        vm: String,
+        /// Restart priority (higher first)
+        #[arg(long, default_value_t = 0)]
+        priority: i64,
+        /// Anti-affinity group: HA VMs of one group never share a host
+        /// ("" removes the group)
+        #[arg(long)]
+        anti_affinity: Option<String>,
+        /// Turn HA protection off
+        #[arg(long)]
+        disable: bool,
+    },
+    /// Confirm that a faulted host is powered off, so its HA VMs restart
+    /// elsewhere (when it cannot be fenced automatically)
+    ConfirmFenced {
+        /// Host id
+        host: String,
+    },
 }
 
 pub async fn handle(cmd: HaCommands, ctx: &CliContext) -> Result<()> {
     match cmd {
         HaCommands::Status => handle_status(ctx).await,
         HaCommands::Events => handle_events(ctx).await,
+        HaCommands::Protect {
+            vm,
+            priority,
+            anti_affinity,
+            disable,
+        } => {
+            let mut body = serde_json::json!({ "enabled": !disable, "priority": priority });
+            if let Some(g) = anti_affinity {
+                body["anti_affinity_group"] = serde_json::json!(g);
+            }
+            let p = super::center_call(
+                reqwest::Method::PUT,
+                &format!("{}/api/v1/ha/vms/{vm}", center_url(ctx)),
+                Some(body),
+            )
+            .await?;
+            println!("{}", serde_json::to_string_pretty(&p)?);
+            Ok(())
+        }
+        HaCommands::ConfirmFenced { host } => {
+            let h = super::center_call(
+                reqwest::Method::POST,
+                &format!("{}/api/v1/ha/hosts/{host}/confirm-fenced", center_url(ctx)),
+                None,
+            )
+            .await?;
+            println!(
+                "Host {host} is {}",
+                h.get("state").and_then(|s| s.as_str()).unwrap_or("?")
+            );
+            Ok(())
+        }
     }
 }
 
@@ -78,6 +136,8 @@ async fn handle_status(ctx: &CliContext) -> Result<()> {
                 hosts_protected: 3,
                 vms_protected: 8,
                 hosts_faulted: 0,
+                hosts_fenced: 0,
+                cluster: None,
             }
         }
     };
@@ -105,6 +165,51 @@ async fn handle_status(ctx: &CliContext) -> Result<()> {
                     "0".green().to_string()
                 }
             );
+            println!("  Hosts Fenced:      {}", status.hosts_fenced);
+            if let Some(c) = &status.cluster {
+                let list = |k: &str| {
+                    c.get(k)
+                        .and_then(|v| v.as_array())
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(|x| x.as_str())
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        })
+                        .unwrap_or_default()
+                };
+                println!(
+                    "  Quorum:            {}",
+                    if c.get("has_quorum").and_then(|v| v.as_bool()) == Some(true) {
+                        "yes".green()
+                    } else {
+                        "NO (fences and restarts nothing)".red()
+                    }
+                );
+                println!("  Members:           {}", list("members"));
+                println!("  Reachable:         {}", list("reachable"));
+                for f in c
+                    .get("fencing")
+                    .and_then(|v| v.as_array())
+                    .into_iter()
+                    .flatten()
+                {
+                    println!(
+                        "  Fencing {}: {} ({} acks of {}){}",
+                        f.get("host_id").and_then(|v| v.as_str()).unwrap_or("?"),
+                        f.get("method").and_then(|v| v.as_str()).unwrap_or("?"),
+                        f.get("acks")
+                            .and_then(|v| v.as_array())
+                            .map(|a| a.len())
+                            .unwrap_or(0),
+                        f.get("acks_needed").and_then(|v| v.as_u64()).unwrap_or(0),
+                        f.get("blocked")
+                            .and_then(|v| v.as_str())
+                            .map(|b| format!(" — {b}"))
+                            .unwrap_or_default()
+                    );
+                }
+            }
         }
     }
     Ok(())
