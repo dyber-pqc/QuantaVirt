@@ -239,7 +239,14 @@ static void run_vgic(in_t *in) {
                     abort();
             }
             (void)vgic_vcpu_has_pending(&vg, c);
-            vgic_handle_maint_irq(&vg, c);
+            /* A maintenance interrupt is taken on the CPU running the
+             * vCPU, so its list registers are the ones in the hardware. */
+            if (running[c]) {
+                guest_runs(c, in);
+                cur = c;
+                vgic_handle_maint_irq(&vg, c);
+                check_written(c);
+            }
             break;
         }
         }
