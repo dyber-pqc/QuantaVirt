@@ -372,6 +372,15 @@ treatment.
   through the runner's KVM nesting. That is real VT-x hardware under KVM
   and the cloud's hypervisor, not bare metal. On an AMD runner the job runs
   the SVM self-tests instead; on a runner without KVM it is skipped.
+- What VT-x the runner's KVM exposes depends on the runner. On Xeon
+  6975P-C runners it has everything the tests use. On Xeon Platinum 8573C
+  runners it has no EPT A/D bits, no execute-only EPT and no APIC
+  virtualization: the hypervisor does not offer those to L1, and the tests
+  that need them skip. `kvm-hw-boot.sh` requires each of those tests only
+  when the runner's `/proc/cpuinfo` VMX flags (and, for APIC
+  virtualization, `kvm_intel.enable_apicv`) show the feature
+  (`KVM_HW_VMX_GATED` in `security.yml`). Elsewhere it accepts PASSED or
+  SKIPPED, never FAILED.
 
 ## Nested Virtualization (AMD SVM)
 

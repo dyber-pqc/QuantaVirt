@@ -17,6 +17,15 @@
 #
 # KVM_HW_MEM sets QEMU's RAM (default 1G).
 #
+# KVM_HW_VMX_REQUIRED (one string per line) names self-test lines that
+# must appear on Intel. KVM_HW_VMX_GATED lines are "FLAGS|Test N PASSED: ..."
+# for tests of features the hypervisor offers L1 only when its own VT-x has
+# them: required as written when every FLAG is among the runner's
+# /proc/cpuinfo "vmx flags" (kvm_apicv: kvm_intel.enable_apicv=Y), and
+# otherwise the test must print PASSED or SKIPPED (never FAILED, never
+# nothing). The runner pool mixes processors and KVM settings: an Intel
+# runner without EPT A/D bits or APIC virtualization skips those tests.
+#
 # Exits 0 without booting, with a notice, when the runner has no usable KVM
 # or no hardware virtualization: the job is not made flaky by the runner
 # pool. Writes the mode it ran (vmx, svm or skipped) to $KVM_HW_MODE_FILE
@@ -122,6 +131,26 @@ if [ "$MODE" = vmx ]; then
     [ -n "${KVM_HW_VMX_REQUIRED:-}" ] && while IFS= read -r l; do [ -n "$l" ] && REQUIRED+=("$l"); done <<< "$KVM_HW_VMX_REQUIRED"
     [ -n "${KVM_HW_SVM_REQUIRED:-}" ] && \
         echo "::notice::Intel runner ($CPU): the AMD-only checks (nested SVM, KVM_HW_SVM_REQUIRED) do not run here"
+    # Tests of features the runner's VT-x may lack (see KVM_HW_VMX_GATED).
+    VMXF=" $(grep -m1 '^vmx flags' /proc/cpuinfo | cut -d: -f2-) "
+    [ "$(cat /sys/module/kvm_intel/parameters/enable_apicv 2>/dev/null)" = Y ] && VMXF+="kvm_apicv "
+    echo "Runner VMX flags:$VMXF"
+    while IFS= read -r g; do
+        [ -n "$g" ] || continue
+        flags="${g%%|*}" line="${g#*|}" lacks=""
+        for f in $flags; do [[ "$VMXF" == *" $f "* ]] || lacks+=" $f"; done
+        if [ -z "$lacks" ]; then
+            REQUIRED+=("$line")
+        else
+            num="${line%% PASSED:*}" what="${line#*PASSED: }"
+            if grep -qF "$line" "$LOG" || grep -qF "$num SKIPPED: $what" "$LOG"; then
+                echo "::notice::$CPU lacks$lacks: $num may skip ($(grep -oF -m1 -e "$num PASSED" -e "$num SKIPPED" "$LOG"))"
+            else
+                echo "::error::$MODE on $CPU: missing: $num PASSED or SKIPPED: $what"
+                GATED_RC=1
+            fi
+        fi
+    done <<< "${KVM_HW_VMX_GATED:-}"
 else
     REQUIRED=(
         "Test 12 PASSED: SVM unlisted-MSR WRMSR raised #GP"
@@ -133,7 +162,7 @@ else
     [ -n "${KVM_HW_VMX_REQUIRED:-}" ] && \
         echo "::notice::AMD runner ($CPU): the Intel-only checks (nested VMX, KVM_HW_VMX_REQUIRED) do not run here"
 fi
-rc=0
+rc=${GATED_RC:-0}
 for t in "${REQUIRED[@]}"; do
     grep -qF "$t" "$LOG" || { echo "::error::$MODE on $CPU: missing: $t"; rc=1; }
 done

@@ -635,6 +635,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   corrected the same way.
 
 ### Fixed
+- **CI: nested-VMX tests on Intel runners without the feature.** Job
+  `kvm-hw` required Tests 16, 17 and 22 on every Intel runner. On the
+  Xeon Platinum 8573C runners, the VT-x that the runner's KVM exposes has
+  no EPT A/D bits, no execute-only EPT and no APIC-access virtualization.
+  The hypervisor rightly does not offer those to L1 there, and the tests
+  skip, so the job failed whenever it landed on such a runner. That looked
+  like a flaky Test 22. Those tests are now required only where the
+  runner's `/proc/cpuinfo` VMX flags have the feature; elsewhere they must
+  pass or skip, not fail (`KVM_HW_VMX_GATED`).
 - The MMIO and I/O instruction decoders now fetch the guest's instruction
   under 32-bit paging (4 KiB and 4 MiB pages, PSE-36) and PAE paging. Only
   paging off and 4/5-level paging were walked before, so on a processor

@@ -411,22 +411,28 @@ jobs:
           QV_SIGN_KEY="$RUNNER_TEMP/qvkey/boot_sk.bin" \
             bash scripts/testing/create-test-iso.sh build-kernel
 
-      # Intel: Tests 7-23 (nested VMX included) must pass, not skip. AMD:
-      # the SVM tests. The script logs the CPU and the mode it ran.
+      # Intel: Tests 7-23 (nested VMX included) must pass, not skip. The
+      # gated ones (16, 17, 22: EPT A/D bits, execute-only EPT, APIC-access
+      # virtualization) only where the runner's VT-x has the feature (its
+      # /proc/cpuinfo vmx flags): some runners' VT-x lacks them, the
+      # hypervisor then does not offer them to L1, and the tests skip.
+      # AMD: the SVM tests. The script logs the CPU, its VMX flags and the
+      # mode it ran.
       - name: Boot under KVM (guest self-tests)
         if: steps.cpu.outputs.kvm == '1'
         env:
           KVM_HW_VMX_REQUIRED: |
             Test 14 PASSED: nested VMX MSR areas: VM-entry MSR-load failure at entry 2, exit MSR store and load
             Test 15 PASSED: nested VMX-preemption timer: L2 stopped by L1's timer, saved value 0
-            Test 16 PASSED: nested EPT accessed/dirty flags set in L1's EPT12
-            Test 17 PASSED: nested EPT execute-only page: L2 ran it, a read was an EPT violation
             Test 18 PASSED: nested MMIO: L2 reached L0's MMIO test device through L1's EPT12
             Test 19 PASSED: nested EPT misconfiguration in L1's EPT12 reflected to L1
             Test 20 PASSED: VMX instructions in L2 (VMXON, VMREAD) exit to L1 with their qualification and instruction information
             Test 21 PASSED: nested VMCS shadowing: L2's VMREAD/VMWRITE on L1's shadow VMCS, bitmap exit to L1, VMLAUNCH of a shadow VMCS fails
-            Test 22 PASSED: nested TPR shadow and APIC-access virtualization: L2's TPR write in L1's virtual-APIC page, TPR-below-threshold and APIC-access exits
             Test 23 PASSED: nested VMX on two vCPUs of one L1: a VMCS12 current on both shares its state, VMCLEAR on one clears it
+          KVM_HW_VMX_GATED: |
+            ept_ad|Test 16 PASSED: nested EPT accessed/dirty flags set in L1's EPT12
+            ept_x_only|Test 17 PASSED: nested EPT execute-only page: L2 ran it, a read was an EPT violation
+            vtpr vapic|Test 22 PASSED: nested TPR shadow and APIC-access virtualization: L2's TPR write in L1's virtual-APIC page, TPR-below-threshold and APIC-access exits
           # --- AMD (nested SVM) ------------------------------------------
           # Checked only on AMD runners; an Intel runner logs a notice that
           # they did not run (scripts/testing/kvm-hw-boot.sh).
