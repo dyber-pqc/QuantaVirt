@@ -8,7 +8,9 @@
  * interrupt noticed while the guest had interrupts disabled was dropped
  * (the guest then waited in its idle loop for a tick that never came), and
  * the timer ran at 20 TSC ticks per count while Linux, taking its APIC
- * timer rate from CPUID leaf 15H, programmed it for 80.
+ * timer rate from CPUID leaf 15H, programmed it for 80. Later it stopped
+ * in synchronize_srcu() because the self-IPIs it sends through the ICR
+ * (irq_work) were dropped.
  */
 
 #include <assert.h>
@@ -142,6 +144,39 @@ int main(void)
     glt_write_initial(&t, 100, ~0ull - 49);
     CHECK(glt_poll(&t, 49) == -1);
     CHECK(glt_poll(&t, 50) == VEC);
+
+    /* ICR: Linux's irq_work self-IPI (xAPIC: shorthand self, fixed,
+     * vector F6H) must become pending; SRCU waited on it forever. */
+    glt_ipi_t ipi = {{0}};
+    CHECK(glt_ipi_highest(&ipi) == -1);
+    CHECK(glt_icr_write(&ipi, (1u << 18) | 0xF6, 0, 0, 0) == 0xF6);
+    CHECK(glt_ipi_highest(&ipi) == 0xF6);
+    /* physical destination: itself (ID 0) or broadcast; not another CPU */
+    CHECK(glt_icr_write(&ipi, 0xFD, 0, 0, 0) == 0xFD);
+    CHECK(glt_icr_write(&ipi, 0x30, 0xFFu << 24, 0, 0) == 0x30);
+    CHECK(glt_icr_write(&ipi, 0x31, 1u << 24, 0, 0) == -1);
+    /* flat logical: its LDR bit */
+    CHECK(glt_icr_write(&ipi, (1u << 11) | 0x32, 1u << 24, 0, 1u << 24) == 0x32);
+    CHECK(glt_icr_write(&ipi, (1u << 11) | 0x33, 2u << 24, 0, 1u << 24) == -1);
+    /* all including self yes, all excluding self no */
+    CHECK(glt_icr_write(&ipi, (2u << 18) | 0x40, 0, 0, 0) == 0x40);
+    CHECK(glt_icr_write(&ipi, (3u << 18) | 0x41, 0, 0, 0) == -1);
+    /* INIT, SIPI, NMI and illegal vectors are not fixed interrupts */
+    CHECK(glt_icr_write(&ipi, (1u << 18) | (5u << 8), 0, 0, 0) == -1);
+    CHECK(glt_icr_write(&ipi, (1u << 18) | (6u << 8) | 0x10, 0, 0, 0) == -1);
+    CHECK(glt_icr_write(&ipi, (1u << 18) | (4u << 8), 0, 0, 0) == -1);
+    CHECK(glt_icr_write(&ipi, (1u << 18) | 0x0F, 0, 0, 0) == -1);
+    /* delivered highest first, each once */
+    CHECK(glt_ipi_highest(&ipi) == 0xFD);
+    glt_ipi_ack(&ipi, 0xFD);
+    CHECK(glt_ipi_highest(&ipi) == 0xF6);
+    glt_ipi_ack(&ipi, 0xF6);
+    CHECK(glt_ipi_highest(&ipi) == 0x40);
+    glt_ipi_ack(&ipi, 0x40);
+    glt_ipi_ack(&ipi, 0x32);
+    CHECK(glt_ipi_highest(&ipi) == 0x30);
+    glt_ipi_ack(&ipi, 0x30);
+    CHECK(glt_ipi_highest(&ipi) == -1);
 
     printf("test_guest_lapic_timer: %d checks passed\n", g_checks);
     return 0;

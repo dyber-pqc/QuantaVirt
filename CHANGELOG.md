@@ -525,10 +525,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - On CI's Intel runners, the runner's own Linux kernel booted as the
     guest with `nested_vmx=1` finds VMX: it reads IA32_FEATURE_CONTROL and
     the VMX capability MSRs, which Linux does only when CPUID reports VMX.
-    Under the runner's KVM it boots too slowly to reach user space in CI,
-    so a Linux guest hypervisor running its own guests has not been
-    tested; the self-tests' own guest hypervisor has. AMD hosts run the
-    Linux guest on SVM, where `nested_svm=1` applies instead (below).
+    It then boots to an initramfs (`scripts/testing/make-kvm-initrd.sh`),
+    loads its own kvm-intel on the emulated VMX and runs a minimal KVM
+    guest (`scripts/testing/kvm-l2-test.c`): Linux is L1 and runs an L2,
+    which exits on OUT and HLT with the registers L1 expects. CI requires
+    that pass line. AMD hosts run the Linux guest on SVM, where
+    `nested_svm=1` applies instead (below).
   - Not offered: APIC-register virtualization, virtual-interrupt
     delivery, posted interrupts, x2APIC virtualization, PML and VMFUNC.
     The capability MSRs report them as 0. See
@@ -635,6 +637,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   corrected the same way.
 
 ### Fixed
+- **Linux guest self-IPIs.** The guest's writes to its LAPIC's interrupt
+  command register were stored and ignored, so the self-IPIs Linux sends
+  for `irq_work` (vector 0xF6) never arrived. SRCU grace periods wait on
+  them: `synchronize_srcu()` never returned, and the guest hung in
+  `acpi_button` probing at boot and in KVM's memslot updates once kvm-intel
+  was loaded. IPIs with fixed or lowest-priority delivery that reach the
+  guest's own vCPU (the self and all-including-self shorthands, its APIC
+  ID, broadcast, or a logical destination that matches its LDR) are now
+  delivered; others are still ignored (the guest has one vCPU). A unit
+  test in `tests/unit/test_guest_lapic_timer.c` covers the ICR decoding.
+- **Nested VMX: L2 starved by L1's own interrupts.** With Linux's KVM as
+  L1 under the runner's KVM, L1's timer interrupt was pending again at
+  every VMRESUME (L1's exit handling outlasted its tick), so each entry to
+  L2 turned straight into an external-interrupt exit and L2 never ran an
+  instruction. For the Linux guest, L2 now gets a slice after each
+  VMLAUNCH/VMRESUME (about 2M TSC cycles, on the VMX-preemption timer, or
+  until L2's next exit) before L1's interrupts take it out
+  (`nvmx_set_l2_slice()`). The self-tests keep exact delivery.
 - **CI: nested-VMX tests on Intel runners without the feature.** Job
   `kvm-hw` required Tests 16, 17 and 22 on every Intel runner. On the
   Xeon Platinum 8573C runners, the VT-x that the runner's KVM exposes has

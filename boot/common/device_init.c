@@ -306,6 +306,30 @@ void guest_lapic_timer_ack(void)
     glt_ack(&g_lapic_timer);
 }
 
+/* Interrupts the guest sent itself through the ICR (glt_icr_write()). */
+static glt_ipi_t g_lapic_ipi;
+
+/*
+ * The guest's highest pending LAPIC interrupt: its timer's or one it sent
+ * itself through the ICR. -1 if none. It stays pending until
+ * guest_lapic_irq_ack() with that vector.
+ */
+int guest_lapic_irq_check(void)
+{
+    int t = glt_poll(&g_lapic_timer, lapic_rdtsc());
+    int i = glt_ipi_highest(&g_lapic_ipi);
+    return t > i ? t : i;
+}
+
+void guest_lapic_irq_ack(int vector)
+{
+    int i = glt_ipi_highest(&g_lapic_ipi);
+    if (vector == i)
+        glt_ipi_ack(&g_lapic_ipi, vector);
+    else
+        glt_ack(&g_lapic_timer);
+}
+
 /* TSC of the timer's next expiry, GLT_NO_DEADLINE if it is stopped. */
 uint64_t guest_lapic_timer_deadline(void)
 {
@@ -370,6 +394,18 @@ static void lapic_mmio_write(void *opaque, uint64_t offset, uint64_t val, int si
         break;
     case 0x3E0: /* Divide Configuration */
         glt_write_divide(&g_lapic_timer, (uint32_t)val, lapic_rdtsc());
+        break;
+    case 0x300: /* ICR low: sends the IPI; delivered at once (bit 12 0) */
+        g_lapic_regs[idx] = (uint32_t)val & ~(1u << 12);
+        {
+            int v = glt_icr_write(&g_lapic_ipi, (uint32_t)val, g_lapic_regs[0x310 / 4],
+                                  0, g_lapic_regs[0xD0 / 4]);
+            static int icr_log = 0;
+            if (icr_log++ < 5)
+                kprintf("[LAPIC] ICR = 0x%x dest 0x%x -> %s 0x%x\n", (uint32_t)val,
+                        g_lapic_regs[0x310 / 4] >> 24,
+                        v >= 0 ? "self-IPI" : "ignored", v >= 0 ? (uint32_t)v : 0);
+        }
         break;
     default:
         g_lapic_regs[idx] = (uint32_t)val;

@@ -192,14 +192,26 @@ What has been run with a Linux guest: on CI's Intel runners (job `kvm-hw`,
 real VT-x under KVM) the runner's own Linux kernel boots as the guest with
 `nested_vmx=1` and reads IA32_FEATURE_CONTROL and the VMX capability MSRs,
 which Linux does only when CPUID reports VMX; the job checks the
-hypervisor's log of those reads. Under the runner's KVM that guest boots
-too slowly to reach user space in CI time (its timer interrupts arrive far
-below their programmed rate), so no Linux guest has loaded kvm-intel or run
-an L2 here. The run loop's nested-VMX handling for the Linux guest (L2
-exits, VMX instructions, and L1's interrupts delivered as
-external-interrupt exits from L2) is the same code the self-tests run with
-their own L1. On AMD the Linux guest runs on SVM: `nested_vmx=1` does
-nothing there; `nested_svm=1` offers SVM instead.
+hypervisor's log of those reads. The guest then boots to an initramfs
+(`scripts/testing/make-kvm-initrd.sh`), loads its own kvm-intel on the
+emulated VMX, and runs `scripts/testing/kvm-l2-test.c`: a KVM guest (L2)
+in real mode that writes 0x42 to port 0x10 and halts. The test checks
+both exits and L2's registers and prints `QV-KVM-L2-PASS`, which the job
+requires. Three things kept that from working before, all fixed:
+- the guest's LAPIC timer dropped interrupts and ran 4x fast;
+- the guest's self-IPIs (ICR writes) were ignored, so SRCU grace periods,
+  which wait on `irq_work`, never ended, and `synchronize_srcu()` hung
+  (in `acpi_button` at boot, in KVM's memslot updates later);
+- L1's own timer interrupt was pending again at every VMRESUME, because
+  L1's exit handling under the runner's KVM outlasts its tick. Every
+  entry to L2 then turned straight into an external-interrupt exit. The
+  Linux guest's vCPU now gives L2 a slice after each VMLAUNCH/VMRESUME
+  (`nvmx_set_l2_slice()`): L1's interrupts wait until L2's next exit, or
+  about 2M TSC cycles on the VMX-preemption timer. The self-tests keep
+  exact delivery.
+
+On AMD the Linux guest runs on SVM: `nested_vmx=1` does nothing there;
+`nested_svm=1` offers SVM instead.
 
 ### What L1 sees
 

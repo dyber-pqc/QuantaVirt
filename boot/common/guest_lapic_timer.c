@@ -126,3 +126,51 @@ uint64_t glt_deadline(const glt_t *t)
         return GLT_NO_DEADLINE;
     return t->start + t->period;
 }
+
+int glt_icr_write(glt_ipi_t *p, uint32_t icr_lo, uint32_t icr_hi,
+                  uint32_t apic_id, uint32_t ldr)
+{
+    uint32_t vector = icr_lo & 0xFF;
+    uint32_t mode = (icr_lo >> 8) & 7;          /* delivery mode */
+    uint32_t shorthand = (icr_lo >> 18) & 3;
+    uint32_t dest = icr_hi >> 24;
+    bool mine;
+
+    if (mode != 0 && mode != 1)                 /* fixed, lowest priority */
+        return -1;
+    if (vector < 16)                            /* illegal vector */
+        return -1;
+    switch (shorthand) {
+    case 1:                                     /* self */
+    case 2:                                     /* all including self */
+        mine = true;
+        break;
+    case 3:                                     /* all excluding self */
+        mine = false;
+        break;
+    default:
+        if (icr_lo & (1u << 11))                /* logical (flat model) */
+            mine = (dest & (ldr >> 24)) != 0;
+        else
+            mine = dest == 0xFF || dest == (apic_id & 0xFF);
+        break;
+    }
+    if (!mine)
+        return -1;
+    p->irr[vector / 32] |= 1u << (vector % 32);
+    return (int)vector;
+}
+
+int glt_ipi_highest(const glt_ipi_t *p)
+{
+    for (int i = 7; i >= 0; i--)
+        if (p->irr[i])
+            return i * 32 + 31 - __builtin_clz(p->irr[i]);
+    return -1;
+}
+
+void glt_ipi_ack(glt_ipi_t *p, int vector)
+{
+    if (vector >= 0 && vector < 256)
+        p->irr[vector / 32] &= ~(1u << (vector % 32));
+}

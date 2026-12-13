@@ -63,4 +63,27 @@ uint64_t glt_deadline(const glt_t *t);
 /* Divide-configuration register to divisor (1, 2, ... 128). */
 uint32_t glt_divisor(uint32_t divide);
 
+/*
+ * Interrupts the guest sends through its ICR (300H/310H). The guest has
+ * one CPU, so only those that reach it are kept, as pending vectors (its
+ * IRR for them): fixed or lowest-priority delivery to itself (shorthand
+ * self or all-including-self, its APIC ID or the broadcast ID in physical
+ * mode, a match of its logical ID in flat logical mode). Linux's irq_work
+ * is such a self-IPI, and SRCU grace periods (synchronize_srcu) wait on
+ * it; dropping them stopped the guest in synchronize_srcu().
+ */
+typedef struct {
+    uint32_t irr[8];            /* pending vectors 0-255 */
+} glt_ipi_t;
+
+/* An ICR low-dword write with @icr_hi in 310H, for the CPU with APIC ID
+ * @apic_id and logical destination register @ldr: returns the vector it
+ * made pending, or -1. */
+int glt_icr_write(glt_ipi_t *p, uint32_t icr_lo, uint32_t icr_hi,
+                  uint32_t apic_id, uint32_t ldr);
+
+/* The highest pending vector, or -1; and its delivery. */
+int glt_ipi_highest(const glt_ipi_t *p);
+void glt_ipi_ack(glt_ipi_t *p, int vector);
+
 #endif /* QUANTAVIRT_BOOT_GUEST_LAPIC_TIMER_H */

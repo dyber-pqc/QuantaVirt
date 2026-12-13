@@ -97,6 +97,13 @@ typedef struct {
     bool            t_l1_on, t_l0_on;
     uint32_t        t_l1, t_l0;         /* ticks left */
     uint32_t        t_prog;             /* value VMCS02 was entered with */
+    /* L2's slice after VMLAUNCH/VMRESUME (nvmx_set_l2_slice): L1's
+     * interrupts wait until L2's next exit, at most grace_ticks (the
+     * timer's third deadline). */
+    bool            t_g_on;
+    uint32_t        t_g, grace_ticks;
+    bool            ptimer_ok;          /* L0 has the preemption timer */
+    uint8_t         ptimer_shift;       /* TSC bits per timer tick */
 
     uint64_t        mmio_gpa1;          /* NVMX_RES_MMIO: L1 address */
 
@@ -141,6 +148,16 @@ static nv_ctx_t *nv_ctx(const vmx_vcpu_t *vcpu)
  * Setup
  * ===========================================================================
  */
+
+/* The nearest preemption-timer deadline of those on (t_l1, t_l0, t_g). */
+static uint32_t nv_t_next(const nv_ctx_t *c)
+{
+    uint32_t t = UINT32_MAX;
+    if (c->t_l1_on && c->t_l1 < t) t = c->t_l1;
+    if (c->t_l0_on && c->t_l0 < t) t = c->t_l0;
+    if (c->t_g_on && c->t_g < t) t = c->t_g;
+    return t;
+}
 
 int nvmx_enable(vmx_vcpu_t *vcpu)
 {
@@ -196,6 +213,8 @@ int nvmx_enable(vmx_vcpu_t *vcpu)
     h.vpid = c->vpid02_on;
     h.unrestricted_guest = hc->unrestricted_guest;
     h.misc = rdmsr(MSR_IA32_VMX_MISC);
+    c->ptimer_ok = (hc->pin_based_ctls_1 & VMX_PIN_PREEMPTION_TIMER) != 0;
+    c->ptimer_shift = (uint8_t)(h.misc & 0x1F);
     h.ept_cap = hc->ept_vpid_cap;
     h.cr0_fixed0 = hc->cr0_fixed0;
     h.cr0_fixed1 = hc->cr0_fixed1;
@@ -240,6 +259,17 @@ void nvmx_free(vmx_vcpu_t *vcpu)
     kfree(c->v12_priv);
     kfree(c);
     vcpu->nested = NULL;
+}
+
+void nvmx_set_l2_slice(vmx_vcpu_t *vcpu, uint64_t tsc)
+{
+    nv_ctx_t *c = nv_ctx(vcpu);
+    uint64_t t;
+
+    if (!c)
+        return;
+    t = c->ptimer_ok ? tsc >> c->ptimer_shift : 0;
+    c->grace_ticks = t > UINT32_MAX ? UINT32_MAX : (uint32_t)t;
 }
 
 bool nvmx_enabled(const vmx_vcpu_t *vcpu)
@@ -935,7 +965,7 @@ static void nv_exit_to_l1(vmx_vcpu_t *vcpu, nv_ctx_t *c)
     /* L0's own preemption-timer deadline continues where L2 left it. */
     if (c->t_l0_on)
         nv_wr(VMCS_PREEMPTION_TIMER, c->t_l0);
-    c->t_l1_on = c->t_l0_on = false;
+    c->t_l1_on = c->t_l0_on = c->t_g_on = false;
 
     /* With VPID off in VMCS12 a VM exit flushes L1's own translations. */
     if (!vpid12 && c->vpid02_on && vcpu->vpid)
@@ -1214,9 +1244,10 @@ static void nv_enter_l2(vmx_vcpu_t *vcpu, nv_ctx_t *c)
     c->t_l1 = (uint32_t)nvmx_get(v, VMCS_PREEMPTION_TIMER);
     c->t_l0_on = (l0.pin & VMX_PIN_PREEMPTION_TIMER) != 0;
     c->t_l0 = timer01;
-    if (c->t_l1_on || c->t_l0_on) {
-        c->t_prog = !c->t_l0_on ? c->t_l1 : !c->t_l1_on ? c->t_l0 :
-                    (c->t_l1 < c->t_l0 ? c->t_l1 : c->t_l0);
+    c->t_g_on = c->grace_ticks != 0;
+    c->t_g = c->grace_ticks;
+    if (c->t_l1_on || c->t_l0_on || c->t_g_on) {
+        c->t_prog = nv_t_next(c);
         nv_wr(VMCS_PIN_BASED_CTLS, nv_rd(VMCS_PIN_BASED_CTLS) | VMX_PIN_PREEMPTION_TIMER);
         nv_wr(VMCS_EXIT_CTLS, nv_rd(VMCS_EXIT_CTLS) | VMX_EXIT_SAVE_PREEMPT_TIMER);
         nv_wr(VMCS_PREEMPTION_TIMER, c->t_prog);
@@ -1738,13 +1769,23 @@ void nvmx_prepare_entry(vmx_vcpu_t *vcpu)
 {
     nv_ctx_t *c = nv_ctx(vcpu);
 
-    if (!c || !c->in_l2 || !(c->t_l1_on || c->t_l0_on))
+    if (!c || !c->in_l2)
         return;
+    if (!(c->t_l1_on || c->t_l0_on || c->t_g_on)) {
+        /* Only L2's slice had the timer on: off again (and its save
+         * control with it: a VM-entry check). */
+        uint32_t pin = (uint32_t)nv_rd(VMCS_PIN_BASED_CTLS);
+        if (pin & VMX_PIN_PREEMPTION_TIMER) {
+            nv_wr(VMCS_PIN_BASED_CTLS, pin & ~(uint32_t)VMX_PIN_PREEMPTION_TIMER);
+            nv_wr(VMCS_EXIT_CTLS, nv_rd(VMCS_EXIT_CTLS) &
+                                  ~(uint64_t)VMX_EXIT_SAVE_PREEMPT_TIMER);
+        }
+        return;
+    }
     /* L0's handler re-armed its expired deadline in VMCS02's field. */
     if (c->t_l0_on && c->t_l0 == 0)
         c->t_l0 = (uint32_t)nv_rd(VMCS_PREEMPTION_TIMER);
-    c->t_prog = !c->t_l0_on ? c->t_l1 : !c->t_l1_on ? c->t_l0 :
-                (c->t_l1 < c->t_l0 ? c->t_l1 : c->t_l0);
+    c->t_prog = nv_t_next(c);
     nv_wr(VMCS_PREEMPTION_TIMER, c->t_prog);
 }
 
@@ -1756,6 +1797,10 @@ int nvmx_l1_interrupt(vmx_vcpu_t *vcpu, int (*take)(void *ctx), void *ctx)
     if (!c || !c->in_l2 ||
         !(nvmx_get(c->v12, VMCS_PIN_BASED_CTLS) & VMX_PIN_EXTERNAL_INTR))
         return NVMX_IRQ_TO_CURRENT;
+    /* L2's slice after L1's VMLAUNCH/VMRESUME (t_g_on): the interrupt
+     * exits at L2's next exit or when the slice ends. */
+    if (c->t_g_on)
+        return NVMX_IRQ_LATER;
     /* An event L1 injects into L2 is delivered first: the interrupt
      * exits once L2 has taken it (the next exit is near: L0's timer). */
     if (nv_rd(VMCS_ENTRY_INTR_INFO) & VMX_INTR_INFO_VALID)
@@ -1956,7 +2001,7 @@ int nvmx_handle_l2_exit(vmx_vcpu_t *vcpu)
     uint32_t full = vcpu->last_exit_reason;
 
     /* Preemption timer: charge what L2 ran to both deadlines. */
-    if (c->t_l1_on || c->t_l0_on) {
+    if (c->t_l1_on || c->t_l0_on || c->t_g_on) {
         uint32_t left = (full & 0x80000000u) ? c->t_prog
                                              : (uint32_t)nv_rd(VMCS_PREEMPTION_TIMER);
         uint32_t used = c->t_prog > left ? c->t_prog - left : 0;
@@ -1964,6 +2009,8 @@ int nvmx_handle_l2_exit(vmx_vcpu_t *vcpu)
         c->t_l0 = c->t_l0 > used ? c->t_l0 - used : 0;
         c->t_prog = left;
     }
+    /* L2 ran up to an exit: its slice is over (L1's interrupts go now). */
+    c->t_g_on = false;
     if (full == VMX_EXIT_PREEMPTION_TIMER) {
         if (c->t_l1_on && c->t_l1 == 0) {
             c->t_l1_on = false;

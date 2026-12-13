@@ -2486,8 +2486,8 @@ extern uint8_t guest_pic_get_master_imr(void);
 extern uint8_t guest_pic_get_master_irr(void);
 extern uint8_t guest_pic_get_master_isr(void);
 extern uint8_t guest_pic_get_master_offset(void);
-extern int guest_lapic_timer_check(void);
-extern void guest_lapic_timer_ack(void);
+extern int guest_lapic_irq_check(void);
+extern void guest_lapic_irq_ack(int vector);
 extern void guest_lapic_timer_set_ratio(uint32_t tsc_num, uint32_t tsc_den);
 extern bool guest_pic_has_irq(void);
 extern int  guest_pic_get_vector(void);
@@ -2599,9 +2599,9 @@ static uint64_t setup_ept_for_linux(uint64_t guest_mem_base,
 static int vmx_linux_take_irq(void *ctx)
 {
     (void)ctx;
-    int v = guest_lapic_timer_check();
+    int v = guest_lapic_irq_check();
     if (v >= 0) {
-        guest_lapic_timer_ack();
+        guest_lapic_irq_ack(v);
         return v;
     }
     return guest_pic_has_irq() ? guest_pic_get_vector() : -1;
@@ -2669,13 +2669,13 @@ static int vmx_linux_handle_exit(vmx_vcpu_t *vcpu)
         guest_pit_check_timer();
         /* Check LAPIC timer */
         {
-            int lapic_vec = guest_lapic_timer_check();
+            int lapic_vec = guest_lapic_irq_check();
             if (lapic_vec >= 0) {
                 uint64_t rflags = vmread(VMCS_GUEST_RFLAGS);
                 if (rflags & (1ULL << 9)) {
                     vmwrite(VMCS_ENTRY_INTR_INFO,
                             VMX_INTR_INFO_INTERRUPT((uint8_t)lapic_vec));
-                    guest_lapic_timer_ack();
+                    guest_lapic_irq_ack(lapic_vec);
                     return 0;
                 }
                 /* IF=0: it stays pending for the run loop */
@@ -3890,6 +3890,9 @@ int vmx_run_linux_guest(void *info)
             kprintf("[LINUX] nested_vmx=1: nested VMX setup failed\n");
         else {
             nvmx_set_msr_ops(vmx_guest_rdmsr, vmx_guest_wrmsr);
+            /* Linux's KVM as L1: its timer interrupt was pending at every
+             * VMRESUME under the runner's KVM, L2 never ran. */
+            nvmx_set_l2_slice(vcpu, 1ULL << 21);
             kprintf("[LINUX] Nested VMX on (nested_vmx=1): the guest sees VMX\n");
         }
     } else {
@@ -3907,7 +3910,7 @@ int vmx_run_linux_guest(void *info)
          * to L2 below, as on hardware). */
         bool l1_irq_later = false;
         if (nvmx_in_l2(vcpu)) {
-            if (guest_lapic_timer_check() >= 0 || guest_pic_has_irq())
+            if (guest_lapic_irq_check() >= 0 || guest_pic_has_irq())
                 l1_irq_later = nvmx_l1_interrupt(vcpu, vmx_linux_take_irq,
                                                  NULL) == NVMX_IRQ_LATER;
         }
@@ -3926,7 +3929,7 @@ int vmx_run_linux_guest(void *info)
             /* A pending timer interrupt stays pending until it is
              * injected (it used to be dropped when the guest had IF=0,
              * and a one-shot timer then never fired again). */
-            int lapic_vec = guest_lapic_timer_check();
+            int lapic_vec = guest_lapic_irq_check();
             if (lapic_vec >= 0) {
                 uint64_t rflags = vmread(VMCS_GUEST_RFLAGS);
                 uint64_t interruptibility = vmread(VMCS_GUEST_INTERRUPTIBILITY);
@@ -3945,7 +3948,7 @@ int vmx_run_linux_guest(void *info)
                         proc &= ~VMX_PROC_INTR_WINDOW_EXITING;
                         vmwrite(VMCS_PROC_BASED_CTLS, proc);
                     }
-                    guest_lapic_timer_ack();
+                    guest_lapic_irq_ack(lapic_vec);
                 } else {
                     /* IF=0 or blocked: it stays pending; exit as soon as
                      * the guest can take it */

@@ -442,27 +442,32 @@ jobs:
         run: bash scripts/testing/kvm-hw-boot.sh build-kernel/quantavirt.iso serial-kvm.log 900
 
       # Intel: the runner's own Linux kernel as the hypervisor's guest, with
-      # nested_vmx=1 on the hypervisor's signed command line. Linux reads
-      # IA32_FEATURE_CONTROL and the VMX capability MSRs at boot only when
-      # CPUID reports VMX, so the hypervisor's log of those reads shows the
-      # guest found VMX; the run stops there. (Under the runner's KVM the
-      # guest is too slow to reach user space in CI time, so its own KVM
-      # module is not loaded here.)
-      - name: Linux guest sees VMX (nested_vmx=1)
+      # nested_vmx=1 on the hypervisor's signed command line, boots to an
+      # initramfs (scripts/testing/make-kvm-initrd.sh) that loads the
+      # guest's own kvm-intel on the VMX the hypervisor emulates and runs a
+      # minimal KVM guest (scripts/testing/kvm-l2-test.c): the Linux guest
+      # is L1 and runs an L2. The hypervisor's log shows the guest found
+      # VMX (Linux reads IA32_FEATURE_CONTROL and the VMX capability MSRs
+      # only when CPUID reports VMX); the test prints QV-KVM-L2-PASS after
+      # checking L2's OUT and HLT exits and its registers.
+      - name: Linux guest runs a KVM guest (nested_vmx=1)
         if: steps.cpu.outputs.vmx == '1'
         env:
           KVM_HW_LINUX: '1'
-          KVM_HW_DONE: 'reads the VMX capability MSRs'
+          KVM_HW_DONE: 'QV-KVM-L2-DONE|QV-KVM-L2-FAIL'
           KVM_HW_LINUX_REQUIRED: |
             [LINUX] Nested VMX on (nested_vmx=1): the guest sees VMX
             read IA32_FEATURE_CONTROL: 0x5 (locked, VMX outside SMX)
             reads the VMX capability MSRs (first: 0x48
+            QV-LINUX-INIT
+            QV-KVM-L2-PASS: KVM in QuantaVirt's Linux guest ran an L2 (OUT, then HLT)
         run: |
           sudo cp "/boot/vmlinuz-$(uname -r)" vmlinuz
           sudo chmod 644 vmlinuz
+          bash scripts/testing/make-kvm-initrd.sh kvm-initrd.img
           QV_HV_CMDLINE="nested_vmx=1" QV_ISO_OUTPUT="$PWD/quantavirt-linux.iso" \
             QV_SIGN_KEY="$RUNNER_TEMP/qvkey/boot_sk.bin" \
-            bash scripts/testing/create-test-iso.sh build-kernel "$PWD/vmlinuz"
+            bash scripts/testing/create-test-iso.sh build-kernel "$PWD/vmlinuz" "$PWD/kvm-initrd.img"
           rm -rf "$RUNNER_TEMP/qvkey"
           bash scripts/testing/kvm-hw-boot.sh quantavirt-linux.iso serial-kvm-linux.log 900
 

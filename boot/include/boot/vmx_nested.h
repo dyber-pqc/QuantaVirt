@@ -424,6 +424,15 @@ uint32_t nvmx_msr_store(uint64_t addr, uint64_t count, nvmx_read_fn rd,
 int  nvmx_enable(vmx_vcpu_t *vcpu);
 void nvmx_free(vmx_vcpu_t *vcpu);
 bool nvmx_enabled(const vmx_vcpu_t *vcpu);
+
+/* L2's slice: after each VMLAUNCH/VMRESUME of L1, L2 runs until its next
+ * VM exit or for @tsc TSC cycles (VMX-preemption timer) before an
+ * interrupt for L1 takes it out (nvmx_l1_interrupt() says NVMX_IRQ_LATER
+ * meanwhile). 0, the default, turns it off. An L1 hypervisor under a slow
+ * L0 otherwise finds an interrupt of its own pending at every VM entry
+ * (its timer comes round before its exit handling is done) and L2 never
+ * runs an instruction. No slice without the preemption timer in L0. */
+void nvmx_set_l2_slice(vmx_vcpu_t *vcpu, uint64_t tsc);
 bool nvmx_in_l2(const vmx_vcpu_t *vcpu);
 
 /* The launched flag of the VMCS the next VM entry uses (VMCS01 or VMCS02). */
