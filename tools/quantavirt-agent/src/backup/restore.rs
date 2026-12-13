@@ -106,10 +106,10 @@ pub fn part_path(disk: &Path) -> PathBuf {
     disk.with_file_name(format!(".{}.restore-part", name))
 }
 
-/// `qemu-img create` arguments for the new image (the key objects of an
-/// encrypted disk are added by the caller).
+/// `qemu-img create` options for the new image, after the subcommand (the
+/// key objects of an encrypted disk come first, added by the caller).
 pub fn create_args(format: ImageFormat, file: &Path, size: u64, encrypted: bool) -> Vec<String> {
-    let mut args = vec!["create".to_string(), "-q".to_string()];
+    let mut args = vec!["-q".to_string()];
     args.extend(["-f".to_string(), format.qemu_driver().to_string()]);
     if encrypted {
         args.push("-o".into());
@@ -306,6 +306,8 @@ async fn write_and_swap_inner(
 async fn create_image(t: &DiskTarget, part: &Path, size: u64) -> Result<(), BackupError> {
     let key = t.key_source()?;
     let mut cmd = tokio::process::Command::new(&t.qemu_img);
+    // qemu-img takes --object only after the subcommand.
+    cmd.arg("create");
     #[cfg(target_os = "linux")]
     let _key_args = match key {
         Some(k) => {
@@ -478,7 +480,6 @@ mod tests {
         assert_eq!(
             create_args(ImageFormat::Qcow2, Path::new("/d/p"), 4096, true),
             [
-                "create",
                 "-q",
                 "-f",
                 "qcow2",
@@ -490,7 +491,7 @@ mod tests {
         );
         assert_eq!(
             create_args(ImageFormat::Raw, Path::new("/d/p"), 512, false),
-            ["create", "-q", "-f", "raw", "/d/p", "512"]
+            ["-q", "-f", "raw", "/d/p", "512"]
         );
     }
 }
