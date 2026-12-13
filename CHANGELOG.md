@@ -497,9 +497,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     VMs only after the host is fenced: its lease revoked by enough members
     that no majority can renew it, plus the TTL; or `[ha] fence_command`
     succeeded; or an admin confirmed it
-    (`POST /api/v1/ha/hosts/:id/confirm-fenced`). Before, HA restarted VMs
-    elsewhere as soon as heartbeats stopped, with no fencing, so a
-    partitioned host could keep running the same VM.
+    (`POST /api/v1/ha/hosts/:id/confirm-fenced`). Before, "fencing" assumed
+    success without contacting anything, and "recovery" only moved the VM
+    to another host in the database: nothing was started there, and the
+    failed host could still be running the VM.
   - **No split brain.** QuantaCenter in a minority partition fences and
     restarts nothing (`GET /api/v1/ha/status` shows `cluster.has_quorum`).
     A host that returns before its fence took hold goes back online; a
@@ -523,6 +524,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     agent failed to start the VM, and started VMs on offline hosts. It now
     answers 502 on failure and places a VM whose host is not online on one
     that is.
+  - **Fixed:** the agent held its VM table's lock for up to 10 s while
+    stopping a VM, and a migrated-away source QEMU (paused, `postmigrate`)
+    always took the full 10 s. Heartbeats and other VM requests stalled
+    meanwhile. Such a VM is now killed at once, and the lock is not held
+    while waiting for a guest to shut down.
   - **CI:** the new `Multi-node HA` workflow runs three agents with the
     QuantaVirt QEMU, their fence watchdogs, and QuantaCenter on one runner.
     It checks that a guest live-migrates under memory load with no lost
