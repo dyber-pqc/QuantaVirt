@@ -150,6 +150,7 @@ mod tests {
             token: Some(TOKEN.into()),
             migration_identity: None,
             backups: crate::backup::BackupManager::new(),
+            cluster: crate::cluster::Cluster::new(None, dir.join("lease")),
         });
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();

@@ -234,6 +234,7 @@ mod tests {
             migration: crate::config::MigrationConfig::default(),
             storage: crate::config::StorageConfig::default(),
             qemu: crate::config::QemuConfig::default(),
+            cluster: crate::config::ClusterConfig::default(),
         };
         let addr = build_self_address(&config);
         assert_eq!(addr, "https://10.0.1.5:8080");
@@ -268,6 +269,7 @@ mod tests {
             migration: crate::config::MigrationConfig::default(),
             storage: crate::config::StorageConfig::default(),
             qemu: crate::config::QemuConfig::default(),
+            cluster: crate::config::ClusterConfig::default(),
         };
         let addr = build_self_address(&config);
         assert_eq!(addr, "http://192.168.1.10:9090");

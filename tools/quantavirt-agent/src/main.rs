@@ -18,6 +18,7 @@
 
 mod api;
 mod backup;
+mod cluster;
 mod config;
 mod console;
 mod controller;
@@ -98,6 +99,18 @@ struct Cli {
     /// launch does) and print the resulting assessment as JSON.
     #[arg(long, value_name = "PCI_ADDRESS", conflicts_with_all = ["hw_report", "passthrough_check"])]
     passthrough_bind: Option<String>,
+
+    /// Run the fence watchdog instead of the agent: kill this host's HA VMs
+    /// when the cluster lease in [cluster] lease_file lapses, even if the
+    /// agent has died. Run it as its own service next to the agent.
+    #[arg(long, default_value_t = false)]
+    fence_watchdog: bool,
+
+    /// With --fence-watchdog: also pet this hardware watchdog device (e.g.
+    /// /dev/watchdog) while the lease is valid or its VMs are dead, so the
+    /// host is reset if the watchdog dies or cannot kill a fenced VM.
+    #[arg(long, value_name = "DEVICE", requires = "fence_watchdog")]
+    hw_watchdog: Option<PathBuf>,
 }
 
 #[tokio::main]
@@ -199,6 +212,10 @@ async fn main() -> Result<()> {
         cfg.tls.enabled = false;
     }
 
+    if cli.fence_watchdog {
+        return cluster::run_watchdog(&cfg.cluster.lease_file, cli.hw_watchdog.as_deref());
+    }
+
     // Determine node name
     let node_name = cli
         .name
@@ -236,12 +253,19 @@ async fn main() -> Result<()> {
                     quantavirt_tls::hybrid::REQUIRED_GROUP_NAME,
                     quantavirt_tls::format_fingerprint(&identity.fingerprint())
                 );
-                agent_state.migration_identity = Some(Arc::new(identity));
+                agent_state.set_identity(Arc::new(identity));
             }
             Err(e) => tracing::warn!("Live migration disabled: {:#}", e),
         }
     }
     let agent_state = Arc::new(agent_state);
+
+    // Cluster quorum lease (needs the agent certificate).
+    if cfg.cluster.enabled && agent_state.migration_identity.is_some() {
+        cluster::start(agent_state.clone()).await?;
+    } else if cfg.cluster.enabled {
+        tracing::warn!("Cluster membership disabled: this agent has no certificate");
+    }
 
     // Build router with request tracing and unique request IDs
     let x_request_id = axum::http::HeaderName::from_static("x-request-id");

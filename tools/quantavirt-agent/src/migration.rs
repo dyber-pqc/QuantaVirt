@@ -516,6 +516,7 @@ pub async fn start_outgoing(
     dest_host: &str,
     dest_port: u16,
     dest_cert_sha256: &str,
+    tuning: crate::vm_launcher::MigrationTuning,
 ) -> Result<OutgoingStarted, String> {
     let identity = identity(&state)?;
     let cfg = &state.config.migration;
@@ -544,7 +545,19 @@ pub async fn start_outgoing(
         group
     );
 
-    // 2. Point QEMU at the local end of the tunnel.
+    // 2. Convergence and bandwidth settings, then point QEMU at the local
+    //    end of the tunnel.
+    {
+        let st = state.clone();
+        let id = vm_id.to_string();
+        tokio::task::spawn_blocking(move || {
+            st.vm_controller
+                .vm_manager
+                .set_migration_tuning(&id, &tuning)
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+    }
     let out = local::bind_out(&vm_dir).await?;
     state.vm_controller.migrate_vm_local(vm_id, &out.uri)?;
 

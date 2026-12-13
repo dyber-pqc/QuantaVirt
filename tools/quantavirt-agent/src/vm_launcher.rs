@@ -801,6 +801,51 @@ pub enum VmProcessState {
     Error,
 }
 
+/// Convergence and bandwidth settings for an outgoing live migration.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MigrationTuning {
+    /// Cap on the migration stream, megabits per second (QEMU
+    /// `max-bandwidth`). `None` leaves QEMU's default.
+    pub max_bandwidth_mbps: Option<u64>,
+    /// Longest acceptable stop-and-copy pause, milliseconds (QEMU
+    /// `downtime-limit`).
+    pub downtime_limit_ms: Option<u64>,
+    /// Throttle the guest's vCPUs when it dirties memory faster than it can
+    /// be sent, so the migration converges (QEMU `auto-converge`).
+    pub auto_converge: bool,
+}
+
+impl MigrationTuning {
+    /// The QMP commands that apply these settings. `auto-converge` is always
+    /// set (on or off) so a previous migration's setting does not linger.
+    pub fn qmp_commands(&self) -> Vec<serde_json::Value> {
+        let mut cmds = vec![serde_json::json!({
+            "execute": "migrate-set-capabilities",
+            "arguments": { "capabilities": [
+                { "capability": "auto-converge", "state": self.auto_converge }
+            ]}
+        })];
+        let mut params = serde_json::Map::new();
+        if let Some(mbps) = self.max_bandwidth_mbps {
+            // QEMU takes bytes per second.
+            params.insert(
+                "max-bandwidth".into(),
+                serde_json::json!(mbps.saturating_mul(1_000_000) / 8),
+            );
+        }
+        if let Some(ms) = self.downtime_limit_ms {
+            params.insert("downtime-limit".into(), serde_json::json!(ms));
+        }
+        if !params.is_empty() {
+            cmds.push(serde_json::json!({
+                "execute": "migrate-set-parameters",
+                "arguments": params,
+            }));
+        }
+        cmds
+    }
+}
+
 /// A tracked QEMU VM process.
 struct VmProcess {
     config: VmConfig,
@@ -2770,6 +2815,63 @@ impl VmManager {
         Ok(status)
     }
 
+    /// Set the convergence and bandwidth knobs of the next outgoing
+    /// migration (QMP `migrate-set-capabilities` / `migrate-set-parameters`).
+    /// Must be called before `migrate_vm`.
+    pub fn set_migration_tuning(&self, id: &str, tuning: &MigrationTuning) -> Result<(), String> {
+        for cmd in tuning.qmp_commands() {
+            let resp = self.qmp_command(id, &cmd)?;
+            Self::check_qmp_response(&resp)?;
+        }
+        Ok(())
+    }
+
+    /// Full `query-migrate` result (status, RAM transferred / remaining /
+    /// total, dirty-sync iterations, throughput, CPU throttle).
+    pub fn migrate_info(&self, id: &str) -> Result<serde_json::Value, String> {
+        let resp = self.qmp_command(id, &serde_json::json!({ "execute": "query-migrate" }))?;
+        Self::check_qmp_response(&resp)?;
+        Ok(resp
+            .get("return")
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!({})))
+    }
+
+    /// Cancel an outgoing migration (QMP `migrate_cancel`); the VM keeps
+    /// running here.
+    pub fn migrate_cancel(&self, id: &str) -> Result<(), String> {
+        let resp = self.qmp_command(id, &serde_json::json!({ "execute": "migrate_cancel" }))?;
+        Self::check_qmp_response(&resp)
+    }
+
+    /// Kill a running VM at once (SIGKILL, no ACPI shutdown) and record
+    /// `reason` as its error. Used to self-fence. Returns the killed PID.
+    pub fn force_kill(&self, id: &str, reason: &str) -> Result<Option<u32>, String> {
+        let mut vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
+        let vm = vms
+            .get_mut(id)
+            .ok_or_else(|| format!("VM {} not found", id))?;
+        Self::refresh_process_state(vm);
+        if vm.state != VmProcessState::Running {
+            return Ok(None);
+        }
+        let pid = vm.pid;
+        if let Some(pid) = pid {
+            Self::kill_process(pid);
+        }
+        if let Some(child) = vm.child.as_mut() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        vm.state = VmProcessState::Stopped;
+        vm.pid = None;
+        vm.child = None;
+        vm.started_at = None;
+        vm.error = Some(reason.to_string());
+        Self::cleanup_vm_runtime(&vm.monitor_socket, &vm.pid_file);
+        Ok(pid)
+    }
+
     /// Convert internal VmProcess to the public VmStatus struct.
     fn to_status(id: &str, vm: &VmProcess) -> VmStatus {
         VmStatus {
@@ -2790,6 +2892,32 @@ impl VmManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn migration_tuning_qmp_commands() {
+        let t = MigrationTuning {
+            max_bandwidth_mbps: Some(800),
+            downtime_limit_ms: Some(300),
+            auto_converge: true,
+        };
+        let cmds = t.qmp_commands();
+        assert_eq!(cmds.len(), 2);
+        assert_eq!(cmds[0]["execute"], "migrate-set-capabilities");
+        assert_eq!(
+            cmds[0]["arguments"]["capabilities"][0]["capability"],
+            "auto-converge"
+        );
+        assert_eq!(cmds[0]["arguments"]["capabilities"][0]["state"], true);
+        assert_eq!(cmds[1]["execute"], "migrate-set-parameters");
+        // 800 Mbit/s = 100 MB/s.
+        assert_eq!(cmds[1]["arguments"]["max-bandwidth"], 100_000_000u64);
+        assert_eq!(cmds[1]["arguments"]["downtime-limit"], 300);
+
+        // Defaults: auto-converge explicitly off, no parameters.
+        let cmds = MigrationTuning::default().qmp_commands();
+        assert_eq!(cmds.len(), 1);
+        assert_eq!(cmds[0]["arguments"]["capabilities"][0]["state"], false);
+    }
 
     #[test]
     fn test_vm_config_default() {

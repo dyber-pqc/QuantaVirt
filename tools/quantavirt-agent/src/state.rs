@@ -36,6 +36,8 @@ pub struct AgentState {
     pub migration_identity: Option<Arc<quantavirt_tls::hybrid::Identity>>,
     /// Open backup checkpoints (disk read / CBT endpoints).
     pub backups: crate::backup::BackupManager,
+    /// Cluster membership, quorum lease and self-fencing (cluster.rs).
+    pub cluster: crate::cluster::Cluster,
 }
 
 impl AgentState {
@@ -51,6 +53,7 @@ impl AgentState {
             .or_else(|| std::env::var("QUANTAVIRT_AGENT_TOKEN").ok())
             .filter(|t| !t.is_empty());
         let policy = crate::vm_launcher::LauncherPolicy::from_config(&config);
+        let lease_file = config.cluster.lease_file.clone();
         Self {
             config,
             node_name,
@@ -62,7 +65,17 @@ impl AgentState {
             token,
             migration_identity: None,
             backups: crate::backup::BackupManager::new(),
+            cluster: crate::cluster::Cluster::new(None, lease_file),
         }
+    }
+
+    /// Set the agent certificate (migration and cluster identity).
+    pub fn set_identity(&mut self, identity: Arc<quantavirt_tls::hybrid::Identity>) {
+        self.cluster = crate::cluster::Cluster::new(
+            Some(identity.clone()),
+            self.config.cluster.lease_file.clone(),
+        );
+        self.migration_identity = Some(identity);
     }
 }
 

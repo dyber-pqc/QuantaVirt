@@ -28,6 +28,7 @@ pub(super) fn test_state(dir: &Path) -> Arc<AgentState> {
         token: Some(TOKEN.into()),
         migration_identity: None,
         backups: BackupManager::new(),
+        cluster: crate::cluster::Cluster::new(None, dir.join("lease")),
     })
 }
 

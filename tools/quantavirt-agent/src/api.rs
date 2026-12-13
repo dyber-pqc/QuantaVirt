@@ -80,6 +80,12 @@ async fn start_vm(
     State(state): State<Arc<AgentState>>,
     Path(id): Path<String>,
 ) -> Result<Json<VmRecord>, (StatusCode, Json<ErrorResponse>)> {
+    // An HA VM only starts on a host that holds its cluster quorum lease,
+    // so a partitioned minority never runs a copy of it.
+    if let Err(e) = state.cluster.may_start(&id) {
+        tracing::warn!("Refusing to start VM {}: {}", id, e);
+        return Err((StatusCode::CONFLICT, Json(ErrorResponse { error: e })));
+    }
     match state.vm_controller.start_vm(&id).await {
         Ok(vm) => {
             // Changed-block tracking: give the disk its persistent dirty
@@ -237,6 +243,35 @@ struct MigrateRequest {
     /// Former plaintext QEMU URI (e.g. `tcp:host:port`). Refused.
     #[serde(default)]
     dest_uri: Option<String>,
+    /// Cap on the migration stream, megabits per second.
+    #[serde(default)]
+    max_bandwidth_mbps: Option<u64>,
+    /// Longest acceptable final pause, milliseconds.
+    #[serde(default)]
+    downtime_limit_ms: Option<u64>,
+    /// Throttle the guest's vCPUs if it dirties memory faster than it can
+    /// be sent (QEMU auto-converge). Default on.
+    #[serde(default)]
+    auto_converge: Option<bool>,
+}
+
+impl MigrateRequest {
+    fn tuning(&self) -> Result<crate::vm_launcher::MigrationTuning, String> {
+        if self.max_bandwidth_mbps == Some(0) {
+            return Err("max_bandwidth_mbps must be positive".into());
+        }
+        if self
+            .downtime_limit_ms
+            .is_some_and(|d| d == 0 || d > 2_000_000)
+        {
+            return Err("downtime_limit_ms must be between 1 and 2000000".into());
+        }
+        Ok(crate::vm_launcher::MigrationTuning {
+            max_bandwidth_mbps: self.max_bandwidth_mbps,
+            downtime_limit_ms: self.downtime_limit_ms,
+            auto_converge: self.auto_converge.unwrap_or(true),
+        })
+    }
 }
 
 /// Validate a source-side migration request: returns (host, port, pin).
@@ -265,6 +300,10 @@ struct MigrateResponse {
     /// Key exchange of the migration channel (X25519MLKEM768).
     #[serde(skip_serializing_if = "Option::is_none")]
     kex_group: Option<String>,
+    /// QEMU's `query-migrate` result: RAM transferred / remaining / total,
+    /// dirty-sync iterations, throughput, CPU throttle, expected downtime.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    progress: Option<serde_json::Value>,
 }
 
 /// POST /api/v1/vms/:id/migrate — Start live migration to a prepared
@@ -276,7 +315,10 @@ async fn migrate_vm(
 ) -> Result<Json<MigrateResponse>, (StatusCode, Json<ErrorResponse>)> {
     let (host, port, pin) = outgoing_target(&req)
         .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
-    match crate::migration::start_outgoing(state.clone(), &id, host, port, pin).await {
+    let tuning = req
+        .tuning()
+        .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+    match crate::migration::start_outgoing(state.clone(), &id, host, port, pin, tuning).await {
         Ok(started) => Ok(Json(MigrateResponse {
             message: format!(
                 "Migration initiated for VM {} to {} (TLS 1.3, {})",
@@ -284,6 +326,7 @@ async fn migrate_vm(
             ),
             status: Some("active".to_string()),
             kex_group: Some(started.kex_group.to_string()),
+            progress: None,
         })),
         Err(e) => {
             tracing::error!("Migration of VM {} not started: {}", id, e);
@@ -321,6 +364,9 @@ async fn migrate_incoming(
 struct MigrationIdentity {
     cert_sha256: String,
     kex_group: &'static str,
+    /// Port of the cluster lease listener ([cluster] port), when enabled.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cluster_port: Option<u16>,
 }
 
 /// GET /api/v1/migration/identity — this agent's certificate fingerprint,
@@ -333,6 +379,11 @@ async fn migration_identity(
             Json(MigrationIdentity {
                 cert_sha256,
                 kex_group: quantavirt_tls::hybrid::REQUIRED_GROUP_NAME,
+                cluster_port: state
+                    .config
+                    .cluster
+                    .enabled
+                    .then_some(state.config.cluster.port),
             })
         })
         .map_err(|e| {
@@ -367,14 +418,65 @@ async fn migrate_status(
     State(state): State<Arc<AgentState>>,
     Path(id): Path<String>,
 ) -> Result<Json<MigrateResponse>, (StatusCode, Json<ErrorResponse>)> {
-    match state.vm_controller.migrate_status(&id) {
-        Ok(status) => Ok(Json(MigrateResponse {
+    if let Err(e) = state.vm_controller.ensure_registered(&id) {
+        return Err((StatusCode::NOT_FOUND, Json(ErrorResponse { error: e })));
+    }
+    match state.vm_controller.vm_manager.migrate_info(&id) {
+        Ok(info) => Ok(Json(MigrateResponse {
             message: format!("Migration status for VM {}", id),
-            status: Some(status),
+            status: Some(
+                info.get("status")
+                    .and_then(|s| s.as_str())
+                    .unwrap_or("none")
+                    .to_string(),
+            ),
             kex_group: None,
+            progress: Some(info),
         })),
         Err(e) => Err((StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e }))),
     }
+}
+
+/// POST /api/v1/vms/:id/migrate/cancel — Cancel an outgoing migration; the
+/// VM keeps running on this host.
+async fn migrate_cancel(
+    State(state): State<Arc<AgentState>>,
+    Path(id): Path<String>,
+) -> Result<Json<MigrateResponse>, (StatusCode, Json<ErrorResponse>)> {
+    if let Err(e) = state.vm_controller.ensure_registered(&id) {
+        return Err((StatusCode::NOT_FOUND, Json(ErrorResponse { error: e })));
+    }
+    match state.vm_controller.vm_manager.migrate_cancel(&id) {
+        Ok(()) => {
+            tracing::warn!("VM {}: outgoing migration cancelled", id);
+            Ok(Json(MigrateResponse {
+                message: format!("Migration of VM {} cancelled", id),
+                status: Some("cancelling".to_string()),
+                kex_group: None,
+                progress: None,
+            }))
+        }
+        Err(e) => Err((StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e }))),
+    }
+}
+
+/// PUT /api/v1/cluster/membership — QuantaCenter's member list, revoked
+/// hosts and this host's HA VMs (cluster.rs).
+async fn cluster_membership(
+    State(state): State<Arc<AgentState>>,
+    Json(req): Json<crate::cluster::MembershipRequest>,
+) -> Result<Json<crate::cluster::ClusterStatus>, (StatusCode, Json<ErrorResponse>)> {
+    state.cluster.set_membership(&req).map(Json).map_err(|e| {
+        tracing::warn!("Refused cluster membership: {}", e);
+        (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e }))
+    })
+}
+
+/// GET /api/v1/cluster/status — lease, votes and self-fence state.
+async fn cluster_status(
+    State(state): State<Arc<AgentState>>,
+) -> Json<crate::cluster::ClusterStatus> {
+    Json(state.cluster.status())
 }
 
 /// GET /api/v1/vms/summary — Resource allocation summary.
@@ -446,6 +548,7 @@ pub fn router(state: Arc<AgentState>) -> Router {
         .route("/:id/migrate", post(migrate_vm))
         .route("/:id/migrate/incoming", post(migrate_incoming))
         .route("/:id/migrate/status", get(migrate_status))
+        .route("/:id/migrate/cancel", post(migrate_cancel))
         // VNC console (WebSocket); QEMU's VNC server itself is loopback-only.
         .route("/:id/console", get(crate::console::vm_console))
         // Backup data access (QuantaCenter backup scheduler / Track A).
@@ -469,6 +572,8 @@ pub fn router(state: Arc<AgentState>) -> Router {
         .route("/system/hardware", get(hardware_report))
         .route("/metrics", get(metrics_endpoint))
         .route("/migration/identity", get(migration_identity))
+        .route("/cluster/membership", put(cluster_membership))
+        .route("/cluster/status", get(cluster_status))
         .route("/host/disk-key", get(host_disk_key))
         .nest("/vms", vm_routes)
         .nest("/guest", guest_routes)
@@ -535,5 +640,22 @@ mod tests {
         let req =
             migrate_req(r#"{"dest_host":"10.0.0.2","dest_port":49152,"dest_cert_sha256":"AB:CD"}"#);
         assert_eq!(outgoing_target(&req).unwrap(), ("10.0.0.2", 49152, "AB:CD"));
+    }
+
+    #[test]
+    fn migrate_request_tuning() {
+        let t = migrate_req("{}").tuning().unwrap();
+        assert!(t.auto_converge);
+        assert_eq!(t.max_bandwidth_mbps, None);
+        let t = migrate_req(
+            r#"{"max_bandwidth_mbps":100,"downtime_limit_ms":500,"auto_converge":false}"#,
+        )
+        .tuning()
+        .unwrap();
+        assert!(!t.auto_converge);
+        assert_eq!(t.max_bandwidth_mbps, Some(100));
+        assert_eq!(t.downtime_limit_ms, Some(500));
+        assert!(migrate_req(r#"{"max_bandwidth_mbps":0}"#).tuning().is_err());
+        assert!(migrate_req(r#"{"downtime_limit_ms":0}"#).tuning().is_err());
     }
 }
