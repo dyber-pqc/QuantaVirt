@@ -15,7 +15,7 @@ name: Multi-node HA
 
 on:
   push:
-    branches: [main, develop, claude/multi-node-ha-88a7a9]
+    branches: [main, develop]
   pull_request:
     branches: [main]
   workflow_dispatch:
