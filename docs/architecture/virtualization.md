@@ -517,14 +517,14 @@ Features in leaf 8000_000Ah:EDX:
 | NRIP save | if L0's CPU has it | copied from VMCB02; QEMU TCG has none |
 | VMCB clean bits | yes | VMCB02 is rebuilt on every VMRUN, which the hints allow |
 | Flush by ASID | yes | every L1 ASID runs on VMCB02's one ASID |
-| Decode assists | no | exit_info for CR/DR/INTn/INVLPG not filled |
+| Decode assists | yes | the processor's when it has them, else L0 decodes the L2 instruction |
 | LBR virtualization | no | LBR MSRs are not context-switched |
 | Pause filter, threshold | no | PAUSE is not intercepted |
 | TSC ratio | no | TSC_RATIO MSR not emulated |
 | SVM lock | no | VM_CR LOCK is emulated, the SVM_KEY MSR is not |
 | AVIC | no | L2 would need a virtual APIC backed by L1's AVIC pages |
 | Virtual VMLOAD/VMSAVE | no | VMLOAD/VMSAVE in L2 always exit |
-| Virtual GIF | no | GIF is emulated in L0 only |
+| Virtual GIF | yes | L2's STGI/CLGI emulated on VMCB12's V_GIF |
 | GMET, vNMI | no | not emulated |
 
 ### SVM instructions
@@ -551,7 +551,8 @@ Features in leaf 8000_000Ah:EDX:
   else #UD.
 - SKINIT raises #UD (not advertised).
 - In L2, an SVM instruction L1 intercepts exits to L1; one it does not
-  intercept raises #UD in L2 (L2 cannot run an L3).
+  intercept raises #UD in L2 (L2 cannot run an L3), except STGI and CLGI
+  with virtual GIF (below).
 
 ### VMRUN and #VMEXIT
 
@@ -577,9 +578,42 @@ VMCB02 and resumes L2, re-injecting an event whose delivery the exit
 interrupted.
 
 A #VMEXIT writes EXITCODE, EXITINFO1/2, EXITINTINFO, the interrupt shadow,
-NRIP (when offered), V_TPR/V_IRQ and L2's state into VMCB12, then restores
-L1 from what VMRUN saved, with CPL 0, DR7 0x400 and GIF clear, as the APM
-describes.
+NRIP (when offered), the instruction bytes (decode assists), V_TPR/V_IRQ,
+V_GIF and L2's state into VMCB12, then restores L1 from what VMRUN saved,
+with CPL 0, DR7 0x400 and GIF clear, as the APM describes.
+
+### Decode assists
+
+With decode assists (APM 15.33) an exit gives L1 what it would otherwise
+decode from the L2 instruction itself. When L0's processor has them the
+processor's information in VMCB02 is passed on. Otherwise (QEMU TCG, and
+KVM, which does not offer them to its guests) L0 reads up to 15 bytes at
+L2's CS:RIP, through L2's paging (32-bit, PAE or long mode) and NPT12, and
+decodes them as the exit is reflected:
+
+| Exit | EXITINFO1 / bytes |
+|------|-------------------|
+| CR read/write, CR0 selective write | bit 63 set for MOV CRx with the GPR in bits 3:0 (REX.B included); 0 for CLTS, LMSW, SMSW |
+| DR read/write | bit 63 and the GPR |
+| INTn | the vector |
+| INVLPG | the linear address of the operand: ModRM/SIB, 16/32/64-bit addressing, RIP-relative, segment overrides and bases (FS/GS only in 64-bit mode) |
+| INVLPGA | rAX, at the address size |
+| #PF intercept, #NPF | number of bytes fetched and the bytes, none for a fault on an instruction fetch |
+
+Bytes that do not decode as the instruction of that exit (the guest
+changed its code or paging on another vCPU) leave EXITINFO1 as the
+processor gave it, and are logged.
+
+### Virtual GIF
+
+With V_GIF_ENABLE in VMCB12, STGI and CLGI that L2 runs and L1 does not
+intercept set and clear VMCB12's V_GIF instead of raising #UD, with the
+same checks as in L1 (#UD without EFER.SVME or outside protected mode, #GP
+above CPL 0). While V_GIF is clear L2 takes no virtual interrupt: L0
+keeps VMCB12's V_IRQ out of VMCB02 until STGI, and writes it and V_GIF
+back on #VMEXIT. VMCB02 does not use the processor's own vGIF, so it
+works the same on hosts without it. Physical interrupts and L1's EVENTINJ
+are not affected, as on the processor.
 
 Events:
 
@@ -622,20 +656,23 @@ alternates them exit by exit).
 
 ### Not emulated
 
-Decode assists, LBR virtualization, pause filtering, TSC ratio, the SVM
-lock key, AVIC, virtual VMLOAD/VMSAVE, virtual GIF, GMET, vNMI (all
-reported absent in CPUID), SKINIT, L1's VM_HSAVE_PA page as a store (L0
-keeps the host state itself), a third level (SVM instructions in L2 that
-L1 does not intercept raise #UD), nested paging for an L1 outside long
+LBR virtualization, pause filtering, TSC ratio, the SVM lock key, AVIC,
+virtual VMLOAD/VMSAVE, GMET, vNMI (all reported absent in CPUID), SKINIT,
+L1's VM_HSAVE_PA page as a store (L0 keeps the host state itself), a
+third level (SVM instructions in L2 that L1 does not intercept raise #UD,
+except STGI/CLGI on virtual GIF), nested paging for an L1 outside long
 mode, and VMCB clean bits as a cache (VMCB02 is always rebuilt).
 
 ### Testing
 
-- `tests/unit/test_svm_nested.c` (host, 272 checks): CPUID and the SVM
+- `tests/unit/test_svm_nested.c` (host, 371 checks): CPUID and the SVM
   MSRs, instruction prechecks, EVENTINJ validity, every VMRUN consistency
   check, the VMCB02 build, exit routing through IOPM and MSRPM, the flush
   decision, the #VMEXIT record and host load, VMLOAD/VMSAVE, the NPT12
-  walk with A/D bits and #NPF EXITINFO1, and the MSR passthrough list.
+  walk with A/D bits and #NPF EXITINFO1, the decode-assist decoder (MOV
+  CR/DR with REX and LOCK, CLTS/LMSW/SMSW, INTn, INVLPG in 16-, 32- and
+  64-bit addressing, INVLPGA, cut and mismatched bytes), virtual GIF, and
+  the MSR passthrough list.
 - Boot self-tests (`boot/common/svm_nested_guest.asm`, required in CI):
   - Test 15: a 64-bit L1 hypervisor checks CPUID, EFER.SVME, VM_CR,
     VM_HSAVE_PA and the #UD/#GP rules, gets VMEXIT_INVALID for four illegal
@@ -645,7 +682,10 @@ mode, and VMCB clean bits as a cache (VMCB02 is always rebuilt).
     a remap with TLB_CONTROL, an injected interrupt whose delivery faults
     (EXITINTINFO), V_IRQ held by V_TPR and then taken, #UD, VMLOAD and
     VMRUN in L2, and MMIO to L0's test device through NPT12. Exits L1 does
-    not intercept (port 0x80, APIC_BASE, INT3) stay with L0 or L2.
+    not intercept (port 0x80, APIC_BASE, INT3) stay with L0 or L2. Then
+    decode assists (MOV CR3, MOV from CR0, SMSW, MOV DR7, INT 0x42, INVLPG
+    with SIB and displacement, and the instruction bytes of a #PF and a
+    #NPF), and virtual GIF: L2's CLGI holds a V_IRQ until its STGI.
   - Test 16: one L1 on two vCPUs at once, each with its own VMCB12, hsave
     and ASID, alternated exit by exit for 24 VMRUN/#VMEXIT rounds each.
 - They run under QEMU's emulated SVM (TCG, `-cpu qemu64,+svm,+npt`) on
