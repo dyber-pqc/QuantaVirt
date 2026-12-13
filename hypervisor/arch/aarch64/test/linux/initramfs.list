@@ -1,0 +1,8 @@
+# Linux guest initramfs (usr/gen_init_cpio format), built into the kernel
+# by CONFIG_INITRAMFS_SOURCE. INIT_BINARY is replaced by the path of the
+# built init (scripts/testing/aarch64-linux-guest.sh).
+dir /dev 0755 0 0
+nod /dev/console 0600 0 0 c 5 1
+dir /proc 0755 0 0
+dir /sys 0755 0 0
+file /init INIT_BINARY 0755 0 0

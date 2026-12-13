@@ -105,6 +105,98 @@ static inline void mmio_write64(uint64_t addr, uint64_t val) {
 #endif /* QV_AARCH64_HOST */
 
 /* ===========================================================================
+ * Cache maintenance, events and locks
+ *
+ * The hypervisor runs with its EL2 MMU on and caches enabled (el2_mmu.c),
+ * but a guest starts with its MMU off, and a secondary CPU reads its boot
+ * parameters before its MMU is on: both see memory, not the caches. Code
+ * that writes memory one of them reads first cleans it to the point of
+ * coherency (dcache_clean_poc). Under QEMU's TCG none of this is visible
+ * (there are no caches); on hardware it is required.
+ * ===========================================================================
+ */
+
+#ifdef QV_AARCH64_HOST
+/* Supplied by the host test: a log of every cache-maintenance range. */
+void qv_hw_cache_op(const char *op, uint64_t start, uint64_t size);
+#define dcache_clean_poc(start, size)                                          \
+    qv_hw_cache_op("clean", (uint64_t)(uintptr_t)(start), (uint64_t)(size))
+#define dcache_clean_inval_poc(start, size)                                    \
+    qv_hw_cache_op("civac", (uint64_t)(uintptr_t)(start), (uint64_t)(size))
+#define dcache_inval_poc(start, size)                                          \
+    qv_hw_cache_op("ivac", (uint64_t)(uintptr_t)(start), (uint64_t)(size))
+#define icache_inval_all() qv_hw_cache_op("ic", 0, 0)
+#define cpu_sev() ((void)0)
+#define cpu_wfe() ((void)0)
+#define cpu_relax() ((void)0)
+#else
+/* Smallest D-cache line in the system (CTR_EL0.DminLine, in words). */
+static inline uint64_t dcache_line_size(void) {
+    uint64_t ctr;
+    __asm__ volatile("mrs %0, ctr_el0" : "=r"(ctr));
+    return 4ULL << ((ctr >> 16) & 0xF);
+}
+
+#define QV_DCACHE_RANGE(insn, start, size)                                     \
+    do {                                                                       \
+        uint64_t __line = dcache_line_size();                                  \
+        uint64_t __a = (uint64_t)(uintptr_t)(start) & ~(__line - 1);           \
+        uint64_t __end = (uint64_t)(uintptr_t)(start) + (uint64_t)(size);      \
+        for (; __a < __end; __a += __line)                                     \
+            __asm__ volatile("dc " insn ", %0" ::"r"(__a) : "memory");         \
+        __asm__ volatile("dsb sy" ::: "memory");                               \
+    } while (0)
+
+/* Write dirty lines back so a non-cacheable reader sees the data. */
+#define dcache_clean_poc(start, size) QV_DCACHE_RANGE("cvac", start, size)
+/* Write back and drop: the next cacheable read comes from memory. */
+#define dcache_clean_inval_poc(start, size) QV_DCACHE_RANGE("civac", start, size)
+/* Drop without writing back: for memory written with the MMU off, where
+ * any line in the cache is stale. */
+#define dcache_inval_poc(start, size) QV_DCACHE_RANGE("ivac", start, size)
+#define icache_inval_all()                                                     \
+    __asm__ volatile("ic ialluis\n\tdsb ish\n\tisb" ::: "memory")
+#define cpu_sev() __asm__ volatile("dsb ish\n\tsev" ::: "memory")
+#define cpu_wfe() __asm__ volatile("wfe" ::: "memory")
+#define cpu_relax() __asm__ volatile("yield" ::: "memory")
+#endif
+
+/*
+ * Spinlock: ticket lock on load-acquire exclusive / store-release
+ * (ARMv8.0, no LSE needed). Exclusives need Normal cacheable memory on
+ * hardware: take locks only once the EL2 MMU is on.
+ */
+typedef struct {
+    volatile uint32_t next;
+    volatile uint32_t owner;
+} qv_spinlock_t;
+
+#define QV_SPINLOCK_INIT {0, 0}
+
+#ifdef QV_AARCH64_HOST
+static inline void qv_spin_lock(qv_spinlock_t *l) { l->next++; l->owner = l->next - 1; }
+static inline void qv_spin_unlock(qv_spinlock_t *l) { (void)l; }
+#else
+static inline void qv_spin_lock(qv_spinlock_t *l) {
+    uint32_t ticket, tmp, fail;
+    __asm__ volatile("1: ldaxr   %w0, [%3]\n"
+                     "   add     %w1, %w0, #1\n"
+                     "   stxr    %w2, %w1, [%3]\n"
+                     "   cbnz    %w2, 1b\n"
+                     : "=&r"(ticket), "=&r"(tmp), "=&r"(fail)
+                     : "r"(&l->next)
+                     : "memory");
+    while (__atomic_load_n(&l->owner, __ATOMIC_ACQUIRE) != ticket)
+        __asm__ volatile("wfe" ::: "memory");
+}
+
+static inline void qv_spin_unlock(qv_spinlock_t *l) {
+    __atomic_store_n(&l->owner, l->owner + 1, __ATOMIC_RELEASE);
+    __asm__ volatile("dsb ish\n\tsev" ::: "memory");
+}
+#endif
+
+/* ===========================================================================
  * Memory the AArch64 code asks for. The hypervisor (or a test) provides
  * these; the boot test's are in test/qv_test_main.c, the host tests' in
  * tests/unit/aarch64_host.h.

@@ -152,12 +152,9 @@ static void gic_wait_rwp(void) {
 void gic_dist_enable(void) {
     uint32_t ctlr = mmio_read32(gic.gicd_base + GICD_CTLR);
 
-    /* Enable affinity routing (GICv3) */
-    ctlr |= GICD_CTLR_ARE_NS;
-
-    /* Enable Group 0 and Group 1 interrupts */
-    ctlr |= GICD_CTLR_EN_GRP0;
-    ctlr |= GICD_CTLR_EN_GRP1_NS;
+    /* Affinity routing and group 1, in the Non-secure view of GICD_CTLR
+     * (the same bits with one security state). */
+    ctlr |= GICD_CTLR_ARE | GICD_CTLR_ENABLE_G0_OR_G1 | GICD_CTLR_ENABLE_G1;
 
     mmio_write32(gic.gicd_base + GICD_CTLR, ctlr);
     gic_wait_rwp();
@@ -166,7 +163,7 @@ void gic_dist_enable(void) {
 void gic_dist_disable(void) {
     uint32_t ctlr = mmio_read32(gic.gicd_base + GICD_CTLR);
 
-    ctlr &= ~(GICD_CTLR_EN_GRP0 | GICD_CTLR_EN_GRP1_NS);
+    ctlr &= ~(uint32_t)(GICD_CTLR_ENABLE_G0_OR_G1 | GICD_CTLR_ENABLE_G1);
 
     mmio_write32(gic.gicd_base + GICD_CTLR, ctlr);
     gic_wait_rwp();
@@ -357,6 +354,49 @@ void gic_cpu_disable(void) {
  * Hypervisor Interface
  * ===========================================================================
  */
+
+void gic_hyp_cpu_init(void) {
+    uint64_t sre = read_sysreg_s(ICC_SRE_EL2);
+    write_sysreg_s(ICC_SRE_EL2, sre | (1 << 0) /* SRE */ | (1 << 3) /* Enable */);
+    isb();
+
+    gic_redist_wakeup();
+
+    uint64_t mpidr = read_sysreg(mpidr_el1);
+    uint64_t sgi = gic_get_redist_base((uint32_t)(((mpidr >> 8) & 0xFF) * 16 + (mpidr & 0xFF))) +
+                   GICR_SGI_BASE;
+    const uint32_t mine = (1u << GIC_SGI_KICK) | (1u << GIC_PPI_MAINT) | (1u << GIC_PPI_VTIMER);
+
+    mmio_write32(sgi + GICR_ICENABLER0, 0xFFFFFFFFu);
+    mmio_write32(sgi + GICR_IGROUPR0, 0xFFFFFFFFu); /* all group 1 */
+    for (uint32_t i = 0; i < 32; i++) {
+        if (mine & (1u << i)) {
+            uint32_t r = mmio_read32(sgi + GICR_IPRIORITYR(i / 4));
+            r &= ~(0xFFu << ((i % 4) * 8));
+            r |= 0x80u << ((i % 4) * 8);
+            mmio_write32(sgi + GICR_IPRIORITYR(i / 4), r);
+        }
+    }
+    /* PPIs level-sensitive (the maintenance interrupt and the timer are) */
+    mmio_write32(sgi + GICR_ICFGR1, 0);
+    mmio_write32(sgi + GICR_ISENABLER0, mine);
+
+    write_sysreg_s(ICC_PMR_EL1, 0xFF);
+    write_sysreg_s(ICC_BPR1_EL1, 0);
+    write_sysreg_s(ICC_CTLR_EL1, read_sysreg_s(ICC_CTLR_EL1) | (1 << 1)); /* EOImode */
+    write_sysreg_s(ICC_IGRPEN1_EL1, 1);
+    isb();
+
+    gic_hyp_init();
+}
+
+void gic_send_sgi(uint32_t cpu, uint32_t sgi) {
+    uint64_t v = ((uint64_t)(cpu / 16) << 16) | (1ULL << (cpu % 16)) |
+                 ((uint64_t)(sgi & 0xF) << 24);
+    dsb(ish); /* what the target is told to look at is visible first */
+    write_sysreg_s(ICC_SGI1R_EL1, v);
+    isb();
+}
 
 void gic_hyp_init(void) {
     /* Enable virtual CPU interface */

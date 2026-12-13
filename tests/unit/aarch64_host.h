@@ -150,9 +150,39 @@ static __attribute__((unused)) int host_tlbi_seen(const char *op, uint64_t arg, 
     return 0;
 }
 
+/* --- cache maintenance (dcache_* / icache_inval_all) ------------------- */
+
+#define HOST_MAX_CACHE_OPS 256
+
+static struct {
+    const char *op; /* "clean", "civac", "ivac", "ic" */
+    uint64_t start, size;
+} host_cache_log[HOST_MAX_CACHE_OPS];
+static int host_ncache_ops;
+
+void qv_hw_cache_op(const char *op, uint64_t start, uint64_t size) {
+    if (host_ncache_ops < HOST_MAX_CACHE_OPS) {
+        host_cache_log[host_ncache_ops].op = op;
+        host_cache_log[host_ncache_ops].start = start;
+        host_cache_log[host_ncache_ops].size = size;
+        host_ncache_ops++;
+    }
+}
+
+/* 1 if an operation op covered [start, start + size). */
+static __attribute__((unused)) int host_cache_covered(const char *op, uint64_t start,
+                                                      uint64_t size) {
+    for (int i = 0; i < host_ncache_ops; i++)
+        if (!strcmp(host_cache_log[i].op, op) && host_cache_log[i].start <= start &&
+            host_cache_log[i].start + host_cache_log[i].size >= start + size)
+            return 1;
+    return 0;
+}
+
 static __attribute__((unused)) void host_log_reset(void) {
     host_nsysreg_log = 0;
     host_ntlbi = 0;
+    host_ncache_ops = 0;
 }
 
 /* --- MMIO -------------------------------------------------------------- */

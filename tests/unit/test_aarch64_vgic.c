@@ -7,8 +7,10 @@
  * pending/active state for edge and level interrupts, priority order when
  * there are more pending interrupts than LRs (and the underflow
  * maintenance request), one LR per interrupt, the guest acknowledging and
- * completing interrupts through the LRs, SPI routing, and the distributor
- * registers the guest programs over MMIO.
+ * completing interrupts through the LRs, SPI routing, the distributor and
+ * redistributor registers the guest programs over MMIO, SGIs between
+ * vCPUs (ICC_SGI1R_EL1), and interrupts backed by a physical one (the
+ * virtual timer, a passed-through SPI).
  */
 
 #include "aarch64_host.h"
@@ -114,7 +116,7 @@ static void test_injection_and_lrs(void) {
     guest_enable(40);
     vgic_sync_to_lrs(&vg, 0);
     CHECK(find_lr(40) < 0, "still not delivered: distributor (GICD_CTLR) off");
-    wr(GICD_CTLR, GICD_CTLR_EN_GRP1_NS | GICD_CTLR_ARE_NS, 4);
+    wr(GICD_CTLR, GICD_CTLR_EN_GRP1_NS | GICD_CTLR_ARE, 4);
     host_log_reset();
     vgic_sync_to_lrs(&vg, 0);
     int lr = find_lr(40);
@@ -236,6 +238,10 @@ static void test_routing(void) {
     CHECK(vg.spis[28].target == 0x0000000100000001ULL,
           "64-bit IROUTER write for SPI 60 at 0x6000 + 8*60");
     CHECK(rd(0x6000 + 8 * 60, 8) == 0x0000000100000001ULL, "and reads back");
+    CHECK(vgic_spi_target(&vg, 60) == 0,
+          "Aff3 = 1 names no vCPU (all have Aff1-3 = 0): falls back to vCPU 0");
+    wr(0x6000 + 8 * 60, 0x0000000000000001ULL, 8); /* Aff0=1 */
+    CHECK(vgic_spi_target(&vg, 60) == 1, "Aff0 = 1: vCPU 1");
     vgic_inject_spi(&vg, 60, true);
     vgic_sync_to_lrs(&vg, 0);
     CHECK(find_lr(60) < 0, "not delivered to vCPU 0");
@@ -264,12 +270,18 @@ static void test_distributor_mmio(void) {
     CHECK(((rd(GICD_TYPER, 4) >> 5) & 7) == 1, "TYPER.CPUNumber = 1 (2 vCPUs)");
     CHECK(((rd(GICD_TYPER, 4) >> 19) & 0x1F) == 9, "TYPER.IDbits: 10-bit INTIDs");
     CHECK(((rd(GICD_PIDR2, 4) >> 4) & 0xF) == 3, "PIDR2.ArchRev = GICv3");
-    CHECK((rd(GICD_CTLR, 4) & GICD_CTLR_ARE_NS) && !(rd(GICD_CTLR, 4) & 1 << 1),
-          "CTLR: affinity routing on, group 1 off");
+    CHECK((rd(GICD_CTLR, 4) & GICD_CTLR_ARE) && !(rd(GICD_CTLR, 4) & 1 << 1),
+          "CTLR: affinity routing (bit 4) on, group 1 off");
+    CHECK(rd(GICD_CTLR, 4) & GICD_CTLR_DS, "CTLR.DS: one security state");
     wr(GICD_CTLR, GICD_CTLR_EN_GRP1_NS, 4);
     CHECK(vg.enabled && (rd(GICD_CTLR, 4) & GICD_CTLR_EN_GRP1_NS) &&
-              (rd(GICD_CTLR, 4) & GICD_CTLR_ARE_NS),
+              (rd(GICD_CTLR, 4) & GICD_CTLR_ARE),
           "CTLR enable; ARE stays set (RAO/WI)");
+    wr(GICD_CTLR, 0, 4);
+    CHECK(rd(GICD_CTLR, 4) & GICD_CTLR_ARE, "writing ARE = 0 is ignored");
+    wr(GICD_CTLR, GICD_CTLR_ARE | GICD_CTLR_ENABLE_G0_OR_G1 | GICD_CTLR_ENABLE_G1, 4);
+    CHECK((rd(GICD_CTLR, 4) & 3) == 3 && vg.enabled,
+          "Linux's write (bits 0, 1, 4) enables group 1 and reads back");
 
     wr(0x0104, 0x00000003, 4); /* ISENABLER1: SPIs 32, 33 */
     CHECK(vg.spis[0].enabled && vg.spis[1].enabled && !vg.spis[2].enabled,
@@ -356,6 +368,188 @@ static void test_maintenance(void) {
     vgic_destroy(&vg);
 }
 
+
+/* --- redistributors, SGIs, hardware-backed interrupts -------------------- */
+
+#define GICR GICR_BASE_DEFAULT
+#define SGI_BASE 0x10000
+
+static void rwr(uint32_t cpu, uint32_t off, uint64_t val, int size) {
+    vgic_mmio_write(&vg, GICR + (uint64_t)cpu * VGIC_GICR_STRIDE + off, val, size);
+}
+static uint64_t rrd(uint32_t cpu, uint32_t off, int size) {
+    uint64_t v = 0xDEAD;
+    CHECK(vgic_mmio_read(&vg, GICR + (uint64_t)cpu * VGIC_GICR_STRIDE + off, &v, size) == 0,
+          "redistributor %u offset 0x%x is emulated", cpu, off);
+    return v;
+}
+
+static void test_redistributor(void) {
+    printf("\n[redistributors]\n");
+    memset(fake_lr, 0, sizeof(fake_lr));
+    vgic_create(&vg, 3, 3, 64);
+
+    for (uint32_t c = 0; c < 3; c++) {
+        uint64_t typer = rrd(c, GICR_TYPER, 8);
+        CHECK((typer >> 32) == c, "GICR_TYPER affinity of vCPU %u", c);
+        CHECK(((typer >> 8) & 0xFFFF) == c, "processor number %u", c);
+        CHECK(!!(typer & GICR_TYPER_LAST) == (c == 2), "Last only on the last frame");
+        CHECK(!(typer & 1), "no physical LPIs");
+        CHECK(rrd(c, GICR_TYPER + 4, 4) == c && rrd(c, GICR_TYPER, 4) == (typer & 0xFFFFFFFF),
+              "TYPER as two 32-bit halves");
+    }
+    uint64_t past = 0;
+    CHECK(vgic_mmio_read(&vg, GICR + 3 * VGIC_GICR_STRIDE, &past, 4) < 0,
+          "no fourth redistributor");
+    CHECK(rrd(1, GICR_PIDR2, 4) == 0x3B, "PIDR2: GICv3");
+    CHECK(rrd(1, GICR_IIDR, 4) == rd(GICD_IIDR, 4), "IIDR matches the distributor");
+
+    /* Linux's wake-up: clear ProcessorSleep, wait for ChildrenAsleep to clear */
+    CHECK(rrd(1, GICR_WAKER, 4) == (GICR_WAKER_PROCESSOR_SLEEP | GICR_WAKER_CHILDREN_ASLEEP),
+          "WAKER: asleep at reset");
+    rwr(1, GICR_WAKER, 0, 4);
+    CHECK(rrd(1, GICR_WAKER, 4) == 0, "woken: ChildrenAsleep follows");
+    CHECK(rrd(0, GICR_WAKER, 4) != 0, "the other redistributors still asleep");
+    CHECK(rrd(1, 0x70 /* PROPBASER */, 8) == 0 && rrd(1, 0x78, 8) == 0,
+          "PROPBASER/PENDBASER: RAZ (no LPIs)");
+
+    /* SGI_base: the vCPU's own SGIs and PPIs */
+    CHECK(rrd(1, SGI_BASE + GICR_ISENABLER0, 4) == 0xFFFF, "SGIs enabled, PPIs not");
+    rwr(1, SGI_BASE + GICR_ISENABLER0, 1u << 27, 4);
+    CHECK(vg.cpu[1].private_irqs[27].enabled && !vg.cpu[0].private_irqs[27].enabled,
+          "ISENABLER0: PPI 27 on vCPU 1 only");
+    CHECK(rrd(1, SGI_BASE + GICR_ICENABLER0, 4) & (1u << 27), "ICENABLER0 reads the same");
+    rwr(1, SGI_BASE + GICR_ICENABLER0, 1u << 27, 4);
+    CHECK(!vg.cpu[1].private_irqs[27].enabled, "ICENABLER0 disables");
+    rwr(1, SGI_BASE + GICR_IGROUPR0, 0xFFFFFFFF, 4);
+    CHECK(rrd(1, SGI_BASE + GICR_IGROUPR0, 4) == 0xFFFFFFFF, "IGROUPR0");
+    rwr(2, SGI_BASE + GICR_IPRIORITYR(6), 0xA0, 1); /* INTID 24 */
+    rwr(2, SGI_BASE + GICR_IPRIORITYR(6) + 3, 0x40, 1); /* INTID 27 */
+    CHECK(vg.cpu[2].private_irqs[24].priority == 0xA0 &&
+              vg.cpu[2].private_irqs[27].priority == 0x40,
+          "IPRIORITYR byte writes");
+    CHECK(rrd(2, SGI_BASE + GICR_IPRIORITYR(6), 4) == 0x40A0A0A0,
+          "IPRIORITYR word read (25, 26 at the 0xA0 default)");
+    CHECK(rrd(0, SGI_BASE + GICR_ICFGR0, 4) == 0xAAAAAAAA, "ICFGR0: SGIs edge");
+    rwr(0, SGI_BASE + GICR_ICFGR0, 0, 4);
+    CHECK(rrd(0, SGI_BASE + GICR_ICFGR0, 4) == 0xAAAAAAAA, "SGIs stay edge");
+    rwr(0, SGI_BASE + GICR_ICFGR1, 2u << ((30 - 16) * 2), 4);
+    CHECK(vg.cpu[0].private_irqs[30].config == 1, "ICFGR1: a PPI made edge");
+    rwr(0, SGI_BASE + GICR_ISPENDR0, 1u << 30, 4);
+    CHECK(rrd(0, SGI_BASE + GICR_ISPENDR0, 4) == 1u << 30, "ISPENDR0 sets pending");
+    rwr(0, SGI_BASE + GICR_ICPENDR0, 1u << 30, 4);
+    CHECK(rrd(0, SGI_BASE + GICR_ISPENDR0, 4) == 0, "ICPENDR0 clears it");
+    CHECK(rrd(0, SGI_BASE + 0xD00 /* IGRPMODR0 */, 4) == 0 &&
+              rrd(0, SGI_BASE + 0xE00 /* NSACR */, 4) == 0,
+          "IGRPMODR0, NSACR: RAZ");
+    CHECK(rd(0x0100, 4) == 0 && rd(GICD_IPRIORITYR(6), 4) == 0,
+          "the distributor's copies of INTIDs 0-31 stay RAZ");
+
+    /* SPIs are not in a redistributor */
+    rwr(0, SGI_BASE + 0x104, 0xFFFFFFFF, 4);
+    CHECK(!vg.spis[0].enabled, "SGI_base + 0x104 is not SPI 32's enable");
+    vgic_destroy(&vg);
+}
+
+static void test_sgis(void) {
+    printf("\n[SGIs: ICC_SGI1R_EL1]\n");
+    memset(fake_lr, 0, sizeof(fake_lr));
+    vgic_create(&vg, 3, 4, 32);
+    wr(GICD_CTLR, GICD_CTLR_ENABLE_G1, 4);
+
+    uint64_t to12 = (3ULL << 24) | 0x6; /* SGI 3 -> vCPUs 1, 2 */
+    CHECK(vgic_sgi1r(&vg, 0, to12) == 0x6, "targets: vCPUs 1 and 2");
+    CHECK((vg.cpu[1].private_irqs[3].state & VGIC_STATE_PENDING) &&
+              (vg.cpu[2].private_irqs[3].state & VGIC_STATE_PENDING) &&
+              !(vg.cpu[0].private_irqs[3].state & VGIC_STATE_PENDING),
+          "SGI 3 pending on each target");
+    vgic_sync_to_lrs(&vg, 1);
+    CHECK(find_lr(3) >= 0, "delivered to vCPU 1");
+
+    CHECK(vgic_sgi1r(&vg, 2, (5ULL << 24) | (1ULL << 40)) == 0xB,
+          "IRM = 1: everyone but the sender");
+    CHECK(vgic_sgi1r(&vg, 0, (1ULL << 24) | (1ULL << 16) | 1) == 0,
+          "Aff1 = 1 names no vCPU");
+    CHECK(vgic_sgi1r(&vg, 0, (1ULL << 24) | (1ULL << 44) | 1) == 0, "nor does RS = 1");
+    CHECK(vgic_sgi1r(&vg, 0, (1ULL << 24) | 0x30) == 0, "vCPUs 4, 5 do not exist");
+    CHECK(vgic_sgi1r(&vg, 9, (1ULL << 24) | 1) == 0, "nor does a sender 9");
+
+    /* An SGI sent again while the first is in an LR of a running vCPU */
+    memset(fake_lr, 0, sizeof(fake_lr));
+    vgic_create(&vg, 3, 2, 32);
+    wr(GICD_CTLR, GICD_CTLR_ENABLE_G1, 4);
+    vgic_sgi1r(&vg, 0, (2ULL << 24) | 2);
+    vgic_sync_to_lrs(&vg, 1);
+    int lr = find_lr(2);
+    CHECK(lr >= 0, "SGI 2 in an LR of vCPU 1");
+    fake_lr[lr] = (fake_lr[lr] & ~(3ULL << 62)) | (2ULL << 62); /* guest acks: active */
+    vgic_sgi1r(&vg, 0, (2ULL << 24) | 2); /* sent again while it runs */
+    vgic_sync_from_lrs(&vg, 1);
+    CHECK(vg.cpu[1].private_irqs[2].state == (VGIC_STATE_PENDING | VGIC_STATE_ACTIVE),
+          "the second SGI survives the copy back from the LR (pending + active)");
+    vgic_sync_to_lrs(&vg, 1);
+    CHECK(LR_STATE(fake_lr[find_lr(2)]) == 3, "the LR now says pending and active");
+    fake_lr[find_lr(2)] &= ~(2ULL << 62); /* guest deactivates; pending stays */
+    vgic_sync_from_lrs(&vg, 1);
+    CHECK(vg.cpu[1].private_irqs[2].state == VGIC_STATE_PENDING && !vg.cpu[1].private_irqs[2].pend_latch,
+          "and is delivered once, not twice");
+    vgic_destroy(&vg);
+}
+
+static int hw_cb_calls;
+static uint32_t hw_cb_intid, hw_cb_target;
+static int hw_cb_enable;
+static void hw_cb(void *opaque, uint32_t intid, int enable, uint32_t target) {
+    (void)opaque;
+    hw_cb_calls++;
+    hw_cb_intid = intid;
+    hw_cb_enable = enable;
+    hw_cb_target = target;
+}
+
+static void test_hw(void) {
+    printf("\n[hardware-backed interrupts]\n");
+    memset(fake_lr, 0, sizeof(fake_lr));
+    vgic_create(&vg, 3, 2, 32);
+    wr(GICD_CTLR, GICD_CTLR_ENABLE_G1, 4);
+
+    CHECK(vgic_set_hw(&vg, 1, 3, 3) < 0, "an SGI cannot be hardware-backed");
+    CHECK(vgic_set_hw(&vg, 2, 27, 27) < 0, "nor a vCPU that does not exist");
+    CHECK(vgic_set_hw(&vg, 1, 27, 27) == 0, "virtual timer PPI 27 on vCPU 1");
+    rwr(1, SGI_BASE + GICR_ISENABLER0, 1u << 27, 4);
+    rwr(1, SGI_BASE + GICR_ICFGR1, 0xFFFFFFFF, 4);
+    CHECK(vg.cpu[1].private_irqs[27].config == 0, "stays level (it follows the timer)");
+
+    vgic_inject_irq(&vg, 1, 27, true);
+    vgic_sync_to_lrs(&vg, 1);
+    int lr = find_lr(27);
+    CHECK(lr >= 0, "in an LR");
+    CHECK((fake_lr[lr] & ICH_LR_HW) && ((fake_lr[lr] & ICH_LR_PINTID_MASK) >> ICH_LR_PINTID_SHIFT) == 27,
+          "HW = 1, pINTID 27: the guest's EOI deactivates the physical PPI");
+    fake_lr[lr] &= ~(3ULL << 62); /* guest acks and deactivates */
+    vgic_sync_from_lrs(&vg, 1);
+    CHECK(vg.cpu[1].private_irqs[27].state == 0 && !vg.cpu[1].private_irqs[27].line_level,
+          "done: not pending again until the timer fires again");
+    vgic_sync_to_lrs(&vg, 1);
+    CHECK(find_lr(27) < 0, "no LR");
+
+    /* A passed-through SPI follows the guest's enable and routing */
+    vg.hw_spi_cb = hw_cb;
+    CHECK(vgic_set_hw(&vg, 0, 33, 33) == 0, "SPI 33 backed by physical SPI 33");
+    guest_enable(33);
+    CHECK(hw_cb_calls == 1 && hw_cb_intid == 33 && hw_cb_enable && hw_cb_target == 0,
+          "enable: callback, routed to vCPU 0");
+    wr(0x6000 + 8 * 33, 1, 8);
+    CHECK(hw_cb_calls == 2 && hw_cb_target == 1, "reroute to vCPU 1: callback");
+    wr(0x6000 + 8 * 33, 1, 8);
+    CHECK(hw_cb_calls == 2, "same route again: no callback");
+    wr(0x0180 + 4, 1u << 1, 4);
+    CHECK(hw_cb_calls == 3 && !hw_cb_enable, "disable: callback");
+    guest_enable(34);
+    CHECK(hw_cb_calls == 3, "a software SPI: no callback");
+    vgic_destroy(&vg);
+}
+
 int main(void) {
     printf("QuantaVirt AArch64 vGIC tests\n");
     test_create();
@@ -364,5 +558,8 @@ int main(void) {
     test_routing();
     test_distributor_mmio();
     test_maintenance();
+    test_redistributor();
+    test_sgis();
+    test_hw();
     return host_test_done("test_aarch64_vgic");
 }

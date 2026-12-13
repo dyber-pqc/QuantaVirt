@@ -34,6 +34,9 @@
 
 /* Standard PPI assignments */
 #define GIC_PPI_VTIMER 27     /* Virtual timer */
+#define GIC_PPI_MAINT 25      /* GICv3 virtual interface maintenance */
+#define GIC_PPI_HYPTIMER 26   /* EL2 physical timer */
+#define GIC_SGI_KICK 8        /* hypervisor IPI: "look at your vCPU's vGIC" */
 #define GIC_PPI_PTIMER_SEC 29 /* Secure physical timer */
 #define GIC_PPI_PTIMER_NS 30  /* Non-secure physical timer */
 #define GIC_PPI_LEGACY_FIQ 28
@@ -74,7 +77,7 @@
 #define GICD_IROUTER(n) (0x6000 + (n) * 8) /* GICv3 only */
 #define GICD_PIDR2 0xFFE8
 
-/* GICD_CTLR bits */
+/* GICD_CTLR bits, as Secure software sees them with two security states */
 #define GICD_CTLR_EN_GRP0 (1 << 0)
 #define GICD_CTLR_EN_GRP1_NS (1 << 1)
 #define GICD_CTLR_EN_GRP1_S (1 << 2)
@@ -83,6 +86,14 @@
 #define GICD_CTLR_DS (1 << 6)
 #define GICD_CTLR_E1NWF (1 << 7)
 #define GICD_CTLR_RWP (1u << 31)
+
+/* GICD_CTLR as Non-secure software (this hypervisor, a guest) sees it, and
+ * as a GIC with one security state (DS = 1) has it: affinity routing is
+ * bit 4 in both, and setting bits 0 and 1 enables group 1 either way
+ * (NS view: EnableGrp1 / EnableGrp1A; DS = 1: EnableGrp0 / EnableGrp1). */
+#define GICD_CTLR_ARE (1 << 4)
+#define GICD_CTLR_ENABLE_G0_OR_G1 (1 << 0)
+#define GICD_CTLR_ENABLE_G1 (1 << 1)
 
 /* GICD_TYPER bits */
 #define GICD_TYPER_ITLINES_MASK 0x1F
@@ -295,6 +306,12 @@
  * authority for its pending/active state: vgic_sync_from_lrs() copies it
  * back after the guest has run, vgic_sync_to_lrs() rewrites the LR from
  * state before the guest runs again. An interrupt is in at most one LR.
+ *
+ * pend_latch: made pending (by another CPU, an SGI, a timer) while in an
+ * LR. If the guest is running, the LR in the hardware does not show it,
+ * and the copy back at its next exit would lose it; vgic_sync_from_lrs()
+ * adds it back instead. vgic_sync_to_lrs() clears it when it writes the
+ * LR from state, which then includes it.
  */
 typedef struct {
     uint16_t intid;
@@ -306,6 +323,7 @@ typedef struct {
     uint8_t hw;         /* Hardware interrupt backing */
     int8_t lr;          /* list register holding it, or -1 */
     uint8_t line_level; /* level-triggered: input line currently high */
+    uint8_t pend_latch; /* see above */
     uint32_t hw_intid;  /* Physical interrupt ID if hw=1 */
     uint64_t target;    /* GICD_IROUTER (affinity; Aff0 picks the vCPU) */
 } vgic_irq_t;
@@ -337,13 +355,22 @@ typedef struct {
      * vgic_sync_to_lrs() (ICH_HCR_EL2.UIE is set while this is non-zero). */
     uint32_t pending_count;
 
+    /* GICR_WAKER.ProcessorSleep (ChildrenAsleep follows it) */
+    uint8_t waker_sleep;
 } vgic_cpu_t;
+
+/* Called when the guest enables, disables or reroutes a hardware-backed
+ * SPI (vgic_set_hw), so the physical interrupt can follow: enable 1/0,
+ * target_vcpu the vCPU its GICD_IROUTER now selects. */
+typedef void (*vgic_hw_spi_fn)(void *opaque, uint32_t intid, int enable,
+                               uint32_t target_vcpu);
 
 /* Virtual GIC distributor */
 typedef struct {
     uint8_t version; /* 2 or 3 */
-    uint8_t enabled;
+    uint8_t enabled;    /* GICD_CTLR.EnableGrp1 */
     uint8_t are_ns; /* Affinity routing enable */
+    uint8_t enabled_g0; /* GICD_CTLR.EnableGrp0 (no group 0 delivery) */
     uint8_t nr_cpus;
     uint32_t nr_spis;
 
@@ -353,6 +380,10 @@ typedef struct {
 
     /* SPI state */
     vgic_irq_t *spis;
+
+    /* Hardware-backed SPIs: told about guest enable/route changes */
+    vgic_hw_spi_fn hw_spi_cb;
+    void *hw_spi_opaque;
 
     /* Per-CPU state */
     vgic_cpu_t cpu[VGIC_MAX_CPUS];
@@ -381,14 +412,37 @@ void vgic_vcpu_reset(vgic_t *vgic, uint32_t vcpu_id);
 int vgic_inject_irq(vgic_t *vgic, uint32_t vcpu_id, uint32_t intid, bool level);
 int vgic_inject_spi(vgic_t *vgic, uint32_t intid, bool level);
 int vgic_inject_lpi(vgic_t *vgic, uint32_t intid);
+/*
+ * Back a virtual interrupt with physical INTID hw_intid: its list register
+ * gets HW = 1, so the guest's deactivation deactivates the physical
+ * interrupt (which the hypervisor left active after its priority drop).
+ * Such an interrupt is level-triggered from the physical source: once the
+ * guest completes it, it is pending again only when the physical one
+ * fires again. vcpu_id picks the vCPU for a private INTID.
+ */
+int vgic_set_hw(vgic_t *vgic, uint32_t vcpu_id, uint32_t intid, uint32_t hw_intid);
+/*
+ * A guest write of ICC_SGI1R_EL1 (or ICC_ASGI1R_EL1) on vCPU from:
+ * latches the SGI pending on each target vCPU (Aff0 = vCPU id; Aff1-3
+ * must be 0) and returns the bitmask of target vCPUs, so the caller can
+ * kick the physical CPUs they run on. IRM = 1 targets all but the sender.
+ */
+uint32_t vgic_sgi1r(vgic_t *vgic, uint32_t from, uint64_t sgi1r);
+/* The vCPU an SPI is routed to (GICD_IROUTER Aff0; 0 if out of range). */
+uint32_t vgic_spi_target(const vgic_t *vgic, uint32_t intid);
+/* 1 if the vCPU has a deliverable interrupt not yet in a list register. */
+int vgic_vcpu_has_pending(vgic_t *vgic, uint32_t vcpu_id);
 
 /* List register management */
 int vgic_sync_from_lrs(vgic_t *vgic, uint32_t vcpu_id);
 int vgic_sync_to_lrs(vgic_t *vgic, uint32_t vcpu_id);
 int vgic_populate_lr(vgic_t *vgic, uint32_t vcpu_id, vgic_irq_t *irq, int lr);
 
-/* MMIO emulation of the distributor (GICD). 0 = handled (including
- * RAZ/WI), -1 = not a distributor address. size is 1, 2, 4 or 8. */
+/* MMIO emulation of the distributor (GICD, 64 KiB at gicd_base) and the
+ * redistributors (GICR, VGIC_GICR_STRIDE a vCPU at gicr_base: RD_base,
+ * then SGI_base). 0 = handled (including RAZ/WI), -1 = neither. size is
+ * 1, 2, 4 or 8. */
+#define VGIC_GICR_STRIDE 0x20000
 int vgic_mmio_read(vgic_t *vgic, uint64_t addr, uint64_t *val, int size);
 int vgic_mmio_write(vgic_t *vgic, uint64_t addr, uint64_t val, int size);
 
@@ -397,6 +451,15 @@ void vgic_handle_maint_irq(vgic_t *vgic, uint32_t vcpu_id);
 
 /* Hardware GIC access */
 void gic_hyp_init(void);
+/* Every CPU, once its MMU is on: system-register interface at EL2, the
+ * redistributor awake, the hypervisor's private interrupts (GIC_SGI_KICK,
+ * GIC_PPI_MAINT, GIC_PPI_VTIMER) group 1 and enabled, EOImode 1 (a
+ * priority drop at EOI; deactivation is separate, by ICC_DIR_EL1 or, for
+ * an interrupt forwarded to a guest, by the guest through its list
+ * register), and the virtual interface (gic_hyp_init). */
+void gic_hyp_cpu_init(void);
+/* Physical SGI to CPU index cpu (el2_cpu_index numbering). */
+void gic_send_sgi(uint32_t cpu, uint32_t sgi);
 void gic_cpu_init(void);
 uint32_t gic_get_num_lrs(void);
 uint32_t gic_get_num_pri_bits(void);

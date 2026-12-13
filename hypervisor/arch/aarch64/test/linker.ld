@@ -5,6 +5,7 @@ ENTRY(_start)
 
 SECTIONS {
     . = 0x40080000;
+    __image_start = .;
     .text : { *(.text.boot) *(.text*) }
     . = ALIGN(4096);
     .rodata : { *(.rodata*) }
@@ -31,6 +32,7 @@ SECTIONS {
         __guest_block = .;
         . += 0x200000;
     }
+    __image_end = .;
 
     /DISCARD/ : { *(.comment) *(.note*) *(.eh_frame*) }
 }

@@ -26,9 +26,10 @@
  * QV_TEST_FAIL_MARKER, then powers the machine off (PSCI SYSTEM_OFF by
  * SMC, which QEMU implements for EL2 when there is no EL3).
  *
- * The hypervisor runs with the EL2 MMU off. That is fine under QEMU's TCG
- * (no caches); on hardware the stage-2 tables would need cache
- * maintenance or an EL2 identity map first.
+ * The hypervisor turns its EL2 MMU on first (el2_mmu.c: an identity map,
+ * RAM write-back cacheable, devices Device-nGnRE), as it must on hardware,
+ * and cleans what it writes for the guest to memory: the guest runs with
+ * its own MMU off, so it reads memory, not the hypervisor's caches.
  * ===========================================================================
  */
 
@@ -36,6 +37,7 @@
 #include <stdint.h>
 
 #include "../el2/el2.h"
+#include "../el2/el2_mmu.h"
 #include "../gic/gic.h"
 #include "../include/aarch64_hw.h"
 #include "../stage2/stage2.h"
@@ -185,6 +187,7 @@ void check_val(int ok, const char *what, uint64_t got) {
  */
 
 extern char __guest_start[], __guest_end[], __guest_block[];
+extern char __image_start[], __image_end[];
 extern char guest_entry[];
 
 static s2_context_t s2;
@@ -221,6 +224,9 @@ static int vm_setup(void) {
         return -1;
     *(volatile uint64_t *)(__guest_block + BLOCK_OFFSET) = BLOCK_MAGIC;
     *(volatile uint64_t *)(__guest_block + BLOCK_OFFSET + 8) = 0;
+    /* The guest's MMU is off: it reads memory, so push these out. */
+    dcache_clean_inval_poc(__guest_block + BLOCK_OFFSET, 16);
+    dcache_clean_inval_poc(ro_page, 4096);
 
     if (vgic_create(&vg, 3, 1, 64) < 0)
         return -1;
@@ -312,12 +318,14 @@ static int handle_report(void) {
                   testdev_echo);
         break;
     case STEP_RO:
+        dcache_inval_poc(ro_page + RO_OFFSET, 8); /* the guest wrote memory */
         check_val(ro_faults == 1, "write to a stage-2 read-only page faulted once",
                   (uint64_t)ro_faults);
         check_val(x1 == RO_VALUE && *(volatile uint64_t *)(ro_page + RO_OFFSET) == RO_VALUE,
                   "made writable, the store retried and landed", x1);
         break;
     case STEP_BLOCK:
+        dcache_inval_poc(__guest_block + BLOCK_OFFSET + 8, 8);
         check_val(x1 == BLOCK_MAGIC, "2 MiB block: guest reads the host's value", x1);
         check(*(volatile uint64_t *)(__guest_block + BLOCK_OFFSET + 8) == ~BLOCK_MAGIC,
               "2 MiB block: guest's store reached the backing memory");
@@ -400,10 +408,42 @@ static int run_guest(void) {
     return -1;
 }
 
+/* RAM as QEMU gives it to this image (-m 256M in aarch64-boot-test.sh) */
+#define QV_RAM_BASE 0x40000000ULL
+#define QV_RAM_SIZE 0x10000000ULL
+
+static el2_mmu_t mmu;
+
+static int mmu_on(void) {
+    const el2_mem_region_t map[] = {
+        {0, 0x40000000ULL, EL2_MEM_DEVICE},          /* GIC, UART, PCIe... */
+        {QV_RAM_BASE, QV_RAM_SIZE, EL2_MEM_NORMAL},
+    };
+    int level = 0;
+
+    if (el2_mmu_build(&mmu, map, 2, (uint8_t)(read_sysreg(id_aa64mmfr0_el1) & 0xF)) < 0)
+        return -1;
+    /* Everything this image wrote so far (.bss, the stack, the tables)
+     * went to memory; drop any stale cache lines before reading it
+     * through the caches. */
+    dcache_inval_poc(__image_start, (uint64_t)(__image_end - __image_start));
+    el2_mmu_enable(&mmu);
+
+    if (!el2_mmu_is_on())
+        return -1;
+    /* A spot check of the map: RAM normal (attr 1), the UART device (0). */
+    uint64_t ram = el2_mmu_lookup(&mmu, (uint64_t)(uintptr_t)&mmu, &level);
+    uint64_t uart = el2_mmu_lookup(&mmu, UART_BASE, &level);
+    if (((ram >> 2) & 7) != EL2_MAIR_IDX_NORMAL || ((uart >> 2) & 7) != EL2_MAIR_IDX_DEVICE)
+        return -1;
+    return 0;
+}
+
 void qv_test_main(void) {
     puts_("\nQuantaVirt AArch64 boot test (EL2, QEMU virt)\n");
 
     check(el2_init() == 0, "el2_init: running at EL2, EL2 registers set up");
+    check(mmu_on() == 0, "EL2 MMU on: identity map, RAM cacheable, devices Device-nGnRE");
     check(gic_init() == 0, "gic_init: GICv3 with system registers");
     gic_hyp_init();
     check(gic_get_num_lrs() >= 1, "ICH_VTR_EL2 reports list registers");

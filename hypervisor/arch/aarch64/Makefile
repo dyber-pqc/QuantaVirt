@@ -40,8 +40,8 @@ OUTDIR := $(BUILDDIR)/out
 
 # -mgeneral-regs-only: the hypervisor never touches FP/SIMD, so guest FP
 #   state stays live in hardware across exits (el2_entry.S).
-# -mstrict-align: the boot test runs with the EL2 MMU off, where every
-#   access is Device memory and must be aligned.
+# -mstrict-align: until el2_mmu_enable (boot, secondary CPU bring-up) the
+#   EL2 MMU is off, every access is Device memory and must be aligned.
 CFLAGS := -std=gnu11 -march=armv8-a -mgeneral-regs-only -mstrict-align
 CFLAGS += -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie
 CFLAGS += -fno-common -fno-strict-aliasing

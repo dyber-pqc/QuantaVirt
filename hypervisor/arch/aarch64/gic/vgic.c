@@ -18,9 +18,17 @@
  *    the guest has completed (EOI) goes back to the pool, and a
  *    level-triggered interrupt whose line is still high is pending again.
  *  - With affinity routing (always on for this GICv3 model) the
- *    distributor's banked registers for INTIDs 0-31 are RAZ/WI; SGIs and
- *    PPIs are configured through the redistributor, which is not emulated
- *    yet (its MMIO reads as zero).
+ *    distributor's banked registers for INTIDs 0-31 are RAZ/WI; each
+ *    vCPU's SGIs and PPIs are configured through its own redistributor
+ *    (RD_base + SGI_base frames), emulated here too.
+ *  - Guest SGIs: a write to ICC_SGI1R_EL1 traps (HCR_EL2.IMO) and comes
+ *    here (vgic_sgi1r); the caller kicks the target vCPUs' CPUs.
+ *  - Hardware-backed interrupts (vgic_set_hw: the virtual timer, a
+ *    passed-through device's SPI) go into list registers with HW = 1, so
+ *    the guest's deactivation also deactivates the physical interrupt.
+ *  - The model is a GIC with one security state (GICD_CTLR.DS = 1), as
+ *    QEMU's virt machine has without secure=on.
+ *  - No locking here: the caller serialises (the VM lock).
  * ===========================================================================
  */
 
@@ -124,6 +132,7 @@ int vgic_vcpu_init(vgic_t *vgic, uint32_t vcpu_id) {
         }
         irq->target = vcpu_id;
     }
+    vcpu->waker_sleep = 1; /* GICR_WAKER resets with ProcessorSleep set */
 
     return 0;
 }
@@ -150,10 +159,30 @@ static vgic_irq_t *vgic_get_irq(vgic_t *vgic, uint32_t vcpu_id,
     return NULL;
 }
 
-/* vCPU an SPI is routed to (Aff0 of GICD_IROUTER; out of range -> 0). */
+/* Make an interrupt pending, remembering it if it sits in an LR (see
+ * vgic_irq_t.pend_latch). */
+static void set_pending(vgic_irq_t *irq) {
+    irq->state |= VGIC_STATE_PENDING;
+    if (irq->lr >= 0) {
+        irq->pend_latch = 1;
+    }
+}
+
+/* vCPU an SPI is routed to (Aff0 of GICD_IROUTER; out of range or
+ * Aff1-3 set -> 0). */
 static uint32_t spi_target(const vgic_t *vgic, const vgic_irq_t *irq) {
     uint32_t cpu = (uint32_t)(irq->target & 0xFF);
-    return cpu < vgic->nr_cpus ? cpu : 0;
+    if ((irq->target & 0x000000FF00FFFF00ULL) || cpu >= vgic->nr_cpus) {
+        return 0;
+    }
+    return cpu;
+}
+
+uint32_t vgic_spi_target(const vgic_t *vgic, uint32_t intid) {
+    if (!vgic || intid < GIC_SPI_BASE || intid - GIC_SPI_BASE >= vgic->nr_spis) {
+        return 0;
+    }
+    return spi_target(vgic, &vgic->spis[intid - GIC_SPI_BASE]);
 }
 
 /*
@@ -176,12 +205,12 @@ int vgic_inject_irq(vgic_t *vgic, uint32_t vcpu_id, uint32_t intid,
 
     if (irq->config == 1) {
         if (level) {
-            irq->state |= VGIC_STATE_PENDING;
+            set_pending(irq);
         }
     } else {
         irq->line_level = level ? 1 : 0;
         if (level) {
-            irq->state |= VGIC_STATE_PENDING;
+            set_pending(irq);
         } else {
             irq->state &= (uint8_t)~VGIC_STATE_PENDING;
         }
@@ -201,6 +230,53 @@ int vgic_inject_spi(vgic_t *vgic, uint32_t intid, bool level) {
     }
 
     return vgic_inject_irq(vgic, spi_target(vgic, irq), intid, level);
+}
+
+int vgic_set_hw(vgic_t *vgic, uint32_t vcpu_id, uint32_t intid, uint32_t hw_intid) {
+    if (!vgic || vcpu_id >= vgic->nr_cpus || intid < GIC_PPI_BASE ||
+        hw_intid < GIC_PPI_BASE || hw_intid >= GIC_MAX_IRQS) {
+        return -1; /* SGIs cannot be hardware-backed */
+    }
+    vgic_irq_t *irq = vgic_get_irq(vgic, vcpu_id, intid);
+    if (!irq) {
+        return -1;
+    }
+    irq->hw = 1;
+    irq->hw_intid = hw_intid;
+    irq->config = 0; /* level, from the physical source */
+    return 0;
+}
+
+uint32_t vgic_sgi1r(vgic_t *vgic, uint32_t from, uint64_t sgi1r) {
+    uint32_t intid = (uint32_t)((sgi1r >> 24) & 0xF);
+    uint32_t targets = 0;
+
+    if (!vgic || from >= vgic->nr_cpus) {
+        return 0;
+    }
+    if (sgi1r & (1ULL << 40)) { /* IRM: every PE but this one */
+        for (uint32_t c = 0; c < vgic->nr_cpus; c++) {
+            if (c != from)
+                targets |= 1u << c;
+        }
+    } else {
+        uint64_t aff1 = (sgi1r >> 16) & 0xFF, aff2 = (sgi1r >> 32) & 0xFF;
+        uint64_t aff3 = (sgi1r >> 48) & 0xFF, rs = (sgi1r >> 44) & 0xF;
+        uint32_t list = (uint32_t)(sgi1r & 0xFFFF);
+        /* vCPU n has MPIDR Aff0 = n, Aff1-3 = 0: only RS 0, Aff1-3 0. */
+        if (aff1 == 0 && aff2 == 0 && aff3 == 0 && rs == 0) {
+            for (uint32_t c = 0; c < vgic->nr_cpus && c < 16; c++) {
+                if (list & (1u << c))
+                    targets |= 1u << c;
+            }
+        }
+    }
+    for (uint32_t c = 0; c < vgic->nr_cpus; c++) {
+        if (targets & (1u << c)) {
+            set_pending(&vgic->cpu[c].private_irqs[intid]);
+        }
+    }
+    return targets;
 }
 
 int vgic_inject_lpi(vgic_t *vgic, uint32_t intid) {
@@ -247,6 +323,7 @@ int vgic_populate_lr(vgic_t *vgic, uint32_t vcpu_id, vgic_irq_t *irq, int lr) {
 
     vcpu->ich_lr[lr] = lr_value(irq);
     irq->lr = (int8_t)lr;
+    irq->pend_latch = 0;
     return 0;
 }
 
@@ -312,6 +389,7 @@ int vgic_sync_to_lrs(vgic_t *vgic, uint32_t vcpu_id) {
             vcpu->ich_lr[i] = 0;
             continue;
         }
+        irq->pend_latch = 0; /* state, written to the LR now, has it */
         if (irq->state == 0) {
             vcpu->ich_lr[i] = 0;
             irq->lr = -1;
@@ -385,10 +463,19 @@ int vgic_sync_from_lrs(vgic_t *vgic, uint32_t vcpu_id) {
             /* Completed by the guest: the LR is free again. */
             irq->lr = -1;
             vcpu->ich_lr[i] = 0;
-            /* A level interrupt whose line is still high fires again. */
-            if (irq->config == 0 && irq->line_level) {
+            if (irq->hw) {
+                /* The guest's deactivation went to the physical interrupt;
+                 * if its source is still asserted, it fires again and is
+                 * injected again then. */
+                irq->line_level = 0;
+            } else if (irq->config == 0 && irq->line_level) {
+                /* A level interrupt whose line is still high fires again. */
                 irq->state |= VGIC_STATE_PENDING;
             }
+        }
+        if (irq->pend_latch) {
+            irq->state |= VGIC_STATE_PENDING;
+            irq->pend_latch = 0;
         }
     }
 
@@ -396,56 +483,53 @@ int vgic_sync_from_lrs(vgic_t *vgic, uint32_t vcpu_id) {
 }
 
 /* ===========================================================================
- * Distributor MMIO Emulation
+ * Distributor and Redistributor MMIO Emulation
  * ===========================================================================
  */
 
 #define GICD_SIZE 0x10000
+#define GICR_SGI_OFF 0x10000
 
-/* INTID range of a 1-bit-per-interrupt register block at base. */
-static int bitreg(uint32_t offset, uint32_t base, uint32_t *first_intid) {
-    if (offset >= base && offset < base + 0x80) {
-        *first_intid = (offset - base) / 4 * 32;
-        return 1;
+#define VGIC_IIDR 0x0100143B  /* ARM implementer, variant 1 */
+#define VGIC_PIDR2 0x3B       /* ArchRev 3: GICv3 */
+
+/* Registers the distributor and a redistributor's SGI_base frame have at
+ * the same offsets (1-bit-per-interrupt blocks at 0x080-0x3FF, priorities
+ * at 0x400, configuration at 0xC00), for different interrupts: the
+ * distributor's are the SPIs, a redistributor's its vCPU's SGIs and PPIs. */
+typedef struct {
+    vgic_t *vgic;
+    int redist;    /* 0: distributor, 1: redistributor SGI_base */
+    uint32_t vcpu; /* the redistributor's vCPU */
+} frame_t;
+
+static vgic_irq_t *frame_irq(const frame_t *f, uint32_t intid) {
+    if (f->redist) {
+        return intid < VGIC_NR_PRIVATE_IRQS ? &f->vgic->cpu[f->vcpu].private_irqs[intid]
+                                            : NULL;
     }
-    return 0;
+    return intid >= GIC_SPI_BASE ? vgic_get_irq(f->vgic, 0, intid) : NULL;
 }
 
-/* SPI by INTID, or NULL (INTIDs 0-31 are RAZ/WI at the distributor). */
-static vgic_irq_t *dist_spi(vgic_t *vgic, uint32_t intid) {
-    return intid >= GIC_SPI_BASE ? vgic_get_irq(vgic, 0, intid) : NULL;
+/* A hardware-backed SPI's enable or route changed: let the owner of the
+ * physical interrupt follow. */
+static void hw_spi_changed(vgic_t *vgic, const vgic_irq_t *irq) {
+    if (irq->hw && irq->intid >= GIC_SPI_BASE && vgic->hw_spi_cb) {
+        vgic->hw_spi_cb(vgic->hw_spi_opaque, irq->intid, irq->enabled,
+                        spi_target(vgic, irq));
+    }
 }
 
-static uint32_t dist_read32(vgic_t *vgic, uint32_t offset) {
-    uint32_t intid, val = 0;
+static int irq_reg_read32(const frame_t *f, uint32_t off, uint32_t *out) {
+    uint32_t val = 0;
 
-    switch (offset) {
-    case GICD_CTLR:
-        return (vgic->enabled ? GICD_CTLR_EN_GRP1_NS : 0) |
-               (vgic->are_ns ? GICD_CTLR_ARE_NS : 0) | GICD_CTLR_DS;
-    case GICD_TYPER:
-        /* ITLinesNumber N: 32 * (N + 1) INTIDs, SGIs/PPIs included. */
-        return (((vgic->nr_spis + 31) / 32) & GICD_TYPER_ITLINES_MASK) |
-               ((uint32_t)(vgic->nr_cpus - 1) << GICD_TYPER_CPUNUM_SHIFT) |
-               (9u << GICD_TYPER_ID_BITS_SHIFT); /* 10 INTID bits */
-    case GICD_IIDR:
-        return 0x0100143B; /* ARM implementer, variant 1 */
-    case GICD_PIDR2:
-        return 0x3B; /* ArchRev 3: GICv3 */
-    default:
-        break;
-    }
-
-    if (bitreg(offset, 0x0080, &intid) || bitreg(offset, 0x0100, &intid) ||
-        bitreg(offset, 0x0180, &intid) || bitreg(offset, 0x0200, &intid) ||
-        bitreg(offset, 0x0280, &intid) || bitreg(offset, 0x0300, &intid) ||
-        bitreg(offset, 0x0380, &intid)) {
-        uint32_t block = offset & ~0x7Fu;
+    if (off >= 0x0080 && off < 0x0400) {
+        uint32_t block = off & ~0x7Fu, first = (off & 0x7F) / 4 * 32;
         for (uint32_t i = 0; i < 32; i++) {
-            vgic_irq_t *irq = dist_spi(vgic, intid + i);
+            vgic_irq_t *irq = frame_irq(f, first + i);
+            int set;
             if (!irq)
                 continue;
-            int set;
             switch (block) {
             case 0x0080: set = irq->group; break;                 /* IGROUPR */
             case 0x0100:                                          /* ISENABLER */
@@ -457,39 +541,29 @@ static uint32_t dist_read32(vgic_t *vgic, uint32_t offset) {
             if (set)
                 val |= 1u << i;
         }
-        return val;
+        *out = val;
+        return 1;
     }
-
-    if (offset >= 0x0C00 && offset < 0x0D00) { /* ICFGR: 2 bits each */
-        intid = (offset - 0x0C00) / 4 * 16;
+    if (off >= 0x0C00 && off < 0x0D00) { /* ICFGR: 2 bits each, 1x = edge */
+        uint32_t first = (off - 0x0C00) / 4 * 16;
         for (uint32_t i = 0; i < 16; i++) {
-            vgic_irq_t *irq = dist_spi(vgic, intid + i);
+            vgic_irq_t *irq = frame_irq(f, first + i);
             if (irq && irq->config)
                 val |= 2u << (i * 2);
         }
-        return val;
+        *out = val;
+        return 1;
     }
-
-    return 0; /* unimplemented registers read as zero */
+    return 0;
 }
 
-static void dist_write32(vgic_t *vgic, uint32_t offset, uint32_t val) {
-    uint32_t intid;
-
-    if (offset == GICD_CTLR) {
-        vgic->enabled = (val & GICD_CTLR_EN_GRP1_NS) ? 1 : 0;
-        /* ARE is RAO/WI: this model only does affinity routing. */
-        return;
-    }
-
-    if (bitreg(offset, 0x0080, &intid) || bitreg(offset, 0x0100, &intid) ||
-        bitreg(offset, 0x0180, &intid) || bitreg(offset, 0x0200, &intid) ||
-        bitreg(offset, 0x0280, &intid) || bitreg(offset, 0x0300, &intid) ||
-        bitreg(offset, 0x0380, &intid)) {
-        uint32_t block = offset & ~0x7Fu;
+static int irq_reg_write32(const frame_t *f, uint32_t off, uint32_t val) {
+    if (off >= 0x0080 && off < 0x0400) {
+        uint32_t block = off & ~0x7Fu, first = (off & 0x7F) / 4 * 32;
         for (uint32_t i = 0; i < 32; i++) {
-            vgic_irq_t *irq = dist_spi(vgic, intid + i);
+            vgic_irq_t *irq = frame_irq(f, first + i);
             int bit = (val >> i) & 1;
+            uint8_t was = irq ? irq->enabled : 0;
             if (!irq)
                 continue;
             switch (block) {
@@ -501,101 +575,246 @@ static void dist_write32(vgic_t *vgic, uint32_t offset, uint32_t val) {
             case 0x0300: if (bit) irq->state |= VGIC_STATE_ACTIVE; break;
             default:     if (bit) irq->state &= (uint8_t)~VGIC_STATE_ACTIVE; break;
             }
+            if (irq->enabled != was)
+                hw_spi_changed(f->vgic, irq);
         }
-        return;
+        return 1;
     }
-
-    if (offset >= 0x0C00 && offset < 0x0D00) { /* ICFGR */
-        intid = (offset - 0x0C00) / 4 * 16;
+    if (off >= 0x0C00 && off < 0x0D00) {
+        uint32_t first = (off - 0x0C00) / 4 * 16;
         for (uint32_t i = 0; i < 16; i++) {
-            vgic_irq_t *irq = dist_spi(vgic, intid + i);
-            if (irq)
+            vgic_irq_t *irq = frame_irq(f, first + i);
+            /* SGIs are always edge; a hardware-backed interrupt follows
+             * its physical source (level) */
+            if (irq && irq->intid >= GIC_PPI_BASE && !irq->hw)
                 irq->config = ((val >> (i * 2)) & 2) ? 1 : 0;
         }
+        return 1;
     }
+    return 0;
 }
 
-static int gicd_offset(vgic_t *vgic, uint64_t addr, uint32_t *offset) {
-    if (addr < vgic->gicd_base || addr - vgic->gicd_base >= GICD_SIZE) {
+/* IPRIORITYR: byte-accessible, one byte per INTID. 1 = handled. */
+static int priority_access(const frame_t *f, uint32_t off, int size, uint64_t *val,
+                           int write) {
+    if (off < 0x0400 || off >= 0x0800) {
         return 0;
     }
-    *offset = (uint32_t)(addr - vgic->gicd_base);
+    if ((size != 1 && size != 4) || (off & (uint32_t)(size - 1))) {
+        if (!write)
+            *val = 0;
+        return 1; /* other sizes: RAZ/WI */
+    }
+    if (!write)
+        *val = 0;
+    for (int i = 0; i < size; i++) {
+        vgic_irq_t *irq = frame_irq(f, off - 0x0400 + (uint32_t)i);
+        if (!irq)
+            continue;
+        if (write)
+            irq->priority = (uint8_t)(*val >> (i * 8));
+        else
+            *val |= (uint64_t)irq->priority << (i * 8);
+    }
     return 1;
 }
 
-int vgic_mmio_read(vgic_t *vgic, uint64_t addr, uint64_t *val, int size) {
-    uint32_t off;
+/* --- distributor --------------------------------------------------------- */
 
-    if (!vgic || !val || !gicd_offset(vgic, addr, &off)) {
-        return -1;
+/* SPI by INTID, or NULL (INTIDs 0-31 are RAZ/WI at the distributor). */
+static vgic_irq_t *dist_spi(vgic_t *vgic, uint32_t intid) {
+    return intid >= GIC_SPI_BASE ? vgic_get_irq(vgic, 0, intid) : NULL;
+}
+
+static uint32_t dist_read32(vgic_t *vgic, uint32_t off) {
+    frame_t f = {vgic, 0, 0};
+    uint32_t val;
+
+    switch (off) {
+    case GICD_CTLR:
+        /* One security state: EnableGrp0 [0], EnableGrp1 [1], ARE [4]
+         * (RAO/WI: this model only does affinity routing), DS [6] (RAO). */
+        return (vgic->enabled_g0 ? GICD_CTLR_ENABLE_G0_OR_G1 : 0) |
+               (vgic->enabled ? GICD_CTLR_ENABLE_G1 : 0) | GICD_CTLR_ARE |
+               GICD_CTLR_DS;
+    case GICD_TYPER:
+        /* ITLinesNumber N: 32 * (N + 1) INTIDs, SGIs/PPIs included; no
+         * LPIs, no 1-of-N SPI routing. */
+        return (((vgic->nr_spis + 31) / 32) & GICD_TYPER_ITLINES_MASK) |
+               ((uint32_t)(vgic->nr_cpus - 1) << GICD_TYPER_CPUNUM_SHIFT) |
+               (9u << GICD_TYPER_ID_BITS_SHIFT) | GICD_TYPER_NO1N;
+    case GICD_IIDR:
+        return VGIC_IIDR;
+    case GICD_PIDR2:
+        return VGIC_PIDR2;
+    default:
+        break;
     }
-    *val = 0;
+    if (irq_reg_read32(&f, off, &val)) {
+        return val;
+    }
+    return 0; /* unimplemented registers read as zero */
+}
 
-    /* GICD_IPRIORITYR: byte-accessible, one byte per INTID */
-    if (off >= 0x0400 && off < 0x0800 && (size == 1 || size == 4) &&
-        (off & (uint32_t)(size - 1)) == 0) {
-        for (int i = 0; i < size; i++) {
-            vgic_irq_t *irq = dist_spi(vgic, off - 0x0400 + (uint32_t)i);
-            if (irq)
-                *val |= (uint64_t)irq->priority << (i * 8);
-        }
+static void dist_write32(vgic_t *vgic, uint32_t off, uint32_t val) {
+    frame_t f = {vgic, 0, 0};
+
+    if (off == GICD_CTLR) {
+        vgic->enabled_g0 = (val & GICD_CTLR_ENABLE_G0_OR_G1) ? 1 : 0;
+        vgic->enabled = (val & GICD_CTLR_ENABLE_G1) ? 1 : 0;
+        return;
+    }
+    irq_reg_write32(&f, off, val);
+}
+
+static int dist_access(vgic_t *vgic, uint32_t off, int size, uint64_t *val, int write) {
+    frame_t f = {vgic, 0, 0};
+
+    if (priority_access(&f, off, size, val, write)) {
         return 0;
     }
 
     /* GICD_IROUTER<n>: 64-bit, or two 32-bit halves */
     if (off >= 0x6000 && off < 0x8000) {
         vgic_irq_t *irq = dist_spi(vgic, (off - 0x6000) / 8);
-        if (irq && size == 8 && (off & 7) == 0) {
-            *val = irq->target;
-        } else if (irq && size == 4) {
-            *val = (off & 4) ? (irq->target >> 32) : (irq->target & 0xFFFFFFFF);
+        /* Keep Aff3 [39:32], Aff2-Aff0 [23:0], IRM [31] */
+        const uint64_t mask = 0x000000FF80FFFFFFULL;
+        if (!write) {
+            *val = 0;
+            if (irq && size == 8 && (off & 7) == 0)
+                *val = irq->target;
+            else if (irq && size == 4)
+                *val = (off & 4) ? (irq->target >> 32) : (irq->target & 0xFFFFFFFF);
+            return 0;
         }
+        if (!irq)
+            return 0;
+        uint64_t old = irq->target;
+        if (size == 8 && (off & 7) == 0) {
+            irq->target = *val & mask;
+        } else if (size == 4 && (off & 4)) {
+            irq->target = ((irq->target & 0xFFFFFFFFULL) | (*val << 32)) & mask;
+        } else if (size == 4) {
+            irq->target = ((irq->target & ~0xFFFFFFFFULL) | (*val & 0xFFFFFFFFULL)) & mask;
+        }
+        if (irq->target != old)
+            hw_spi_changed(vgic, irq);
         return 0;
     }
 
     if (size == 4 && (off & 3) == 0) {
-        *val = dist_read32(vgic, off);
+        if (write)
+            dist_write32(vgic, off, (uint32_t)*val);
+        else
+            *val = dist_read32(vgic, off);
+    } else if (!write) {
+        *val = 0; /* other sizes: RAZ/WI */
     }
-    return 0; /* other sizes: RAZ */
+    return 0;
+}
+
+/* --- redistributors ------------------------------------------------------ */
+
+static int redist_access(vgic_t *vgic, uint32_t vcpu, uint32_t off, int size,
+                         uint64_t *val, int write) {
+    vgic_cpu_t *c = &vgic->cpu[vcpu];
+    uint64_t typer = ((uint64_t)vcpu << GICR_TYPER_AFF_SHIFT) |  /* Aff0 */
+                     ((uint64_t)vcpu << GICR_TYPER_PROC_NUM_SHIFT) |
+                     (vcpu + 1u == vgic->nr_cpus ? GICR_TYPER_LAST : 0);
+
+    if (!write)
+        *val = 0;
+
+    if (off < GICR_SGI_OFF) { /* RD_base */
+        if (off == GICR_TYPER && size == 8) {
+            if (!write)
+                *val = typer;
+            return 0;
+        }
+        if (size != 4 || (off & 3)) {
+            return 0; /* RAZ/WI */
+        }
+        switch (off) {
+        case GICR_CTLR: /* no LPIs; RWP/UWP never set */
+            break;
+        case GICR_IIDR:
+            if (!write)
+                *val = VGIC_IIDR;
+            break;
+        case GICR_TYPER:
+        case GICR_TYPER + 4:
+            if (!write)
+                *val = (off == GICR_TYPER) ? (typer & 0xFFFFFFFF) : (typer >> 32);
+            break;
+        case GICR_WAKER:
+            if (write)
+                c->waker_sleep = (*val & GICR_WAKER_PROCESSOR_SLEEP) ? 1 : 0;
+            else
+                *val = c->waker_sleep ? (GICR_WAKER_PROCESSOR_SLEEP |
+                                         GICR_WAKER_CHILDREN_ASLEEP)
+                                      : 0;
+            break;
+        case GICR_PIDR2:
+            if (!write)
+                *val = VGIC_PIDR2;
+            break;
+        default:
+            break; /* PROPBASER, PENDBASER, ...: RAZ/WI (no LPIs) */
+        }
+        return 0;
+    }
+
+    /* SGI_base */
+    frame_t f = {vgic, 1, vcpu};
+    off -= GICR_SGI_OFF;
+    if (priority_access(&f, off, size, val, write)) {
+        return 0;
+    }
+    if (size != 4 || (off & 3)) {
+        return 0;
+    }
+    if (write) {
+        irq_reg_write32(&f, off, (uint32_t)*val);
+    } else {
+        uint32_t v32 = 0;
+        irq_reg_read32(&f, off, &v32);
+        *val = v32; /* IGRPMODR0, NSACR and the rest: RAZ/WI */
+    }
+    return 0;
+}
+
+static int mmio_access(vgic_t *vgic, uint64_t addr, int size, uint64_t *val, int write) {
+    if (!vgic) {
+        return -1;
+    }
+    if (addr >= vgic->gicd_base && addr - vgic->gicd_base < GICD_SIZE) {
+        return dist_access(vgic, (uint32_t)(addr - vgic->gicd_base), size, val, write);
+    }
+    if (addr >= vgic->gicr_base &&
+        addr - vgic->gicr_base < (uint64_t)vgic->nr_cpus * VGIC_GICR_STRIDE) {
+        uint64_t rel = addr - vgic->gicr_base;
+        return redist_access(vgic, (uint32_t)(rel / VGIC_GICR_STRIDE),
+                             (uint32_t)(rel % VGIC_GICR_STRIDE), size, val, write);
+    }
+    return -1;
+}
+
+int vgic_mmio_read(vgic_t *vgic, uint64_t addr, uint64_t *val, int size) {
+    if (!val) {
+        return -1;
+    }
+    return mmio_access(vgic, addr, size, val, 0);
 }
 
 int vgic_mmio_write(vgic_t *vgic, uint64_t addr, uint64_t val, int size) {
-    uint32_t off;
+    return mmio_access(vgic, addr, size, &val, 1);
+}
 
-    if (!vgic || !gicd_offset(vgic, addr, &off)) {
-        return -1;
-    }
-
-    if (off >= 0x0400 && off < 0x0800 && (size == 1 || size == 4) &&
-        (off & (uint32_t)(size - 1)) == 0) {
-        for (int i = 0; i < size; i++) {
-            vgic_irq_t *irq = dist_spi(vgic, off - 0x0400 + (uint32_t)i);
-            if (irq)
-                irq->priority = (uint8_t)(val >> (i * 8));
-        }
+int vgic_vcpu_has_pending(vgic_t *vgic, uint32_t vcpu_id) {
+    if (!vgic || vcpu_id >= vgic->nr_cpus) {
         return 0;
     }
-
-    if (off >= 0x6000 && off < 0x8000) {
-        vgic_irq_t *irq = dist_spi(vgic, (off - 0x6000) / 8);
-        /* Keep Aff3 [39:32], Aff2-Aff0 [23:0], IRM [31] */
-        const uint64_t mask = 0x000000FF80FFFFFFULL;
-        if (irq && size == 8 && (off & 7) == 0) {
-            irq->target = val & mask;
-        } else if (irq && size == 4) {
-            if (off & 4) {
-                irq->target = ((irq->target & 0xFFFFFFFFULL) | (val << 32)) & mask;
-            } else {
-                irq->target = ((irq->target & ~0xFFFFFFFFULL) | (val & 0xFFFFFFFFULL)) & mask;
-            }
-        }
-        return 0;
-    }
-
-    if (size == 4 && (off & 3) == 0) {
-        dist_write32(vgic, off, (uint32_t)val);
-    }
-    return 0; /* other sizes: WI */
+    return best_pending(vgic, vcpu_id) != NULL;
 }
 
 /* ===========================================================================
