@@ -79,7 +79,7 @@ cleanup() {
     pkill -9 -f "^$QEMU_DIR/bin/qemu-system" 2>/dev/null
     sleep 1
     for n in 1 2 3; do
-        cp "$WORK/n$n/"*.log "$LOG_DIR/" 2>/dev/null
+        for f in "$WORK/n$n/"*.log; do cp "$f" "$LOG_DIR/n$n-$(basename "$f")" 2>/dev/null; done
         ip netns del "n$n" 2>/dev/null
     done
     cp "$WORK/qc/"*.log "$LOG_DIR/" 2>/dev/null
@@ -90,6 +90,7 @@ cleanup() {
     rm -rf "$WORK"
 }
 trap cleanup EXIT
+trap 'echo "::error::multi-node-ha.sh stopped at line $LINENO: $BASH_COMMAND"' ERR
 
 # ---------------------------------------------------------------------------
 step "1. Guest image: distro kernel, busybox initramfs, memstress"
@@ -341,6 +342,9 @@ done
 
 host_state() { qcj GET "/hosts/${HOSTID[$1]}" | jq -r .state; }
 ha_status() { qcj GET /ha/status; }
+# A failed wait is recorded as a failure; it does not end the run (a bare
+# `wait_for ...` line would, under set -e, if it returned non-zero), so
+# callers that depend on it test it: `wait_for ... && pass ...`.
 wait_for() {  # wait_for SECONDS DESCRIPTION COMMAND...: poll until COMMAND succeeds
     local t="$1" what="$2"; shift 2
     for _ in $(seq "$t"); do "$@" >/dev/null 2>&1 && return 0; sleep 1; done
@@ -405,11 +409,13 @@ for v in va vb vc vd; do
 done
 for v in va vb vc vd; do echo "$v=${VMID[$v]} on n$(vm_node "$v"), QEMU in: $(qemu_nodes "$v")"; done
 
+only_on() { [ "$(qemu_nodes "$1")" = "n$2 " ]; }
+
 # Wait until a guest has done at least N more passes than BASE.
 passes_after() { local p; p="$(gfield "$(gstatus "$1" "${4:-}")" pass)"; [ -n "$p" ] && [ "$p" -ge $(( $2 + $3 )) ]; }
 check_guest_continued() {  # VM BOOT_ID PASS_BEFORE LABEL
     local s
-    wait_for 60 "$1 keeps running after $4" passes_after "$1" "$3" 2 || return
+    wait_for 60 "$1 keeps running after $4" passes_after "$1" "$3" 2 || return 0
     s="$(gstatus "$1")"
     [ "$(gfield "$s" boot_id)" = "$2" ] && pass "$1 kept its boot id across $4 (no reboot)" ||
         fail "$1 rebooted during $4: $s"
@@ -436,8 +442,8 @@ jq -e '.progress.ram.transferred > 0' <<<"$m" >/dev/null &&
     pass "QEMU progress recorded ($(jq -c '{status: .progress.status, transferred: .progress.ram.transferred, total: .progress.ram.total, downtime: .progress.downtime}' <<<"$m"))" ||
     fail "no migration progress recorded"
 [ "$(vm_node va)" = 3 ] && pass "QuantaCenter places va on n3" || fail "va is on n$(vm_node va)"
-[ "$(qemu_nodes va)" = "n3 " ] && pass "va's QEMU runs only on n3" ||
-    fail "va's QEMU processes are on: $(qemu_nodes va)"
+wait_for 30 "the source QEMU of va exits" only_on va 3 &&
+    pass "the source QEMU on n1 is gone; va runs on n3 only"
 grep -q "VM ${VMID[va]} now on host n3 (channel X25519MLKEM768)" "$WORK/qc/quantacenter.log" &&
     pass "migration channel was X25519MLKEM768" || fail "no X25519MLKEM768 migration channel logged"
 check_guest_continued va "$boot_a" "$p0" "live migration"
@@ -449,7 +455,7 @@ m="$(qcj POST /migrations/trigger "$(jq -nc --arg v "${VMID[vc]}" --arg d "${HOS
     '{vm_id: $v, dst_host_id: $d, max_bandwidth_mbps: 8}')")"
 mid="$(jq -r .id <<<"$m")"
 copying() { qcj GET "/migrations/$mid" | jq -e '.progress.ram.transferred > 1048576' >/dev/null; }
-wait_for 90 "capped migration copying" copying
+wait_for 90 "capped migration copying" copying || true
 m="$(qcj GET "/migrations/$mid")"
 echo "$m" > "$WORK/migration-b.json"
 mbps="$(jq -r '.progress.ram.mbps // 0' <<<"$m")"
@@ -460,7 +466,6 @@ cli migrate cancel "$mid" && pass "CLI: cancel accepted" || fail "CLI migrate ca
 cancelled() { [ "$(qcj GET "/migrations/$mid" | jq -r .state)" = cancelled ]; }
 wait_for 60 "migration cancelled" cancelled && pass "migration $mid cancelled"
 [ "$(vm_node vc)" = 1 ] && pass "vc stays on n1" || fail "vc moved to n$(vm_node vc)"
-only_on() { [ "$(qemu_nodes "$1")" = "n$2 " ]; }
 wait_for 30 "vc's QEMU only on n1" only_on vc 1 &&
     pass "the waiting QEMU on n2 is gone; vc runs on n1 only"
 check_guest_continued vc "$boot_c" "$p0" "a cancelled migration"
@@ -599,7 +604,7 @@ m="$(qcj POST /migrations/trigger "$(jq -nc --arg v "${VMID[vc]}" --arg d "${HOS
 mid="$(jq -r .id <<<"$m")"
 mig_done() { [ "$(qcj GET "/migrations/$mid" | jq -r .state)" = completed ]; }
 wait_for 180 "vc back to n1" mig_done && pass "vc migrated n$src_c -> n1"
-wait_for 30 "all hold the lease" all_hold_lease
+wait_for 30 "all hold the lease" all_hold_lease || true
 declare -A EPID=() EBOOT=() EPASS=() ENODE=() ERESTARTS=()
 for v in va vb vc vd; do
     ENODE[$v]="$(vm_node "$v")"; EPID[$v]="$(qemu_pids "$v")"

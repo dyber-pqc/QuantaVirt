@@ -289,6 +289,11 @@ pub struct Cluster {
     inner: Mutex<Inner>,
     identity: Option<Arc<Identity>>,
     lease_file: PathBuf,
+    /// The HA VMs' QEMU PIDs last read from the VM table, for the lease
+    /// file. Refreshed in the background so that a busy VM table never
+    /// delays a renewal or the deadline the fence watchdog reads.
+    lease_pids: Mutex<Vec<(String, u32)>>,
+    refreshing_pids: std::sync::atomic::AtomicBool,
 }
 
 #[derive(Debug, Serialize)]
@@ -326,6 +331,8 @@ impl Cluster {
             inner: Mutex::new(Inner::default()),
             identity,
             lease_file,
+            lease_pids: Mutex::new(Vec::new()),
+            refreshing_pids: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -753,17 +760,45 @@ async fn publish_lease(state: &Arc<AgentState>) {
     let Some(deadline) = deadline.filter(|d| now_ns() < *d) else {
         return;
     };
-    let st = state.clone();
-    let vms: Vec<(String, u32)> = tokio::task::spawn_blocking(move || {
-        st.vm_controller
-            .list_vms()
-            .into_iter()
-            .filter(|v| v.state == VmState::Running && ha_vms.contains(&v.id))
-            .filter_map(|v| v.pid.map(|p| (v.id, p)))
-            .collect()
-    })
-    .await
-    .unwrap_or_default();
+    // The new deadline goes out now, with the PIDs last read; the VM table
+    // (whose lock a slow VM operation may hold) is read in the background
+    // for the next write. A PID that is stale by then is harmless: the
+    // watchdog checks a PID's command line before it kills.
+    let vms = state
+        .cluster
+        .lease_pids
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    if !state
+        .cluster
+        .refreshing_pids
+        .swap(true, std::sync::atomic::Ordering::AcqRel)
+    {
+        let st = state.clone();
+        tokio::spawn(async move {
+            let reader = st.clone();
+            let read = tokio::task::spawn_blocking(move || {
+                reader
+                    .vm_controller
+                    .list_vms()
+                    .into_iter()
+                    .filter(|v| v.state == VmState::Running && ha_vms.contains(&v.id))
+                    .filter_map(|v| v.pid.map(|p| (v.id, p)))
+                    .collect::<Vec<_>>()
+            })
+            .await;
+            if let Ok(pids) = read {
+                *st.cluster
+                    .lease_pids
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner()) = pids;
+            }
+            st.cluster
+                .refreshing_pids
+                .store(false, std::sync::atomic::Ordering::Release);
+        });
+    }
     if let Err(e) = write_lease_file(&state.cluster.lease_file, Some(deadline), &vms) {
         tracing::error!(
             "Cluster: cannot write lease file {}: {e}",
