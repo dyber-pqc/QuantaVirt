@@ -843,18 +843,33 @@ async fn self_fence(state: &Arc<AgentState>, ha_vms: HashSet<String>) {
         "Cluster: LOST the quorum lease; self-fencing: killing HA VMs {:?}",
         ha_vms
     );
+    // HA VMs that were running at the last lease-file write: the fence
+    // watchdog acts on the same deadline and may have killed them first.
+    let was_running: HashSet<String> = state
+        .cluster
+        .lease_pids
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .map(|(id, _)| id.clone())
+        .collect();
     let st = state.clone();
     let killed: Vec<String> = tokio::task::spawn_blocking(move || {
         let mut killed = Vec::new();
         for id in ha_vms {
-            match st
-                .vm_controller
-                .vm_manager
-                .force_kill(&id, SELF_FENCE_REASON)
-            {
+            let manager = &st.vm_controller.vm_manager;
+            match manager.force_kill(&id, SELF_FENCE_REASON) {
                 Ok(Some(pid)) => {
                     tracing::error!("Cluster: self-fence killed VM {id} (PID {pid})");
                     killed.push(id);
+                }
+                Ok(None) if was_running.contains(&id) => {
+                    if manager.note_killed(&id, SELF_FENCE_REASON).is_ok() {
+                        tracing::error!(
+                            "Cluster: self-fence: VM {id} was already killed by the fence watchdog"
+                        );
+                        killed.push(id);
+                    }
                 }
                 Ok(None) => {}
                 Err(e) => tracing::debug!("Cluster: self-fence: VM {id}: {e}"),
