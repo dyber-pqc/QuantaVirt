@@ -171,6 +171,8 @@ for n in 1 2 3; do
 done
 pass "nodes reach each other and QuantaCenter"
 
+mkdir -p /var/lib/quantavirt   # bind-mount target for each node's directory
+
 # Run a command as node N: its network namespace, and a mount namespace in
 # which its own directory is /var/lib/quantavirt, images shared.
 node_exec() {
