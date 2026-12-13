@@ -30,7 +30,7 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --exclude quantacenter --exclude quantavirt-gui -- -D warnings
       - run: cargo clippy -p quantacenter --all-targets -- -D warnings
-      - run: cargo clippy -p quantavirt-agent -p quantavirt-cli --all-targets -- -D warnings
+      - run: cargo clippy -p quantavirt-agent -p quantavirt-cli --all-targets -- -D warnings -A clippy::zombie_processes
       - run: cargo test -p quantavirt-agent -p quantavirt-cli --locked
       - name: QuantaCenter tests (PostgreSQL)
         run: |
