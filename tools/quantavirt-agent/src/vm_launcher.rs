@@ -2915,6 +2915,22 @@ impl VmManager {
         Ok(pid)
     }
 
+    /// Record why a VM that is no longer running stopped, when its QEMU was
+    /// killed by someone else (the fence watchdog, acting on the same lease
+    /// deadline as the agent's own self-fence). Fails if it is running.
+    pub fn note_killed(&self, id: &str, reason: &str) -> Result<(), String> {
+        let mut vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
+        let vm = vms
+            .get_mut(id)
+            .ok_or_else(|| format!("VM {} not found", id))?;
+        Self::refresh_process_state(vm);
+        if vm.state == VmProcessState::Running {
+            return Err(format!("VM {} is running", id));
+        }
+        vm.error = Some(reason.to_string());
+        Ok(())
+    }
+
     /// Convert internal VmProcess to the public VmStatus struct.
     fn to_status(id: &str, vm: &VmProcess) -> VmStatus {
         VmStatus {
