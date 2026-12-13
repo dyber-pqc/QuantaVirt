@@ -1,0 +1,93 @@
+name: Multi-node HA
+
+# Three agents and QuantaCenter on one runner: each agent, with the released
+# QuantaVirt QEMU (KVM when /dev/kvm exists, else TCG), in its own network
+# and mount namespace, plus its fence watchdog. The test live-migrates a
+# guest under memory load (no lost writes), cancels a bandwidth-capped
+# migration, evacuates a node, kills a node's agent and network (fenced
+# through the quorum lease, HA VMs restarted elsewhere exactly once), and
+# partitions QuantaCenter with one node from the other two (nothing
+# restarted). See scripts/testing/multi-node-ha.sh.
+#
+# These are emulated nodes sharing one kernel on a CI runner, not a
+# multi-host cluster: no real network latency, power fencing or shared
+# storage array is involved.
+
+on:
+  push:
+    branches: [main, develop, claude/multi-node-ha-88a7a9]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  QEMU_TAG: quantavirt-v11.1.4-2
+  QEMU_TARBALL: quantavirt-qemu-11.1.4-b356f75d6e47-ubuntu24.04-x86_64.tar.xz
+  QEMU_SHA256: 0bd9b1a09a8305171a2008453c51b92ffa7584940f37c6317650146c40328a34
+  CARGO_TERM_COLOR: always
+
+jobs:
+  cluster:
+    name: 3 nodes + QuantaCenter (migration, evacuation, fencing, partition)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends linux-image-generic \
+            busybox-static grub-pc-bin grub-common xorriso mtools zstd cpio jq \
+            gcc libc6-dev iproute2 iptables openssl util-linux postgresql
+          ls -l /dev/kvm || echo "no /dev/kvm: guests run under TCG"
+
+      - name: Install the QuantaVirt QEMU release
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$QEMU_TARBALL" \
+            "https://github.com/dyber-pqc/qemu/releases/download/$QEMU_TAG/$QEMU_TARBALL"
+          echo "$QEMU_SHA256  $RUNNER_TEMP/$QEMU_TARBALL" | sha256sum -c -
+          sudo mkdir -p /opt/quantavirt/qemu
+          sudo tar -xJf "$RUNNER_TEMP/$QEMU_TARBALL" --strip-components=1 \
+            -C /opt/quantavirt/qemu
+          pkgs=$(sed -n '/^runtime-packages:/,/^[^ ]/s/^  //p' \
+            /opt/quantavirt/qemu/share/quantavirt/BUILD-MANIFEST)
+          # shellcheck disable=SC2086
+          sudo apt-get install -y --no-install-recommends $pkgs
+          /opt/quantavirt/qemu/bin/qemu-system-x86_64 -version
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+
+      - name: Cache cargo
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-multinode-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Build agent, QuantaCenter and CLI
+        run: cargo build --release --locked -p quantavirt-agent -p quantacenter -p quantavirt-cli
+
+      - name: Run the multi-node test
+        run: |
+          sudo systemctl start postgresql.service
+          PGPASS="$(openssl rand -hex 16)"
+          sudo -u postgres psql -q -c "ALTER USER postgres PASSWORD '$PGPASS'"
+          sudo -u postgres createdb quantacenter
+          sudo QV_MN_PGPASS="$PGPASS" QV_MN_LOG_DIR="$PWD/multinode-logs" \
+            bash scripts/testing/multi-node-ha.sh target/release
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
+        with:
+          name: multi-node-logs
+          path: multinode-logs/
+          retention-days: 14
+          if-no-files-found: ignore
