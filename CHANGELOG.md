@@ -531,10 +531,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     which exits on OUT and HLT with the registers L1 expects. CI requires
     that pass line. AMD hosts run the Linux guest on SVM, where
     `nested_svm=1` applies instead (below).
-  - Not offered: APIC-register virtualization, virtual-interrupt
-    delivery, posted interrupts, x2APIC virtualization, PML and VMFUNC.
-    The capability MSRs report them as 0. See
-    `docs/architecture/virtualization.md`.
+  - APIC virtualization for L2 beyond the TPR shadow, offered with EPT:
+    - APIC-register virtualization and virtual-interrupt delivery run in
+      hardware on L1's virtual-APIC page. L0 carries RVI/SVI and the
+      EOI-exit bitmaps between VMCS12 and VMCS02; EOI-induced and
+      APIC-write exits go to L1. Offered when L0's processor has them.
+    - Virtualize x2APIC mode is emulated on L2's x2APIC RDMSR/WRMSR: TPR,
+      the readable registers, EOI and self-IPI on L1's virtual-APIC page.
+    - Posted interrupts are emulated: L1's notification vector arriving
+      while L2 runs moves the descriptor's PIR into L2's virtual IRR, from
+      the same vCPU or another vCPU of L1. Offered with virtual-interrupt
+      delivery.
+  - Not offered: PML and VMFUNC. The capability MSRs report them as 0.
+    See `docs/architecture/virtualization.md`.
 - **Nested AMD SVM: a guest hypervisor can run its own guests on AMD.
   Tested under QEMU's emulated SVM (TCG) and on real AMD-V under KVM in
   CI; not tested on bare metal.**
@@ -655,6 +664,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   VMLAUNCH/VMRESUME (about 2M TSC cycles, on the VMX-preemption timer, or
   until L2's next exit) before L1's interrupts take it out
   (`nvmx_set_l2_slice()`). The self-tests keep exact delivery.
+- **Nested VMX: an event lost on an EPT02 fill.** When L2 took an EPT
+  violation that L0 resolved itself (filling EPT02) while an interrupt or
+  exception was being delivered to L2, L0 resumed L2 without delivering
+  the event again; the interrupt was lost. Found on real VT-x by self-test
+  25, whose virtual interrupt's stack push hit a page not yet in EPT02.
+  Bochs records a stale event, not the interrupt, in the IDT-vectoring
+  information of such an exit, so Tests 25-28 now write L2's stack page
+  before their interrupt can arrive, and run the same under Bochs and KVM.
 - **CI: nested-VMX tests on Intel runners without the feature.** Job
   `kvm-hw` required Tests 16, 17 and 22 on every Intel runner. On the
   Xeon Platinum 8573C runners, the VT-x that the runner's KVM exposes has
@@ -707,7 +724,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - Waits on the SMMU now time out.
 
 ### Testing
-- **Nested VMX.** Host unit tests (`tests/unit/test_vmx_nested.c`, 1073
+- **Nested VMX.** Host unit tests (`tests/unit/test_vmx_nested.c`, 1186
   checks) cover VMCS field encoding, the capability MSRs, the VM-entry
   checks, the control merge, which exits go to L1, shadow-VMCS routing,
   the MSR areas and EPT composition. Boot self-tests 13-23 run a small
@@ -716,8 +733,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   areas, the preemption timer, EPT A/D flags and execute-only pages, L2
   MMIO, EPT misconfigurations, VMX instructions in L2, VMCS shadowing, the
   TPR shadow and APIC-access exits, and two vCPUs of one L1 sharing a VMCS.
-  CI requires them by name under Bochs and, on Intel runners, on real VT-x
-  under KVM.
+  Self-tests 24-28 cover APIC-register virtualization, virtual-interrupt
+  delivery, virtualize x2APIC mode and posted interrupts (also sent from a
+  second vCPU of L1). CI requires them by name under Bochs and, on Intel
+  runners, on real VT-x under KVM (16, 17, 22 and 24-28 where the runner's
+  VT-x has the feature they need).
 - **Nested SVM.** Host unit tests (`tests/unit/test_svm_nested.c`, 272
   checks) cover CPUID and the SVM MSRs, the VMRUN consistency checks, the
   VMCB02 build, which exits go to L1 through the I/O and MSR permission

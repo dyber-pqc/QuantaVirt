@@ -186,7 +186,7 @@ Nested VMX is off unless `nvmx_enable()` turns it on for a vCPU:
   from `QV_HV_CMDLINE`), so the opt-in is per boot image, and the booted
   hypervisor runs one guest. Without it the guest sees no VMX and VMX
   instructions raise #UD.
-- The boot self-tests (VMX Tests 13-23) turn it on for their own vCPUs.
+- The boot self-tests (VMX Tests 13-28) turn it on for their own vCPUs.
 
 What has been run with a Linux guest: on CI's Intel runners (job `kvm-hw`,
 real VT-x under KVM) the runner's own Linux kernel boots as the guest with
@@ -229,7 +229,11 @@ On AMD the Linux guest runs on SVM: `nested_vmx=1` does nothing there;
     offsetting, TPR shadow; CR3-load/store exiting may be 0
     (TRUE_PROCBASED_CTLS);
   - secondary: EPT, VPID and unrestricted guest when L0 has them, VMCS
-    shadowing, virtualize APIC accesses;
+    shadowing, virtualize APIC accesses; with EPT, virtualize x2APIC mode,
+    and APIC-register virtualization and virtual-interrupt delivery when
+    L0 has them;
+  - pin-based also: process posted interrupts, with virtual-interrupt
+    delivery;
   - exit: host address-space size, acknowledge interrupt, save/load EFER
     and PAT, save the preemption timer value; "save debug controls" may be
     0 (TRUE_EXIT_CTLS);
@@ -322,11 +326,41 @@ APIC-access page, and the processor's APIC-access exits go to L1 (without
 EPT12, L1's page is used directly, or L0's page with APIC-access exits
 made from the EPT violation when L1's page is not RAM).
 
-Not offered: APIC-register virtualization, virtual-interrupt delivery,
-posted interrupts and virtualize-x2APIC mode. They need L0 to keep a
-virtual APIC for L2 in step with L1's (the virtual-APIC page's IRR/ISR,
-EOI exits, posted-interrupt descriptors in L1 memory), which is not
-emulated, so the capability MSRs report them as 0.
+The advanced controls are offered only with EPT (they need the APIC-access
+page), and APIC-register virtualization, virtual-interrupt delivery and
+posted interrupts only when L0's processor has virtual-interrupt delivery:
+
+- **APIC-register virtualization** and **virtual-interrupt delivery** run
+  in hardware: VMCS02 gets them from VMCS12, with L1's virtual-APIC page.
+  L0 copies the guest interrupt status (RVI/SVI) and the four EOI-exit
+  bitmaps from VMCS12 into VMCS02 at every L2 entry and the status back on
+  every L2 exit, so the processor evaluates and delivers L2's pending
+  virtual interrupts at VM entry, virtualizes its EOIs and PPR, and raises
+  the EOI-induced (45) and APIC-write (56) exits, which go to L1.
+- **Virtualize x2APIC mode** is emulated: VMCS02 has no MSR bitmap of its
+  own, so L2's RDMSR/WRMSR of 800H-8FFH exit to L0, and when L1's MSR
+  bitmap does not intercept them L0 applies the SDM's rules on L1's
+  virtual-APIC page (`nvmx_x2apic_msr()`): TPR reads and writes, the
+  readable registers with APIC-register virtualization, and with
+  virtual-interrupt delivery the EOI (SVI update and EOI-induced exit) and
+  the self-IPI (VIRR and RVI). Reserved bits raise #GP in L2; a TPR write
+  below the threshold is a TPR-below-threshold exit to L1. Any other x2APIC
+  MSR goes to L0's own handling of L1's APIC.
+- **Posted interrupts** are emulated: when an interrupt for L1 arrives
+  while L2 runs and its vector is VMCS12's notification vector, L0 does
+  what the processor does on a notification (`nvmx_pi_process()`): clear
+  ON in L1's posted-interrupt descriptor, move its PIR into VIRR on L1's
+  virtual-APIC page, raise RVI, and resume L2, which then gets the
+  interrupt by virtual-interrupt delivery. The notification can come from
+  the same vCPU or from another vCPU of L1 (Test 28). Other vectors are
+  external-interrupt exits to L1 as before.
+
+Not offered: page-modification logging (PML) and VM functions (VMFUNC,
+EPTP switching). PML would need L0 to log the guest-physical addresses of
+L2's writes into L1's PML buffer as it sets dirty flags in EPT12, and to
+raise the PML-full exit; VMFUNC would need L0 to intercept and decode it in
+L2 and validate L1's EPTP list. Neither is implemented, so their control
+bits and the VM-function controls stay 0.
 
 ### Nested EPT
 
@@ -358,10 +392,9 @@ of an SMP L1 take turns (Test 23).
 
 ### Not emulated
 
-PML, VMFUNC, APIC-register virtualization, virtual-interrupt delivery,
-posted interrupts, virtualize x2APIC mode, activity states other than
-active and HLT, VMWRITE to read-only fields and SMM dual-monitor
-treatment.
+PML, VMFUNC (see "APIC virtualization" above for why), activity states
+other than active and HLT, VMWRITE to read-only fields and SMM
+dual-monitor treatment.
 
 ### Testing
 
@@ -377,7 +410,16 @@ treatment.
   areas), 15 (preemption timer), 16 (EPT A/D), 17 (execute-only), 18 (L2
   MMIO through EPT12), 19 (EPT12 misconfiguration), 20 (VMX instructions
   in L2), 21 (VMCS shadowing), 22 (TPR shadow and APIC-access
-  virtualization), 23 (two vCPUs of one L1 sharing a VMCS12).
+  virtualization), 23 (two vCPUs of one L1 sharing a VMCS12), 24
+  (APIC-register virtualization), 25 (virtual-interrupt delivery and the
+  EOI-induced exit), 26 (virtualize x2APIC mode), 27 (posted interrupts)
+  and 28 (posted interrupts sent from another vCPU of L1). Before Tests
+  25-28 let L2 take a virtual interrupt, L2 writes its stack page (which
+  also holds its IVT), so that page is in EPT02 when the delivery pushes.
+  Bochs records a stale event, not the interrupt, in the IDT-vectoring
+  information of an EPT violation taken during virtual-interrupt delivery.
+  Real VT-x records the interrupt, and L0 delivers it again after the
+  EPT02 fill (`nv_redeliver()`).
 - They run under Bochs on every CI run (`security.yml`, job `vmx-bochs`),
   and on real VT-x under KVM (job `kvm-hw`) when the runner is an Intel
   machine: QEMU with `-enable-kvm -cpu host` on the runner's processor,
@@ -387,12 +429,11 @@ treatment.
 - What VT-x the runner's KVM exposes depends on the runner. On Xeon
   6975P-C runners it has everything the tests use. On Xeon Platinum 8573C
   runners it has no EPT A/D bits, no execute-only EPT and no APIC
-  virtualization: the hypervisor does not offer those to L1, and the tests
-  that need them skip. `kvm-hw-boot.sh` requires each of those tests only
-  when the runner's `/proc/cpuinfo` VMX flags (and, for APIC
-  virtualization, `kvm_intel.enable_apicv`) show the feature
-  (`KVM_HW_VMX_GATED` in `security.yml`). Elsewhere it accepts PASSED or
-  SKIPPED, never FAILED.
+  virtualization: the hypervisor does not offer those to L1, and Tests 16,
+  17, 22 and 24-28 skip. `kvm-hw-boot.sh` requires each of those tests
+  only when the runner's `/proc/cpuinfo` VMX flags (and
+  `kvm_intel.enable_apicv`) show the feature (`KVM_HW_VMX_GATED` in
+  `security.yml`). Elsewhere it accepts PASSED or SKIPPED, never FAILED.
 
 ## Nested Virtualization (AMD SVM)
 
