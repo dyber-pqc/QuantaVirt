@@ -1050,10 +1050,7 @@ mod tests {
         assert_eq!(lease_deadline(3, &[5 * S, 7 * S], 10 * S), Some(17 * S));
         // Five members need two peer grants: the second newest bounds it.
         assert_eq!(lease_deadline(5, &[9 * S], 10 * S), None);
-        assert_eq!(
-            lease_deadline(5, &[S, 9 * S, 4 * S], 10 * S),
-            Some(14 * S)
-        );
+        assert_eq!(lease_deadline(5, &[S, 9 * S, 4 * S], 10 * S), Some(14 * S));
         // Two members: the peer is required.
         assert_eq!(lease_deadline(2, &[], 10 * S), None);
         assert_eq!(lease_deadline(2, &[3 * S], 10 * S), Some(13 * S));
