@@ -578,7 +578,14 @@ void nsvm_vmexit_record(const nsvm_caps_t *c, vmcb_t *v12, const vmcb_t *v02,
         k->nrip = e->nrip;
     k->v_tpr = v02->control.v_tpr;
     k->v_irq = v02->control.v_irq;
-    k->num_bytes_fetched = 0;
+    {
+        unsigned n = (c->features & NSVM_F_DECODE) ? e->insn_len : 0;
+        if (n > sizeof(k->guest_inst_bytes))
+            n = sizeof(k->guest_inst_bytes);
+        k->num_bytes_fetched = (uint8_t)n;
+        for (unsigned i = 0; i < sizeof(k->guest_inst_bytes); i++)
+            k->guest_inst_bytes[i] = i < n ? e->insn[i] : 0;
+    }
 
     s->es = s2->es;
     s->cs = s2->cs;
@@ -725,4 +732,305 @@ uint64_t nsvm_npf_info1(uint64_t hw_info1, const nsvm_npt_walk_t *w)
     if (w->status == NSVM_NPT_RSVD)
         v |= SVM_NPF_RSVD | SVM_NPF_P;
     return v;
+}
+
+/* ===========================================================================
+ * Decode assists
+ * ===========================================================================
+ */
+
+#define NS_EXIT_CR0_SEL_WRITE   0x65
+#define NS_EXIT_SWINT           0x75
+#define NS_EXIT_INVLPG          0x79
+#define NS_EXIT_INVLPGA         0x7A
+#define NS_EXIT_EXCP_PF         0x4E
+#define NS_EXIT_NPF             0x400
+#define NS_PF_ID                (1ULL << 4)     /* #PF / #NPF: fetch */
+#define NS_DA_MOV               (1ULL << 63)
+
+#define NS_SEG_ES   0
+#define NS_SEG_SS   2
+#define NS_SEG_DS   3
+#define NS_SEG_FS   4
+#define NS_SEG_GS   5
+
+bool nsvm_decode_has_info1(uint64_t code)
+{
+    return code <= 0x3F || code == NS_EXIT_CR0_SEL_WRITE ||
+           code == NS_EXIT_SWINT || code == NS_EXIT_INVLPG ||
+           code == NS_EXIT_INVLPGA;
+}
+
+bool nsvm_decode_wants_bytes(uint64_t code, uint64_t info1)
+{
+    return (code == NS_EXIT_EXCP_PF || code == NS_EXIT_NPF) &&
+           !(info1 & NS_PF_ID);
+}
+
+typedef struct {
+    unsigned len;               /* prefix bytes */
+    unsigned rex;
+    bool     adsz;
+    int      seg;               /* segment override, or -1 */
+} ns_pfx_t;
+
+static void ns_prefixes(const uint8_t *b, unsigned len, bool code64,
+                        ns_pfx_t *p)
+{
+    unsigned i;
+
+    p->rex = 0;
+    p->adsz = false;
+    p->seg = -1;
+    for (i = 0; i < len; i++) {
+        uint8_t o = b[i];
+        if (code64 && (o & 0xF0) == 0x40) {
+            p->rex = o;
+            continue;
+        }
+        switch (o) {
+        case 0x66: case 0xF0: case 0xF2: case 0xF3: break;
+        case 0x67: p->adsz = true; break;
+        case 0x26: p->seg = NS_SEG_ES; break;
+        case 0x2E: p->seg = 1; break;
+        case 0x36: p->seg = NS_SEG_SS; break;
+        case 0x3E: p->seg = NS_SEG_DS; break;
+        case 0x64: p->seg = NS_SEG_FS; break;
+        case 0x65: p->seg = NS_SEG_GS; break;
+        default:
+            p->len = i;
+            return;
+        }
+        p->rex = 0;             /* a REX before a legacy prefix is ignored */
+    }
+    p->len = i;
+}
+
+static unsigned ns_asz(const nsvm_insn_ctx_t *x, const ns_pfx_t *p)
+{
+    if (x->code64)
+        return p->adsz ? 32 : 64;
+    return (x->code32 != p->adsz) ? 32 : 16;
+}
+
+static uint64_t ns_trunc(uint64_t v, unsigned bits)
+{
+    return bits >= 64 ? v : v & ((1ULL << bits) - 1);
+}
+
+static int64_t ns_disp(const uint8_t *b, unsigned n)
+{
+    if (n == 1)
+        return (int8_t)b[0];
+    if (n == 2)
+        return (int16_t)(uint16_t)(b[0] | (b[1] << 8));
+    return (int32_t)((uint32_t)b[0] | ((uint32_t)b[1] << 8) |
+                     ((uint32_t)b[2] << 16) | ((uint32_t)b[3] << 24));
+}
+
+/* Memory operand of the ModRM byte at b[0] (@avail bytes from there):
+ * its length (ModRM, SIB, displacement), 0 for a register operand or cut
+ * bytes. *ea: the address before truncation (for RIP-relative, the
+ * displacement only, *riprel set); *seg: the default segment. */
+static unsigned ns_modrm_ea(const uint8_t *b, unsigned avail,
+                            const ns_pfx_t *p, const nsvm_insn_ctx_t *x,
+                            unsigned asz, uint64_t *ea, int *seg,
+                            bool *riprel)
+{
+    unsigned mod, rm, n = 1, dn = 0;
+    uint64_t a = 0;
+
+    if (avail < 1)
+        return 0;
+    mod = b[0] >> 6;
+    rm = b[0] & 7;
+    if (mod == 3)
+        return 0;
+    *seg = NS_SEG_DS;
+    *riprel = false;
+
+    if (asz == 16) {
+        /* BX+SI, BX+DI, BP+SI, BP+DI, SI, DI, BP, BX */
+        static const int8_t base16[8] = { 3, 3, 5, 5, 6, 7, 5, 3 };
+        static const int8_t idx16[8] = { 6, 7, 6, 7, -1, -1, -1, -1 };
+        if (mod == 0 && rm == 6) {
+            dn = 2;
+        } else {
+            a = x->gpr[base16[rm]];
+            if (idx16[rm] >= 0)
+                a += x->gpr[idx16[rm]];
+            if (rm == 2 || rm == 3 || rm == 6)
+                *seg = NS_SEG_SS;
+            dn = mod == 1 ? 1 : mod == 2 ? 2 : 0;
+        }
+    } else {
+        unsigned rex_b = (p->rex & 1) << 3, rex_x = (p->rex & 2) << 2;
+        if (rm == 4) {
+            unsigned sib, base, index;
+            if (avail < 2)
+                return 0;
+            sib = b[1];
+            n = 2;
+            index = ((sib >> 3) & 7) | rex_x;
+            base = sib & 7;
+            if (index != 4)
+                a += x->gpr[index] << (sib >> 6);
+            if (base == 5 && mod == 0) {
+                dn = 4;
+            } else {
+                a += x->gpr[base | rex_b];
+                if (base == 4 || base == 5)
+                    *seg = NS_SEG_SS;
+            }
+        } else if (rm == 5 && mod == 0) {
+            dn = 4;
+            *riprel = x->code64;
+        } else {
+            a = x->gpr[rm | rex_b];
+            if (rm == 5)
+                *seg = NS_SEG_SS;
+        }
+        if (mod == 1)
+            dn = 1;
+        else if (mod == 2)
+            dn = 4;
+    }
+    if (avail < n + dn)
+        return 0;
+    if (dn)
+        a += (uint64_t)ns_disp(b + n, dn);
+    *ea = a;
+    return n + dn;
+}
+
+/* INVLPG's operand: its linear address. */
+static bool ns_invlpg_la(const uint8_t *b, unsigned len, const ns_pfx_t *p,
+                         const nsvm_insn_ctx_t *x, uint64_t *la)
+{
+    unsigned i = p->len, asz = ns_asz(x, p), m;
+    uint64_t ea, base;
+    int seg;
+    bool riprel;
+
+    if (len < i + 3 || b[i] != 0x0F || b[i + 1] != 0x01 ||
+        ((b[i + 2] >> 3) & 7) != 7)
+        return false;
+    m = ns_modrm_ea(b + i + 2, len - i - 2, p, x, asz, &ea, &seg, &riprel);
+    if (!m)
+        return false;
+    if (riprel)
+        ea += x->rip + i + 2 + m;
+    ea = ns_trunc(ea, asz);
+    if (p->seg >= 0)
+        seg = p->seg;
+    if (x->code64) {
+        base = (seg == NS_SEG_FS || seg == NS_SEG_GS) ? x->seg_base[seg] : 0;
+        *la = base + ea;
+    } else {
+        *la = (x->seg_base[seg] + ea) & 0xFFFFFFFFULL;
+    }
+    return true;
+}
+
+bool nsvm_decode_info1(uint64_t code, const uint8_t *b, unsigned len,
+                       const nsvm_insn_ctx_t *x, uint64_t *info1)
+{
+    ns_pfx_t p;
+    unsigned i;
+
+    if (len > 15)
+        len = 15;
+    ns_prefixes(b, len, x->code64, &p);
+    i = p.len;
+    if (i >= len)
+        return false;
+
+    if (code <= 0x1F || code == NS_EXIT_CR0_SEL_WRITE) {
+        bool write = code >= 0x10;
+        if (len < i + 2 || b[i] != 0x0F)
+            return false;
+        if (code == 0x10 && b[i + 1] == 0x06) {         /* CLTS */
+            *info1 = 0;
+            return true;
+        }
+        if (len < i + 3)
+            return false;
+        if (b[i + 1] == (write ? 0x22 : 0x20)) {
+            /* MOV CRx: ModRM.rm is the GPR whatever mod says */
+            *info1 = NS_DA_MOV | (b[i + 2] & 7) | ((p.rex & 1) << 3);
+            return true;
+        }
+        if (b[i + 1] == 0x01 && ((code == 0x00 && ((b[i + 2] >> 3) & 7) == 4) ||
+                                 ((code == 0x10 || code == NS_EXIT_CR0_SEL_WRITE) &&
+                                  ((b[i + 2] >> 3) & 7) == 6))) {
+            *info1 = 0;                                 /* SMSW, LMSW */
+            return true;
+        }
+        return false;
+    }
+    if (code <= 0x3F) {
+        bool write = code >= 0x30;
+        if (len < i + 3 || b[i] != 0x0F || b[i + 1] != (write ? 0x23 : 0x21))
+            return false;
+        *info1 = NS_DA_MOV | (b[i + 2] & 7) | ((p.rex & 1) << 3);
+        return true;
+    }
+    if (code == NS_EXIT_SWINT) {
+        if (len < i + 2 || b[i] != 0xCD)
+            return false;
+        *info1 = b[i + 1];
+        return true;
+    }
+    if (code == NS_EXIT_INVLPG)
+        return ns_invlpg_la(b, len, &p, x, info1);
+    if (code == NS_EXIT_INVLPGA) {
+        if (len < i + 3 || b[i] != 0x0F || b[i + 1] != 0x01 || b[i + 2] != 0xDF)
+            return false;
+        *info1 = ns_trunc(x->gpr[0], ns_asz(x, &p));
+        return true;
+    }
+    return false;
+}
+
+/* ===========================================================================
+ * Virtual GIF
+ * ===========================================================================
+ */
+
+#define NS_CLEAN_TPR    (1u << 3)       /* VMCB clean bit of V_IRQ, V_TPR */
+
+void nsvm_vgif_enter(const nsvm_caps_t *c, const vmcb_ctrl_t *c12,
+                     vmcb_ctrl_t *c02, nsvm_vgif_t *g)
+{
+    g->on = (c->features & NSVM_F_VGIF) && c12->vgif_enable;
+    g->gif = true;
+    g->held_irq = false;
+    c02->vgif_enable = 0;
+    c02->vgif = 0;
+    if (g->on && !c12->vgif)
+        nsvm_vgif_set(g, c02, false);
+}
+
+void nsvm_vgif_set(nsvm_vgif_t *g, vmcb_ctrl_t *c02, bool gif)
+{
+    if (!g->on || gif == g->gif)
+        return;
+    if (!gif) {
+        g->held_irq = c02->v_irq != 0;
+        c02->v_irq = 0;
+    } else if (g->held_irq) {
+        c02->v_irq = 1;
+        g->held_irq = false;
+    }
+    c02->vmcb_clean &= ~NS_CLEAN_TPR;
+    g->gif = gif;
+}
+
+void nsvm_vgif_exit(const nsvm_vgif_t *g, vmcb_ctrl_t *c12)
+{
+    if (!g->on)
+        return;
+    c12->vgif = g->gif ? 1 : 0;
+    if (g->held_irq)
+        c12->v_irq = 1;
 }

@@ -246,10 +246,13 @@ typedef struct {
     uint64_t code, info1, info2, int_info;
     uint64_t nrip;              /* written only with NRIPS offered */
     bool     int_shadow;
+    uint8_t  insn_len;          /* decode assists: instruction bytes */
+    uint8_t  insn[15];
 } nsvm_exit_t;
 
 /* #VMEXIT write-back into VMCB12 (@v12, a copy of L1's page): exit
- * information, EVENTINJ cleared, V_TPR/V_IRQ, and L2's state from VMCB02.
+ * information (the instruction bytes only with decode assists offered),
+ * EVENTINJ cleared, V_TPR/V_IRQ, and L2's state from VMCB02.
  * @l2_svme: L2's EFER.SVME (VMCB02 keeps it set for the processor). */
 void nsvm_vmexit_record(const nsvm_caps_t *c, vmcb_t *v12, const vmcb_t *v02,
                         const nsvm_exit_t *e, bool l2_svme);
@@ -266,6 +269,60 @@ void nsvm_load_host(const nsvm_hsave_t *h, vmcb_state_t *l1,
  * cannot fault. */
 void nsvm_vmload_state(vmcb_state_t *dst, const vmcb_state_t *src,
                        unsigned la_bits);
+
+/* ===========================================================================
+ * Decode assists (APM 15.33), for L2 exits reflected to L1
+ * ===========================================================================
+ * When L0's processor has decode assists, VMCB02's exit information is the
+ * processor's and is passed on. Without them L0 decodes the L2 instruction
+ * itself, from up to 15 bytes at L2's CS:RIP:
+ *   CR and DR accesses (exits 0x00-0x3F, and 0x65, CR0 selective write):
+ *     EXITINFO1[63] set for MOV CRx/DRx, with the GPR number in [3:0];
+ *     0 for CLTS, LMSW and SMSW
+ *   INTn (0x75): the vector; INVLPG (0x79): the linear address of the
+ *     operand; INVLPGA (0x7A): rAX
+ *   #PF intercept (0x4E) and #NPF (0x400): the instruction bytes, none for
+ *     a fault on an instruction fetch
+ */
+typedef struct {
+    uint64_t gpr[16];           /* RAX RCX RDX RBX RSP RBP RSI RDI R8-R15 */
+    uint64_t rip;
+    uint64_t seg_base[6];       /* ES CS SS DS FS GS */
+    bool     code64;            /* long mode, CS.L */
+    bool     code32;            /* CS.D (outside 64-bit mode) */
+} nsvm_insn_ctx_t;
+
+/* Does exit @code have decode-assist information in EXITINFO1? */
+bool nsvm_decode_has_info1(uint64_t code);
+/* Does exit @code (with @info1) save the instruction bytes? */
+bool nsvm_decode_wants_bytes(uint64_t code, uint64_t info1);
+/* EXITINFO1 of exit @code from the @len instruction bytes at L2's RIP.
+ * false when they are not an instruction of that exit (or are cut). */
+bool nsvm_decode_info1(uint64_t code, const uint8_t *insn, unsigned len,
+                       const nsvm_insn_ctx_t *x, uint64_t *info1);
+
+/* ===========================================================================
+ * Virtual GIF for L2 (APM 15.17)
+ * ===========================================================================
+ * With V_GIF_ENABLE in VMCB12, STGI and CLGI that L2 runs (EFER.SVME set,
+ * CPL 0) and L1 does not intercept set and clear V_GIF in VMCB12 instead
+ * of GIF. While V_GIF is clear L2 takes no virtual interrupt: L0 holds
+ * VMCB12's V_IRQ out of VMCB02 until STGI, and hands it back on #VMEXIT.
+ * VMCB02 does not use the processor's vGIF.
+ */
+typedef struct {
+    bool on;                    /* V_GIF_ENABLE in VMCB12, vGIF offered */
+    bool gif;                   /* L2's V_GIF */
+    bool held_irq;              /* V_IRQ held out of VMCB02 */
+} nsvm_vgif_t;
+
+/* At VMRUN, after nsvm_build_vmcb02(). */
+void nsvm_vgif_enter(const nsvm_caps_t *c, const vmcb_ctrl_t *c12,
+                     vmcb_ctrl_t *c02, nsvm_vgif_t *g);
+/* STGI (@gif true) or CLGI in L2. */
+void nsvm_vgif_set(nsvm_vgif_t *g, vmcb_ctrl_t *c02, bool gif);
+/* At #VMEXIT, after nsvm_vmexit_record(): V_GIF and a held V_IRQ. */
+void nsvm_vgif_exit(const nsvm_vgif_t *g, vmcb_ctrl_t *c12);
 
 /* ===========================================================================
  * Nested paging: NPT12 (in L1 memory) composed with L0's NPT01
@@ -321,6 +378,8 @@ typedef struct {
     uint64_t npt02_fills;       /* NPT02 entries made */
     uint64_t npf_reflected;     /* NPFs reflected to L1 */
     uint64_t reinjected;        /* EXITINTINFO events re-injected into L2 */
+    uint64_t decoded;           /* decode assists L0 filled in itself */
+    uint64_t vgif;              /* STGI/CLGI in L2 on virtual GIF */
     uint64_t vmload, vmsave, stgi, clgi, invlpga;
 } nsvm_stats_t;
 

@@ -492,7 +492,7 @@ static void test_exit_record_and_host_load(void)
     vmcb_t *v02 = VMCB(1);
     vmcb_t *v01 = VMCB(2);
     nsvm_hsave_t h;
-    nsvm_exit_t e = { 0x72, 0x11, 0x22, NS_EVT_VALID | 0x30, 0x1002, true };
+    nsvm_exit_t e = { 0x72, 0x11, 0x22, NS_EVT_VALID | 0x30, 0x1002, true, 0, { 0 } };
     nsvm_caps_t c;
 
     baseline(v12);
@@ -532,6 +532,22 @@ static void test_exit_record_and_host_load(void)
     nsvm_vmexit_record(&c, v12, v02, &e, true);
     CHECK(v12->control.nrip == 0x1002);
     CHECK(v12->state.efer == NS_EFER_SVME);
+
+    /* Instruction bytes: only with decode assists offered. */
+    e.insn_len = 5;
+    memcpy(e.insn, "\xA1\x00\x00\x40\x00", 5);
+    memset(v12->control.guest_inst_bytes, 0x77, 15);
+    c.features &= ~NSVM_F_DECODE;
+    nsvm_vmexit_record(&c, v12, v02, &e, true);
+    CHECK(v12->control.num_bytes_fetched == 0);
+    CHECK(v12->control.guest_inst_bytes[0] == 0);
+    c.features |= NSVM_F_DECODE;
+    nsvm_vmexit_record(&c, v12, v02, &e, true);
+    CHECK(v12->control.num_bytes_fetched == 5);
+    CHECK(memcmp(v12->control.guest_inst_bytes, "\xA1\x00\x00\x40\x00", 5) == 0);
+    CHECK(v12->control.guest_inst_bytes[5] == 0 &&
+          v12->control.guest_inst_bytes[14] == 0);
+    e.insn_len = 0;
 
     /* L1 host state back. */
     memset(v01, 0, sizeof(*v01));
@@ -699,6 +715,223 @@ static void test_npt(void)
 #undef WALK
 }
 
+/* Decode: @bytes (a string literal) for exit @code. */
+static bool dec(uint64_t code, const char *bytes, unsigned len,
+                const nsvm_insn_ctx_t *x, uint64_t *v)
+{
+    *v = 0xDEAD;
+    return nsvm_decode_info1(code, (const uint8_t *)bytes, len, x, v);
+}
+#define DEC(code, s, x, v) dec((code), (s), (unsigned)(sizeof(s) - 1), (x), (v))
+#define MOV (1ULL << 63)
+
+static void test_decode(void)
+{
+    nsvm_insn_ctx_t x64, x32, x16;
+    uint64_t v;
+
+    memset(&x64, 0, sizeof(x64));
+    for (unsigned i = 0; i < 16; i++)
+        x64.gpr[i] = 0x1000ULL * (i + 1);           /* RAX 0x1000 ... */
+    x64.rip = 0x400000;
+    x64.seg_base[3] = 0x7000000;                    /* DS: ignored in 64-bit */
+    x64.seg_base[4] = 0x10000000;                   /* FS */
+    x64.seg_base[5] = 0x20000000;                   /* GS */
+    x64.code64 = true;
+    x32 = x64;
+    x32.code64 = false;
+    x32.code32 = true;
+    x32.seg_base[2] = 0x200;                        /* SS */
+    x32.seg_base[3] = 0x100;                        /* DS */
+    x16 = x32;
+    x16.code32 = false;
+
+    /* Which exits have decode information. */
+    CHECK(nsvm_decode_has_info1(0x00) && nsvm_decode_has_info1(0x1F) &&
+          nsvm_decode_has_info1(0x20) && nsvm_decode_has_info1(0x3F));
+    CHECK(nsvm_decode_has_info1(0x65) && nsvm_decode_has_info1(0x75) &&
+          nsvm_decode_has_info1(0x79) && nsvm_decode_has_info1(0x7A));
+    CHECK(!nsvm_decode_has_info1(0x40) && !nsvm_decode_has_info1(0x72) &&
+          !nsvm_decode_has_info1(0x7B) && !nsvm_decode_has_info1(0x400));
+    CHECK(nsvm_decode_wants_bytes(0x4E, 0x2) && nsvm_decode_wants_bytes(0x400, 0x6));
+    CHECK(!nsvm_decode_wants_bytes(0x4E, 0x10) && !nsvm_decode_wants_bytes(0x400, 0x15));
+    CHECK(!nsvm_decode_wants_bytes(0x4D, 0) && !nsvm_decode_wants_bytes(0x79, 0));
+    CHECK(!DEC(0x72, "\x0F\xA2", &x64, &v));
+
+    /* MOV CRx: the GPR in [3:0], bit 63. */
+    CHECK(DEC(0x13, "\x0F\x22\xDD", &x64, &v) && v == (MOV | 5)); /* mov cr3, rbp */
+    CHECK(DEC(0x13, "\x41\x0F\x22\xD8", &x64, &v) && v == (MOV | 8)); /* mov cr3, r8 */
+    CHECK(DEC(0x18, "\x44\x0F\x22\xC1", &x64, &v) && v == (MOV | 1)); /* mov cr8, rcx */
+    CHECK(DEC(0x04, "\x0F\x20\xE7", &x32, &v) && v == (MOV | 7));  /* mov edi, cr4 */
+    CHECK(DEC(0x04, "\x0F\x20\x27", &x32, &v) && v == (MOV | 7));  /* mod ignored */
+    CHECK(DEC(0x18, "\xF0\x0F\x22\xC0", &x32, &v) && v == MOV);   /* lock mov cr0=cr8 */
+    CHECK(DEC(0x65, "\x0F\x22\xC3", &x64, &v) && v == (MOV | 3));  /* selective */
+    CHECK(DEC(0x10, "\x0F\x06", &x64, &v) && v == 0);               /* CLTS */
+    CHECK(DEC(0x10, "\x0F\x01\xF0", &x64, &v) && v == 0);           /* LMSW ax */
+    CHECK(DEC(0x65, "\x0F\x01\x30", &x64, &v) && v == 0);           /* LMSW [rax] */
+    CHECK(DEC(0x00, "\x0F\x01\xE0", &x64, &v) && v == 0);           /* SMSW eax */
+    CHECK(!DEC(0x00, "\x0F\x22\xC0", &x64, &v));                    /* a write */
+    CHECK(!DEC(0x13, "\x0F\x20\xD8", &x64, &v));                    /* a read */
+    CHECK(!DEC(0x00, "\x0F\x01\xF0", &x64, &v));                    /* LMSW: write */
+    CHECK(!DEC(0x13, "\x0F\x06", &x64, &v));                        /* CLTS: CR0 */
+    CHECK(!DEC(0x13, "\x0F\x22", &x64, &v));                        /* cut */
+    CHECK(!DEC(0x13, "\x41", &x64, &v));
+    CHECK(!DEC(0x13, "\x41\x0F\x22\xD8", &x32, &v));                /* INC ECX */
+
+    /* MOV DRx */
+    CHECK(DEC(0x37, "\x0F\x23\xFA", &x64, &v) && v == (MOV | 2));  /* mov dr7, rdx */
+    CHECK(DEC(0x26, "\x0F\x21\xF0", &x32, &v) && v == MOV);        /* mov eax, dr6 */
+    CHECK(DEC(0x37, "\x49\x0F\x23\xFF", &x64, &v) && v == (MOV | 15));
+    CHECK(!DEC(0x37, "\x0F\x21\xFA", &x64, &v));
+    CHECK(!DEC(0x26, "\x0F\x23\xF0", &x64, &v));
+
+    /* INTn */
+    CHECK(DEC(0x75, "\xCD\x42", &x32, &v) && v == 0x42);
+    CHECK(DEC(0x75, "\x66\xCD\x80", &x16, &v) && v == 0x80);
+    CHECK(!DEC(0x75, "\xCC", &x32, &v));
+    CHECK(!DEC(0x75, "\xCD", &x32, &v));
+
+    /* INVLPG, 64-bit */
+    CHECK(DEC(0x79, "\x0F\x01\x3B", &x64, &v) && v == 0x4000);      /* [rbx] */
+    CHECK(DEC(0x79, "\x0F\x01\x7B\x10", &x64, &v) && v == 0x4010);  /* [rbx+0x10] */
+    CHECK(DEC(0x79, "\x0F\x01\x7B\xF0", &x64, &v) && v == 0x3FF0);  /* [rbx-0x10] */
+    CHECK(DEC(0x79, "\x0F\x01\xBC\x8E\x00\x01\x00\x00", &x64, &v) &&
+          v == 0x7000 + 0x2000 * 4 + 0x100);                        /* [rsi+rcx*4+0x100] */
+    CHECK(DEC(0x79, "\x0F\x01\x3D\x00\x10\x00\x00", &x64, &v) &&
+          v == 0x400000 + 7 + 0x1000);                              /* [rip+0x1000] */
+    CHECK(DEC(0x79, "\x67\x0F\x01\x3D\x00\x10\x00\x00", &x64, &v) &&
+          v == 0x400000 + 8 + 0x1000);                              /* [eip+0x1000] */
+    CHECK(DEC(0x79, "\x0F\x01\x3C\x25\x78\x56\x34\x12", &x64, &v) &&
+          v == 0x12345678);                                         /* [disp32] */
+    CHECK(DEC(0x79, "\x64\x0F\x01\x38", &x64, &v) && v == 0x10001000); /* fs:[rax] */
+    CHECK(DEC(0x79, "\x65\x41\x0F\x01\x38", &x64, &v) && v == 0x20009000); /* gs:[r8] */
+    CHECK(DEC(0x79, "\x3E\x0F\x01\x38", &x64, &v) && v == 0x1000);  /* ds: base 0 */
+    CHECK(DEC(0x79, "\x42\x0F\x01\x3C\x20", &x64, &v) &&
+          v == 0x1000 + 0xD000);                                    /* [rax+r12] */
+    CHECK(DEC(0x79, "\x0F\x01\x3C\x24", &x64, &v) && v == 0x5000);  /* [rsp] */
+    CHECK(DEC(0x79, "\x41\x0F\x01\x7D\x00", &x64, &v) && v == 0xE000); /* [r13+0] */
+    CHECK(DEC(0x79, "\x41\x0F\x01\x3B\x66", &x64, &v) && v == 0xC000); /* [r11] */
+    CHECK(DEC(0x79, "\x41\x66\x0F\x01\x3B", &x64, &v) && v == 0x4000); /* REX, 66: REX dropped */
+    x64.gpr[3] = 0x100003000ULL;
+    CHECK(DEC(0x79, "\x67\x0F\x01\x3B", &x64, &v) && v == 0x3000);  /* [ebx] */
+    CHECK(DEC(0x79, "\x0F\x01\x3B", &x64, &v) && v == 0x100003000ULL);
+    x64.gpr[3] = 0x4000;
+    CHECK(!DEC(0x79, "\x0F\x01\xF8", &x64, &v));                    /* SWAPGS */
+    CHECK(!DEC(0x79, "\x0F\x01\x7B", &x64, &v));                    /* cut */
+    CHECK(!DEC(0x79, "\x0F\x01\x3C", &x64, &v));                    /* no SIB */
+    CHECK(!DEC(0x79, "\x0F\x01\x30", &x64, &v));                    /* /6: LMSW */
+
+    /* INVLPG, 32-bit: DS (or SS for EBP/ESP) base, 32-bit wrap */
+    CHECK(DEC(0x79, "\x0F\x01\x7B\x10", &x32, &v) && v == 0x100 + 0x4010);
+    CHECK(DEC(0x79, "\x0F\x01\x7D\x04", &x32, &v) && v == 0x200 + 0x6004); /* [ebp+4] */
+    CHECK(DEC(0x79, "\x0F\x01\x3C\x24", &x32, &v) && v == 0x200 + 0x5000); /* [esp] */
+    CHECK(DEC(0x79, "\x0F\x01\x3D\x00\x50\x00\x00", &x32, &v) &&
+          v == 0x100 + 0x5000);                                     /* absolute */
+    CHECK(DEC(0x79, "\x2E\x0F\x01\x3B", &x32, &v) && v == 0x4000);  /* cs: base 0 */
+    x32.seg_base[3] = 0xFFFFF000;
+    CHECK(DEC(0x79, "\x0F\x01\x3B", &x32, &v) && v == 0x3000);      /* wraps */
+    x32.seg_base[3] = 0x100;
+    CHECK(DEC(0x79, "\x67\x0F\x01\x3F", &x32, &v) &&
+          v == 0x100 + 0x4000);                                     /* [bx] (16-bit) */
+
+    /* INVLPG, 16-bit addressing */
+    CHECK(DEC(0x79, "\x0F\x01\x38", &x16, &v) && v == 0x100 + 0x4000 + 0x7000); /* [bx+si] */
+    CHECK(DEC(0x79, "\x0F\x01\x7B\x05", &x16, &v) &&
+          v == 0x200 + 0x6000 + 0x8000 + 5);                        /* [bp+di+5] */
+    CHECK(DEC(0x79, "\x0F\x01\x3E\x34\x12", &x16, &v) && v == 0x100 + 0x1234);
+    CHECK(DEC(0x79, "\x0F\x01\xBF\xFF\xFF", &x16, &v) &&
+          v == 0x100 + 0x3FFF);                                     /* [bx-1] */
+    x16.gpr[3] = 0xFFFF;
+    CHECK(DEC(0x79, "\x0F\x01\x7F\x01", &x16, &v) && v == 0x100);   /* wraps 16 */
+    CHECK(DEC(0x79, "\x67\x0F\x01\x3B", &x16, &v) && v == 0x100 + 0xFFFF); /* [ebx] */
+    CHECK(!DEC(0x79, "\x0F\x01\x3E\x34", &x16, &v));                /* cut */
+
+    /* INVLPGA: rAX */
+    x64.gpr[0] = 0x123456000ULL;
+    CHECK(DEC(0x7A, "\x0F\x01\xDF", &x64, &v) && v == 0x123456000ULL);
+    CHECK(DEC(0x7A, "\x67\x0F\x01\xDF", &x64, &v) && v == 0x23456000);
+    x32.gpr[0] = 0x123456000ULL;
+    CHECK(DEC(0x7A, "\x0F\x01\xDF", &x32, &v) && v == 0x23456000);
+    CHECK(!DEC(0x7A, "\x0F\x01\xD8", &x64, &v));                    /* VMRUN */
+
+    /* Fifteen bytes at most */
+    CHECK(!DEC(0x75, "\x66\x66\x66\x66\x66\x66\x66\x66\x66\x66\x66\x66\x66\x66\xCD\x42",
+               &x32, &v));
+    CHECK(DEC(0x75, "\x66\x66\x66\x66\x66\x66\x66\x66\x66\x66\x66\x66\x66\xCD\x42",
+              &x32, &v) && v == 0x42);
+}
+
+static void test_vgif(void)
+{
+    vmcb_t *v12 = VMCB(0);
+    vmcb_t *v02 = VMCB(1);
+    vmcb_t *v01 = VMCB(2);
+    nsvm_l0_params_t p = { 0x1000, 0x3000, 7, 0x50000, 0 };
+    nsvm_vgif_t g;
+    nsvm_caps_t c = g_caps;
+
+    c.features |= NSVM_F_VGIF;
+    baseline(v12);
+    memset(v01, 0, sizeof(*v01));
+    v12->control.vgif_enable = 1;
+    v12->control.vgif = 1;
+    v12->control.v_irq = 1;
+    v12->control.v_intr_vector = 0x32;
+    nsvm_build_vmcb02(&c, v01, v12, &p, v02);
+    CHECK(v02->control.vgif_enable == 0 && v02->control.v_irq == 1);
+    v02->control.vmcb_clean = 0xFFFFFFFF;
+    nsvm_vgif_enter(&c, &v12->control, &v02->control, &g);
+    CHECK(g.on && g.gif && !g.held_irq);
+    CHECK(v02->control.v_irq == 1 && v02->control.vgif_enable == 0);
+    CHECK(v02->control.vmcb_clean == 0xFFFFFFFF);
+
+    /* CLGI holds V_IRQ, STGI gives it back */
+    nsvm_vgif_set(&g, &v02->control, false);
+    CHECK(!g.gif && g.held_irq && v02->control.v_irq == 0);
+    CHECK(!(v02->control.vmcb_clean & (1u << 3)));
+    nsvm_vgif_set(&g, &v02->control, false);                /* again */
+    CHECK(!g.gif && g.held_irq && v02->control.v_irq == 0);
+    v12->control.v_irq = 0;                                 /* as recorded */
+    nsvm_vgif_exit(&g, &v12->control);
+    CHECK(v12->control.vgif == 0 && v12->control.v_irq == 1);
+    nsvm_vgif_set(&g, &v02->control, true);
+    CHECK(g.gif && !g.held_irq && v02->control.v_irq == 1);
+    v02->control.v_irq = 0;                                 /* taken */
+    nsvm_vgif_set(&g, &v02->control, false);
+    CHECK(!g.held_irq && v02->control.v_irq == 0);
+    nsvm_vgif_set(&g, &v02->control, true);
+    CHECK(v02->control.v_irq == 0);
+    v12->control.vgif = 0;
+    v12->control.v_irq = 0;                                 /* as recorded */
+    nsvm_vgif_exit(&g, &v12->control);
+    CHECK(v12->control.vgif == 1 && v12->control.v_irq == 0);
+
+    /* VMRUN with V_GIF clear: V_IRQ held from the start */
+    v12->control.vgif = 0;
+    v12->control.v_irq = 1;
+    nsvm_build_vmcb02(&c, v01, v12, &p, v02);
+    nsvm_vgif_enter(&c, &v12->control, &v02->control, &g);
+    CHECK(g.on && !g.gif && g.held_irq && v02->control.v_irq == 0);
+
+    /* V_GIF_ENABLE clear, or vGIF not offered: off, V_GIF left alone */
+    v12->control.vgif_enable = 0;
+    nsvm_build_vmcb02(&c, v01, v12, &p, v02);
+    nsvm_vgif_enter(&c, &v12->control, &v02->control, &g);
+    CHECK(!g.on && v02->control.v_irq == 1);
+    nsvm_vgif_set(&g, &v02->control, false);
+    CHECK(v02->control.v_irq == 1);
+    v12->control.vgif = 1;
+    v12->control.v_irq = 0;
+    nsvm_vgif_exit(&g, &v12->control);
+    CHECK(v12->control.vgif == 1 && v12->control.v_irq == 0);
+    v12->control.vgif_enable = 1;
+    v12->control.vgif = 0;
+    c.features &= ~NSVM_F_VGIF;
+    nsvm_build_vmcb02(&c, v01, v12, &p, v02);
+    nsvm_vgif_enter(&c, &v12->control, &v02->control, &g);
+    CHECK(!g.on && v02->control.v_irq == 0 && !g.held_irq);
+}
+
 static void test_passthrough(void)
 {
     CHECK(nsvm_passthrough_count == 10);
@@ -725,6 +958,8 @@ int main(void)
     test_exit_record_and_host_load();
     test_vmload();
     test_npt();
+    test_decode();
+    test_vgif();
     test_passthrough();
 
     free(g_l1mem);
