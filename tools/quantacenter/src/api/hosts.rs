@@ -23,6 +23,7 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/", post(register_host).get(list_hosts))
         .route("/:id", get(get_host).delete(deregister_host))
         .route("/:id/maintenance", put(toggle_maintenance))
+        .route("/:id/evacuate", post(evacuate_host))
         .route("/:id/address", put(change_host_address))
         .route(
             "/:id/agent-credentials",
@@ -617,32 +618,248 @@ async fn toggle_maintenance(
     Path(id): Path<String>,
     Json(req): Json<MaintenanceRequest>,
 ) -> Result<Json<crate::db::hosts::Host>, (StatusCode, Json<ErrorResponse>)> {
-    let new_state = if req.enable { "maintenance" } else { "online" };
-    match state.db.update_host_state(&id, new_state).await {
-        Ok(()) => {
-            let action = if req.enable {
-                "entered_maintenance"
-            } else {
-                "exited_maintenance"
-            };
-            let _ = state.db.insert_event("host", &id, action, None).await;
-            match state.db.get_host(&id).await {
-                Ok(host) => Ok(Json(host)),
-                Err(_) => Err((
-                    StatusCode::NOT_FOUND,
-                    Json(ErrorResponse {
-                        error: format!("Host '{}' not found", id),
-                    }),
-                )),
-            }
-        }
-        Err(e) => Err((
+    let host = state.db.get_host(&id).await.map_err(|_| {
+        (
+            StatusCode::NOT_FOUND,
+            Json(ErrorResponse {
+                error: format!("Host '{}' not found", id),
+            }),
+        )
+    })?;
+    // Maintenance never ends a failure: a faulted, fencing or fenced host
+    // stays so until HA is done with it.
+    let (from, to): (&[&str], &str) = if req.enable {
+        (MAINTENANCE_FROM, "maintenance")
+    } else {
+        (&["maintenance"], "online")
+    };
+    let changed = state.db.cas_host_state(&id, from, to).await.map_err(|e| {
+        (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(ErrorResponse {
                 error: format!("Failed to update state: {}", e),
             }),
-        )),
+        )
+    })?;
+    if !changed && host.state != to {
+        return Err((
+            StatusCode::CONFLICT,
+            Json(ErrorResponse {
+                error: format!("Host '{}' is {}; cannot set it {}", id, host.state, to),
+            }),
+        ));
     }
+    if changed {
+        let action = if req.enable {
+            "entered_maintenance"
+        } else {
+            "exited_maintenance"
+        };
+        let _ = state.db.insert_event("host", &id, action, None).await;
+    }
+    state.db.get_host(&id).await.map(Json).map_err(|_| {
+        (
+            StatusCode::NOT_FOUND,
+            Json(ErrorResponse {
+                error: format!("Host '{}' not found", id),
+            }),
+        )
+    })
+}
+
+/// Host states from which a host may enter maintenance (or be evacuated).
+const MAINTENANCE_FROM: &[&str] = &["online", "suspect", "offline", "registering", "maintenance"];
+
+#[derive(Debug, Default, Deserialize)]
+pub struct EvacuateRequest {
+    /// Migration settings for the VMs moved (unset: [migration]).
+    #[serde(flatten)]
+    pub options: crate::migration::MigrateOptions,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Unplaced {
+    pub vm_id: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct EvacuateResponse {
+    pub host_id: String,
+    pub state: String,
+    /// Live migrations of the running VMs (queued; follow them under
+    /// /api/v1/migrations/:id).
+    pub migrations: Vec<crate::db::events::MigrationRecord>,
+    /// Stopped VMs reassigned to another host.
+    pub reassigned: Vec<Unplaced>,
+    /// VMs left on the host, and why.
+    pub unplaced: Vec<Unplaced>,
+}
+
+/// POST /api/v1/hosts/:id/evacuate — put the host in maintenance and move
+/// its VMs away: running VMs by live migration (concurrency and bandwidth
+/// per [migration]), stopped VMs by reassignment. Placement honours
+/// capacity and HA anti-affinity groups.
+async fn evacuate_host(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    body: Option<Json<EvacuateRequest>>,
+) -> Result<Json<EvacuateResponse>, (StatusCode, Json<ErrorResponse>)> {
+    let fail = |code: StatusCode, msg: String| (code, Json(ErrorResponse { error: msg }));
+    let options = body.map(|b| b.0.options).unwrap_or_default();
+    options
+        .validate()
+        .map_err(|e| fail(StatusCode::BAD_REQUEST, e))?;
+    let host = state
+        .db
+        .get_host(&id)
+        .await
+        .map_err(|_| fail(StatusCode::NOT_FOUND, format!("Host '{}' not found", id)))?;
+    let ok = state
+        .db
+        .cas_host_state(&id, MAINTENANCE_FROM, "maintenance")
+        .await
+        .map_err(|e| fail(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if !ok {
+        return Err(fail(
+            StatusCode::CONFLICT,
+            format!(
+                "Host '{}' is {}; HA handles its VMs, it cannot be evacuated",
+                id, host.state
+            ),
+        ));
+    }
+    let internal = |e: anyhow::Error| fail(StatusCode::INTERNAL_SERVER_ERROR, e.to_string());
+    let hosts = state.db.list_hosts().await.map_err(internal)?;
+    let vms = state.db.list_vms().await.map_err(internal)?;
+    let policies = state.db.list_ha_policies().await.map_err(internal)?;
+    let migrating: std::collections::HashSet<String> = state
+        .db
+        .list_active_migrations()
+        .await
+        .map_err(internal)?
+        .into_iter()
+        .map(|m| m.vm_id)
+        .collect();
+
+    let mut unplaced = Vec::new();
+    let (mut running, mut stopped) = (Vec::new(), Vec::new());
+    for vm in vms
+        .iter()
+        .filter(|v| v.host_id.as_deref() == Some(id.as_str()))
+    {
+        if migrating.contains(&vm.id) {
+            unplaced.push(Unplaced {
+                vm_id: vm.id.clone(),
+                reason: "a migration of this VM is already under way".into(),
+            });
+        } else if vm.state == "running" {
+            running.push(vm);
+        } else if vm.state == "stopped" {
+            stopped.push(vm);
+        } else {
+            unplaced.push(Unplaced {
+                vm_id: vm.id.clone(),
+                reason: format!("VM is {}", vm.state),
+            });
+        }
+    }
+
+    use crate::ha::recovery::{capacities, demand};
+    use crate::scheduler::placement::plan;
+    let caps = capacities(&hosts, &vms, &policies, |h| {
+        h.state == "online" && h.id != id
+    });
+    let find_host = |hid: &str| hosts.iter().find(|h| h.id == hid).cloned();
+
+    let mut migrations = Vec::new();
+    let demands: Vec<_> = running.iter().map(|v| demand(v, &policies)).collect();
+    for p in plan(&caps, &demands) {
+        let vm = running.iter().find(|v| v.id == p.vm_id).copied();
+        match (vm, p.host_id.as_deref().and_then(find_host)) {
+            (Some(vm), Some(dst)) => match state
+                .migrations
+                .submit(
+                    state.clone(),
+                    vm.clone(),
+                    host.clone(),
+                    dst,
+                    options.clone(),
+                    "evacuation",
+                )
+                .await
+            {
+                Ok(rec) => migrations.push(rec),
+                Err(e) => unplaced.push(Unplaced {
+                    vm_id: p.vm_id,
+                    reason: format!("migration not queued: {e}"),
+                }),
+            },
+            _ => unplaced.push(Unplaced {
+                vm_id: p.vm_id,
+                reason: p.reason.unwrap_or_else(|| "no host can take it".into()),
+            }),
+        }
+    }
+
+    // Stopped VMs use no resources; place them as if all ran.
+    let mut reassigned = Vec::new();
+    let demands: Vec<_> = stopped.iter().map(|v| demand(v, &policies)).collect();
+    for p in plan(&caps, &demands) {
+        let Some(dst) = p.host_id.clone() else {
+            unplaced.push(Unplaced {
+                vm_id: p.vm_id,
+                reason: p.reason.unwrap_or_else(|| "no host can take it".into()),
+            });
+            continue;
+        };
+        if state
+            .db
+            .cas_vm_host(&p.vm_id, &id, "stopped", &dst)
+            .await
+            .unwrap_or(false)
+        {
+            let _ = state
+                .agent_http
+                .delete(format!("{}/api/v1/vms/{}", host.address, p.vm_id))
+                .send()
+                .await;
+            let _ = state
+                .db
+                .insert_event(
+                    "vm",
+                    &p.vm_id,
+                    "reassigned",
+                    Some(&format!("{} -> {} (evacuation)", id, dst)),
+                )
+                .await;
+            reassigned.push(Unplaced {
+                vm_id: p.vm_id,
+                reason: dst,
+            });
+        }
+    }
+
+    let msg = format!(
+        "evacuating host {}: {} migrations, {} stopped VMs reassigned, {} left",
+        host.name,
+        migrations.len(),
+        reassigned.len(),
+        unplaced.len()
+    );
+    tracing::info!("{msg}");
+    let _ = state
+        .db
+        .insert_event("host", &id, "evacuation_started", Some(&msg))
+        .await;
+    state.ha_kick.notify_one();
+    Ok(Json(EvacuateResponse {
+        host_id: id,
+        state: "maintenance".into(),
+        migrations,
+        reassigned,
+        unplaced,
+    }))
 }
 
 #[derive(Debug, Serialize)]
@@ -696,6 +913,10 @@ mod tests {
             agent_token: Some(token.into()),
             agent_auto_register: auto_register,
             restore_jobs: Default::default(),
+            migrations: Arc::new(crate::migration::MigrationManager::new(Default::default())),
+            ha: Default::default(),
+            ha_kick: Default::default(),
+            ha_view: Default::default(),
         })
     }
 

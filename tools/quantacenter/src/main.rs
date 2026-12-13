@@ -278,11 +278,15 @@ async fn main() -> Result<()> {
         agent_token,
         agent_auto_register: cfg.agent.auto_register,
         restore_jobs: Default::default(),
+        migrations: Arc::new(migration::MigrationManager::new(cfg.migration.clone())),
+        ha: cfg.ha.clone(),
+        ha_kick: Arc::new(tokio::sync::Notify::new()),
+        ha_view: Default::default(),
     });
 
     // Build router with request tracing and unique request IDs
     let x_request_id = axum::http::HeaderName::from_static("x-request-id");
-    let app = api::router(state)
+    let app = api::router(state.clone())
         // Propagate request-id to response headers
         .layer(PropagateRequestIdLayer::new(x_request_id.clone()))
         // HTTP trace layer — logs method, path, status, latency
@@ -314,7 +318,7 @@ async fn main() -> Result<()> {
     );
     service_registry.register(
         "ha_monitor",
-        ha::start_ha_monitor(database.clone(), cfg.poller.clone(), shutdown_rx.clone()),
+        ha::start_ha_monitor(state.clone(), shutdown_rx.clone()),
     );
     service_registry.register(
         "metrics_collector",

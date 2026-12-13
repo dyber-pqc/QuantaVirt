@@ -1,352 +1,412 @@
 // ===========================================================================
-// QuantaCenter HA (High Availability) Manager
+// QuantaCenter HA (High Availability) Monitor
 // File: tools/quantacenter/src/ha/mod.rs
 // Copyright (c) 2024 Dyber, Inc.
 // SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
 // ===========================================================================
 //
-// Monitors host heartbeats, detects failures via a state machine
-// (online → suspect → faulted → fencing → fenced → recovering → recovered),
-// coordinates fencing, and orchestrates VM recovery on surviving hosts.
+// Every `[ha] check_interval_secs` (and whenever something kicks it):
+//
+//   1. learn each agent's cluster identity (certificate, lease port);
+//   2. move hosts online -> suspect -> faulted by the age of their last
+//      heartbeat or poll (heartbeat.rs);
+//   3. start fencing faulted hosts (fence.rs): through the agents' quorum
+//      lease, else the configured fence command, else wait for an admin;
+//   4. push the cluster membership (members, revoked hosts, each host's HA
+//      VMs) to every reachable agent; an agent's answer acknowledges the
+//      revocations in it;
+//   5. finish fencing once enough members acknowledged a revocation and one
+//      lease TTL (plus margin) has passed;
+//   6. restart the HA VMs of fenced hosts on healthy hosts, exactly once
+//      (recovery.rs); restart HA VMs that self-fenced when their host has
+//      its lease back and QuantaCenter sees a majority; take fenced hosts
+//      back once they return, removing VMs that moved away.
+//
+// Nothing is restarted while a host might still run it: a host is fenced
+// only through a lease revocation a majority acknowledged, a fence command
+// that succeeded, or an admin's confirmation.
 
 pub mod fence;
 pub mod heartbeat;
+pub mod quorum;
 pub mod recovery;
 
-use crate::config::PollerConfig;
-use crate::db::Database;
-use serde::{Deserialize, Serialize};
+use crate::api::AppState;
+use crate::db::hosts::Host;
+use serde::Serialize;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tokio::sync::watch;
 
-/// HA configuration embedded in the poller config.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct HaConfig {
-    /// Enable HA monitoring (default: true).
+/// Host states QuantaCenter pushes membership to (alive as far as it
+/// knows). Faulted, fencing and fenced hosts get nothing.
+const PUSH_STATES: &[&str] = &["online", "suspect", "offline", "maintenance", "registering"];
+
+/// How long a membership push may take.
+const PUSH_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// What QuantaCenter's HA monitor sees (GET /api/v1/ha/status).
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct HaView {
     pub enabled: bool,
-    /// Heartbeat interval in seconds.
-    pub heartbeat_interval_secs: u64,
-    /// Number of missed heartbeats before marking suspect.
-    pub suspect_after_missed: u32,
-    /// Number of missed heartbeats before marking faulted.
-    pub faulted_after_missed: u32,
-    /// Max concurrent VM recoveries per cycle.
-    pub max_recoveries_per_cycle: usize,
+    pub cluster_id: Option<String>,
+    /// Cluster members (hosts with a known agent certificate and lease port).
+    pub members: Vec<String>,
+    /// Members that took the last membership push.
+    pub reachable: Vec<String>,
+    pub majority: usize,
+    /// QuantaCenter reaches a majority of the members. Without it,
+    /// QuantaCenter fences nothing and restarts nothing.
+    pub has_quorum: bool,
+    pub fencing: Vec<FenceView>,
+    pub last_check: Option<String>,
 }
 
-impl Default for HaConfig {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            heartbeat_interval_secs: 30,
-            suspect_after_missed: 1,
-            faulted_after_missed: 3,
-            max_recoveries_per_cycle: 5,
+#[derive(Debug, Clone, Serialize)]
+pub struct FenceView {
+    pub host_id: String,
+    pub method: String,
+    /// Members that acknowledged the host's lease revocation.
+    pub acks: Vec<String>,
+    pub acks_needed: usize,
+    /// Seconds until the host's lease has certainly ended.
+    pub fenced_in_secs: Option<u64>,
+    /// Why fencing does not progress, if it does not.
+    pub blocked: Option<String>,
+}
+
+/// State kept between checks (in memory: after a QuantaCenter restart,
+/// fencing that was under way starts over, or waits for an admin).
+#[derive(Default)]
+pub(crate) struct Monitor {
+    /// Host id -> the cluster id that host last acknowledged.
+    pub acked: HashMap<String, String>,
+    /// Hosts being fenced through the quorum lease.
+    pub revocations: HashMap<String, fence::Revocation>,
+    /// Hosts being fenced by the fence command -> when it last ran.
+    pub fence_cmd: HashMap<String, Instant>,
+    /// Messages already logged once.
+    pub logged: HashSet<String>,
+}
+
+impl Monitor {
+    /// Log `msg` (and record an event) the first time `key` is seen.
+    pub async fn once(&mut self, state: &AppState, key: String, host_id: &str, msg: &str) {
+        if self.logged.insert(key) {
+            tracing::warn!("HA: {msg}");
+            let _ = state.db.insert_ha_event("ha_blocked", host_id, msg).await;
         }
     }
 }
 
-/// HA host states.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum HaHostState {
-    Online,
-    Suspect,
-    Faulted,
-    Fencing,
-    Fenced,
-    Recovering,
-    Recovered,
+/// Result of one membership push round.
+pub(crate) struct Push {
+    pub members: Vec<quorum::Member>,
+    pub cluster_id: String,
+    pub revoked: Vec<String>,
+    /// Members that took this round's membership.
+    pub reachable: HashSet<String>,
 }
 
-impl HaHostState {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Self::Online => "online",
-            Self::Suspect => "suspect",
-            Self::Faulted => "faulted",
-            Self::Fencing => "fencing",
-            Self::Fenced => "fenced",
-            Self::Recovering => "recovering",
-            Self::Recovered => "recovered",
-        }
-    }
-
-    pub fn from_str(s: &str) -> Option<Self> {
-        match s {
-            "online" => Some(Self::Online),
-            "suspect" => Some(Self::Suspect),
-            "faulted" => Some(Self::Faulted),
-            "fencing" => Some(Self::Fencing),
-            "fenced" => Some(Self::Fenced),
-            "recovering" => Some(Self::Recovering),
-            "recovered" => Some(Self::Recovered),
-            _ => None,
-        }
+impl Push {
+    pub fn has_quorum(&self) -> bool {
+        !self.members.is_empty() && self.reachable.len() >= quorum::majority(self.members.len())
     }
 }
 
-/// HA VM states.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum HaVmState {
-    Protected,
-    Relocating,
-    Restarted,
-    Failed,
-}
-
-impl HaVmState {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Self::Protected => "ha_protected",
-            Self::Relocating => "ha_relocating",
-            Self::Restarted => "ha_restarted",
-            Self::Failed => "ha_failed",
-        }
-    }
-}
-
-/// HA cluster status summary.
-#[derive(Debug, Serialize)]
-pub struct HaStatus {
-    pub enabled: bool,
-    pub hosts_protected: i64,
-    pub vms_protected: i64,
-    pub hosts_faulted: i64,
-    pub recent_events: Vec<HaEvent>,
-}
-
-/// HA event record.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct HaEvent {
-    pub timestamp: String,
-    pub event_type: String,
-    pub entity_id: String,
-    pub details: String,
-}
-
-/// Start the HA monitor background task.
+/// Start the HA monitor.
 pub fn start_ha_monitor(
-    db: Database,
-    poller_config: PollerConfig,
-    shutdown: watch::Receiver<bool>,
+    state: Arc<AppState>,
+    mut shutdown: watch::Receiver<bool>,
 ) -> tokio::task::JoinHandle<()> {
-    let ha_config = HaConfig {
-        heartbeat_interval_secs: poller_config.interval_secs,
-        suspect_after_missed: 1,
-        faulted_after_missed: poller_config.offline_after_missed,
-        ..Default::default()
-    };
-
     tokio::spawn(async move {
-        ha_monitor_loop(db, ha_config, shutdown).await;
+        if !state.ha.enabled {
+            tracing::info!("HA monitor disabled ([ha] enabled = false)");
+            let _ = shutdown.changed().await;
+            return;
+        }
+        let interval = Duration::from_secs(state.ha.check_interval_secs.max(1));
+        let mut mon = Monitor::default();
+        loop {
+            if let Err(e) = tick(&state, &mut mon).await {
+                tracing::error!("HA monitor: {e:#}");
+            }
+            tokio::select! {
+                _ = tokio::time::sleep(interval) => {}
+                _ = state.ha_kick.notified() => {}
+                _ = shutdown.changed() => {
+                    tracing::info!("HA monitor shutting down");
+                    break;
+                }
+            }
+        }
     })
 }
 
-async fn ha_monitor_loop(db: Database, config: HaConfig, mut shutdown: watch::Receiver<bool>) {
-    let interval_duration = std::time::Duration::from_secs(config.heartbeat_interval_secs);
-    /// Maximum age (in seconds) of a host's `last_seen` before it is considered offline.
-    const OFFLINE_THRESHOLD_SECS: i64 = 90;
+async fn tick(state: &Arc<AppState>, mon: &mut Monitor) -> anyhow::Result<()> {
+    let db = &state.db;
+    let ha = &state.ha;
 
-    loop {
-        tokio::select! {
-            _ = tokio::time::sleep(interval_duration) => {
-                if config.enabled {
-                    // -------------------------------------------------------
-                    // Phase 1: Heartbeat-driven state machine (suspect/faulted)
-                    // -------------------------------------------------------
-                    if let Err(e) = heartbeat::check_heartbeats(&db, &config).await {
-                        tracing::error!("HA heartbeat check failed: {}", e);
-                    }
+    // 1. Cluster identities.
+    let hosts = db.list_hosts().await?;
+    learn_identities(state, &hosts).await;
 
-                    // -------------------------------------------------------
-                    // Phase 2: Simple offline detection & direct VM failover
-                    //
-                    // Any host whose last_seen is older than OFFLINE_THRESHOLD_SECS
-                    // is marked "offline" and its running VMs are failed-over to a
-                    // surviving online host.
-                    // -------------------------------------------------------
-                    if let Err(e) = check_and_failover_offline_hosts(&db, OFFLINE_THRESHOLD_SECS).await {
-                        tracing::error!("HA offline failover check failed: {}", e);
-                    }
-
-                    // -------------------------------------------------------
-                    // Phase 3: Full recovery for faulted hosts (fencing + placement)
-                    // -------------------------------------------------------
-                    if let Err(e) = recovery::recover_faulted_hosts(&db, &config).await {
-                        tracing::error!("HA recovery failed: {}", e);
-                    }
-                }
+    // 2. Failure detection.
+    let hosts = db.list_hosts().await?;
+    let now = chrono::Utc::now();
+    for h in &hosts {
+        let age = heartbeat::age_secs(h.last_seen.as_deref(), &now);
+        let Some(next) =
+            heartbeat::next_state(&h.state, age, ha.suspect_after_secs, ha.faulted_after_secs)
+        else {
+            continue;
+        };
+        if db.cas_host_state(&h.id, &[h.state.as_str()], next).await? {
+            let msg = format!(
+                "host {} ({}) {} -> {next} (last seen {}s ago)",
+                h.name,
+                h.id,
+                h.state,
+                age.unwrap_or(-1)
+            );
+            if next == "online" {
+                tracing::info!("HA: {msg}");
+            } else {
+                tracing::warn!("HA: {msg}");
             }
-            _ = shutdown.changed() => {
-                tracing::info!("HA monitor shutting down");
-                break;
+            let _ = db
+                .insert_event("host", &h.id, &format!("ha_{next}"), Some(&msg))
+                .await;
+            if next == "faulted" {
+                let _ = db.insert_ha_event("host_faulted", &h.id, &msg).await;
             }
+        }
+    }
+
+    // 3. Start fencing faulted hosts; abort fencing of hosts that came back
+    //    before their revocation took hold.
+    let hosts = db.list_hosts().await?;
+    let members = quorum::members(&hosts);
+    let cid = quorum::cluster_id(&members);
+    fence::begin(state, mon, &hosts, &members, &cid).await;
+
+    // 4. Membership.
+    let hosts = db.list_hosts().await?;
+    let push = push_membership(state, mon, &hosts).await?;
+
+    // 5. Fencing progress.
+    fence::progress(state, mon, &hosts, &push).await;
+
+    // 6. Recovery.
+    let hosts = db.list_hosts().await?;
+    recovery::rejoin(state, &hosts).await;
+    if push.has_quorum() {
+        recovery::restart_self_fenced(state, &hosts, &push).await;
+    }
+    if recovery::restart_from_fenced(state, &hosts).await > 0 {
+        // Claimed VMs changed hosts: their new hosts must guard them (count
+        // them as HA VMs that need the lease) before they start.
+        let _ = push_membership(state, mon, &hosts).await;
+    }
+    recovery::start_pending(state, &hosts).await;
+
+    // The view the API reports.
+    let now_i = Instant::now();
+    let view = HaView {
+        enabled: true,
+        cluster_id: (!push.members.is_empty()).then(|| push.cluster_id.clone()),
+        members: push.members.iter().map(|m| m.host_id.clone()).collect(),
+        reachable: {
+            let mut r: Vec<String> = push.reachable.iter().cloned().collect();
+            r.sort();
+            r
+        },
+        majority: quorum::majority(push.members.len().max(1)),
+        has_quorum: push.has_quorum(),
+        fencing: fence::views(mon, &hosts, &push, now_i),
+        last_check: Some(chrono::Utc::now().to_rfc3339()),
+    };
+    *state.ha_view.lock().unwrap_or_else(|e| e.into_inner()) = view;
+    Ok(())
+}
+
+#[derive(serde::Deserialize)]
+struct AgentIdentity {
+    cert_sha256: String,
+    #[serde(default)]
+    cluster_port: Option<u16>,
+}
+
+/// Fetch the certificate fingerprint and lease port of agents that QuantaCenter
+/// hears from but does not know yet (or whose identity changed).
+async fn learn_identities(state: &Arc<AppState>, hosts: &[Host]) {
+    for h in hosts {
+        if !matches!(h.state.as_str(), "online" | "maintenance") {
+            continue;
+        }
+        if h.cluster_cert_sha256.is_some() && h.cluster_port.is_some() {
+            continue;
+        }
+        let url = format!("{}/api/v1/migration/identity", h.address);
+        let ident: AgentIdentity = match crate::migration::agent_json(
+            state.agent_http.get(&url).timeout(PUSH_TIMEOUT),
+            "agent identity",
+        )
+        .await
+        {
+            Ok(i) => i,
+            Err(e) => {
+                tracing::debug!("HA: host {}: {e}", h.name);
+                continue;
+            }
+        };
+        if ident.cluster_port.is_none() {
+            tracing::debug!(
+                "HA: host {} has no cluster lease listener; it is not a cluster member",
+                h.name
+            );
+        }
+        if ident.cluster_port.map(i64::from) == h.cluster_port
+            && Some(&ident.cert_sha256) == h.cluster_cert_sha256.as_ref()
+        {
+            continue;
+        }
+        match state
+            .db
+            .set_host_cluster_identity(&h.id, &ident.cert_sha256, ident.cluster_port)
+            .await
+        {
+            Ok(()) => tracing::info!(
+                "HA: host {} cluster identity {} (lease port {:?})",
+                h.name,
+                ident.cert_sha256,
+                ident.cluster_port
+            ),
+            Err(e) => tracing::warn!("HA: host {}: store identity: {e}", h.name),
         }
     }
 }
 
-/// Check all hosts for staleness and failover running VMs from offline hosts.
-///
-/// For each host whose `last_seen` is older than `threshold_secs`:
-/// 1. Mark the host as "offline".
-/// 2. Find all VMs on that host with state = "running".
-/// 3. For each VM: set state to "stopped", then attempt to place it on another
-///    online host. If placed, update host_id and set state back to "running".
-/// 4. Insert an ha_failover event for every affected VM.
-async fn check_and_failover_offline_hosts(
-    db: &Database,
-    threshold_secs: i64,
-) -> anyhow::Result<()> {
-    let hosts = db.list_hosts().await?;
-    let now = chrono::Utc::now();
+/// Push the current membership to every member QuantaCenter considers
+/// alive. Each push the agent took also acknowledges the revocations in it.
+pub(crate) async fn push_membership(
+    state: &Arc<AppState>,
+    mon: &mut Monitor,
+    hosts: &[Host],
+) -> anyhow::Result<Push> {
+    let members = quorum::members(hosts);
+    let cluster_id = quorum::cluster_id(&members);
+    let member_ids: HashSet<&str> = members.iter().map(|m| m.host_id.as_str()).collect();
+    let mut revoked: Vec<String> = hosts
+        .iter()
+        .filter(|h| matches!(h.state.as_str(), "fencing" | "fenced"))
+        .filter(|h| member_ids.contains(h.id.as_str()))
+        .map(|h| h.id.clone())
+        .collect();
+    revoked.sort();
 
-    for host in &hosts {
-        // Only process hosts that are currently online or suspect
-        if host.state != "online" && host.state != "suspect" {
+    let policies = state.db.list_ha_policies().await?;
+    let vms = state.db.list_vms().await?;
+    let mut ha_vms: HashMap<&str, Vec<String>> = HashMap::new();
+    for vm in &vms {
+        let Some(host) = vm.host_id.as_deref() else {
             continue;
-        }
-
-        // Determine staleness from last_seen
-        let is_stale = match host.last_seen.as_deref() {
-            Some(ts) => {
-                if let Ok(last) = ts.parse::<chrono::DateTime<chrono::Utc>>() {
-                    let elapsed = now.signed_duration_since(last).num_seconds();
-                    elapsed > threshold_secs
-                } else {
-                    false
-                }
-            }
-            // No last_seen recorded — skip (host never checked in)
-            None => false,
         };
+        if policies.get(&vm.id).is_some_and(|p| p.enabled) {
+            ha_vms.entry(host).or_default().push(vm.id.clone());
+        }
+    }
 
-        if !is_stale {
+    let specs: Vec<serde_json::Value> = members
+        .iter()
+        .map(|m| {
+            serde_json::json!({
+                "host_id": m.host_id,
+                "peer_addr": m.peer_addr,
+                "cert_sha256": m.cert_sha256,
+            })
+        })
+        .collect();
+    let ttl_ms = state.ha.lease_ttl_secs * 1000;
+    let renew_ms = state.ha.lease_renew_ms;
+
+    let mut set = tokio::task::JoinSet::new();
+    for h in hosts {
+        if !member_ids.contains(h.id.as_str()) || !PUSH_STATES.contains(&h.state.as_str()) {
             continue;
         }
-
-        // Mark host offline
-        tracing::warn!(
-            "HA: Host {} ({}) last_seen exceeded {}s threshold — marking offline",
-            host.name,
-            host.id,
-            threshold_secs
-        );
-        let _ = db.update_host_state(&host.id, "offline").await;
-        let _ = db
-            .insert_event(
-                "host",
-                &host.id,
-                "ha_offline",
-                Some(&format!(
-                    "Host {} marked offline (last_seen stale > {}s)",
-                    host.name, threshold_secs
-                )),
-            )
-            .await;
-
-        // Find running VMs on the offline host
-        let vms = db.list_vms_on_host(&host.id).await.unwrap_or_default();
-        let running_vms: Vec<_> = vms.into_iter().filter(|v| v.state == "running").collect();
-
-        if running_vms.is_empty() {
-            tracing::info!(
-                "HA: Host {} has no running VMs — no failover needed",
-                host.name
-            );
-            continue;
-        }
-
-        // Find an online target host
-        let all_hosts = db.list_hosts().await.unwrap_or_default();
-        let target_host = all_hosts
-            .iter()
-            .find(|h| h.id != host.id && h.state == "online");
-
-        for vm in &running_vms {
-            // Step 1: Stop the VM
-            let _ = db.update_vm_state(&vm.id, "stopped").await;
-
-            match target_host {
-                Some(new_host) => {
-                    // Step 2: Relocate to the new host
-                    let _ = db.update_vm_host(&vm.id, &new_host.id).await;
-                    let _ = db.update_vm_state(&vm.id, "running").await;
-
-                    tracing::info!("HA: restarted VM {} on host {}", vm.name, new_host.name);
-
-                    // Step 3: Record failover event
-                    let _ = db
-                        .insert_event(
-                            "vm",
-                            &vm.id,
-                            "ha_failover",
-                            Some(&format!(
-                                "VM {} relocated from offline host {} to {}",
-                                vm.name, host.name, new_host.name
-                            )),
-                        )
-                        .await;
-                }
-                None => {
-                    tracing::warn!("HA: VM {} has no failover target", vm.name);
-
-                    let _ = db
-                        .insert_event(
-                            "vm",
-                            &vm.id,
-                            "ha_failover",
-                            Some(&format!(
-                                "VM {} stopped — no online host available for failover",
-                                vm.name
-                            )),
-                        )
-                        .await;
+        let body = serde_json::json!({
+            "cluster_id": cluster_id,
+            "self_host_id": h.id,
+            "lease_ttl_ms": ttl_ms,
+            "renew_interval_ms": renew_ms,
+            "members": specs,
+            "revoked": revoked,
+            "ha_vms": ha_vms.get(h.id.as_str()).cloned().unwrap_or_default(),
+        });
+        let req = state
+            .agent_http
+            .put(format!("{}/api/v1/cluster/membership", h.address))
+            .timeout(PUSH_TIMEOUT)
+            .json(&body);
+        let (id, name) = (h.id.clone(), h.name.clone());
+        set.spawn(async move {
+            let r: Result<serde_json::Value, String> =
+                crate::migration::agent_json(req, "cluster membership").await;
+            (id, name, r)
+        });
+    }
+    let mut reachable = HashSet::new();
+    while let Some(res) = set.join_next().await {
+        let Ok((id, name, r)) = res else { continue };
+        match r {
+            Ok(_) => {
+                mon.logged.remove(&format!("push:{id}"));
+                mon.acked.insert(id.clone(), cluster_id.clone());
+                reachable.insert(id);
+            }
+            Err(e) => {
+                if mon.logged.insert(format!("push:{id}")) {
+                    tracing::warn!("HA: membership push to host {name} failed: {e}");
                 }
             }
         }
     }
-
-    Ok(())
+    Ok(Push {
+        members,
+        cluster_id,
+        revoked,
+        reachable,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn ha_host_state_round_trip() {
-        let states = [
-            HaHostState::Online,
-            HaHostState::Suspect,
-            HaHostState::Faulted,
-            HaHostState::Fencing,
-            HaHostState::Fenced,
-            HaHostState::Recovering,
-            HaHostState::Recovered,
-        ];
-        for state in &states {
-            let s = state.as_str();
-            let parsed = HaHostState::from_str(s).unwrap();
-            assert_eq!(*state, parsed);
+    fn push(n: usize, reachable: &[&str]) -> Push {
+        Push {
+            members: (0..n)
+                .map(|i| quorum::Member {
+                    host_id: format!("h{i}"),
+                    peer_addr: format!("10.0.0.{i}:49151"),
+                    cert_sha256: "AA".into(),
+                })
+                .collect(),
+            cluster_id: "c".into(),
+            revoked: vec![],
+            reachable: reachable.iter().map(|s| s.to_string()).collect(),
         }
     }
 
     #[test]
-    fn ha_config_defaults() {
-        let config = HaConfig::default();
-        assert!(config.enabled);
-        assert_eq!(config.heartbeat_interval_secs, 30);
-        assert_eq!(config.suspect_after_missed, 1);
-        assert_eq!(config.faulted_after_missed, 3);
-        assert_eq!(config.max_recoveries_per_cycle, 5);
-    }
-
-    #[test]
-    fn ha_vm_state_strings() {
-        assert_eq!(HaVmState::Protected.as_str(), "ha_protected");
-        assert_eq!(HaVmState::Relocating.as_str(), "ha_relocating");
-        assert_eq!(HaVmState::Restarted.as_str(), "ha_restarted");
-        assert_eq!(HaVmState::Failed.as_str(), "ha_failed");
+    fn quantacenter_needs_a_majority_of_members() {
+        assert!(!push(0, &[]).has_quorum());
+        assert!(push(1, &["h0"]).has_quorum());
+        assert!(!push(3, &["h0"]).has_quorum(), "minority side");
+        assert!(push(3, &["h1", "h2"]).has_quorum());
+        assert!(!push(4, &["h0", "h1"]).has_quorum());
+        assert!(push(4, &["h0", "h1", "h3"]).has_quorum());
     }
 }

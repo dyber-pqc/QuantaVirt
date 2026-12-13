@@ -745,6 +745,10 @@ mod tests {
             agent_token: None,
             agent_auto_register: false,
             restore_jobs: Default::default(),
+            migrations: Arc::new(crate::migration::MigrationManager::new(Default::default())),
+            ha: Default::default(),
+            ha_kick: Default::default(),
+            ha_view: Default::default(),
         })
     }
 

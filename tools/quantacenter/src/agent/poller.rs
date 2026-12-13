@@ -72,7 +72,9 @@ pub async fn poll_all_hosts(
                         host.name,
                         resp.status()
                     );
-                    let _ = db.update_host_state(&host.id, "offline").await;
+                    let _ = db
+                        .cas_host_state(&host.id, &["online", "registering"], "offline")
+                        .await;
                 } else {
                     tracing::debug!(
                         "Host {} returned {} (never polled, keeping state)",
@@ -84,7 +86,9 @@ pub async fn poll_all_hosts(
             Err(e) => {
                 if host.last_seen.is_some() {
                     tracing::warn!("Host {} unreachable: {}, marking offline", host.name, e);
-                    let _ = db.update_host_state(&host.id, "offline").await;
+                    let _ = db
+                        .cas_host_state(&host.id, &["online", "registering"], "offline")
+                        .await;
                 } else {
                     tracing::debug!(
                         "Host {} unreachable (never polled, keeping state): {}",

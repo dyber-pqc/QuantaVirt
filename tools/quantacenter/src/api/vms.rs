@@ -206,6 +206,7 @@ pub(crate) fn agent_register_body(
         "cloud_init_hostname": vm.cloud_init_hostname,
         "cloud_init_ssh_keys": vm.cloud_init_ssh_keys,
         "wrapped_disk_key": wrapped_disk_key,
+        "port_forwards": vm.port_forwards,
     })
 }
 
@@ -238,130 +239,75 @@ async fn start_vm(
         ));
     }
 
-    // Auto-assign to a host if unassigned
-    let effective_host_id = if vm.host_id.is_some() {
-        vm.host_id.clone()
-    } else {
-        // Pick the first online host
-        if let Ok(hosts_page) = state
-            .db
-            .list_hosts_paged(&crate::db::pagination::PaginationParams::default())
-            .await
-        {
-            let online = hosts_page
-                .data
-                .iter()
-                .find(|h| h.state == "online")
-                .map(|h| h.id.clone());
-            if let Some(ref hid) = online {
-                let _ = state.db.update_vm_host(&id, hid).await;
-                tracing::info!("Auto-assigned VM {} to host {}", id, hid);
+    // The VM starts on its host if that host is online; otherwise (no host
+    // yet, or its host is down, fenced or in maintenance) on the online
+    // host placement picks (capacity, HA anti-affinity).
+    let current = match vm.host_id.as_deref() {
+        Some(hid) => state.db.get_host(hid).await.ok(),
+        None => None,
+    };
+    let host = match current {
+        Some(h) if h.state == "online" => h,
+        _ => {
+            let hosts = state.db.list_hosts().await.unwrap_or_default();
+            let vms = state.db.list_vms().await.unwrap_or_default();
+            let policies = state.db.list_ha_policies().await.unwrap_or_default();
+            let caps =
+                crate::ha::recovery::capacities(&hosts, &vms, &policies, |h| h.state == "online");
+            let demand = crate::ha::recovery::demand(&vm, &policies);
+            let placed = crate::scheduler::placement::plan(&caps, &[demand])
+                .into_iter()
+                .next();
+            let Some(target) = placed
+                .as_ref()
+                .and_then(|p| p.host_id.as_deref())
+                .and_then(|hid| hosts.iter().find(|h| h.id == hid).cloned())
+            else {
+                let why = placed
+                    .and_then(|p| p.reason)
+                    .unwrap_or_else(|| "no online host".into());
+                return Err(vm_error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    format!("no host can start the VM: {why}"),
+                ));
+            };
+            let moved = match vm.host_id.as_deref() {
+                Some(old) => state
+                    .db
+                    .cas_vm_host(&id, old, "stopped", &target.id)
+                    .await
+                    .unwrap_or(false),
+                None => state.db.update_vm_host(&id, &target.id).await.is_ok(),
+            };
+            if !moved {
+                return Err(vm_error(
+                    StatusCode::CONFLICT,
+                    "the VM changed while it was being placed; retry",
+                ));
             }
-            online
-        } else {
-            None
+            tracing::info!(
+                "VM {} placed on host {} (was {})",
+                id,
+                target.name,
+                vm.host_id.as_deref().unwrap_or("unassigned")
+            );
+            target
         }
     };
 
-    // An encrypted disk only opens on a host its passphrase was wrapped to:
-    // fail the start rather than report a VM running that is not.
-    if vm.encrypted_disk && effective_host_id.is_none() {
-        return Err(vm_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "no online host to start the VM's encrypted disk on",
-        ));
-    }
-
-    // Register VM with host agent, then start it
-    if let Some(ref host_id) = effective_host_id {
-        let host = match state.db.get_host(host_id).await {
-            Ok(h) => Some(h),
-            Err(e) if vm.encrypted_disk => {
-                return Err(vm_error(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    format!("host {host_id}: {e}"),
-                ))
-            }
-            Err(_) => None,
-        };
-        if let Some(host) = host {
-            let client = &state.agent_http;
-            let wrapped = crate::api::disk_keys::wrap_for_host(&state, &vm, &host)
-                .await
-                .map_err(|e| {
-                    tracing::error!("VM {}: encrypted disk: {}", id, e);
-                    vm_error(
-                        StatusCode::BAD_GATEWAY,
-                        format!("cannot unlock the VM's encrypted disk on this host: {e}"),
-                    )
-                })?;
-
-            // Step 1: Register the VM with the agent (so it knows about it)
-            let register_url = format!("{}/api/v1/vms", host.address);
-            let register_body = agent_register_body(&id, &vm, wrapped.as_deref());
-            match client.post(&register_url).json(&register_body).send().await {
-                Ok(resp) if resp.status().is_success() || resp.status() == 409 => {
-                    tracing::info!("VM {} registered with host {}", id, host.name);
-                }
-                Ok(resp) => {
-                    tracing::warn!(
-                        "Host {} returned {} for VM register",
-                        host.name,
-                        resp.status()
-                    );
-                }
-                Err(e) => {
-                    tracing::warn!("Failed to register VM with host {}: {}", host.name, e);
-                }
-            }
-
-            // Step 2: Start the VM on the agent
-            let start_url = format!("{}/api/v1/vms/{}/start", host.address, id);
-            match client.post(&start_url).send().await {
-                Ok(resp) if resp.status().is_success() => {
-                    tracing::info!("VM {} started on host {}", id, host.name);
-                }
-                // An encrypted VM that did not start is reported as such:
-                // the usual reason is that its disk did not open.
-                Ok(resp) if vm.encrypted_disk => {
-                    let status = resp.status();
-                    let body = resp.text().await.unwrap_or_default();
-                    tracing::error!(
-                        "VM {} did not start on host {}: {} {}",
-                        id,
-                        host.name,
-                        status,
-                        body
-                    );
-                    return Err(vm_error(
-                        StatusCode::BAD_GATEWAY,
-                        format!(
-                            "host {} did not start the VM: HTTP {status}: {body}",
-                            host.name
-                        ),
-                    ));
-                }
-                Err(e) if vm.encrypted_disk => {
-                    return Err(vm_error(
-                        StatusCode::BAD_GATEWAY,
-                        format!("cannot reach host {} to start the VM: {e}", host.name),
-                    ));
-                }
-                Ok(resp) => {
-                    tracing::warn!(
-                        "Host {} returned {} for VM start (continuing with state update)",
-                        host.name,
-                        resp.status()
-                    );
-                }
-                Err(e) => {
-                    tracing::warn!(
-                        "Failed to reach host {} for VM start: {} (continuing with state update)",
-                        host.name,
-                        e
-                    );
-                }
-            }
+    // Register the VM with the host's agent and start it there. A start the
+    // agent refuses (e.g. an HA VM on a host without its cluster lease) is
+    // an error, not a running VM.
+    let mut vm = vm;
+    vm.host_id = Some(host.id.clone());
+    match crate::ha::recovery::start_on_host(&state, &vm, &host).await {
+        Ok(_) => tracing::info!("VM {} started on host {}", id, host.name),
+        Err(e) => {
+            tracing::error!("VM {} did not start on host {}: {}", id, host.name, e);
+            return Err(vm_error(
+                StatusCode::BAD_GATEWAY,
+                format!("host {} did not start the VM: {e}", host.name),
+            ));
         }
     }
 

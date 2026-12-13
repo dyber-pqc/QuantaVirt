@@ -16,6 +16,10 @@ pub struct HaPolicy {
     pub enabled: bool,
     pub priority: i64,
     pub restart_order: i64,
+    /// HA VMs in the same group are never placed on the same host by HA
+    /// restart or evacuation.
+    #[serde(default)]
+    pub anti_affinity_group: Option<String>,
 }
 
 /// HA event record.
@@ -64,12 +68,53 @@ impl Database {
         Ok(())
     }
 
+    /// Set a VM's anti-affinity group (`None` clears it). The policy row is
+    /// created (HA off) if missing.
+    pub async fn set_vm_anti_affinity(&self, vm_id: &str, group: Option<&str>) -> Result<()> {
+        let client = self.pool.get().await?;
+        client
+            .execute(
+                "INSERT INTO ha_policies (vm_id, enabled, priority, restart_order, anti_affinity_group) \
+                 VALUES ($1, false, 0, 0, $2) \
+                 ON CONFLICT(vm_id) DO UPDATE SET anti_affinity_group = $2",
+                &[&vm_id, &group],
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// Every HA policy row (enabled or not), by VM id.
+    pub async fn list_ha_policies(&self) -> Result<std::collections::HashMap<String, HaPolicy>> {
+        let client = self.pool.get().await?;
+        let rows = client
+            .query(
+                "SELECT vm_id, enabled, priority, restart_order, anti_affinity_group \
+                 FROM ha_policies",
+                &[],
+            )
+            .await?;
+        Ok(rows
+            .iter()
+            .map(|r| {
+                let p = HaPolicy {
+                    vm_id: r.get(0),
+                    enabled: r.get::<usize, bool>(1),
+                    priority: r.get::<_, i32>(2) as i64,
+                    restart_order: r.get::<_, i32>(3) as i64,
+                    anti_affinity_group: r.get(4),
+                };
+                (p.vm_id.clone(), p)
+            })
+            .collect())
+    }
+
     /// Get HA policy for a VM.
     pub async fn get_vm_ha_policy(&self, vm_id: &str) -> Result<Option<HaPolicy>> {
         let client = self.pool.get().await?;
         let row = client
             .query_opt(
-                "SELECT vm_id, enabled, priority, restart_order FROM ha_policies WHERE vm_id = $1",
+                "SELECT vm_id, enabled, priority, restart_order, anti_affinity_group \
+                 FROM ha_policies WHERE vm_id = $1",
                 &[&vm_id],
             )
             .await?;
@@ -78,6 +123,7 @@ impl Database {
             enabled: r.get::<usize, bool>(1),
             priority: r.get::<_, i32>(2) as i64,
             restart_order: r.get::<_, i32>(3) as i64,
+            anti_affinity_group: r.get(4),
         }))
     }
 
@@ -86,7 +132,7 @@ impl Database {
         let client = self.pool.get().await?;
         let rows = client
             .query(
-                "SELECT vm_id, enabled, priority, restart_order \
+                "SELECT vm_id, enabled, priority, restart_order, anti_affinity_group \
              FROM ha_policies WHERE enabled = true ORDER BY priority DESC, restart_order ASC",
                 &[],
             )
@@ -98,6 +144,7 @@ impl Database {
                 enabled: row.get::<usize, bool>(1),
                 priority: row.get::<_, i32>(2) as i64,
                 restart_order: row.get::<_, i32>(3) as i64,
+                anti_affinity_group: row.get(4),
             })
             .collect())
     }

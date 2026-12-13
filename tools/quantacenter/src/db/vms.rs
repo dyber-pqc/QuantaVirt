@@ -35,6 +35,12 @@ pub struct Vm {
     pub encrypted_disk: bool,
     /// Vault secret holding the disk passphrase.
     pub disk_key_secret_id: Option<String>,
+    /// User-mode networking port forwards, kept when the VM moves.
+    #[serde(default)]
+    pub port_forwards: Option<Vec<PortForwardRequest>>,
+    /// Times HA restarted this VM after its host failed.
+    #[serde(default)]
+    pub ha_restarts: i64,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -82,6 +88,10 @@ fn map_vm(row: &tokio_postgres::Row) -> Vm {
     let cloud_init_ssh_keys: Option<Vec<String>> =
         cloud_init_ssh_keys_json.and_then(|s| serde_json::from_str(&s).ok());
     let disk_key_secret_id: Option<String> = row.get(15);
+    let port_forwards: Option<Vec<PortForwardRequest>> = row
+        .get::<_, Option<String>>(16)
+        .and_then(|s| serde_json::from_str(&s).ok());
+    let ha_restarts: i32 = row.get(17);
     Vm {
         id: row.get(0),
         name: row.get(1),
@@ -100,13 +110,15 @@ fn map_vm(row: &tokio_postgres::Row) -> Vm {
         project_id: row.get(14),
         encrypted_disk: disk_key_secret_id.is_some(),
         disk_key_secret_id,
+        port_forwards,
+        ha_restarts: ha_restarts as i64,
     }
 }
 
 const VM_COLS: &str = "id, name, host_id, state, vcpus, memory_mb, \
     pqc_enabled, created_at, started_at, iso_path, disk_size_gb, \
     gpu_device, cloud_init_hostname, cloud_init_ssh_keys, project_id, \
-    disk_key_secret_id";
+    disk_key_secret_id, port_forwards, ha_restarts";
 
 impl Database {
     pub async fn insert_vm(&self, id: &str, host_id: Option<&str>, req: &CreateVm) -> Result<Vm> {
@@ -118,11 +130,17 @@ impl Database {
             .cloud_init_ssh_keys
             .as_ref()
             .map(|keys| serde_json::to_string(keys).unwrap_or_default());
+        let port_forwards_json: Option<String> = req
+            .port_forwards
+            .as_ref()
+            .filter(|p| !p.is_empty())
+            .map(|p| serde_json::to_string(p).unwrap_or_default());
         client
             .execute(
                 "INSERT INTO vms (id, name, host_id, vcpus, memory_mb, pqc_enabled, iso_path, \
-                 disk_size_gb, gpu_device, cloud_init_hostname, cloud_init_ssh_keys) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+                 disk_size_gb, gpu_device, cloud_init_hostname, cloud_init_ssh_keys, \
+                 port_forwards) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
                 &[
                     &id,
                     &req.name.as_str(),
@@ -135,6 +153,7 @@ impl Database {
                     &req.gpu_device,
                     &req.cloud_init_hostname,
                     &ssh_keys_json,
+                    &port_forwards_json,
                 ],
             )
             .await?;
@@ -242,6 +261,65 @@ impl Database {
                 .await?;
         }
         Ok(())
+    }
+
+    /// HA restart claim: move the VM from `from_host` to `to_host` and mark
+    /// it `ha_pending` (until its new host's agent runs it), only if it is
+    /// still on `from_host` in one of `states`.
+    /// Exactly one caller wins; returns whether this one did.
+    pub async fn claim_vm_restart(
+        &self,
+        id: &str,
+        from_host: &str,
+        to_host: &str,
+        states: &[&str],
+    ) -> Result<bool> {
+        let client = self.pool.get().await?;
+        let states: Vec<String> = states.iter().map(|s| s.to_string()).collect();
+        let n = client
+            .execute(
+                "UPDATE vms SET host_id = $1, state = 'ha_pending', ha_restarts = ha_restarts + 1 \
+                 WHERE id = $2 AND host_id = $3 AND state = ANY($4)",
+                &[&to_host, &id, &from_host, &states],
+            )
+            .await?;
+        Ok(n == 1)
+    }
+
+    /// Change a VM's state only if it is `from` on `host_id`.
+    pub async fn cas_vm_state(
+        &self,
+        id: &str,
+        host_id: &str,
+        from: &str,
+        to: &str,
+    ) -> Result<bool> {
+        let client = self.pool.get().await?;
+        let n = client
+            .execute(
+                "UPDATE vms SET state = $1 WHERE id = $2 AND host_id = $3 AND state = $4",
+                &[&to, &id, &host_id, &from],
+            )
+            .await?;
+        Ok(n == 1)
+    }
+
+    /// Move a VM to `to_host` only if it is `state` on `from_host`.
+    pub async fn cas_vm_host(
+        &self,
+        id: &str,
+        from_host: &str,
+        state: &str,
+        to_host: &str,
+    ) -> Result<bool> {
+        let client = self.pool.get().await?;
+        let n = client
+            .execute(
+                "UPDATE vms SET host_id = $1 WHERE id = $2 AND host_id = $3 AND state = $4",
+                &[&to_host, &id, &from_host, &state],
+            )
+            .await?;
+        Ok(n == 1)
     }
 
     pub async fn update_vm_host(&self, id: &str, host_id: &str) -> Result<()> {
