@@ -1186,14 +1186,24 @@ static int svm_test_nested_svm(void)
             (unsigned long long)st.vmload, (unsigned long long)st.vmsave,
             (unsigned long long)st.stgi, (unsigned long long)st.clgi,
             (unsigned long long)st.invlpga);
+    kprintf("  L0: %llu exits given decode assists by L0's decoder (the "
+            "processor's: %s), %llu L2 STGI/CLGI on virtual GIF\n",
+            (unsigned long long)st.decoded,
+            svm_get_state()->has_decode_assists ? "yes" : "no",
+            (unsigned long long)st.vgif);
 
+    /* L1 checks the decode-assist information itself; L0's decoder runs
+     * when the processor has none (CR3, CR0 x2, DR7, INTn, INVLPG, #PF and
+     * the two #NPFs). */
     bool passed = result == VMEXIT_HYPERCALL_EXIT && magic == NSVM_T_MAGIC &&
                   mmio == 0x12345678 && st.vmrun_invalid == 4 &&
-                  st.npf_reflected == 2 && st.reinjected >= 1;
+                  st.npf_reflected == 2 && st.reinjected >= 1 &&
+                  st.vgif == 2 &&
+                  (svm_get_state()->has_decode_assists || st.decoded >= 9);
     if (passed)
         kprintf("Test 15 PASSED: nested SVM: L1 ran L2 with VMRUN, %llu exits "
-                "reflected (I/O and MSR maps, #NPF, EXITINTINFO, V_IRQ), "
-                "4 illegal VMCB12s refused\n",
+                "reflected (I/O and MSR maps, #NPF, EXITINTINFO, V_IRQ, "
+                "decode assists, vGIF), 4 illegal VMCB12s refused\n",
                 (unsigned long long)st.reflected);
     else {
         const vmcb_t *v12 = (const vmcb_t *)(gmem + 0x40000);
@@ -1212,6 +1222,13 @@ static int svm_test_nested_svm(void)
                 (unsigned long long)v12->state.cr4,
                 (unsigned long long)v12->state.efer,
                 (unsigned long long)v12->state.rflags);
+        kprintf("  VMCB12: %u instruction bytes %02x %02x %02x %02x %02x, "
+                "V_IRQ/V_GIF byte 0x%x\n",
+                v12->control.num_bytes_fetched,
+                v12->control.guest_inst_bytes[0], v12->control.guest_inst_bytes[1],
+                v12->control.guest_inst_bytes[2], v12->control.guest_inst_bytes[3],
+                v12->control.guest_inst_bytes[4],
+                ((const uint8_t *)v12)[0x61]);
     }
 
     svm_vcpu_destroy(vcpu);

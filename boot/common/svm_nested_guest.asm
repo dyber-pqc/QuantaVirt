@@ -10,8 +10,9 @@
 ; boot/common/svm_nested.c. L0 copies the L2 code to L1 0x51000.
 ;
 ; Phase 1, L1 alone:
-;   CPUID: SVM in 8000_0001h, NP and no AVIC/vGIF/decode assists/LBRV/
-;   pause filter/vNMI in 8000_000Ah; VMRUN and STGI #UD before EFER.SVME;
+;   CPUID: SVM in 8000_0001h, NP, decode assists and vGIF and no AVIC/
+;   LBRV/pause filter/vNMI in 8000_000Ah; VMRUN and STGI #UD before
+;   EFER.SVME;
 ;   VM_CR (SVMDIS clear); EFER.SVME on; VM_HSAVE_PA (a misaligned value
 ;   is #GP); VMRUN of a misaligned rAX is #GP; four illegal VMCB12s
 ;   (EFER.SVME clear, ASID 0, EVENTINJ "exception" vector 2, no VMRUN
@@ -29,7 +30,7 @@
 ;   (KernelGsBase WRMSR/RDMSR: passed through; APIC_BASE: L0's)
 ;   #GP (RDMSR 0x1D9: L0 refuses it, L1 intercepts #GP); L1 sees L2's
 ;       KernelGsBase
-;   #NPF at 0x5000 (not in NPT12): L1 maps it
+;   #NPF at 0x5000 (not in NPT12): L1 maps it; the instruction bytes
 ;   VMMCALL: L1 remaps 0x3000 with TLB_CONTROL 1
 ;   VMMCALL: L1 injects INTR 0x30 with ESP 0x7000 (page 6 unmapped)
 ;   #NPF during delivery, EXITINTINFO = the INTR: L1 maps page 6 and
@@ -41,6 +42,18 @@
 ;   VMLOAD, VMRUN in L2 (intercepted)
 ;   HLT, after L2 read 0xCAFEBABE from and stored 0x12345678 to L0's
 ;       MMIO device through NPT12
+; Decode assists (L1 intercepts CR3 writes, CR0 reads, DR7 writes, INTn,
+; INVLPG and #PF for these):
+;   MOV CR3, EBP; MOV EDI, CR0; SMSW; MOV DR7, EDX   EXITINFO1 bit 63 and
+;       the GPR (0 for SMSW)
+;   INT 0x42                       EXITINFO1 0x42
+;   INVLPG [EBX + ESI*4 + 0x10]    EXITINFO1 the linear address
+;   #PF at 0x400000 (no PDE)       the instruction bytes
+; Virtual GIF (V_GIF_ENABLE in VMCB12, STGI/CLGI not intercepted):
+;   CLGI, VMMCALL                  V_GIF clear; L1 sets V_IRQ 0x32
+;   STI, VMMCALL                   still pending: V_GIF holds it
+;   STGI, STI, VMMCALL             taken, V_GIF set
+;   HLT
 ; Every VMRUN is between CLGI and STGI. Instruction intercepts check
 ; NRIP when CPUID offers NRIP save. Then RESULT gets the magic and L1
 ; ends with VMMCALL 1. Any failure stores its step number and executes
@@ -86,6 +99,8 @@ R_NASID         equ RESULT + 56     ; CPUID 8000_000Ah EBX
 RESULT_MAGIC    equ 0x4D56534E      ; "NSVM"
 
 ; VMCB offsets
+C_ICPT_CR       equ 0x000
+C_ICPT_DR       equ 0x004
 C_ICPT_EXC      equ 0x008
 C_ICPT_MISC1    equ 0x00C
 C_ICPT_MISC2    equ 0x010
@@ -106,6 +121,8 @@ C_NP            equ 0x090
 C_EVENTINJ      equ 0x0A8
 C_NCR3          equ 0x0B0
 C_NRIP          equ 0x0C8
+C_INSN_LEN      equ 0x0D0
+C_INSN          equ 0x0D1
 S_ES            equ 0x400
 S_CS            equ 0x410
 S_SS            equ 0x420
@@ -126,7 +143,13 @@ S_RAX           equ 0x5F8
 S_KGS           equ 0x620
 S_GPAT          equ 0x668
 
+EXIT_READ_CR0   equ 0x00
+EXIT_WRITE_CR3  equ 0x13
+EXIT_WRITE_DR7  equ 0x37
 EXIT_EXCP_UD    equ 0x46
+EXIT_EXCP_PF    equ 0x4E
+EXIT_SWINT      equ 0x75
+EXIT_INVLPG     equ 0x79
 EXIT_EXCP_GP    equ 0x4D
 EXIT_CPUID      equ 0x72
 EXIT_HLT        equ 0x78
@@ -270,8 +293,12 @@ nsvm_test_l1_start:
     jz      fail
     bt      edx, 0                          ; nested paging
     jnc     fail
-    ; LBRV, decode assists, pause filter, AVIC, vGIF, vNMI: not offered
-    test    edx, (1 << 1) | (1 << 7) | (1 << 10) | (1 << 13) | (1 << 16) | (1 << 25)
+    bt      edx, 7                          ; decode assists
+    jnc     fail
+    bt      edx, 16                         ; vGIF
+    jnc     fail
+    ; LBRV, pause filter, AVIC, vNMI: not offered
+    test    edx, (1 << 1) | (1 << 10) | (1 << 13) | (1 << 25)
     jnz     fail
     xor     eax, eax
     bt      edx, 3                          ; NRIP save
@@ -358,6 +385,7 @@ nsvm_test_l1_start:
     L2_GATE 3, l2_isr3
     L2_GATE 0x30, l2_isr30
     L2_GATE 0x31, l2_isr31
+    L2_GATE 0x32, l2_isr32
 
     ; IOPM12: port 0x1234; MSRPM12: RDMSR 0x10
     or      byte [abs IOPM12 + 0x1234 / 8], 1 << (0x1234 % 8)
@@ -511,6 +539,12 @@ nsvm_test_l1_start:
     jne     fail
     test    byte [abs VMCB12 + C_EXITINFO1], 3      ; not present, read
     jnz     fail
+    cmp     byte [abs VMCB12 + C_INSN_LEN], 5       ; mov eax, [0x5000]
+    jb      fail
+    cmp     dword [abs VMCB12 + C_INSN], 0x005000A1
+    jne     fail
+    cmp     byte [abs VMCB12 + C_INSN + 4], 0
+    jne     fail
     mov     qword [abs NPT12_PT + 5 * 8], (L2_RAM + 0x5000) | NPT_RWU
 
     STEP    25                              ; VMMCALL: remap 0x3000, flush
@@ -606,8 +640,117 @@ nsvm_test_l1_start:
     jne     fail
     L2_SKIP 1
 
+    ; ---- Decode assists ------------------------------------------------------
+    ; (RIP is moved on by hand: NRIP save is not what these steps check)
+    mov     dword [abs VMCB12 + C_ICPT_CR], (1 << 0) | (1 << (16 + 3))
+    mov     dword [abs VMCB12 + C_ICPT_DR], 1 << (16 + 7)
+    or      dword [abs VMCB12 + C_ICPT_MISC1], (1 << 21) | (1 << 25)
+    or      dword [abs VMCB12 + C_ICPT_EXC], 1 << 14
+    STEP    35                              ; MOV CR3, EBP
+    RUN
+    EXPECT_EXIT EXIT_WRITE_CR3
+    L2_AT   l2_movcr3
+    mov     rax, (1 << 63) | 5
+    cmp     [abs VMCB12 + C_EXITINFO1], rax
+    jne     fail
+    add     qword [abs VMCB12 + S_RIP], 3
+    STEP    36                              ; MOV EDI, CR0
+    RUN
+    EXPECT_EXIT EXIT_READ_CR0
+    L2_AT   l2_movcr0
+    mov     rax, (1 << 63) | 7
+    cmp     [abs VMCB12 + C_EXITINFO1], rax
+    jne     fail
+    add     qword [abs VMCB12 + S_RIP], 3
+    STEP    37                              ; SMSW EAX: not a MOV
+    RUN
+    EXPECT_EXIT EXIT_READ_CR0
+    L2_AT   l2_smsw
+    cmp     qword [abs VMCB12 + C_EXITINFO1], 0
+    jne     fail
+    add     qword [abs VMCB12 + S_RIP], 3
+    STEP    38                              ; MOV DR7, EDX
+    RUN
+    EXPECT_EXIT EXIT_WRITE_DR7
+    L2_AT   l2_movdr7
+    mov     rax, (1 << 63) | 2
+    cmp     [abs VMCB12 + C_EXITINFO1], rax
+    jne     fail
+    add     qword [abs VMCB12 + S_RIP], 3
+    STEP    39                              ; INT 0x42
+    RUN
+    EXPECT_EXIT EXIT_SWINT
+    L2_AT   l2_int
+    cmp     qword [abs VMCB12 + C_EXITINFO1], 0x42
+    jne     fail
+    add     qword [abs VMCB12 + S_RIP], 2
+    STEP    40                              ; INVLPG [EBX + ESI*4 + 0x10]
+    RUN
+    EXPECT_EXIT EXIT_INVLPG
+    L2_AT   l2_invlpg
+    cmp     qword [abs VMCB12 + C_EXITINFO1], 0x3000 + 2 * 4 + 0x10
+    jne     fail
+    add     qword [abs VMCB12 + S_RIP], 5
+    STEP    41                              ; #PF: the instruction bytes
+    RUN
+    EXPECT_EXIT EXIT_EXCP_PF
+    L2_AT   l2_pf
+    cmp     qword [abs VMCB12 + C_EXITINFO2], 0x400000
+    jne     fail
+    cmp     qword [abs VMCB12 + C_EXITINFO1], 0     ; read, not present
+    jne     fail
+    cmp     byte [abs VMCB12 + C_INSN_LEN], 5       ; mov eax, [0x400000]
+    jb      fail
+    cmp     dword [abs VMCB12 + C_INSN], 0x400000A1
+    jne     fail
+    cmp     byte [abs VMCB12 + C_INSN + 4], 0
+    jne     fail
+    add     qword [abs VMCB12 + S_RIP], 5
+    mov     dword [abs VMCB12 + C_ICPT_CR], 0
+    mov     dword [abs VMCB12 + C_ICPT_DR], 0
+    and     dword [abs VMCB12 + C_ICPT_MISC1], ~((1 << 21) | (1 << 25))
+    and     dword [abs VMCB12 + C_ICPT_EXC], ~(1 << 14)
+
+    ; ---- Virtual GIF ---------------------------------------------------------
+    or      byte [abs VMCB12 + C_V_MASKING], 1 << 1 ; V_GIF_ENABLE
+    or      byte [abs VMCB12 + C_V_IRQ], 1 << 1     ; V_GIF
+    STEP    42                              ; CLGI, VMMCALL
+    RUN
+    EXPECT_EXIT EXIT_VMMCALL
+    L2_AT   l2_vgif_clear
+    cmp     byte [abs VMCB12 + C_V_IRQ], 0          ; V_GIF clear
+    jne     fail
+    add     qword [abs VMCB12 + S_RIP], 3
+    mov     byte [abs VMCB12 + C_V_IRQ], 1          ; V_IRQ, V_GIF still clear
+    mov     byte [abs VMCB12 + C_V_PRIO], 2
+    mov     byte [abs VMCB12 + C_V_VECTOR], 0x32
+    STEP    43                              ; STI: V_GIF holds V_IRQ
+    RUN
+    EXPECT_EXIT EXIT_VMMCALL
+    L2_AT   l2_vgif_held
+    cmp     byte [abs VMCB12 + C_V_IRQ], 1          ; pending, V_GIF clear
+    jne     fail
+    cmp     dword [abs L2_RAM + 0x7F10], 0
+    jne     fail
+    add     qword [abs VMCB12 + S_RIP], 3
+    STEP    44                              ; STGI, STI: taken
+    RUN
+    EXPECT_EXIT EXIT_VMMCALL
+    L2_AT   l2_vgif_taken
+    cmp     byte [abs VMCB12 + C_V_IRQ], 1 << 1     ; V_GIF, V_IRQ clear
+    jne     fail
+    cmp     dword [abs L2_RAM + 0x7F10], 0x32
+    jne     fail
+    add     qword [abs VMCB12 + S_RIP], 3
+    STEP    45                              ; HLT
+    RUN
+    EXPECT_EXIT EXIT_HLT
+    L2_AT   l2_end
+    cmp     dword [abs L2_RAM + 0x7F00], 0
+    jne     fail
+
     ; ---- Done ----------------------------------------------------------------
-    STEP    40
+    STEP    50
     mov     dword [abs R_MAGIC], RESULT_MAGIC
     mov     eax, 1                          ; HYPERCALL_EXIT
     vmmcall
@@ -711,6 +854,43 @@ l2_ud2:
     jne     l2_fail
     mov     dword [ebx + 4], 0x12345678
 l2_done:
+    hlt                                     ; L1
+    mov     ebp, 0x2000
+l2_movcr3:
+    mov     cr3, ebp                        ; L1: MOV, GPR 5
+l2_movcr0:
+    mov     edi, cr0                        ; L1: MOV, GPR 7
+l2_smsw:
+    smsw    eax                             ; L1: 0
+l2_movdr7:
+    mov     dr7, edx                        ; L1: MOV, GPR 2
+l2_int:
+    int     0x42                            ; L1: 0x42
+    mov     ebx, 0x3000
+    mov     esi, 2
+l2_invlpg:
+    invlpg  [ebx + esi * 4 + 0x10]          ; L1: 0x3018
+l2_pf:
+    mov     eax, [0x400000]                 ; L1: #PF (no PDE 1)
+    clgi                                    ; V_GIF clear (L0)
+l2_vgif_clear:
+    vmmcall                                 ; L1: V_IRQ 0x32
+    sti
+    nop
+    nop
+    nop
+    cli
+l2_vgif_held:
+    vmmcall                                 ; L1: still pending
+    stgi                                    ; V_GIF set (L0): V_IRQ back
+    sti
+    nop
+    nop
+    nop
+    cli
+l2_vgif_taken:
+    vmmcall                                 ; L1: taken
+l2_end:
     hlt
 l2_fail:
     mov     dword [0x7F00], 0xBAD
@@ -724,6 +904,9 @@ l2_isr30:
     iretd
 l2_isr31:
     mov     dword [0x7F08], 0x31
+    iretd
+l2_isr32:
+    mov     dword [0x7F10], 0x32
     iretd
 nsvm_test_l2_end:
 

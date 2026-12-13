@@ -100,9 +100,9 @@ static void test_caps_cpuid(void)
                   NSVM_F_DECODE | NSVM_F_AVIC | NSVM_F_VGIF | NSVM_F_LBRV);
     nsvm_caps_build(&h, &c);
     CHECK(c.features == (NSVM_F_NP | NSVM_F_NRIPS | NSVM_F_VMCBCLEAN |
-                         NSVM_F_FLUSHBYASID));
-    CHECK(!(c.features & (NSVM_F_AVIC | NSVM_F_VGIF | NSVM_F_DECODE |
-                          NSVM_F_LBRV | NSVM_F_PAUSEFILTER)));
+                         NSVM_F_FLUSHBYASID | NSVM_F_DECODE | NSVM_F_VGIF));
+    CHECK(!(c.features & (NSVM_F_AVIC | NSVM_F_LBRV | NSVM_F_PAUSEFILTER |
+                          NSVM_F_VNMI | NSVM_F_VMSAVE_VIRT)));
     CHECK(c.hw_flush_asid);
     CHECK(c.nasid == 32768 && c.revision == 1);
 
@@ -111,6 +111,8 @@ static void test_caps_cpuid(void)
     nsvm_caps_build(&h, &c);
     CHECK(!(c.features & NSVM_F_NRIPS));
     CHECK(c.features & NSVM_F_FLUSHBYASID);     /* emulated */
+    CHECK(c.features & NSVM_F_DECODE);          /* decoded by L0 */
+    CHECK(c.features & NSVM_F_VGIF);            /* emulated */
     CHECK(!c.hw_flush_asid);
 
     /* Off: SVM hidden, leaf 8000000A zero. SKINIT always hidden. */

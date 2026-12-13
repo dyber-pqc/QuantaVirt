@@ -91,10 +91,14 @@ void nsvm_caps_build(const nsvm_host_caps_t *h, nsvm_caps_t *c)
      * Flush by ASID: every L1 ASID runs on VMCB02's one ASID, so any
      * TLB_CONTROL flush is a flush of that ASID.
      * NRIP save: copied from VMCB02, so only when L0's processor has it.
-     * Not offered: LBR virtualization, SVM lock, TSC ratio, decode assists,
-     * pause filter, AVIC, virtual VMLOAD/VMSAVE, virtual GIF, GMET, vNMI. */
+     * Decode assists: the processor's when it has them, else L0 decodes
+     * the L2 instruction (nsvm_decode_info1).
+     * Virtual GIF: emulated (nsvm_vgif_*), VMCB02 does not use the
+     * processor's.
+     * Not offered: LBR virtualization, SVM lock, TSC ratio, pause filter,
+     * AVIC, virtual VMLOAD/VMSAVE, GMET, vNMI. */
     c->features = NSVM_F_NP | NSVM_F_VMCBCLEAN | NSVM_F_FLUSHBYASID |
-                  (h->features & NSVM_F_NRIPS);
+                  NSVM_F_DECODE | NSVM_F_VGIF | (h->features & NSVM_F_NRIPS);
 }
 
 void nsvm_cpuid_adjust(const nsvm_caps_t *c, uint32_t leaf, uint32_t *eax,
