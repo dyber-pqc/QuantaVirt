@@ -28,6 +28,54 @@ pub struct Config {
     pub storage: StorageConfig,
     #[serde(default)]
     pub qemu: QemuConfig,
+    #[serde(default)]
+    pub cluster: ClusterConfig,
+}
+
+/// Cluster membership and quorum leases (see cluster.rs). QuantaCenter
+/// pushes the member list; the agents renew leases from each other on
+/// `port` over mutually authenticated TLS 1.3 with the hybrid
+/// X25519MLKEM768 key exchange only, each pinning the others' certificates.
+/// A host that loses its lease kills its HA-protected VMs (self-fence).
+#[derive(Debug, Deserialize, Clone)]
+pub struct ClusterConfig {
+    /// Take part in a QuantaCenter cluster (needs the agent certificate).
+    #[serde(default = "default_cluster_enabled")]
+    pub enabled: bool,
+    /// Address the lease listener binds.
+    #[serde(default = "default_migration_host")]
+    pub listen_host: String,
+    /// Port of the lease listener; peers connect here.
+    #[serde(default = "default_cluster_port")]
+    pub port: u16,
+    /// File the agent writes its lease deadline and HA VM pids to, for
+    /// `quantavirt-agent --fence-watchdog` (which kills those VMs when the
+    /// lease lapses, even if the agent itself has died).
+    #[serde(default = "default_lease_file")]
+    pub lease_file: PathBuf,
+}
+
+impl Default for ClusterConfig {
+    fn default() -> Self {
+        ClusterConfig {
+            enabled: default_cluster_enabled(),
+            listen_host: default_migration_host(),
+            port: default_cluster_port(),
+            lease_file: default_lease_file(),
+        }
+    }
+}
+
+fn default_cluster_enabled() -> bool {
+    true
+}
+
+fn default_cluster_port() -> u16 {
+    49151
+}
+
+fn default_lease_file() -> PathBuf {
+    data_dir().join("ha").join("lease")
 }
 
 /// Host directories that API requests may point the agent at. Every host
@@ -377,6 +425,7 @@ impl Config {
             migration: MigrationConfig::default(),
             storage: StorageConfig::default(),
             qemu: QemuConfig::default(),
+            cluster: ClusterConfig::default(),
         }
     }
 }
