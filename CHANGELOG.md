@@ -628,6 +628,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An SBOM (CycloneDX 1.5) with each release: every Rust dependency of the
   shipped crates plus the vendored PQCA C libraries, checked against
   `third_party/pqca/VENDOR.md`.
+- **AArch64: Linux boots as an SMP guest of the hypervisor. Tested only
+  under QEMU TCG; not run on ARM hardware.**
+  - Linux 6.12 boots in CI under the hypervisor (`AArch64` workflow, job
+    `linux-guest`). It runs with 2 vCPUs on QEMU's `-cpu max` and with 4
+    on `cortex-a72`. It brings up every CPU through PSCI, runs its `/init`,
+    and powers itself off. `/init` checks that it runs pinned on every CPU,
+    that FP/SIMD works on each, and that a 100 ms sleep takes 100 ms on
+    the virtual timer. The hypervisor then checks its own counters: every
+    vCPU ran and took virtual timer interrupts, the guest sent IPIs, and
+    FP/SIMD was switched lazily.
+  - `hypervisor/arch/aarch64/vm/`: a VM layer.
+    - Each vCPU is pinned to its own physical CPU and has its own context.
+    - PSCI 1.0 is emulated: CPU_ON, CPU_OFF, AFFINITY_INFO, SYSTEM_OFF,
+      SYSTEM_RESET and FEATURES.
+    - The guest's device tree is generated.
+  - Interrupts:
+    - The virtual GICv3 now emulates the redistributors (one frame per
+      vCPU, with SGIs and PPIs) and affinity routing of SPIs.
+    - Guest SGIs (`ICC_SGI1R_EL1`) reach other vCPUs, with an SGI kick to
+      the physical CPU.
+    - The virtual timer (PPI 27) and passed-through SPIs are injected as
+      hardware-backed interrupts, so the guest's deactivation reaches the
+      physical GIC.
+  - FP/SIMD registers switch lazily between vCPUs (`CPTR_EL2.TFP`).
+  - ID registers hide features the hypervisor does not virtualize: SVE,
+    SME, MTE, pointer authentication, AMU, MPAM, RME, PMU, trace and
+    S1PIE. The fine-grained trap registers and `HCRX_EL2` are cleared.
+  - The hypervisor runs with its EL2 MMU on (identity map, Normal memory
+    cacheable), on every CPU.
 
 ### Changed
 - `quantavirt --version` reports the release version (it printed 0.1.0).
@@ -790,12 +819,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The workflow builds with GCC and with LLVM, both with `-Werror`.
   - Two new fuzz harnesses cover the exit decoder (`fuzz_aarch64_exit`) and
     the stage-2 tables (`fuzz_aarch64_stage2`).
-  - Not covered yet:
-    - booting an operating system as the guest;
-    - more than one vCPU;
-    - redistributor (SGI/PPI) and timer emulation;
-    - running on ARM hardware. The test runs with the EL2 MMU off, which
-      is safe only under QEMU's TCG.
+  - The boot test also runs two vCPUs time-sharing one CPU, and checks
+    that each keeps its own FP/SIMD registers.
+  - Host unit tests for the VM layer (`test_aarch64_vm`): PSCI, ID
+    register sanitizing, the run loop, interrupt routing and the device
+    tree.
+  - A new fuzz harness (`fuzz_aarch64_vgic`) drives the virtual GIC
+    through any mix of distributor and redistributor accesses, SGIs,
+    injected interrupts and list-register syncs. It also reads corrupted
+    device trees.
+  - Not covered yet: running on ARM hardware. Everything above runs only
+    under QEMU's TCG.
 - UEFI Secure Boot in CI (`uefi-secure-boot`). OVMF has Secure Boot on and
   a throwaway key enrolled. A signed `qvboot.efi` boots the hypervisor
   through to its guest self-tests, and firmware refuses an unsigned

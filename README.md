@@ -512,16 +512,26 @@ These capabilities are missing, partial, or not yet validated:
 - **QUAC 100 support is not functional.** The driver does not build, so all
   post-quantum crypto, AEAD and random-number generation run in software.
 - **x86_64 is the primary target.** AMD SVM and Intel VMX boot real guests.
-  On ARM64 (aarch64) the EL2 code has unit, boot and fuzz tests in CI, as
-  the x86 code does, but no OS guest boots yet:
-  - host unit tests cover stage 2, the vGIC, exit decoding and the SMMUv3;
-  - a CI boot test under QEMU runs an EL1 guest through HVC/SMC, MMIO
-    emulation, stage-2 faults and a virtual interrupt;
-  - an SMMUv3 DMA passthrough test checks device isolation;
-  - fuzz harnesses cover exit decoding and stage 2.
+  On ARM64 (aarch64), Linux 6.12 boots as an SMP guest of the hypervisor
+  in CI, with up to 4 vCPUs:
+  - each vCPU is pinned to its own physical CPU;
+  - PSCI brings up the vCPUs;
+  - the GICv3 distributor and redistributors are emulated;
+  - the virtual timer and SGIs are delivered;
+  - FP/SIMD registers switch lazily.
 
-  The aarch64 code has not been run on ARM hardware. It supports one vCPU
-  and does not yet emulate the GIC redistributor or the timers.
+  Unit, boot and fuzz tests cover the EL2 code, as they do the x86 code.
+  An SMMUv3 DMA passthrough test checks device isolation.
+
+  All of it is tested only under QEMU's TCG emulation. The aarch64 code has
+  not been run on ARM hardware.
+
+  Not supported yet on aarch64:
+  - more than one vCPU per physical CPU, when the guest runs Linux;
+  - LPIs and the ITS;
+  - a guest PMU, SVE and pointer authentication.
+
+  The guest's console is a PL011 shared with the hypervisor.
 - **Confidential computing is not functional.** SEV-SNP is simulated, TDX
   initialization never runs, and ARM CCA is a stub.
 
