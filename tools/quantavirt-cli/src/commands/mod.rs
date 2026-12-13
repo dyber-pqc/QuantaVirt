@@ -11,6 +11,7 @@ pub mod dr;
 pub mod drs;
 pub mod ha;
 pub mod images;
+pub mod migrate;
 pub mod network;
 pub mod stack;
 pub mod storage;
@@ -50,6 +51,46 @@ pub fn center_url(ctx: &CliContext) -> String {
     } else {
         ctx.api_url.clone()
     }
+}
+
+/// Call QuantaCenter's API, authenticated with the bearer token in
+/// `QUANTAVIRT_TOKEN` (a QuantaCenter login JWT or API token). Fails on any
+/// non-2xx answer with the server's error; never falls back to sample data.
+pub async fn center_call(
+    method: reqwest::Method,
+    url: &str,
+    body: Option<serde_json::Value>,
+) -> anyhow::Result<serde_json::Value> {
+    use anyhow::Context;
+    let mut req = crate::tls::client(std::time::Duration::from_secs(30)).request(method, url);
+    if let Ok(t) = std::env::var("QUANTAVIRT_TOKEN") {
+        if !t.trim().is_empty() {
+            req = req.bearer_auth(t.trim());
+        }
+    }
+    if let Some(b) = body {
+        req = req.json(&b);
+    }
+    let resp = req
+        .send()
+        .await
+        .with_context(|| format!("cannot reach QuantaCenter at {url}"))?;
+    let status = resp.status();
+    let text = resp.text().await.unwrap_or_default();
+    let value: serde_json::Value = if text.trim().is_empty() {
+        serde_json::Value::Null
+    } else {
+        serde_json::from_str(&text).unwrap_or_else(|_| serde_json::Value::String(text.clone()))
+    };
+    if !status.is_success() {
+        let msg = value
+            .get("error")
+            .and_then(|e| e.as_str())
+            .map(String::from)
+            .unwrap_or(text);
+        anyhow::bail!("{url}: HTTP {status}: {msg}");
+    }
+    Ok(value)
 }
 
 /// API client that communicates with the QuantaVirt management daemon.

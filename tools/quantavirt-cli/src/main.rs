@@ -109,6 +109,11 @@ enum Commands {
         #[command(subcommand)]
         action: commands::ha::HaCommands,
     },
+    /// Live migration between hosts (QuantaCenter)
+    Migrate {
+        #[command(subcommand)]
+        action: commands::migrate::MigrateCommands,
+    },
     /// Distributed Resource Scheduler (load balancing)
     Drs {
         #[command(subcommand)]
@@ -211,6 +216,7 @@ async fn run(command: Commands, ctx: &commands::CliContext) -> Result<()> {
         Commands::System { action } => commands::system::handle(action, ctx).await,
         Commands::Cluster { action } => commands::cluster::handle(action, ctx).await,
         Commands::Ha { action } => commands::ha::handle(action, ctx).await,
+        Commands::Migrate { action } => commands::migrate::handle(action, ctx).await,
         Commands::Drs { action } => commands::drs::handle(action, ctx).await,
         Commands::Image { action } => commands::images::handle(action, ctx).await,
         Commands::Stack { action } => commands::stack::handle(action, ctx).await,

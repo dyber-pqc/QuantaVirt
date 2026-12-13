@@ -85,6 +85,31 @@ pub enum ClusterCommands {
 
     /// Check cluster health
     Health,
+
+    /// Put a host in maintenance and move its VMs away: running VMs by live
+    /// migration over the PQ tunnel, stopped VMs by reassignment
+    Evacuate {
+        /// Host id
+        host: String,
+        /// Bandwidth cap per migration, in Mbit/s
+        #[arg(long)]
+        max_bandwidth_mbps: Option<u64>,
+        /// Largest pause allowed at switch-over, in ms
+        #[arg(long)]
+        downtime_limit_ms: Option<u64>,
+        /// Wait until every migration has finished
+        #[arg(long)]
+        wait: bool,
+    },
+
+    /// Enter or leave maintenance mode (without moving VMs)
+    Maintenance {
+        /// Host id
+        host: String,
+        /// `on` or `off`
+        #[arg(value_parser = ["on", "off"])]
+        mode: String,
+    },
 }
 
 // ---------------------------------------------------------------------------
@@ -96,7 +121,121 @@ pub async fn handle(cmd: ClusterCommands, ctx: &CliContext) -> Result<()> {
         ClusterCommands::Status => handle_status(ctx).await,
         ClusterCommands::Hosts => handle_hosts(ctx).await,
         ClusterCommands::Health => handle_health(ctx).await,
+        ClusterCommands::Evacuate {
+            host,
+            max_bandwidth_mbps,
+            downtime_limit_ms,
+            wait,
+        } => handle_evacuate(ctx, &host, max_bandwidth_mbps, downtime_limit_ms, wait).await,
+        ClusterCommands::Maintenance { host, mode } => {
+            let base = center_url(ctx);
+            let h = super::center_call(
+                reqwest::Method::PUT,
+                &format!("{base}/api/v1/hosts/{host}/maintenance"),
+                Some(serde_json::json!({ "enable": mode == "on" })),
+            )
+            .await?;
+            match ctx.format {
+                OutputFormat::Json => println!("{}", serde_json::to_string_pretty(&h)?),
+                OutputFormat::Table => println!(
+                    "Host {} is {}",
+                    host,
+                    h.get("state").and_then(|s| s.as_str()).unwrap_or("?")
+                ),
+            }
+            Ok(())
+        }
     }
+}
+
+async fn handle_evacuate(
+    ctx: &CliContext,
+    host: &str,
+    max_bandwidth_mbps: Option<u64>,
+    downtime_limit_ms: Option<u64>,
+    wait: bool,
+) -> Result<()> {
+    use serde_json::{json, Value};
+    let base = center_url(ctx);
+    let mut body = json!({});
+    if let Some(bw) = max_bandwidth_mbps {
+        body["max_bandwidth_mbps"] = json!(bw);
+    }
+    if let Some(dl) = downtime_limit_ms {
+        body["downtime_limit_ms"] = json!(dl);
+    }
+    let r = super::center_call(
+        reqwest::Method::POST,
+        &format!("{base}/api/v1/hosts/{host}/evacuate"),
+        Some(body),
+    )
+    .await?;
+    let ids: Vec<String> = r
+        .get("migrations")
+        .and_then(Value::as_array)
+        .map(|m| {
+            m.iter()
+                .filter_map(|x| x.get("id").and_then(Value::as_str).map(String::from))
+                .collect()
+        })
+        .unwrap_or_default();
+    match ctx.format {
+        OutputFormat::Json => println!("{}", serde_json::to_string_pretty(&r)?),
+        OutputFormat::Table => {
+            println!(
+                "Host {host} is in maintenance; {} migrations queued",
+                ids.len()
+            );
+            for m in r
+                .get("migrations")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                println!("  {}", super::migrate::summary_line(m));
+            }
+            for (key, label) in [("reassigned", "reassigned to"), ("unplaced", "left:")] {
+                for u in r.get(key).and_then(Value::as_array).into_iter().flatten() {
+                    println!(
+                        "  VM {} {label} {}",
+                        u.get("vm_id").and_then(Value::as_str).unwrap_or("?"),
+                        u.get("reason").and_then(Value::as_str).unwrap_or("")
+                    );
+                }
+            }
+        }
+    }
+    if !wait {
+        return Ok(());
+    }
+    let mut failed = Vec::new();
+    for id in &ids {
+        loop {
+            let m = super::center_call(
+                reqwest::Method::GET,
+                &format!("{base}/api/v1/migrations/{id}"),
+                None,
+            )
+            .await?;
+            let st = m.get("state").and_then(Value::as_str).unwrap_or("");
+            if matches!(st, "completed" | "failed" | "cancelled") {
+                println!("  {}", super::migrate::summary_line(&m));
+                if st != "completed" {
+                    failed.push(id.clone());
+                }
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        }
+    }
+    if !failed.is_empty() {
+        anyhow::bail!(
+            "{} of {} migrations did not complete",
+            failed.len(),
+            ids.len()
+        );
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
