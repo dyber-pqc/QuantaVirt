@@ -290,31 +290,6 @@ uint8_t guest_pic_get_master_irr(void)  { return g_pic_master.irr; }
 uint8_t guest_pic_get_master_isr(void)  { return g_pic_master.isr; }
 uint8_t guest_pic_get_master_offset(void) { return g_pic_master.vector_offset; }
 
-/**
- * Process EOI from LAPIC — clear the highest-priority ISR bit on the PIC.
- * Called when guest writes EOI to LAPIC (0xFEE000B0).
- * In virtual wire mode, the LAPIC forwards external PIC interrupts.
- */
-void guest_pic_lapic_eoi(void)
-{
-    /* Clear highest ISR on master */
-    for (int i = 0; i < 8; i++) {
-        if (g_pic_master.isr & (1 << i)) {
-            g_pic_master.isr &= ~(1 << i);
-            if (i == 2) {
-                /* Cascade — also clear highest ISR on slave */
-                for (int j = 0; j < 8; j++) {
-                    if (g_pic_slave.isr & (1 << j)) {
-                        g_pic_slave.isr &= ~(1 << j);
-                        break;
-                    }
-                }
-            }
-            break;
-        }
-    }
-}
-
 void guest_pic_reset(void)
 {
     memset(&g_pic_master, 0, sizeof(g_pic_master));

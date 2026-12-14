@@ -174,3 +174,26 @@ void glt_ipi_ack(glt_ipi_t *p, int vector)
     if (vector >= 0 && vector < 256)
         p->irr[vector / 32] &= ~(1u << (vector % 32));
 }
+
+void glt_isr_set(glt_isr_t *s, int vector)
+{
+    if (vector >= 0 && vector < 256)
+        s->isr[vector / 32] |= 1u << (vector % 32);
+}
+
+int glt_isr_eoi(glt_isr_t *s)
+{
+    for (int i = 7; i >= 0; i--) {
+        if (s->isr[i]) {
+            int bit = 31 - __builtin_clz(s->isr[i]);
+            s->isr[i] &= ~(1u << bit);
+            return i * 32 + bit;
+        }
+    }
+    return -1;
+}
+
+uint32_t glt_isr_reg(const glt_isr_t *s, unsigned i)
+{
+    return i < 8 ? s->isr[i] : 0;
+}

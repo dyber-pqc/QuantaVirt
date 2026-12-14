@@ -784,6 +784,66 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ID, broadcast, or a logical destination that matches its LDR) are now
   delivered; others are still ignored (the guest has one vCPU). A unit
   test in `tests/unit/test_guest_lapic_timer.c` covers the ICR decoding.
+- **Linux guest MSR faults (Intel).** The guest took #GP on MSRs it reads
+  or writes without expecting a fault, and Linux logged "unchecked MSR
+  access error":
+  - IA32_PLATFORM_ID (17H), which the microcode loader reads at boot. Every
+    Intel CPU has it; it now reads 0.
+  - IA32_DEBUGCTL (1D9H), which Linux sets up for bus-lock detection. It is
+    now emulated (see the next entry).
+  - IA32_XFD (1C4H): on AMX hosts CPUID offered AMX and XFD, and XFD's
+    MSRs are not virtualized. CPUID now hides AMX and XFD (leaf 7, the
+    tile leaves, XTILECFG/XTILEDATA in leaf 0DH), and XSETBV refuses
+    those XCR0 bits. Hiding XFD alone is not enough: Linux then puts
+    XTILECFG without XTILEDATA in XCR0, which XSETBV must refuse. CPUID
+    also no longer offers MPX or Intel PT, whose MSRs (IA32_BNDCFGS, the
+    RTIT MSRs) and MPX's XCR0 bits are not virtualized either.
+  - IA32_PERF_CAPABILITIES (345H): CPUID.1 reported PDCM, but the PMU is
+    not virtualized (Linux already found no PMU and used software
+    events). CPUID now hides PDCM, as KVM does without a vPMU.
+  The #GPs left are for MSRs of features the guest's CPUID does not offer
+  (SPEC_CTRL, TSX_CTRL, UMWAIT_CONTROL, XFD, BNDCFGS, the RTIT MSRs,
+  VM_HSAVE_PA). Hardware without the feature and KVM fault there too, and
+  the guest's own KVM probes them with `rdmsr_safe()`. With XCR0 no longer
+  matching the hardware's, CPUID 0DH now reports the XSAVE sizes for the
+  guest's own XCR0 and offered components (`gcp_xsave_size()`). It had
+  reported them for the XCR0 loaded at the exit, and Linux, finding the
+  size wrong, turned XSAVE off and crashed. CI's Linux guest run now fails
+  if any of these faults comes back (`KVM_HW_LINUX_FORBIDDEN` in
+  `scripts/testing/kvm-hw-boot.sh`). Still open: on some models (a Xeon
+  Platinum 8370C), Linux's uncore PMU driver writes model-specific PMON
+  MSRs, which are not emulated. The driver keys on the CPU model and is
+  skipped only when CPUID reports a hypervisor, which this hypervisor
+  hides.
+- **Guest IA32_DEBUGCTL (Intel).** Reads and writes of IA32_DEBUGCTL
+  raised #GP. Writes are now checked as hardware and KVM check them:
+  - Accepted: BTF, and bus-lock detection where the guest's CPUID reports
+    it.
+  - Accepted and dropped: LBR, as KVM does when it does not virtualize
+    LBRs.
+  - #GP: the reserved bits, and the bits for state the hypervisor does not
+    virtualize (TR, branch trace store, the PMI freeze bits, uncore PMI,
+    FREEZE_WHILE_SMM, RTM_DEBUG).
+  The value reaches the CPU only through VM entry (the "load debug
+  controls" entry control, now set with "save debug controls"), and VM
+  exit clears the MSR, so the host never runs with the guest's bits. The
+  guest's DR7 now also survives VM exits. Unit test:
+  `tests/unit/test_guest_cpu_policy.c` (also the XSAVE sizes). Self-test 29, under Bochs and on
+  real VT-x, writes BTF, LBR, BTS and a reserved bit and reads the result
+  back. Self-test 11 now writes IA32_PERF_GLOBAL_CTRL to check that an
+  unlisted MSR raises #GP.
+- **Guest LAPIC EOI ended a PIC interrupt.** The LAPIC emulated for the
+  Intel guest had no in-service register. Every EOI written to it cleared
+  the 8259 PIC's highest in-service IRQ, so the EOI for a LAPIC timer
+  interrupt or a self-IPI could end a PIC interrupt (the PIT's IRQ 0, say)
+  that the guest was still handling.
+  - The LAPIC now keeps an in-service register (readable at 100H-170H). A
+    vector it delivers is in service until the guest's EOI, which ends the
+    highest such vector.
+  - PIC interrupts reach the guest as ExtINT (virtual wire). As on
+    hardware, they are never in that register and are ended only at the
+    PIC, so a LAPIC EOI no longer touches the PIC.
+  Unit test: `tests/unit/test_guest_lapic_eoi.c`.
 - **Nested VMX: L2 starved by L1's own interrupts.** With Linux's KVM as
   L1 under the runner's KVM, L1's timer interrupt was pending again at
   every VMRESUME (L1's exit handling outlasted its tick), so each entry to

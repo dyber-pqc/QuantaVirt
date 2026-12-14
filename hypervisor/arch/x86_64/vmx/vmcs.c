@@ -301,6 +301,9 @@ int vmx_vmcs_init(vmx_vcpu_t *vcpu)
     }
     /* Acknowledge interrupt on exit */
     exit_ctls |= VMX_EXIT_ACK_INTR_ON_EXIT;
+    /* Save the guest's DR7 and IA32_DEBUGCTL (VM exit then sets DR7 to
+     * 0x400 and clears IA32_DEBUGCTL for the host); entry loads them back */
+    exit_ctls |= VMX_EXIT_SAVE_DEBUG_CTLS;
     
     exit_ctls = vmx_adjust_controls(exit_ctls,
                                     caps->exit_ctls_0,
@@ -315,7 +318,7 @@ int vmx_vmcs_init(vmx_vcpu_t *vcpu)
      * VM-Entry Control Fields
      * ==================================== */
     
-    entry_ctls = 0;
+    entry_ctls = VMX_ENTRY_LOAD_DEBUG_CTLS;
     /* Don't set IA-32e mode guest yet - will be set for long mode guests */
     if (caps->entry_ctls_1 & VMX_ENTRY_LOAD_EFER) {
         entry_ctls |= VMX_ENTRY_LOAD_EFER;
@@ -465,8 +468,9 @@ int vmx_vmcs_init(vmx_vcpu_t *vcpu)
     vmx_vmwrite(VMCS_CR0_GUEST_HOST_MASK, ~0ULL);
     vmx_vmwrite(VMCS_CR4_GUEST_HOST_MASK, ~0ULL);
     
-    /* Guest DR7 */
+    /* Guest DR7 and IA32_DEBUGCTL: their reset values */
     vmx_vmwrite(VMCS_GUEST_DR7, 0x400);
+    vmx_vmwrite(VMCS_GUEST_DEBUGCTL, 0);
     
     /* Guest RSP, RIP, RFLAGS */
     vmx_vmwrite(VMCS_GUEST_RSP, 0x7C00);  /* Stack below code */

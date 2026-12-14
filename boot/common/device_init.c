@@ -309,6 +309,10 @@ void guest_lapic_timer_ack(void)
 /* Interrupts the guest sent itself through the ICR (glt_icr_write()). */
 static glt_ipi_t g_lapic_ipi;
 
+/* Vectors the LAPIC delivered that the guest has not ended with an EOI
+ * (glt_isr_t: PIC interrupts are never in it). */
+static glt_isr_t g_lapic_isr;
+
 /*
  * The guest's highest pending LAPIC interrupt: its timer's or one it sent
  * itself through the ICR. -1 if none. It stays pending until
@@ -323,6 +327,7 @@ int guest_lapic_irq_check(void)
 
 void guest_lapic_irq_ack(int vector)
 {
+    glt_isr_set(&g_lapic_isr, vector);
     int i = glt_ipi_highest(&g_lapic_ipi);
     if (vector == i)
         glt_ipi_ack(&g_lapic_ipi, vector);
@@ -353,14 +358,15 @@ static uint64_t lapic_mmio_read(void *opaque, uint64_t offset, int size)
     case 0x380: return g_lapic_timer.initial;
     case 0x390: return glt_current(&g_lapic_timer, lapic_rdtsc());
     case 0x3E0: return g_lapic_timer.divide;
+    case 0x100: case 0x110: case 0x120: case 0x130:     /* ISR */
+    case 0x140: case 0x150: case 0x160: case 0x170:
+        return glt_isr_reg(&g_lapic_isr, (unsigned)(offset - 0x100) / 0x10);
     default:
         if (idx < 1024/4)
             return g_lapic_regs[idx];
         return 0;
     }
 }
-
-extern void guest_pic_lapic_eoi(void);
 
 static void lapic_mmio_write(void *opaque, uint64_t offset, uint64_t val, int size)
 {
@@ -369,8 +375,9 @@ static void lapic_mmio_write(void *opaque, uint64_t offset, uint64_t val, int si
     if (idx >= 1024/4) return;
 
     switch (offset) {
-    case 0xB0:  /* EOI */
-        guest_pic_lapic_eoi();
+    case 0xB0:  /* EOI: ends the highest LAPIC vector in service, never a
+                 * PIC interrupt (the guest ends those at the PIC) */
+        glt_isr_eoi(&g_lapic_isr);
         break;
     case 0x320: /* LVT Timer */
         glt_write_lvt(&g_lapic_timer, (uint32_t)val, lapic_rdtsc());

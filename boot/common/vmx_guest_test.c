@@ -559,6 +559,11 @@ static bool vmx_unrestricted_guest_on(void)
            (vmread(VMCS_PROC_BASED_CTLS2) & VMX_PROC2_UNRESTRICTED_GUEST);
 }
 
+/* XCR0 state components the guest's CPUID does not offer (MPX, AMX): CPUID
+ * 0DH hides them and XSETBV refuses them. */
+#define VMX_GUEST_XCR0_HIDDEN \
+    (GCP_XFEATURE_BNDREGS | GCP_XFEATURE_BNDCSR | GCP_XFEATURE_XTILE)
+
 static bool vmx_msr_is_mtrr_range(uint32_t msr)
 {
     return (msr >= 0x200 && msr <= 0x20F) ||   /* MTRR_PHYSBASE/MASK 0-7 */
@@ -567,10 +572,14 @@ static bool vmx_msr_is_mtrr_range(uint32_t msr)
            (msr >= 0x268 && msr <= 0x26F);     /* MTRR_FIX4K_* */
 }
 
-/* Guest MSR allow-list (same list as the SVM handler, vmexit.c). Anything
- * not here gets #GP: host-only and unvirtualized MSRs (SPEC_CTRL,
- * ARCH_CAPABILITIES, the VMX capability MSRs, perf counters, XSS, CET, ...)
- * are neither readable nor writable. Returns false for #GP. */
+/* Guest MSR allow-list (the SVM handler's in vmexit.c, plus the Intel-only
+ * IA32_PLATFORM_ID and IA32_DEBUGCTL). Anything not here gets #GP:
+ * host-only and unvirtualized MSRs (SPEC_CTRL, ARCH_CAPABILITIES, the VMX
+ * capability MSRs, perf counters, XSS, CET, ...) are neither readable nor
+ * writable. The guest's CPUID hides each feature whose MSRs are refused
+ * here (vmx_linux_handle_exit, VMX_EXIT_CPUID), so a #GP is what hardware
+ * without the feature, or KVM, gives too: the Linux guest's own KVM probes
+ * such MSRs with rdmsr_safe(). Returns false for #GP. */
 static bool vmx_guest_rdmsr(vmx_vcpu_t *vcpu, uint32_t msr, uint64_t *value)
 {
     /* With nested VMX: IA32_FEATURE_CONTROL and the VMX capability MSRs */
@@ -622,6 +631,8 @@ static bool vmx_guest_rdmsr(vmx_vcpu_t *vcpu, uint32_t msr, uint64_t *value)
     case GCP_MSR_MCG_STATUS:    *value = 0;   return true;
     case GCP_MSR_FEATURE_CONTROL:*value = 1;  return true;  /* locked, VMX off */
     case GCP_MSR_UCODE_REV:     *value = 0;   return true;  /* no microcode revision */
+    case GCP_MSR_PLATFORM_ID:   *value = 0;   return true;  /* platform ID 0 (bits 52:50) */
+    case GCP_MSR_DEBUGCTL:      *value = vmread(VMCS_GUEST_DEBUGCTL); return true;
     case GCP_MSR_TSC_ADJUST:    *value = 0;   return true;  /* never adjusted */
 
     default:
@@ -732,6 +743,18 @@ static bool vmx_guest_wrmsr(vmx_vcpu_t *vcpu, uint32_t msr, uint64_t value)
         vcpu->msr_misc_enable = value;          /* stored, no effect */
         return true;
 
+    case GCP_MSR_DEBUGCTL: {
+        /* VM entry loads it (the "load debug controls" entry control,
+         * set in vmx_vmcs_init()) and VM exit saves it, then clears the
+         * MSR: the guest runs with its BTF/bus-lock detection, the host
+         * never does. */
+        uint64_t out;
+        if (!gcp_debugctl_write(value, gcp_host_caps()->bus_lock_detect, &out))
+            return false;
+        vmwrite(VMCS_GUEST_DEBUGCTL, out);
+        return true;
+    }
+
     case GCP_MSR_MTRR_DEF_TYPE:
         if (!gcp_mtrr_def_type_valid(value)) return false;
         vcpu->msr_mtrr_def_type = value;        /* stored, no effect */
@@ -746,6 +769,7 @@ static bool vmx_guest_wrmsr(vmx_vcpu_t *vcpu, uint32_t msr, uint64_t value)
 
     case GCP_MSR_MTRRCAP:                       /* read-only */
     case GCP_MSR_MCG_CAP:                       /* read-only */
+    case GCP_MSR_PLATFORM_ID:                   /* read-only */
     case GCP_MSR_FEATURE_CONTROL:               /* locked */
         return false;
 
@@ -802,7 +826,8 @@ static void vmx_emulate_xsetbv(vmx_vcpu_t *vcpu)
     uint64_t value = (vcpu->rax & 0xFFFFFFFFULL) |
                      ((vcpu->rdx & 0xFFFFFFFFULL) << 32);
 
-    if (!gcp_xsetbv_valid(index, value, ~0ULL, vmx_guest_cpl())) {
+    if (!gcp_xsetbv_valid(index, value, ~VMX_GUEST_XCR0_HIDDEN,
+                          vmx_guest_cpl())) {
         kprintf("%sXSETBV XCR%u=0x%llx invalid -> #GP\n",
                 vcpu->linux_guest ? "[LINUX] " : "  [EXIT] ",
                 index, (unsigned long long)value);
@@ -2376,11 +2401,12 @@ int init_vmx_subsystem(void)
  * ===========================================================================
  */
 
-/* Real-mode guest: IVT[13] (#GP) -> pass handler, then WRMSR of IA32_DEBUGCTL
- * (0x1D9, not in the guest MSR allow-list; value 0 is harmless even if it
- * reached hardware). #GP -> VMCALL 1 (pass); no fault -> HLT (fail).
+/* Real-mode guest: IVT[13] (#GP) -> pass handler, then WRMSR of
+ * IA32_PERF_GLOBAL_CTRL (0x38F, not in the guest MSR allow-list; value 0
+ * is harmless even if it reached hardware). #GP -> VMCALL 1 (pass); no
+ * fault -> HLT (fail).
  *   0x7C00  mov word [0x34], 0x7C1C ; mov word [0x36], 0
- *   0x7C0C  mov ecx, 0x1D9 ; xor eax, eax ; xor edx, edx
+ *   0x7C0C  mov ecx, 0x38F ; xor eax, eax ; xor edx, edx
  *   0x7C18  wrmsr
  *   0x7C1A  cli ; hlt
  *   0x7C1C  mov eax, 1 ; vmcall ; hlt
@@ -2388,7 +2414,7 @@ int init_vmx_subsystem(void)
 static const uint8_t guest_code_msr_unlisted_wrmsr[] = {
     0xC7, 0x06, 0x34, 0x00, 0x1C, 0x7C,
     0xC7, 0x06, 0x36, 0x00, 0x00, 0x00,
-    0x66, 0xB9, 0xD9, 0x01, 0x00, 0x00,
+    0x66, 0xB9, 0x8F, 0x03, 0x00, 0x00,
     0x66, 0x31, 0xC0,
     0x66, 0x31, 0xD2,
     0x0F, 0x30,
@@ -2396,6 +2422,35 @@ static const uint8_t guest_code_msr_unlisted_wrmsr[] = {
     0x66, 0xB8, 0x01, 0x00, 0x00, 0x00,
     0x0F, 0x01, 0xC1,
     0xF4,
+};
+
+/* Real-mode guest: IA32_DEBUGCTL (0x1D9). BTF (2) is accepted and reads
+ * back; LBR (1) is accepted and dropped (reads back 0); BTS (0x80) and
+ * reserved bit 3 raise #GP and leave the MSR unchanged. VMCALL 1 = pass,
+ * HLT = fail. IVT[13] (#GP) points at the fail stub except around the
+ * two writes that must fault (the handlers drop the IRET frame).
+ *   0x7C00  mov word [0x34], fail ; mov word [0x36], 0
+ *   0x7C0C  mov ecx, 0x1D9 ; xor edx, edx ; mov eax, 2 ; wrmsr
+ *   0x7C1D  xor eax, eax ; rdmsr ; cmp eax, 2 ; jne fail
+ *   0x7C28  mov eax, 1 ; wrmsr ; rdmsr ; test eax, eax ; jnz fail
+ *   0x7C37  mov word [0x34], gp1 ; mov eax, 0x80 ; wrmsr ; jmp fail
+ *   0x7C47  gp1: add sp, 6 ; mov word [0x34], gp2 ; mov eax, 8 ; wrmsr ;
+ *           jmp fail
+ *   0x7C5A  gp2: add sp, 6 ; mov word [0x34], fail ; rdmsr ;
+ *           test eax, eax ; jnz fail ; mov eax, 1 ; vmcall ; hlt
+ *   0x7C74  fail: cli ; hlt
+ */
+static const uint8_t guest_code_debugctl[] = {
+    0xC7, 0x06, 0x34, 0x00, 0x74, 0x7C, 0xC7, 0x06, 0x36, 0x00, 0x00, 0x00,
+    0x66, 0xB9, 0xD9, 0x01, 0x00, 0x00, 0x66, 0x31, 0xD2, 0x66, 0xB8, 0x02,
+    0x00, 0x00, 0x00, 0x0F, 0x30, 0x66, 0x31, 0xC0, 0x0F, 0x32, 0x66, 0x83,
+    0xF8, 0x02, 0x75, 0x4C, 0x66, 0xB8, 0x01, 0x00, 0x00, 0x00, 0x0F, 0x30,
+    0x0F, 0x32, 0x66, 0x85, 0xC0, 0x75, 0x3D, 0xC7, 0x06, 0x34, 0x00, 0x47,
+    0x7C, 0x66, 0xB8, 0x80, 0x00, 0x00, 0x00, 0x0F, 0x30, 0xEB, 0x2D, 0x83,
+    0xC4, 0x06, 0xC7, 0x06, 0x34, 0x00, 0x5A, 0x7C, 0x66, 0xB8, 0x08, 0x00,
+    0x00, 0x00, 0x0F, 0x30, 0xEB, 0x1A, 0x83, 0xC4, 0x06, 0xC7, 0x06, 0x34,
+    0x00, 0x74, 0x7C, 0x0F, 0x32, 0x66, 0x85, 0xC0, 0x75, 0x0A, 0x66, 0xB8,
+    0x01, 0x00, 0x00, 0x00, 0x0F, 0x01, 0xC1, 0xF4, 0xFA, 0xF4,
 };
 
 /* Real-mode guest: CR4.OSXSAVE=1, XSETBV XCR0=3 (valid, must complete),
@@ -2499,6 +2554,35 @@ static int vmx_test_xsetbv_invalid(void)
     return passed ? 0 : -1;
 }
 
+static int vmx_test_debugctl(void)
+{
+    kprintf("\n========================================\n");
+    kprintf(" VMX Test 29: IA32_DEBUGCTL write checks\n");
+    kprintf("========================================\n");
+
+    vmx_vcpu_t *vcpu = vmx_vcpu_create();
+    if (!vcpu) {
+        kprintf("FAILED: Could not create vCPU\n");
+        return -1;
+    }
+    if (vmx_vmcs_init(vcpu) != 0) {
+        kprintf("FAILED: VMCS init failed\n");
+        vmx_vcpu_destroy(vcpu);
+        return -1;
+    }
+
+    int result = vmx_run_guest(vcpu, guest_code_debugctl,
+                               sizeof(guest_code_debugctl), 20);
+
+    bool passed = (result == VMX_TEST_HYPERCALL_EXIT);
+    kprintf("Test 29 %s: VMX IA32_DEBUGCTL: BTF kept, LBR dropped, "
+            "BTS and a reserved bit raised #GP%s\n",
+            passed ? "PASSED" : "FAILED", passed ? "" : " (not as expected)");
+
+    vmx_vcpu_destroy(vcpu);
+    return passed ? 0 : -1;
+}
+
 int vmx_run_guest_tests(void)
 {
     int failures = 0;
@@ -2537,6 +2621,7 @@ int vmx_run_guest_tests(void)
     if (vmx_test_mmio_decode_long_mode() != 0) failures++;
     if (vmx_test_msr_unlisted_wrmsr() != 0) failures++;
     if (vmx_test_xsetbv_invalid() != 0) failures++;
+    if (vmx_test_debugctl() != 0) failures++;
     if (vmx_test_nested() != 0) failures++;
     if (vmx_test_nested_smp() != 0) failures++;
 
@@ -2794,6 +2879,9 @@ static int vmx_linux_handle_exit(vmx_vcpu_t *vcpu)
             regs.ecx &= ~(1U << 21);
             /* Mask TSC-Deadline — force periodic LAPIC timer mode */
             regs.ecx &= ~(1U << 24);
+            /* PDCM: IA32_PERF_CAPABILITIES (345H), like the rest of the
+             * PMU, is not virtualized; Linux reads it with rdmsr */
+            regs.ecx &= ~(1U << 15);
             /* SMX is not offered (the guest may not set CR4.SMXE); VMX
              * only with nested VMX (nested_vmx=1) */
             regs.ecx &= ~((1U << 5) | (1U << 6));
@@ -2810,6 +2898,14 @@ static int vmx_linux_handle_exit(vmx_vcpu_t *vcpu)
                 regs.ebx &= ~(1U << 10);
             /* Mask WAITPKG (TPAUSE/UMONITOR/UMWAIT) — not virtualized */
             regs.ecx &= ~(1U << 5);
+            /* MPX (IA32_BNDCFGS) and Intel PT (the RTIT MSRs): not
+             * virtualized, their MSRs #GP */
+            regs.ebx &= ~((1U << 14) | (1U << 25));
+            /* AMX (BF16, TILE, INT8): its tile state needs XFD
+             * (IA32_XFD/XFD_ERR), which is not virtualized. Linux, told
+             * of AMX without XFD, sets XTILECFG without XTILEDATA in
+             * XCR0, which XSETBV refuses. */
+            regs.edx &= ~((1U << 22) | (1U << 24) | (1U << 25));
             /* Features whose MSRs or state are not virtualized (their MSRs
              * are not in the guest MSR allow-list and would #GP): CET
              * shadow stack / IBT, IBRS/IBPB, STIBP, L1D_FLUSH,
@@ -2831,9 +2927,39 @@ static int vmx_linux_handle_exit(vmx_vcpu_t *vcpu)
                           (1U << 24) | (1U << 25));
         }
 
+        if (leaf == 7 && subleaf == 1) {
+            /* AMX-FP16 and AMX-COMPLEX (AMX is hidden) */
+            regs.eax &= ~(1U << 21);
+            regs.edx &= ~(1U << 8);
+        }
+
+        /* Intel PT (leaf 14H) and AMX tile and TMUL information (1DH,
+         * 1EH): hidden in leaf 7 */
+        if (leaf == 0x14 || leaf == 0x1D || leaf == 0x1E)
+            regs.eax = regs.ebx = regs.ecx = regs.edx = 0;
+
+        if (leaf == 0xD && subleaf == 0) {
+            /* The sizes for the guest's XCR0 (EBX) and for all it is
+             * offered (ECX), not for the XCR0 loaded now */
+            regs.eax &= ~(uint32_t)VMX_GUEST_XCR0_HIDDEN;
+            regs.ebx = gcp_xsave_size(vcpu->xcr0 ? vcpu->xcr0 : GCP_XFEATURE_FP,
+                                      false);
+            regs.ecx = gcp_xsave_size(regs.eax | ((uint64_t)regs.edx << 32),
+                                      false);
+        }
+        if (leaf == 0xD && (subleaf == 3 || subleaf == 4 ||
+                            subleaf == 17 || subleaf == 18))
+            regs.eax = regs.ebx = regs.ecx = regs.edx = 0;
+
         if (leaf == 0xD && subleaf == 1) {
-            /* XSAVES/XRSTORS need IA32_XSS, which is not virtualized */
-            regs.eax &= ~(1U << 3);
+            /* XSAVES/XRSTORS need IA32_XSS, and XFD needs IA32_XFD and
+             * IA32_XFD_ERR, neither of which is virtualized. Without XFD
+             * Linux does not enable AMX's dynamic state. */
+            regs.eax &= ~((1U << 3) | (1U << 4));
+            /* Compacted (XSAVEC) size for the guest's XCR0; IA32_XSS is
+             * not offered, so it holds no supervisor state */
+            regs.ebx = gcp_xsave_size(vcpu->xcr0 ? vcpu->xcr0 : GCP_XFEATURE_FP,
+                                      true);
         }
 
         if (leaf == 0x15) {

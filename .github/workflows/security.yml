@@ -310,8 +310,8 @@ jobs:
       - name: Boot under Bochs (Intel VMX + EPT)
         run: bash scripts/testing/bochs-vmx-boot.sh build-kernel/quantavirt.iso serial-bochs-vmx.log 2100
 
-      # Required by name: VMX guest MSR allow-list, XSETBV validation, nested
-      # VMX (an L1 hypervisor running an L2; the model has the preemption
+      # Required by name: VMX guest MSR allow-list (11) and IA32_DEBUGCTL
+      # checks (29), XSETBV validation (12), nested VMX (an L1 hypervisor running an L2; the model has the preemption
       # timer, EPT A/D and execute-only and APIC virtualization, so Tests
       # 14-28 must pass, not skip)
       # and the hypervisor's own page protections (NX, CR0.WP). The Haswell model has XSAVE, EPT and
@@ -321,6 +321,7 @@ jobs:
           rc=0
           for t in "Test 11 PASSED: VMX unlisted-MSR WRMSR raised #GP" \
                    "Test 12 PASSED: VMX XSETBV XCR0=3 accepted, XCR0=4 raised #GP" \
+                   "Test 29 PASSED: VMX IA32_DEBUGCTL: BTF kept, LBR dropped, BTS and a reserved bit raised #GP" \
                    "Test 13 PASSED: nested VMX: L1 ran L2 on EPT12, 5 reflected exits handled, INVEPT/INVVPID emulated" \
                    "Test 14 PASSED: nested VMX MSR areas: VM-entry MSR-load failure at entry 2, exit MSR store and load" \
                    "Test 15 PASSED: nested VMX-preemption timer: L2 stopped by L1's timer, saved value 0" \
@@ -428,6 +429,7 @@ jobs:
         if: steps.cpu.outputs.kvm == '1'
         env:
           KVM_HW_VMX_REQUIRED: |
+            Test 29 PASSED: VMX IA32_DEBUGCTL: BTF kept, LBR dropped, BTS and a reserved bit raised #GP
             Test 14 PASSED: nested VMX MSR areas: VM-entry MSR-load failure at entry 2, exit MSR store and load
             Test 15 PASSED: nested VMX-preemption timer: L2 stopped by L1's timer, saved value 0
             Test 18 PASSED: nested MMIO: L2 reached L0's MMIO test device through L1's EPT12
@@ -472,6 +474,20 @@ jobs:
             reads the VMX capability MSRs (first: 0x48
             QV-LINUX-INIT
             QV-KVM-L2-PASS: KVM in QuantaVirt's Linux guest ran an L2 (OUT, then HLT)
+          # Faults the guest's MSR and CPUID policy must not cause: MSRs
+          # every Intel CPU has (Linux reads/writes them with rdmsr/wrmsr,
+          # not the _safe probes), XFD (hidden with AMX), and an XCR0 or
+          # XSAVE size that disagrees with CPUID. (Linux's uncore PMU
+          # driver still writes model-specific PMON MSRs on some models.)
+          KVM_HW_LINUX_FORBIDDEN: |
+            [LINUX] RDMSR MSR 0x17 not allowed
+            [LINUX] RDMSR MSR 0x1d9 not allowed
+            [LINUX] WRMSR MSR 0x1d9 not allowed
+            [LINUX] WRMSR MSR 0x1c4 not allowed
+            [LINUX] RDMSR MSR 0x345 not allowed
+            [LINUX] XSETBV
+            XSAVE consistency problem
+            x86/fpu: XSAVE disabled
         run: |
           sudo cp "/boot/vmlinuz-$(uname -r)" vmlinuz
           sudo chmod 644 vmlinuz

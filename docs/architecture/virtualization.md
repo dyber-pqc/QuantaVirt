@@ -210,6 +210,25 @@ requires. Three things kept that from working before, all fixed:
   about 2M TSC cycles on the VMX-preemption timer. The self-tests keep
   exact delivery.
 
+The job also fails if the guest faults on IA32_PLATFORM_ID, IA32_DEBUGCTL,
+IA32_XFD or IA32_PERF_CAPABILITIES, which Linux reads or writes with plain `rdmsr`/`wrmsr`. It
+also fails if the guest's XCR0 or XSAVE size disagrees with its CPUID
+(`KVM_HW_LINUX_FORBIDDEN`). The guest's MSR policy (`vmx_guest_rdmsr()`,
+`vmx_guest_wrmsr()`) emulates what every Intel CPU has (IA32_PLATFORM_ID
+reads 0; IA32_DEBUGCTL takes BTF and bus-lock detection, drops LBR and
+refuses the rest, `gcp_debugctl_write()`). It refuses the MSRs of
+features the guest's CPUID does not offer (SPEC_CTRL, TSX_CTRL,
+AMX and XFD, MPX, Intel PT, WAITPKG, PDCM), as hardware without them and KVM do. The
+guest's own kvm-intel probes those with `rdmsr_safe()`, and the
+hypervisor logs the first 32 refusals as `[LINUX] RDMSR MSR ... not
+allowed`. CPUID 0DH reports the XSAVE sizes for the guest's own XCR0
+(`gcp_xsave_size()`), not for the one loaded at the exit. Not emulated:
+the uncore PMON MSRs that Linux's uncore driver writes on some models
+(Ice Lake-SP). The driver keys on the CPU model and is skipped only when
+CPUID reports a hypervisor, which this one hides. The guest's LAPIC keeps an in-service register: its EOI ends
+the highest vector the LAPIC delivered. The PIC's interrupts come as
+ExtINT and are ended at the PIC.
+
 On AMD the Linux guest runs on SVM: `nested_vmx=1` does nothing there;
 `nested_svm=1` offers SVM instead.
 

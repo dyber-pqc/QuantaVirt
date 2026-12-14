@@ -13,7 +13,8 @@
 # With a Linux guest module on the ISO, KVM_HW_LINUX=1 waits for the Linux
 # guest too: until a line matching KVM_HW_DONE (an extended regex; default:
 # the guest's end), and then KVM_HW_LINUX_REQUIRED (one string per line)
-# must appear after the hypervisor starts the Linux guest.
+# must appear after the hypervisor starts the Linux guest, and no line
+# containing one of the KVM_HW_LINUX_FORBIDDEN strings (one per line) may.
 #
 # KVM_HW_MEM sets QEMU's RAM (default 1G).
 #
@@ -175,6 +176,13 @@ if [ "${KVM_HW_LINUX:-0}" = 1 ] && [ -n "${KVM_HW_LINUX_REQUIRED:-}" ]; then
         [ -n "$l" ] || continue
         grep -qF "$l" <<< "$LLOG" || { echo "::error::$MODE on $CPU: Linux guest: missing: $l"; rc=1; }
     done <<< "$KVM_HW_LINUX_REQUIRED"
+    while IFS= read -r l; do
+        [ -n "$l" ] || continue
+        if grep -qF "$l" <<< "$LLOG"; then
+            grep -F -A8 "$l" <<< "$LLOG" | head -n 40
+            echo "::error::$MODE on $CPU: Linux guest: $l"; rc=1
+        fi
+    done <<< "${KVM_HW_LINUX_FORBIDDEN:-}"
     [ $rc = 0 ] && echo "Linux guest checks passed ($CPU)."
 fi
 exit $rc

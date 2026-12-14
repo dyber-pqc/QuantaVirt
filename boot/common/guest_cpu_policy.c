@@ -60,6 +60,7 @@ const gcp_host_caps_t *gcp_host_caps(void)
     g_gcp_caps.smep  = (ebx7 & BIT(7)) != 0;
     g_gcp_caps.smap  = (ebx7 & BIT(20)) != 0;
     g_gcp_caps.la57  = (ecx7 & BIT(16)) != 0;
+    g_gcp_caps.bus_lock_detect = (ecx7 & BIT(24)) != 0;
 
     if (g_gcp_caps.xsave && max_basic >= 0xD) {
         cpuid(0xD, 0, &r);
@@ -125,6 +126,40 @@ bool gcp_mtrr_def_type_valid(uint64_t val)
     if (val & ~0xCFFULL)                /* only type, FE (10), E (11) */
         return false;
     return type == 0 || type == 1 || type == 4 || type == 5 || type == 6;
+}
+
+uint32_t gcp_xsave_size(uint64_t xcr0, bool compacted)
+{
+    uint32_t size = 512 + 64;           /* legacy area + XSAVE header */
+
+    for (unsigned i = 2; i < 63; i++) {
+        cpuid_regs_t r;
+
+        if (!(xcr0 & (1ULL << i)))
+            continue;
+        cpuid(0xD, i, &r);
+        if (r.eax == 0)                 /* not a component of this CPU */
+            continue;
+        if (compacted) {
+            if (r.ecx & BIT(1))         /* 64-byte aligned when compacted */
+                size = (size + 63) & ~63u;
+            size += r.eax;
+        } else if (r.ebx + r.eax > size) {
+            size = r.ebx + r.eax;       /* offset + size */
+        }
+    }
+    return size;
+}
+
+bool gcp_debugctl_write(uint64_t value, bool bld, uint64_t *out)
+{
+    uint64_t allowed = GCP_DEBUGCTL_BTF | (bld ? GCP_DEBUGCTL_BLD : 0);
+
+    value &= ~GCP_DEBUGCTL_LBR;
+    if (value & ~allowed)
+        return false;
+    *out = value;
+    return true;
 }
 
 bool gcp_efer_write(uint64_t old, uint64_t new_val, uint64_t cr0,

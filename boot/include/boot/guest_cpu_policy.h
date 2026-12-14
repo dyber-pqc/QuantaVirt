@@ -75,6 +75,7 @@
  * each exit handler: boot/common/vmexit.c handle_exit_msr() for SVM,
  * boot/common/vmx_guest_test.c vmx_emulate_rdmsr()/wrmsr() for VMX). */
 #define GCP_MSR_TSC             0x00000010
+#define GCP_MSR_PLATFORM_ID     0x00000017
 #define GCP_MSR_APIC_BASE       0x0000001B
 #define GCP_MSR_FEATURE_CONTROL 0x0000003A
 #define GCP_MSR_TSC_ADJUST      0x0000003B
@@ -86,6 +87,7 @@
 #define GCP_MSR_MCG_CAP         0x00000179
 #define GCP_MSR_MCG_STATUS      0x0000017A
 #define GCP_MSR_MISC_ENABLE     0x000001A0
+#define GCP_MSR_DEBUGCTL        0x000001D9
 #define GCP_MSR_PAT             0x00000277
 #define GCP_MSR_MTRR_DEF_TYPE   0x000002FF
 #define GCP_MSR_EFER            0xC0000080
@@ -107,6 +109,11 @@
 #define GCP_APIC_BASE_EXTD      (1ULL << 10)
 #define GCP_APIC_BASE_EN        (1ULL << 11)
 
+/* IA32_DEBUGCTL bits the guest MSR policy knows by name. */
+#define GCP_DEBUGCTL_LBR        (1ULL << 0)     /* last-branch record */
+#define GCP_DEBUGCTL_BTF        (1ULL << 1)     /* single-step on branches */
+#define GCP_DEBUGCTL_BLD        (1ULL << 2)     /* bus-lock detection */
+
 /* What the host CPU supports, read once from CPUID. */
 typedef struct {
     bool     nx;                /* CPUID.80000001h:EDX[20] */
@@ -115,6 +122,7 @@ typedef struct {
     bool     smep;              /* CPUID.7.0:EBX[7] */
     bool     smap;              /* CPUID.7.0:EBX[20] */
     bool     la57;              /* CPUID.7.0:ECX[16] */
+    bool     bus_lock_detect;   /* CPUID.7.0:ECX[24] */
     uint8_t  maxphyaddr;        /* CPUID.80000008h:EAX[7:0], 36 if absent */
     uint64_t xcr0_supported;    /* CPUID.(0Dh,0):EDX:EAX, 0 without XSAVE */
     uint64_t cr4_supported;     /* CR4 bits a guest may set (see .c) */
@@ -140,6 +148,27 @@ bool gcp_mtrr_def_type_valid(uint64_t val);
  * LMA keeps its current value (it is read-only to WRMSR). */
 bool gcp_efer_write(uint64_t old, uint64_t new_val, uint64_t cr0,
                     uint64_t *out);
+
+/* WRMSR IA32_DEBUGCTL. The guest may set BTF, and bus-lock detection when
+ * @bld (the guest's CPUID reports it: CPUID.7.0:ECX[24], the host's bit).
+ * LBR is accepted and dropped (reads back 0), as KVM does when it does not
+ * virtualize LBRs. Any other bit is refused (#GP): the reserved bits (3-5,
+ * 16-63), as on hardware, and the ones that would hand the guest state
+ * this hypervisor does not virtualize: TR, BTS, BTINT, BTS_OFF_OS/USR
+ * (branch trace store), FREEZE_LBRS/PERFMON_ON_PMI, ENABLE_UNCORE_PMI,
+ * FREEZE_WHILE_SMM and RTM_DEBUG. On success *out is the value the guest
+ * runs with. It is loaded into IA32_DEBUGCTL only by VM entry, and VM exit
+ * clears the MSR, so the hypervisor never runs with the guest's bits. */
+bool gcp_debugctl_write(uint64_t value, bool bld, uint64_t *out);
+
+/* Size in bytes of an XSAVE area holding the state components in @xcr0
+ * (bits 0 and 1 are always in the 576-byte legacy area and header): the
+ * standard format (XSAVE; CPUID.(0DH,0):EBX/ECX) or, with @compacted, the
+ * compacted one (XSAVEC; CPUID.(0DH,1):EBX). Offsets, sizes and 64-byte
+ * alignment come from the host's CPUID.(0DH,i). The guest's CPUID must
+ * report these for its own XCR0 and the components it is offered: the
+ * hardware reports them for the XCR0 loaded at the time of the exit. */
+uint32_t gcp_xsave_size(uint64_t xcr0, bool compacted);
 
 /* XSETBV. @supported is the XCR0 mask the guest was told about (CPUID 0Dh)
  * and is ANDed with what the host supports. @cpl is the guest's CPL. */

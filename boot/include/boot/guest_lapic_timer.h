@@ -86,4 +86,29 @@ int glt_icr_write(glt_ipi_t *p, uint32_t icr_lo, uint32_t icr_hi,
 int glt_ipi_highest(const glt_ipi_t *p);
 void glt_ipi_ack(glt_ipi_t *p, int vector);
 
+/*
+ * The guest LAPIC's in-service register (100H-170H). A vector the LAPIC
+ * delivered (its timer's, an IPI) is in service from its delivery until
+ * the guest's EOI (0B0H), which ends the highest one in service. The
+ * 8259 PIC's interrupts reach the guest through LINT0 as ExtINT (virtual
+ * wire): as on hardware they are never in service here, and the guest
+ * ends them at the PIC (OCW2), so a LAPIC EOI never touches the PIC.
+ * Before, every LAPIC EOI cleared the PIC's highest in-service IRQ: the
+ * EOI of a timer interrupt or self-IPI ended a PIC interrupt the guest
+ * was still handling.
+ */
+typedef struct {
+    uint32_t isr[8];            /* in-service vectors 0-255 */
+} glt_isr_t;
+
+/* @vector was delivered to the guest by its LAPIC. */
+void glt_isr_set(glt_isr_t *s, int vector);
+
+/* The guest's EOI: ends the highest vector in service and returns it, or
+ * -1 if none was (an EOI with nothing in service does nothing). */
+int glt_isr_eoi(glt_isr_t *s);
+
+/* In-service register @i (0-7: vectors 32*i to 32*i+31, at 100H + 10H*i). */
+uint32_t glt_isr_reg(const glt_isr_t *s, unsigned i);
+
 #endif /* QUANTAVIRT_BOOT_GUEST_LAPIC_TIMER_H */
