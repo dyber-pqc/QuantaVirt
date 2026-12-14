@@ -754,6 +754,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   corrected the same way.
 
 ### Fixed
+- **QuantaCenter login tokens with no `[auth]` section.** A config
+  without an `[auth]` section gave `token_expiry_hours = 0` instead of the
+  documented 24, so every login token expired within about a minute. The
+  default is now 24 hours whether the section is missing or present without
+  the key.
 - **Linux guest timer.** The runner's Linux kernel booted as the
   hypervisor's guest got about 600 timer interrupts in 25 minutes and
   stalled before `/init`. Three bugs in the guest's LAPIC timer:

@@ -210,8 +210,6 @@ user = "postgres"
 password = "$PGPASS"
 
 [auth]
-# Explicit: with no [auth] section QuantaCenter's tokens expire at once
-# (token_expiry_hours defaults to 0 there, not 24).
 token_expiry_hours = 24
 
 [agent]

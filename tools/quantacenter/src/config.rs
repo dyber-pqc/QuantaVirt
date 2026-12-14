@@ -297,11 +297,22 @@ pub struct DatabaseConfig {
     pub pool_size: usize,
 }
 
-#[derive(Debug, Deserialize, Clone, Default)]
+#[derive(Debug, Deserialize, Clone)]
 pub struct AuthConfig {
     pub jwt_secret: Option<String>,
     #[serde(default = "default_token_expiry")]
     pub token_expiry_hours: u64,
+}
+
+// Not derived: a derived Default would give token_expiry_hours = 0, and that
+// is what a config without an [auth] section got (tokens expired at once).
+impl Default for AuthConfig {
+    fn default() -> Self {
+        Self {
+            jwt_secret: None,
+            token_expiry_hours: default_token_expiry(),
+        }
+    }
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -507,6 +518,19 @@ mod tests {
         assert_eq!(Config::default_config().tls.pqc, PqcMode::Required);
         let cfg: Config = toml::from_str("[tls]\nenabled = true\n").unwrap();
         assert_eq!(cfg.tls.pqc, PqcMode::Required);
+    }
+
+    #[test]
+    fn token_expiry_defaults_to_24_hours() {
+        assert_eq!(Config::default_config().auth.token_expiry_hours, 24);
+        // No [auth] section at all.
+        let cfg: Config = toml::from_str("[tls]\nenabled = true\n").unwrap();
+        assert_eq!(cfg.auth.token_expiry_hours, 24);
+        // An [auth] section without the key.
+        let cfg: Config = toml::from_str("[auth]\njwt_secret = \"x\"\n").unwrap();
+        assert_eq!(cfg.auth.token_expiry_hours, 24);
+        let cfg: Config = toml::from_str("[auth]\ntoken_expiry_hours = 8\n").unwrap();
+        assert_eq!(cfg.auth.token_expiry_hours, 8);
     }
 
     #[test]
