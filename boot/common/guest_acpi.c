@@ -34,6 +34,7 @@
 #define MADT_OFFSET             0x060
 #define FADT_OFFSET             0x100
 #define DSDT_OFFSET             0x200
+#define TPM2_OFFSET             0x300
 
 /* MADT subtable types */
 #define ACPI_MADT_LAPIC         0
@@ -43,6 +44,19 @@
 /* Standard addresses */
 #define LAPIC_DEFAULT_ADDR      0xFEE00000
 #define IOAPIC_DEFAULT_ADDR     0xFEC00000
+
+/*
+ * vTPM 2.0 CRB interface — must match devices/tpm/vtpm.h (VTPM_MMIO_BASE /
+ * VTPM_MMIO_SIZE) and devices/tpm/tpm_crb.c (TPM_CRB_BASE / TPM_CRB_CTRL_REQ).
+ * The guest-facing TPM is the CRB interface; the TIS interface in
+ * devices/tpm/tpm_tis.c is mutually exclusive with CRB (same MMIO base) and is
+ * NOT advertised to the guest.
+ */
+#define VTPM_CRB_BASE           0xFED40000U
+#define VTPM_CRB_SIZE           0x5000U      /* 5 localities x 4KB */
+#define VTPM_CRB_CONTROL_AREA   (VTPM_CRB_BASE + 0x40U)  /* CTRL_REQ */
+#define TPM2_START_METHOD_CRB   7            /* TCG: CRB start method */
+#define TPM2_PLATFORM_CLIENT    0            /* TCG: client platform */
 
 /* ===========================================================================
  * ACPI Structures (packed)
@@ -95,6 +109,23 @@ typedef struct {
     uint16_t flags;
 } PACKED acpi_madt_override_t;
 
+/* TCG ACPI "TPM2" table (revision 4, 52-byte CRB form, no event log) */
+typedef struct {
+    char     signature[4];      /* "TPM2" */
+    uint32_t length;            /* 52 */
+    uint8_t  revision;          /* 4 */
+    uint8_t  checksum;
+    char     oemid[6];
+    char     oem_table_id[8];
+    uint32_t oem_revision;
+    uint32_t creator_id;
+    uint32_t creator_revision;
+    uint16_t platform_class;    /* 0 = client */
+    uint16_t reserved;
+    uint64_t control_area;      /* phys addr of CRB control area */
+    uint32_t start_method;      /* 7 = CRB */
+} PACKED acpi_tpm2_t;
+
 /* ===========================================================================
  * Checksum Helper
  * ===========================================================================
@@ -132,7 +163,7 @@ uint64_t guest_acpi_build(uint8_t *guest_mem, int num_cpus)
     kprintf("[ACPI] Building guest ACPI tables at 0x%x\n", acpi_base);
 
     /* Clear the ACPI region */
-    memset(base, 0, 0x300);
+    memset(base, 0, 0x400);
 
     /* ----- DSDT with PCI root bridge (hand-crafted AML) ----- */
     {
@@ -245,6 +276,62 @@ uint64_t guest_acpi_build(uint8_t *guest_mem, int num_cpus)
 
             /* End Tag */
             0x79, 0x00,
+
+            /*
+             * ----- Second Scope(\_SB): TPM 2.0 CRB device (MSFT0101) -----
+             *
+             * Scope(\_SB) {                               // PkgLen = 68
+             *   Device(TPM0) {                            // PkgLen = 59
+             *     Name(_HID, "MSFT0101")                  // Windows/Linux CRB
+             *     Name(_UID, One)
+             *     Name(_CRS, ResourceTemplate() {
+             *       Memory32Fixed(ReadWrite, 0xFED40000, 0x5000)
+             *     })
+             *     Method(_STA, 0) { Return(0x0F) }        // present+enabled
+             *   }
+             * }
+             * The _CRS window and the TPM2 table's control-area address both
+             * target the CRB at VTPM_CRB_BASE (see devices/tpm/vtpm.h).
+             */
+            0x10,                                       /* ScopeOp */
+            0x44, 0x04,                                 /* PkgLen: 68 */
+            0x5C, 0x5F, 0x53, 0x42, 0x5F,              /* "\_SB_" */
+
+            0x5B, 0x82,                                 /* DeviceOp */
+            0x3B,                                       /* PkgLen: 59 */
+            0x54, 0x50, 0x4D, 0x30,                     /* "TPM0" */
+
+            /* Name(_HID, "MSFT0101") */
+            0x08,                                       /* NameOp */
+            0x5F, 0x48, 0x49, 0x44,                     /* "_HID" */
+            0x0D,                                       /* StringPrefix */
+            0x4D, 0x53, 0x46, 0x54,                     /* "MSFT" */
+            0x30, 0x31, 0x30, 0x31,                     /* "0101" */
+            0x00,                                       /* null terminator */
+
+            /* Name(_UID, One) */
+            0x08,                                       /* NameOp */
+            0x5F, 0x55, 0x49, 0x44,                     /* "_UID" */
+            0x01,                                       /* OneOp */
+
+            /* Name(_CRS, ResourceTemplate() { Memory32Fixed(...) }) */
+            0x08,                                       /* NameOp */
+            0x5F, 0x43, 0x52, 0x53,                     /* "_CRS" */
+            0x11,                                       /* BufferOp */
+            0x11,                                       /* PkgLen: 17 */
+            0x0A, 0x0E,                                 /* BufferSize: 14 */
+            0x86, 0x09, 0x00,                           /* Memory32Fixed, len=9 */
+            0x01,                                       /* ReadWrite */
+            0x00, 0x00, 0xD4, 0xFE,                     /* base: 0xFED40000 */
+            0x00, 0x50, 0x00, 0x00,                     /* length: 0x5000 */
+            0x79, 0x00,                                 /* End Tag */
+
+            /* Method(_STA, 0, NotSerialized) { Return(0x0F) } */
+            0x14,                                       /* MethodOp */
+            0x09,                                       /* PkgLen: 9 */
+            0x5F, 0x53, 0x54, 0x41,                     /* "_STA" */
+            0x00,                                       /* 0 args, not serialized */
+            0xA4, 0x0A, 0x0F,                           /* Return(0x0F) */
         };
 
         /* Build DSDT: SDT header + pre-computed AML (no patching needed) */
@@ -363,6 +450,25 @@ uint64_t guest_acpi_build(uint8_t *guest_mem, int num_cpus)
         madt->checksum = acpi_checksum(madt, madt->length);
     }
 
+    /* ----- TPM2 (TCG ACPI table, CRB start method) ----- */
+    {
+        acpi_tpm2_t *tpm2 = (acpi_tpm2_t *)(base + TPM2_OFFSET);
+        memcpy(tpm2->signature, "TPM2", 4);
+        tpm2->length = sizeof(acpi_tpm2_t);   /* 52 */
+        tpm2->revision = 4;
+        memcpy(tpm2->oemid, "QVIRT ", 6);
+        memcpy(tpm2->oem_table_id, "QVTPM2  ", 8);
+        tpm2->oem_revision = 1;
+        tpm2->creator_id = 0x54524951;        /* "QIRT" */
+        tpm2->creator_revision = 1;
+        tpm2->platform_class = TPM2_PLATFORM_CLIENT;
+        tpm2->reserved = 0;
+        tpm2->control_area = VTPM_CRB_CONTROL_AREA;
+        tpm2->start_method = TPM2_START_METHOD_CRB;
+        tpm2->checksum = 0;
+        tpm2->checksum = acpi_checksum(tpm2, tpm2->length);
+    }
+
     /* ----- RSDT ----- */
     {
         uint8_t *rsdt_raw = base + RSDT_OFFSET;
@@ -380,8 +486,9 @@ uint64_t guest_acpi_build(uint8_t *guest_mem, int num_cpus)
         /* Table pointers */
         entries[0] = acpi_base + FADT_OFFSET;   /* FADT */
         entries[1] = acpi_base + MADT_OFFSET;   /* MADT */
+        entries[2] = acpi_base + TPM2_OFFSET;   /* TPM2 */
 
-        rsdt->length = sizeof(acpi_sdt_header_t) + 2 * sizeof(uint32_t);
+        rsdt->length = sizeof(acpi_sdt_header_t) + 3 * sizeof(uint32_t);
         rsdt->checksum = acpi_checksum(rsdt, rsdt->length);
     }
 
@@ -399,6 +506,10 @@ uint64_t guest_acpi_build(uint8_t *guest_mem, int num_cpus)
             acpi_base + RSDP_OFFSET,
             acpi_base + RSDT_OFFSET,
             acpi_base + MADT_OFFSET);
+    kprintf("[ACPI] TPM2 at 0x%x (CRB control area 0x%x, start method %d)\n",
+            acpi_base + TPM2_OFFSET,
+            (uint32_t)VTPM_CRB_CONTROL_AREA,
+            TPM2_START_METHOD_CRB);
 
     return acpi_base + RSDP_OFFSET;
 }

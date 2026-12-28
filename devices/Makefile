@@ -131,9 +131,14 @@ obj-$(CONFIG_VIRTIO_CRYPTO) += virtio/virtio_crypto.o
 # ===========================================================================
 
 obj-$(CONFIG_TPM) += tpm/tpm_core.o
+obj-$(CONFIG_TPM) += tpm/vtpm.o
 obj-$(CONFIG_TPM_TIS) += tpm/tpm_tis.o
 obj-$(CONFIG_TPM_CRB) += tpm/tpm_crb.o
 obj-$(CONFIG_TPM_PQC) += tpm/tpm_pqc.o
+
+# NOTE: the CMake kernel build (build-kernel) compiles every devices/**/*.c via
+# GLOB_RECURSE, so vtpm.c/tpm_*.c are already built there; this kbuild list is
+# kept in sync for the standalone/legacy make path.
 
 # ===========================================================================
 # Firmware
