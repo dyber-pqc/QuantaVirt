@@ -1347,9 +1347,11 @@ impl VmManager {
             ));
         }
         if !cfg!(target_os = "linux") {
-            return Err("a VM TPM needs Linux (the emulator uses a Unix control socket, \
+            return Err(
+                "a VM TPM needs Linux (the emulator uses a Unix control socket, \
                         and passthrough a host /dev TPM)"
-                .to_string());
+                    .to_string(),
+            );
         }
 
         match cfg.mode {

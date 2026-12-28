@@ -232,8 +232,13 @@ pub fn seal_state(
         .map_err(|e| format!("cannot seal TPM state: {}", e))?;
     write_private(sealed_file, &blob)?;
     // Only now that the sealed blob is safely written, drop the plaintext.
-    std::fs::remove_dir_all(state_dir)
-        .map_err(|e| format!("cannot remove plaintext TPM state {}: {}", state_dir.display(), e))?;
+    std::fs::remove_dir_all(state_dir).map_err(|e| {
+        format!(
+            "cannot remove plaintext TPM state {}: {}",
+            state_dir.display(),
+            e
+        )
+    })?;
     Ok(())
 }
 
@@ -249,8 +254,13 @@ pub fn unseal_state(
     if !sealed_file.exists() {
         return Ok(());
     }
-    let blob = std::fs::read(sealed_file)
-        .map_err(|e| format!("cannot read sealed TPM state {}: {}", sealed_file.display(), e))?;
+    let blob = std::fs::read(sealed_file).map_err(|e| {
+        format!(
+            "cannot read sealed TPM state {}: {}",
+            sealed_file.display(),
+            e
+        )
+    })?;
     let packed = host_key
         .unwrap(context, &blob)
         .map_err(|e| format!("cannot unseal TPM state {}: {}", sealed_file.display(), e))?;
@@ -512,7 +522,9 @@ mod tests {
         assert!(unpack_dir(&buf[..buf.len() - 1], &dir)
             .unwrap_err()
             .contains("truncated"));
-        assert!(unpack_dir(b"nope", &dir).unwrap_err().contains("not a packed"));
+        assert!(unpack_dir(b"nope", &dir)
+            .unwrap_err()
+            .contains("not a packed"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
