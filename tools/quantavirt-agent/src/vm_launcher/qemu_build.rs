@@ -43,13 +43,22 @@ pub struct QemuCaps {
     /// `secret_mlkem` objects: secrets sealed to the host's ML-KEM-768 key
     /// (QuantaVirt QEMU 11.1.4-2 and later).
     pub secret_mlkem: bool,
+    /// The `tpm-crb` device is available (QEMU built with `--enable-tpm`):
+    /// VMs can have a TPM 2.0 device.
+    pub tpm: bool,
 }
 
 impl QemuCaps {
     /// Capabilities from the output of `-version`,
-    /// `-object tls-creds-x509,help`, `-machine q35,help` and
-    /// `-object secret_mlkem,help`.
-    pub fn parse(version: &str, tls_help: &str, machine_help: &str, mlkem_help: &str) -> Self {
+    /// `-object tls-creds-x509,help`, `-machine q35,help`,
+    /// `-object secret_mlkem,help` and `-device help`.
+    pub fn parse(
+        version: &str,
+        tls_help: &str,
+        machine_help: &str,
+        mlkem_help: &str,
+        device_help: &str,
+    ) -> Self {
         let has_prop = |help: &str, prop: &str| {
             help.lines().any(|l| {
                 l.trim_start()
@@ -57,11 +66,19 @@ impl QemuCaps {
                     .is_some_and(|rest| rest.starts_with('='))
             })
         };
+        // `-device help` lists devices as `name "tpm-crb", bus TPM` (grouped
+        // under category headers); match the quoted device name.
+        let has_device = |help: &str, name: &str| {
+            let quoted = format!("\"{}\"", name);
+            help.lines()
+                .any(|l| l.trim_start().starts_with("name ") && l.contains(&quoted))
+        };
         QemuCaps {
             version: version.lines().next().unwrap_or("").trim().to_string(),
             pq_tls: has_prop(tls_help, "require-pq-kex"),
             sealed_boot_images: has_prop(machine_help, "sealed-boot-images"),
             secret_mlkem: has_prop(mlkem_help, "key-secret"),
+            tpm: has_device(device_help, "tpm-crb"),
         }
     }
 
@@ -83,6 +100,7 @@ impl QemuCaps {
             &run(&["-object", "tls-creds-x509,help"]),
             &run(&["-machine", "q35,help"]),
             &run(&["-object", "secret_mlkem,help"]),
+            &run(&["-device", "help"]),
         )
     }
 
@@ -359,6 +377,8 @@ mod tests {
         acpi=<OnOffAuto>\n  sealed-boot-images=<bool> - Set on to load ...\n";
     const MLKEM_HELP: &str = "secret_mlkem options:\n  context=<string>\n  \
         key-secret=<string>    - ID of the secret holding the 64-byte ML-KEM-768 private key\n";
+    const DEVICE_HELP: &str = "Storage devices:\n  name \"virtio-blk-pci\", bus PCI\n\
+        TPM devices:\n  name \"tpm-crb\"\n  name \"tpm-tis\"\n";
 
     #[test]
     fn parse_detects_the_quantavirt_build() {
@@ -367,8 +387,10 @@ mod tests {
             TLS_HELP,
             MACHINE_HELP,
             MLKEM_HELP,
+            DEVICE_HELP,
         );
         assert!(caps.secret_mlkem);
+        assert!(caps.tpm);
         assert_eq!(
             caps.version,
             "QEMU emulator version 11.1.4 (quantavirt-6fb3bc3a1b2c)"
@@ -383,11 +405,14 @@ mod tests {
             "tls-creds-x509 options:\n  dir=<string>\n  priority=<string>\n",
             "pc-q35-8.2-machine options:\n  acpi=<OnOffAuto>\n  suppress-vmdesc=<bool>\n",
             "qemu-system-x86_64: -object secret_mlkem,help: invalid object type: secret_mlkem\n",
+            // QEMU built without --enable-tpm lists no tpm-crb device.
+            "Storage devices:\n  name \"virtio-blk-pci\", bus PCI\n",
         );
         assert!(!caps.pq_tls && !caps.sealed_boot_images && !caps.is_quantavirt_build());
         assert!(!caps.secret_mlkem);
+        assert!(!caps.tpm);
         // Mentioning a name in a description is not having the property.
-        let caps = QemuCaps::parse("", "  priority=<string> - not require-pq-kex\n", "", "");
+        let caps = QemuCaps::parse("", "  priority=<string> - not require-pq-kex\n", "", "", "");
         assert!(!caps.pq_tls);
     }
 

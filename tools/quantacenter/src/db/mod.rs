@@ -335,6 +335,12 @@ impl Database {
             .batch_execute(sql_026)
             .await
             .context("Failed to run migration 026_cluster_ha")?;
+        // Per-VM TPM 2.0 (simulator or passthrough)
+        let sql_027 = include_str!("../../migrations/027_vm_tpm.sql");
+        client
+            .batch_execute(sql_027)
+            .await
+            .context("Failed to run migration 027_vm_tpm")?;
         Ok(())
     }
 

@@ -14,6 +14,7 @@
 mod qemu_build;
 pub use qemu_build::QemuCaps;
 
+use crate::tpm::{self, TpmConfig, TpmMode};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener};
@@ -105,6 +106,11 @@ pub struct VmConfig {
     /// this host's ML-KEM-768 key; QEMU opens it with `secret_mlkem`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub disk_encryption: Option<DiskEncryption>,
+    /// TPM 2.0 device for the VM: a software emulator the agent runs (its
+    /// state sealed to the host's ML-KEM-768 key) or a host TPM passed
+    /// through. `None`: no TPM. See tpm.rs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tpm: Option<TpmConfig>,
 }
 
 /// A VM disk's passphrase, sealed to the host's disk key (see disk_key.rs).
@@ -727,6 +733,10 @@ impl VmConfig {
             }
         }
 
+        if let Some(tpm) = &self.tpm {
+            tpm.validate()?;
+        }
+
         Ok(())
     }
 }
@@ -751,6 +761,7 @@ impl Default for VmConfig {
             storage_backend: StorageBackend::default(),
             port_forwards: Vec::new(),
             disk_encryption: None,
+            tpm: None,
         }
     }
 }
@@ -860,6 +871,9 @@ struct VmProcess {
     pid_file: PathBuf,
     /// Base directory for this VM's runtime data.
     vm_dir: PathBuf,
+    /// PID of the TPM emulator the agent runs for this VM (simulator mode),
+    /// while it runs.
+    tpm_sim_pid: Option<u32>,
 }
 
 /// Manages all VM processes on this host.
@@ -877,6 +891,9 @@ pub struct VmManager {
     qemu_caps: QemuCaps,
     /// The host's ML-KEM-768 disk key (`[storage] disk_key_file`).
     disk_key: Option<std::sync::Arc<quantavirt_secret_wrap::HostKey>>,
+    /// The TPM emulator the agent runs for simulator-backed TPMs
+    /// (`quantatpm-sim`/`swtpm`), if one is installed.
+    tpm_simulator: Option<String>,
 }
 
 impl VmManager {
@@ -957,6 +974,24 @@ impl VmManager {
                     }
                 });
 
+        let tpm_simulator = tpm::find_simulator();
+        match (&tpm_simulator, qemu_caps.tpm) {
+            (Some(sim), true) => {
+                tracing::info!("TPM 2.0: emulator {} (QEMU has tpm-crb)", sim)
+            }
+            (Some(sim), false) => tracing::warn!(
+                "TPM 2.0 emulator {} found, but {} has no tpm-crb device (built without \
+                 --enable-tpm): VMs with a TPM cannot start",
+                sim,
+                qemu_binary
+            ),
+            (None, _) => tracing::info!(
+                "TPM 2.0: no emulator found (install quantatpm-sim or swtpm, or set {}); \
+                 VMs with a simulator TPM cannot start",
+                tpm::SIMULATOR_ENV
+            ),
+        }
+
         Self {
             vms: Mutex::new(HashMap::new()),
             base_dir,
@@ -965,6 +1000,7 @@ impl VmManager {
             qemu_binary,
             qemu_caps,
             disk_key,
+            tpm_simulator,
         }
     }
 
@@ -1065,6 +1101,7 @@ impl VmManager {
             qemu_binary: "qemu-system-x86_64".to_string(),
             qemu_caps: QemuCaps::default(),
             disk_key: None,
+            tpm_simulator: None,
         }
     }
 
@@ -1217,6 +1254,7 @@ impl VmManager {
             monitor_socket,
             pid_file,
             vm_dir,
+            tpm_sim_pid: None,
         };
 
         let mut vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
@@ -1292,6 +1330,143 @@ impl VmManager {
             .ok_or_else(|| format!("VM {} not found", id))
     }
 
+    /// Attach the VM's TPM 2.0 device to `cmd`: for a passthrough, the host
+    /// device; for the simulator, unseal its state, start the emulator and
+    /// wire QEMU to its control socket. Linux only. Records the emulator's
+    /// PID on `vm` so [`teardown_tpm`](Self::teardown_tpm) can stop it.
+    fn setup_tpm(&self, vm: &mut VmProcess, cmd: &mut Command) -> Result<(), String> {
+        let Some(cfg) = vm.config.tpm.clone() else {
+            return Ok(());
+        };
+        cfg.validate()?;
+        if !self.qemu_caps.tpm {
+            return Err(format!(
+                "{} has no tpm-crb device: this QEMU was built without --enable-tpm; a VM \
+                 cannot have a TPM",
+                self.qemu_binary
+            ));
+        }
+        if !cfg!(target_os = "linux") {
+            return Err("a VM TPM needs Linux (the emulator uses a Unix control socket, \
+                        and passthrough a host /dev TPM)"
+                .to_string());
+        }
+
+        match cfg.mode {
+            TpmMode::Passthrough => {
+                let dev = cfg
+                    .passthrough_device()
+                    .ok_or_else(|| "TPM passthrough needs a device".to_string())?;
+                for a in tpm::passthrough_qemu_args(dev) {
+                    cmd.arg(a);
+                }
+                tracing::info!("VM {}: TPM 2.0 passthrough ({})", vm.config.uuid, dev);
+                Ok(())
+            }
+            TpmMode::Simulator => {
+                let sim = self.tpm_simulator.clone().ok_or_else(|| {
+                    format!(
+                        "no TPM emulator is installed (install quantatpm-sim or swtpm, or set {})",
+                        tpm::SIMULATOR_ENV
+                    )
+                })?;
+                let state = vm.vm_dir.join(tpm::STATE_DIR);
+                let sock = vm.vm_dir.join(tpm::SOCKET_FILE);
+                let pid_file = vm.vm_dir.join(tpm::PID_FILE);
+                let sealed = vm.vm_dir.join(tpm::SEALED_FILE);
+                let context = tpm::seal_context(&vm.config.uuid);
+
+                // Restore the previous state, if any is sealed.
+                let sealed_at_rest = if let Some(key) = self.disk_key.as_deref() {
+                    tpm::unseal_state(key, &sealed, &state, &context)?;
+                    true
+                } else {
+                    tracing::warn!(
+                        "VM {}: no host key ([storage] disk_key_file) — its TPM state is kept \
+                         UNSEALED on disk",
+                        vm.config.uuid
+                    );
+                    false
+                };
+                std::fs::create_dir_all(&state)
+                    .map_err(|e| format!("cannot create TPM state {}: {}", state.display(), e))?;
+                // A stale control socket from a previous run would block the
+                // emulator binding.
+                let _ = std::fs::remove_file(&sock);
+
+                let out = Command::new(&sim)
+                    .args(tpm::simulator_args(&state, &sock, &pid_file))
+                    .output()
+                    .map_err(|e| format!("cannot run TPM emulator {}: {}", sim, e))?;
+                if !out.status.success() {
+                    return Err(format!(
+                        "TPM emulator {} failed to start: {}",
+                        sim,
+                        String::from_utf8_lossy(&out.stderr).trim()
+                    ));
+                }
+                vm.tpm_sim_pid = Self::read_pid_file(&pid_file);
+
+                // The emulator daemonizes; wait briefly for its control
+                // socket before QEMU tries to connect.
+                let deadline = Instant::now() + Duration::from_secs(5);
+                while !sock.exists() && Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                if !sock.exists() {
+                    if let Some(pid) = vm.tpm_sim_pid.take() {
+                        Self::kill_process(pid);
+                    }
+                    return Err(format!(
+                        "TPM emulator {} did not open its control socket {}",
+                        sim,
+                        sock.display()
+                    ));
+                }
+
+                for a in tpm::emulator_qemu_args(&sock) {
+                    cmd.arg(a);
+                }
+                tracing::info!(
+                    "VM {}: TPM 2.0 simulator {} (PID {:?}, state {})",
+                    vm.config.uuid,
+                    sim,
+                    vm.tpm_sim_pid,
+                    if sealed_at_rest {
+                        "sealed to the host key"
+                    } else {
+                        "UNSEALED"
+                    }
+                );
+                Ok(())
+            }
+        }
+    }
+
+    /// Stop a VM's TPM emulator (if the agent runs one) and reseal its state.
+    /// Safe to call when the VM has no TPM or none was started.
+    fn teardown_tpm(&self, vm: &mut VmProcess) {
+        if let Some(pid) = vm.tpm_sim_pid.take() {
+            Self::kill_process(pid);
+        }
+        let Some(cfg) = vm.config.tpm.as_ref() else {
+            return;
+        };
+        if cfg.mode != TpmMode::Simulator {
+            return;
+        }
+        let _ = std::fs::remove_file(vm.vm_dir.join(tpm::SOCKET_FILE));
+        let _ = std::fs::remove_file(vm.vm_dir.join(tpm::PID_FILE));
+        if let Some(key) = self.disk_key.as_deref() {
+            let state = vm.vm_dir.join(tpm::STATE_DIR);
+            let sealed = vm.vm_dir.join(tpm::SEALED_FILE);
+            let context = tpm::seal_context(&vm.config.uuid);
+            if let Err(e) = tpm::seal_state(key, &state, &sealed, &context) {
+                tracing::warn!("VM {}: {}", vm.config.uuid, e);
+            }
+        }
+    }
+
     /// Start a VM. With `incoming`, QEMU starts paused waiting for a
     /// migration stream on that local URI (`-incoming`); it only ever comes
     /// from this agent's migration tunnel, so it must be local (see
@@ -1317,6 +1492,15 @@ impl VmManager {
         // SECURITY: re-check right before building the command line (defense
         // in depth: the config is embedded in QEMU option strings below).
         vm.config.validate()?;
+        // A TPM's state (emulator NVRAM/PCRs, or the hardware itself) stays
+        // on the source host, so a VM with a TPM is not a migration target.
+        if incoming.is_some() && vm.config.tpm.is_some() {
+            return Err(format!(
+                "VM {} has a TPM: it cannot be the target of a live migration (its TPM state \
+                 does not move with the memory image)",
+                id
+            ));
+        }
         // SECURITY: and the disk/CD-ROM must still resolve inside the allowed
         // directories (a path component may have become a symlink since).
         let vm_dir = vm.vm_dir.clone();
@@ -1740,6 +1924,17 @@ impl VmManager {
             }
         }
 
+        // TPM 2.0: start the emulator (simulator) or wire the host device
+        // (passthrough) and add its QEMU arguments. Done last so earlier
+        // argument-building failures do not leave an emulator running.
+        if let Err(e) = self.setup_tpm(vm, &mut cmd) {
+            self.teardown_tpm(vm);
+            vm.state = VmProcessState::Error;
+            vm.error = Some(e.clone());
+            tracing::error!("VM {} failed to start: {}", id, e);
+            return Err(e);
+        }
+
         tracing::info!(
             "Starting VM {}: {} -machine {} -smp {} -m {} (VNC :{}, firmware={})",
             id,
@@ -1762,6 +1957,7 @@ impl VmManager {
                     if let Err(e) = Self::wait_until_ready(&mut child, &vm.monitor_socket) {
                         let _ = child.kill();
                         let _ = child.wait();
+                        self.teardown_tpm(vm);
                         let msg = if self.policy.sandbox_active() {
                             format!(
                                 "{} (QEMU runs with -sandbox; if this QEMU was built \
@@ -1785,6 +1981,7 @@ impl VmManager {
                         .map_err(|e| format!("Failed to wait for QEMU daemonize fork: {}", e))?;
 
                     if !exit_status.success() {
+                        self.teardown_tpm(vm);
                         let msg =
                             format!("QEMU exited with status {} during daemonize", exit_status);
                         vm.state = VmProcessState::Error;
@@ -1807,6 +2004,7 @@ impl VmManager {
                         } else if let Some(pid) = vm.pid {
                             Self::kill_process(pid);
                         }
+                        self.teardown_tpm(vm);
                         Self::cleanup_vm_runtime(&vm.monitor_socket, &vm.pid_file);
                         let msg = format!("VM {} stopped: {}", id, e);
                         tracing::error!("{}", msg);
@@ -1861,6 +2059,7 @@ impl VmManager {
                 Ok(())
             }
             Err(e) => {
+                self.teardown_tpm(vm);
                 let msg = format!("Failed to spawn QEMU: {}", e);
                 vm.state = VmProcessState::Error;
                 vm.error = Some(msg.clone());
@@ -2035,6 +2234,7 @@ impl VmManager {
                         vm.pid = None;
                         vm.child = None;
                         vm.started_at = None;
+                        self.teardown_tpm(vm);
                         Self::cleanup_vm_runtime(&vm.monitor_socket, &vm.pid_file);
                         return Ok(());
                     }
@@ -2074,6 +2274,7 @@ impl VmManager {
         vm.pid = None;
         vm.child = None;
         vm.started_at = None;
+        self.teardown_tpm(vm);
         Self::cleanup_vm_runtime(&vm.monitor_socket, &vm.pid_file);
 
         tracing::info!("VM {} stopped", id);
@@ -2824,6 +3025,17 @@ impl VmManager {
                 dest_uri
             ));
         }
+        {
+            let vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
+            let vm = vms.get(id).ok_or_else(|| format!("VM {} not found", id))?;
+            if vm.config.tpm.is_some() {
+                return Err(format!(
+                    "VM {} has a TPM: live migration is not supported (its TPM state stays on \
+                     this host)",
+                    id
+                ));
+            }
+        }
         tracing::info!("Starting migration of VM {} to {}", id, dest_uri);
         let cmd = serde_json::json!({
             "execute": "migrate",
@@ -2911,6 +3123,7 @@ impl VmManager {
         vm.child = None;
         vm.started_at = None;
         vm.error = Some(reason.to_string());
+        self.teardown_tpm(vm);
         Self::cleanup_vm_runtime(&vm.monitor_socket, &vm.pid_file);
         Ok(pid)
     }
@@ -2928,6 +3141,9 @@ impl VmManager {
             return Err(format!("VM {} is running", id));
         }
         vm.error = Some(reason.to_string());
+        // QEMU was killed from outside; stop the orphaned TPM emulator (if
+        // any) and reseal its state.
+        self.teardown_tpm(vm);
         Ok(())
     }
 
@@ -3151,6 +3367,76 @@ mod tests {
             let err = mgr.start_vm(&id).unwrap_err();
             assert!(err.contains("disk key is not loaded"), "{err}");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_validate_tpm_field() {
+        let mut cfg = valid_config();
+        cfg.tpm = Some(TpmConfig::simulator());
+        assert!(cfg.validate().is_ok());
+        cfg.tpm = Some(TpmConfig {
+            mode: TpmMode::Passthrough,
+            device: Some("/dev/tpm0".to_string()),
+        });
+        assert!(cfg.validate().is_ok());
+        cfg.tpm = Some(TpmConfig {
+            mode: TpmMode::Passthrough,
+            device: None,
+        });
+        assert!(cfg
+            .validate()
+            .unwrap_err()
+            .contains("needs a host TPM device"));
+    }
+
+    #[test]
+    fn test_tpm_vm_setup_refuses_without_support() {
+        let dir = std::env::temp_dir().join(format!("qv-tpm-vm-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut mgr = VmManager::new_with_dir(dir.clone());
+        let id = mgr
+            .create_vm(VmConfig {
+                name: "tpm".to_string(),
+                uuid: "tpm-1".to_string(),
+                tpm: Some(TpmConfig::simulator()),
+                ..VmConfig::default()
+            })
+            .unwrap();
+
+        // QEMU without a tpm-crb device refuses a TPM.
+        let err = mgr.start_vm(&id).unwrap_err();
+        assert!(err.contains("no tpm-crb device"), "{err}");
+
+        // With tpm-crb present but no emulator installed (and off Linux).
+        mgr.qemu_caps.tpm = true;
+        let err = mgr.start_vm(&id).unwrap_err();
+        if cfg!(target_os = "linux") {
+            assert!(err.contains("no TPM emulator is installed"), "{err}");
+        } else {
+            assert!(err.contains("needs Linux"), "{err}");
+        }
+        assert_eq!(mgr.get_vm_status(&id).unwrap().state, VmProcessState::Error);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_tpm_vm_cannot_migrate() {
+        let dir = std::env::temp_dir().join(format!("qv-tpm-mig-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mgr = VmManager::new_with_dir(dir.clone());
+        let id = mgr
+            .create_vm(VmConfig {
+                name: "tpm".to_string(),
+                uuid: "tpm-mig".to_string(),
+                tpm: Some(TpmConfig::simulator()),
+                ..VmConfig::default()
+            })
+            .unwrap();
+        let err = mgr
+            .migrate_vm(&id, "unix:/run/qv/vms/tpm-mig/migrate-out.sock")
+            .unwrap_err();
+        assert!(err.contains("has a TPM"), "{err}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

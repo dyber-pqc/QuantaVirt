@@ -34,6 +34,7 @@ mod san;
 mod sdn;
 mod state;
 mod tls;
+mod tpm;
 mod vm_launcher;
 
 use anyhow::Result;

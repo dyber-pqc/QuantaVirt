@@ -362,6 +362,8 @@ impl Database {
                     cloud_init_ssh_keys: None,
                     port_forwards: None,
                     encrypted_disk: false,
+                    tpm_mode: source.tpm_mode.clone(),
+                    tpm_device: source.tpm_device.clone(),
                 },
             )
             .await?;
@@ -490,6 +492,8 @@ impl Database {
                     cloud_init_ssh_keys: None,
                     port_forwards: None,
                     encrypted_disk: false,
+                    tpm_mode: None,
+                    tpm_device: None,
                 },
             )
             .await?;
@@ -606,6 +610,8 @@ mod tests {
                 cloud_init_ssh_keys: None,
                 port_forwards: None,
                 encrypted_disk: false,
+                tpm_mode: None,
+                tpm_device: None,
             },
         )
         .await

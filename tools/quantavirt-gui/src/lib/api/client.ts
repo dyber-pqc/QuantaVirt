@@ -19,6 +19,8 @@ export interface VmInfo {
   started_at: string | null;
   iso_path: string | null;
   disk_size_gb: number | null;
+  tpm_mode: string | null;
+  tpm_device: string | null;
 }
 
 export interface HostInfo {
@@ -279,8 +281,8 @@ export const setHostMaintenance = (id: string, enable: boolean): Promise<HostInf
 
 export const listVms = (): Promise<VmInfo[]> => apiGet<any>('/api/v1/vms').then(r => r.data || r);
 export const getVm = (id: string): Promise<VmInfo> => apiGet(`/api/v1/vms/${id}`);
-export const createVm = (name: string, vcpus: number, memoryMb: number, pqcEnabled = false, hostId?: string, isoPath?: string, diskSizeGb?: number, bootOrder?: string, gpuDevice?: string, cloudInitHostname?: string, cloudInitSshKeys?: string[], portForwards?: PortForwardRequest[]): Promise<VmInfo> =>
-  apiPost('/api/v1/vms', { name, vcpus, memory_mb: memoryMb, pqc_enabled: pqcEnabled, host_id: hostId || null, iso_path: isoPath || null, disk_size_gb: diskSizeGb ?? null, boot_order: bootOrder || null, gpu_device: gpuDevice || null, cloud_init_hostname: cloudInitHostname || null, cloud_init_ssh_keys: cloudInitSshKeys?.length ? cloudInitSshKeys : null, port_forwards: portForwards?.length ? portForwards : null });
+export const createVm = (name: string, vcpus: number, memoryMb: number, pqcEnabled = false, hostId?: string, isoPath?: string, diskSizeGb?: number, bootOrder?: string, gpuDevice?: string, cloudInitHostname?: string, cloudInitSshKeys?: string[], portForwards?: PortForwardRequest[], tpmMode?: string, tpmDevice?: string): Promise<VmInfo> =>
+  apiPost('/api/v1/vms', { name, vcpus, memory_mb: memoryMb, pqc_enabled: pqcEnabled, host_id: hostId || null, iso_path: isoPath || null, disk_size_gb: diskSizeGb ?? null, boot_order: bootOrder || null, gpu_device: gpuDevice || null, cloud_init_hostname: cloudInitHostname || null, cloud_init_ssh_keys: cloudInitSshKeys?.length ? cloudInitSshKeys : null, port_forwards: portForwards?.length ? portForwards : null, tpm_mode: tpmMode || null, tpm_device: tpmDevice || null });
 export const startVm = (id: string): Promise<VmInfo> => apiPost(`/api/v1/vms/${id}/start`);
 export const stopVm = (id: string): Promise<VmInfo> => apiPost(`/api/v1/vms/${id}/stop`);
 export const deleteVm = (id: string): Promise<void> => apiDel(`/api/v1/vms/${id}`);
