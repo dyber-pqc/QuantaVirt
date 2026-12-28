@@ -66,6 +66,32 @@ async fn create_vm(
             ));
         }
     }
+    // TPM: the mode is a closed set, and passthrough needs a host device.
+    if let Some(mode) = req.tpm_mode.as_deref() {
+        match mode {
+            "simulator" => {}
+            "passthrough" => {
+                if req
+                    .tpm_device
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|d| !d.is_empty())
+                    .is_none()
+                {
+                    return Err(vm_error(
+                        StatusCode::BAD_REQUEST,
+                        "tpm_mode \"passthrough\" needs tpm_device (e.g. /dev/tpm0)",
+                    ));
+                }
+            }
+            _ => {
+                return Err(vm_error(
+                    StatusCode::BAD_REQUEST,
+                    "tpm_mode must be \"simulator\" or \"passthrough\"",
+                ));
+            }
+        }
+    }
     // Pick a host via the scheduler (optional — VM can be created without one)
     let host_id: Option<String> = if let Some(ref hid) = req.host_id {
         Some(hid.clone())
@@ -193,6 +219,13 @@ pub(crate) fn agent_register_body(
     // Default boot order: cdrom first if ISO attached, else disk first.
     // boot_order is not persisted on the VM, so infer from iso_path.
     let boot_order_str = if vm.iso_path.is_some() { "dcn" } else { "cdn" };
+    // TPM: forward as the agent's nested object when the VM has one.
+    let tpm = vm.tpm_mode.as_ref().map(|mode| {
+        serde_json::json!({
+            "mode": mode,
+            "device": vm.tpm_device,
+        })
+    });
     serde_json::json!({
         "id": id,
         "name": vm.name,
@@ -207,6 +240,7 @@ pub(crate) fn agent_register_body(
         "cloud_init_ssh_keys": vm.cloud_init_ssh_keys,
         "wrapped_disk_key": wrapped_disk_key,
         "port_forwards": vm.port_forwards,
+        "tpm": tpm,
     })
 }
 

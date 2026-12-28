@@ -41,6 +41,12 @@ pub struct Vm {
     /// Times HA restarted this VM after its host failed.
     #[serde(default)]
     pub ha_restarts: i64,
+    /// TPM 2.0 mode: `None` (no TPM), `"simulator"` or `"passthrough"`.
+    #[serde(default)]
+    pub tpm_mode: Option<String>,
+    /// Host TPM device for `"passthrough"` (e.g. `/dev/tpm0`); `None` otherwise.
+    #[serde(default)]
+    pub tpm_device: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -68,6 +74,14 @@ pub struct CreateVm {
     /// and wraps it to each host's ML-KEM-768 key when the VM runs there.
     #[serde(default)]
     pub encrypted_disk: bool,
+    /// Give the VM a TPM 2.0: `"simulator"` (a software TPM the host agent
+    /// runs, state sealed to the host key) or `"passthrough"` (a host TPM
+    /// device in `tpm_device`). `None`: no TPM.
+    #[serde(default)]
+    pub tpm_mode: Option<String>,
+    /// Host TPM device for passthrough (e.g. `/dev/tpm0`).
+    #[serde(default)]
+    pub tpm_device: Option<String>,
 }
 
 /// A port forwarding request from the API.
@@ -92,6 +106,8 @@ fn map_vm(row: &tokio_postgres::Row) -> Vm {
         .get::<_, Option<String>>(16)
         .and_then(|s| serde_json::from_str(&s).ok());
     let ha_restarts: i32 = row.get(17);
+    let tpm_mode: Option<String> = row.get(18);
+    let tpm_device: Option<String> = row.get(19);
     Vm {
         id: row.get(0),
         name: row.get(1),
@@ -112,13 +128,15 @@ fn map_vm(row: &tokio_postgres::Row) -> Vm {
         disk_key_secret_id,
         port_forwards,
         ha_restarts: ha_restarts as i64,
+        tpm_mode,
+        tpm_device,
     }
 }
 
 const VM_COLS: &str = "id, name, host_id, state, vcpus, memory_mb, \
     pqc_enabled, created_at, started_at, iso_path, disk_size_gb, \
     gpu_device, cloud_init_hostname, cloud_init_ssh_keys, project_id, \
-    disk_key_secret_id, port_forwards, ha_restarts";
+    disk_key_secret_id, port_forwards, ha_restarts, tpm_mode, tpm_device";
 
 impl Database {
     pub async fn insert_vm(&self, id: &str, host_id: Option<&str>, req: &CreateVm) -> Result<Vm> {
@@ -139,8 +157,8 @@ impl Database {
             .execute(
                 "INSERT INTO vms (id, name, host_id, vcpus, memory_mb, pqc_enabled, iso_path, \
                  disk_size_gb, gpu_device, cloud_init_hostname, cloud_init_ssh_keys, \
-                 port_forwards) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+                 port_forwards, tpm_mode, tpm_device) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
                 &[
                     &id,
                     &req.name.as_str(),
@@ -154,6 +172,8 @@ impl Database {
                     &req.cloud_init_hostname,
                     &ssh_keys_json,
                     &port_forwards_json,
+                    &req.tpm_mode,
+                    &req.tpm_device,
                 ],
             )
             .await?;

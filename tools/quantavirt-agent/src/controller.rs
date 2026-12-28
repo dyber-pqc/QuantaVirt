@@ -140,6 +140,11 @@ pub struct RegisterVmRequest {
     /// disk key (GET /api/v1/host/disk-key) with the VM id as context.
     #[serde(default)]
     pub wrapped_disk_key: Option<String>,
+    /// TPM 2.0 for the VM: `{"mode":"simulator"}` for a software TPM whose
+    /// state is sealed to the host key, or `{"mode":"passthrough",
+    /// "device":"/dev/tpm0"}` for a host TPM. Omitted: no TPM.
+    #[serde(default)]
+    pub tpm: Option<crate::tpm::TpmConfig>,
 }
 
 /// A port forwarding request from the management API.
@@ -343,6 +348,7 @@ impl VmController {
                 .wrapped_disk_key
                 .clone()
                 .map(|wrapped_key| crate::vm_launcher::DiskEncryption { wrapped_key }),
+            tpm: req.tpm.clone(),
         };
 
         // Create in VmManager (allocates VNC port, creates runtime dir)
@@ -784,6 +790,7 @@ mod tests {
             ceph_monitors: None,
             port_forwards: None,
             wrapped_disk_key: None,
+            tpm: None,
         }
     }
 

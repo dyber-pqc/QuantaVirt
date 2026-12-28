@@ -100,6 +100,12 @@ pub struct VmCreateRequest {
     pub cpus: u32,
     pub memory_mb: u64,
     pub disk_path: String,
+    /// TPM 2.0 mode: `"simulator"` or `"passthrough"`. Omitted: no TPM.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tpm_mode: Option<String>,
+    /// Host TPM device for passthrough (e.g. `/dev/tpm0`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tpm_device: Option<String>,
 }
 
 /// Request body for creating a snapshot.
@@ -135,6 +141,15 @@ pub enum VmCommands {
         /// Path to root disk image
         #[arg(long)]
         disk: String,
+
+        /// Give the VM a TPM 2.0: "simulator" (software TPM, state sealed to
+        /// the host key) or "passthrough" (a host TPM device).
+        #[arg(long, value_parser = ["simulator", "passthrough"])]
+        tpm: Option<String>,
+
+        /// Host TPM device for `--tpm passthrough` (e.g. /dev/tpm0).
+        #[arg(long)]
+        tpm_device: Option<String>,
     },
 
     /// Start a stopped virtual machine
@@ -197,7 +212,14 @@ pub async fn handle(cmd: VmCommands, ctx: &CliContext) -> Result<()> {
             cpus,
             memory,
             disk,
-        } => handle_create(ctx, &client, reachable, &name, cpus, &memory, &disk).await,
+            tpm,
+            tpm_device,
+        } => {
+            handle_create(
+                ctx, &client, reachable, &name, cpus, &memory, &disk, tpm, tpm_device,
+            )
+            .await
+        }
         VmCommands::Start { name } => handle_start(ctx, &client, reachable, &name).await,
         VmCommands::Stop { name, force } => {
             handle_stop(ctx, &client, reachable, &name, force).await
@@ -244,6 +266,7 @@ async fn handle_list(ctx: &CliContext, client: &ApiClient, reachable: bool) -> R
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn handle_create(
     ctx: &CliContext,
     client: &ApiClient,
@@ -252,8 +275,14 @@ async fn handle_create(
     cpus: u32,
     memory: &str,
     disk: &str,
+    tpm: Option<String>,
+    tpm_device: Option<String>,
 ) -> Result<()> {
     let memory_mb = parse_memory_size(memory)?;
+
+    if tpm.as_deref() == Some("passthrough") && tpm_device.is_none() {
+        anyhow::bail!("--tpm passthrough needs --tpm-device (e.g. /dev/tpm0)");
+    }
 
     if reachable {
         let req = VmCreateRequest {
@@ -261,6 +290,8 @@ async fn handle_create(
             cpus,
             memory_mb,
             disk_path: disk.to_string(),
+            tpm_mode: tpm.clone(),
+            tpm_device: tpm_device.clone(),
         };
         let resp = client
             .post::<_, serde_json::Value>("/api/v1/vms", &req)
@@ -287,6 +318,12 @@ async fn handle_create(
         println!("  CPUs:   {}", cpus);
         println!("  Memory: {} MB", memory_mb);
         println!("  Disk:   {}", disk);
+        if let Some(mode) = &tpm {
+            match tpm_device.as_deref() {
+                Some(dev) => println!("  TPM:    {} ({})", mode, dev),
+                None => println!("  TPM:    {}", mode),
+            }
+        }
     }
 
     match ctx.format {
@@ -807,11 +844,27 @@ mod tests {
             cpus: 2,
             memory_mb: 1024,
             disk_path: "/disks/web.qcow2".into(),
+            tpm_mode: None,
+            tpm_device: None,
         };
         let json = serde_json::to_string(&req).unwrap();
         assert!(json.contains("\"name\":\"web-01\""));
         assert!(json.contains("\"cpus\":2"));
         assert!(json.contains("\"memory_mb\":1024"));
+        // TPM fields are omitted when unset.
+        assert!(!json.contains("tpm_mode"));
+
+        let req = VmCreateRequest {
+            name: "sec".into(),
+            cpus: 1,
+            memory_mb: 512,
+            disk_path: "/disks/sec.qcow2".into(),
+            tpm_mode: Some("simulator".into()),
+            tpm_device: None,
+        };
+        let json = serde_json::to_string(&req).unwrap();
+        assert!(json.contains("\"tpm_mode\":\"simulator\""));
+        assert!(!json.contains("tpm_device"));
     }
 
     // -- Demo data sanity --

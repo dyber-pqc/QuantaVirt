@@ -21,6 +21,8 @@
   let cloudInitSshKey = '';
   let selectedPool = 'local-default';
   let portForwards: PortForwardRequest[] = [{ protocol: 'tcp', host_port: 2222, guest_port: 22 }];
+  let tpmMode = 'none';
+  let tpmDevice = '';
   let error = '';
 
   function addPortForward() {
@@ -46,10 +48,16 @@
       error = 'Name is required';
       return;
     }
+    if (tpmMode === 'passthrough' && !tpmDevice.trim()) {
+      error = 'TPM passthrough needs a host device (e.g. /dev/tpm0)';
+      return;
+    }
     try {
       const sshKeys = cloudInitSshKey.trim() ? cloudInitSshKey.trim().split('\n').filter(k => k.trim()) : undefined;
       const validPorts = portForwards.filter(pf => pf.host_port > 0 && pf.guest_port > 0);
-      await createVm(name.trim(), vcpus, memoryMb, pqcEnabled, undefined, isoPath.trim() || undefined, diskSizeGb, bootOrder, gpuDevice.trim() || undefined, cloudInitHostname.trim() || undefined, sshKeys, validPorts.length > 0 ? validPorts : undefined);
+      const tpm = tpmMode === 'none' ? undefined : tpmMode;
+      const tpmDev = tpmMode === 'passthrough' ? (tpmDevice.trim() || undefined) : undefined;
+      await createVm(name.trim(), vcpus, memoryMb, pqcEnabled, undefined, isoPath.trim() || undefined, diskSizeGb, bootOrder, gpuDevice.trim() || undefined, cloudInitHostname.trim() || undefined, sshKeys, validPorts.length > 0 ? validPorts : undefined, tpm, tpmDev);
       name = '';
       vcpus = 2;
       memoryMb = 2048;
@@ -62,6 +70,8 @@
       cloudInitSshKey = '';
       selectedPool = 'local-default';
       portForwards = [{ protocol: 'tcp', host_port: 2222, guest_port: 22 }];
+      tpmMode = 'none';
+      tpmDevice = '';
       visible = false;
       dispatch('created');
     } catch (e: any) {
@@ -141,6 +151,25 @@
       <div>
         <label class="block text-2xs text-pve-text-muted mb-0.5">GPU Device (PCI)</label>
         <input bind:value={gpuDevice} placeholder="0000:01:00.0" class="bg-gray-800 border border-pve-border text-pve-text-primary rounded px-2 py-1.5 text-xs w-full focus:outline-none focus:ring-1 focus:ring-quantum-500" />
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-2xs text-pve-text-muted mb-0.5">TPM 2.0</label>
+          <select bind:value={tpmMode} class="bg-gray-800 border border-pve-border text-pve-text-primary rounded px-2 py-1.5 text-xs w-full focus:outline-none focus:ring-1 focus:ring-quantum-500">
+            <option value="none">None</option>
+            <option value="simulator">Simulator (sealed to host key)</option>
+            <option value="passthrough">Passthrough (host TPM)</option>
+          </select>
+        </div>
+        <div>
+          {#if tpmMode === 'passthrough'}
+            <label class="block text-2xs text-pve-text-muted mb-0.5">TPM Device</label>
+            <input bind:value={tpmDevice} placeholder="/dev/tpm0" class="bg-gray-800 border border-pve-border text-pve-text-primary rounded px-2 py-1.5 text-xs w-full focus:outline-none focus:ring-1 focus:ring-quantum-500" />
+          {:else}
+            &nbsp;
+          {/if}
+        </div>
       </div>
 
       <div class="grid grid-cols-2 gap-3">
