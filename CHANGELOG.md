@@ -810,11 +810,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reported them for the XCR0 loaded at the exit, and Linux, finding the
   size wrong, turned XSAVE off and crashed. CI's Linux guest run now fails
   if any of these faults comes back (`KVM_HW_LINUX_FORBIDDEN` in
-  `scripts/testing/kvm-hw-boot.sh`). Still open: on some models (a Xeon
-  Platinum 8370C), Linux's uncore PMU driver writes model-specific PMON
-  MSRs, which are not emulated. The driver keys on the CPU model and is
-  skipped only when CPUID reports a hypervisor, which this hypervisor
-  hides.
+  `scripts/testing/kvm-hw-boot.sh`), and since the uncore entry below on
+  any "unchecked MSR access error".
+- **Linux guest uncore PMON MSRs (Intel).** On Ice Lake-SP (a Xeon
+  Platinum 8370C), Linux's uncore PMU driver wrote the box controls of its
+  PCU, M2PCIe, IRP and IIO units (710H, A40H-B20H) and took #GP. The
+  driver picks those MSRs by CPU model and skips the uncore only when
+  CPUID reports a hypervisor, which the guest's CPUID does not. The uncore
+  PMON MSRs that Linux's driver uses on the guest's CPU model now read 0,
+  and writes to them are dropped. Nothing reaches the host's MSRs, and no
+  uncore counting is virtualized.
+  - The ranges are an explicit table per family/model, as the guest's
+    CPUID reports them (`gcp_uncore_pmon_msr()`). Ice Lake-SP and -D
+    (6AH, 6CH): UBox 703H-70AH, PCU 710H-71AH, the six IIO stacks'
+    M2PCIe/IRP/IIO blocks (A40H-A5BH at offsets 0, 20H, 40H, 90H, B0H,
+    D0H), IIO free-running bandwidth counters (AA0H-AA7H at 0, 10H, 20H,
+    90H, A0H, B0H), and CHA 0-39 (E00H-EFBH, F0AH-FE9H, B60H-BB3H).
+  - Sapphire, Emerald and Granite Rapids need no entry. Linux finds their
+    uncore through a PCI discovery table the guest does not have, and
+    stops before any MSR access.
+  - Any other MSR, and every MSR on a model without an entry, still
+    raises #GP.
+  Unit tests in `tests/unit/test_guest_cpu_policy.c` cover the range
+  edges and the model selection.
 - **Guest IA32_DEBUGCTL (Intel).** Reads and writes of IA32_DEBUGCTL
   raised #GP. Writes are now checked as hardware and KVM check them:
   - Accepted: BTF, and bus-lock detection where the guest's CPUID reports

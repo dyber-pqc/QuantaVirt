@@ -103,10 +103,81 @@ static void test_xsave_size(void)
     CHECK(gcp_xsave_size(0x18 | 0x3, false) == 576); /* MPX: not on this CPU */
 }
 
+/* CPUID.1:EAX values (stepping in bits 3:0) */
+#define EAX_ICX_SP   0x000606A6u     /* Xeon Platinum 8370C */
+#define EAX_ICX_D    0x000606C1u
+#define EAX_SPR      0x000806F8u
+#define EAX_EMR      0x000C06F2u     /* Xeon Platinum 8573C */
+#define EAX_GNR      0x000A06D1u     /* Xeon 6975P-C */
+#define EAX_SKX      0x00050654u     /* model 55H: no entry */
+#define EAX_ZEN4     0x00A10F11u     /* family 19H */
+
+static void test_uncore(void)
+{
+    /* Ice Lake-SP: what Linux 7.0 wrote on an 8370C (box controls) */
+    static const uint32_t written[] = {
+        0x710, 0xa40, 0xa4a, 0xa50, 0xa60, 0xa6a, 0xa70, 0xa80, 0xa8a,
+        0xa90, 0xad0, 0xada, 0xae0, 0xaf0, 0xafa, 0xb00, 0xb10, 0xb1a, 0xb20,
+    };
+    for (unsigned i = 0; i < sizeof(written) / sizeof(written[0]); i++) {
+        CHECK(gcp_uncore_pmon_msr(EAX_ICX_SP, written[i]));
+        CHECK(gcp_uncore_pmon_msr(EAX_ICX_D, written[i]));
+    }
+
+    /* Range edges, and the MSRs just outside */
+    static const struct { uint32_t msr; bool in; } edge[] = {
+        { 0x702, false }, { 0x703, true }, { 0x70a, true }, { 0x70b, false },
+        { 0x70f, false }, { 0x710, true }, { 0x71a, true }, { 0x71b, false },
+        { 0xa3f, false }, { 0xa40, true }, { 0xa5b, true }, { 0xa5c, false },
+        { 0xa5f, false }, { 0xa60, true }, { 0xa9b, true }, { 0xa9c, false },
+        { 0xa9f, false }, { 0xaa0, true }, { 0xaa7, true }, { 0xaa8, false },
+        { 0xaaf, false }, { 0xab0, true }, { 0xac7, true }, { 0xac8, false },
+        { 0xacf, false }, { 0xad0, true }, { 0xb25, true }, { 0xb2b, true },
+        { 0xb2c, false }, { 0xb2f, false }, { 0xb30, true }, { 0xb57, true },
+        { 0xb58, false }, { 0xb5f, false }, { 0xb60, true }, { 0xbb3, true },
+        { 0xbb4, false }, { 0xdff, false }, { 0xe00, true }, { 0xefb, true },
+        { 0xefc, false }, { 0xf09, false }, { 0xf0a, true }, { 0xfe9, true },
+        { 0xfea, false },
+    };
+    for (unsigned i = 0; i < sizeof(edge) / sizeof(edge[0]); i++)
+        CHECK(gcp_uncore_pmon_msr(EAX_ICX_SP, edge[i].msr) == edge[i].in);
+
+    /* Never: MSRs the policy refuses elsewhere (self-test 11's
+     * IA32_PERF_GLOBAL_CTRL), on any model */
+    static const uint32_t never[] = { 0x38f, 0x345, 0x1d9, 0x2ffe, 0x0, 0xffffffff };
+    static const uint32_t eaxes[] = {
+        EAX_ICX_SP, EAX_ICX_D, EAX_SPR, EAX_EMR, EAX_GNR, EAX_SKX, EAX_ZEN4, 0,
+    };
+    for (unsigned i = 0; i < sizeof(never) / sizeof(never[0]); i++)
+        for (unsigned j = 0; j < sizeof(eaxes) / sizeof(eaxes[0]); j++)
+            CHECK(!gcp_uncore_pmon_msr(eaxes[j], never[i]));
+
+    /* Models without an entry keep #GP for the ICX ranges too */
+    for (unsigned j = 2; j < sizeof(eaxes) / sizeof(eaxes[0]); j++) {
+        CHECK(!gcp_uncore_pmon_msr(eaxes[j], 0x710));
+        CHECK(!gcp_uncore_pmon_msr(eaxes[j], 0xa50));
+        CHECK(!gcp_uncore_pmon_msr(eaxes[j], 0xe00));
+    }
+    /* Family 6 is required: model 6AH of family 0FH is not Ice Lake */
+    CHECK(!gcp_uncore_pmon_msr(0x00060FA6u, 0x710));
+
+    /* The table: ranges well formed, sorted, disjoint */
+    for (unsigned i = 0; i < gcp_uncore_model_count; i++) {
+        const gcp_uncore_model_t *m = &gcp_uncore_models[i];
+        CHECK(m->count > 0);
+        for (unsigned j = 0; j < m->count; j++) {
+            CHECK(m->ranges[j].first <= m->ranges[j].last);
+            if (j)
+                CHECK(m->ranges[j].first > m->ranges[j - 1].last);
+        }
+    }
+}
+
 int main(void)
 {
     test_debugctl();
     test_xsave_size();
+    test_uncore();
     printf("test_guest_cpu_policy: %d checks passed\n", g_checks);
     return 0;
 }

@@ -210,9 +210,9 @@ requires. Three things kept that from working before, all fixed:
   about 2M TSC cycles on the VMX-preemption timer. The self-tests keep
   exact delivery.
 
-The job also fails if the guest faults on IA32_PLATFORM_ID, IA32_DEBUGCTL,
-IA32_XFD or IA32_PERF_CAPABILITIES, which Linux reads or writes with plain `rdmsr`/`wrmsr`. It
-also fails if the guest's XCR0 or XSAVE size disagrees with its CPUID
+The job also fails if the guest logs an "unchecked MSR access error" (an
+MSR Linux reads or writes with plain `rdmsr`/`wrmsr`, not expecting a
+fault, that the hypervisor refused). It also fails if the guest's XCR0 or XSAVE size disagrees with its CPUID
 (`KVM_HW_LINUX_FORBIDDEN`). The guest's MSR policy (`vmx_guest_rdmsr()`,
 `vmx_guest_wrmsr()`) emulates what every Intel CPU has (IA32_PLATFORM_ID
 reads 0; IA32_DEBUGCTL takes BTF and bus-lock detection, drops LBR and
@@ -222,10 +222,24 @@ AMX and XFD, MPX, Intel PT, WAITPKG, PDCM), as hardware without them and KVM do.
 guest's own kvm-intel probes those with `rdmsr_safe()`, and the
 hypervisor logs the first 32 refusals as `[LINUX] RDMSR MSR ... not
 allowed`. CPUID 0DH reports the XSAVE sizes for the guest's own XCR0
-(`gcp_xsave_size()`), not for the one loaded at the exit. Not emulated:
-the uncore PMON MSRs that Linux's uncore driver writes on some models
-(Ice Lake-SP). The driver keys on the CPU model and is skipped only when
-CPUID reports a hypervisor, which this one hides. The guest's LAPIC keeps an in-service register: its EOI ends
+(`gcp_xsave_size()`), not for the one loaded at the exit.
+
+Linux's uncore PMU driver picks its MSRs by CPU model and skips the
+uncore only when CPUID reports a hypervisor, which the guest's CPUID
+does not. So the uncore PMON MSRs that driver uses on the guest's model
+read 0 and ignore writes (`gcp_uncore_pmon_msr()`, an explicit table of
+ranges per CPUID family/model; no uncore counting is virtualized):
+
+| Model (family 6) | Ranges |
+|---|---|
+| Ice Lake-SP 6AH, Ice Lake-D 6CH | 703H-70AH (UBox), 710H-71AH (PCU), A40H-A5BH + 0/20H/40H/90H/B0H/D0H (M2PCIe, IRP, IIO of 6 stacks), AA0H-AA7H + 0/10H/20H/90H/A0H/B0H (IIO free-running), E00H-EFBH, F0AH-FE9H, B60H-BB3H (CHA 0-39) |
+
+Zero is what an idle, reset unit returns. At boot Linux only writes the box
+controls and reads nothing back. It counts ICX's CHAs from a PCI device
+the guest does not have, so it registers none. Sapphire, Emerald and
+Granite Rapids have no entry: Linux finds their uncore through a PCI
+discovery table (device 09A7H) the guest does not have, and stops before
+any MSR access. Other models keep #GP. The guest's LAPIC keeps an in-service register: its EOI ends
 the highest vector the LAPIC delivered. The PIC's interrupts come as
 ExtINT and are ended at the PIC.
 

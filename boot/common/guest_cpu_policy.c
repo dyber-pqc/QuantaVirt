@@ -151,6 +151,86 @@ uint32_t gcp_xsave_size(uint64_t xcr0, bool compacted)
     return size;
 }
 
+/*
+ * Uncore PMON MSRs, per CPU model (Linux v7.0 arch/x86/events/intel/
+ * uncore_snbep.c). Linux probes the uncore by CPU model, and skips it only
+ * when CPUID reports a hypervisor, which the guest's CPUID does not.
+ *
+ * Ice Lake-SP/-D (family 6, models 6AH and 6CH; icx_msr_uncores), each
+ * range one unit's register block:
+ *   703H-70AH   UBox: UCLK fixed control/counter, 2 controls, 2 counters
+ *   710H-71AH   PCU: box control, 4 controls, filter, 4 counters
+ *   A40H-A5BH + 0, 20H, 40H, 90H, B0H, D0H (6 IIO stacks): M2PCIe (A40H
+ *               box control, 4 counters, 4 controls), IRP (A4AH box, 2+2),
+ *               IIO (A50H box, 4 counters, A55H free-running IOCLK, 4
+ *               controls)
+ *   AA0H-AA7H + 0, 10H, 20H, 90H, A0H, B0H: IIO free-running bandwidth
+ *   E00H-EFBH, F0AH-FE9H, B60H-BB3H: CHA 0-17, 18-33 and 34-39, 0EH each
+ *               (icx_cha_msr_offsets, which skips the block at EFCH)
+ * At boot the driver writes each box control it finds (the UBox has none)
+ * and reads nothing back; counters and filters only once a perf event uses
+ * them. It counts CHAs from PCI device 345BH's capability registers, which
+ * the guest's PCI does not have, so it registers no CHA box; the CHA ranges
+ * are there for kernels that count them otherwise. All-zero reads are
+ * what an idle, reset unit returns: nothing in the driver loops on or
+ * warns about them.
+ *
+ * No entry is needed for Sapphire/Emerald Rapids (8FH, CFH) or Granite
+ * Rapids (ADH, AEH): Linux uses their uncore discovery table, found
+ * through PCI device 09A7H's DVSEC capability, before any MSR access. The
+ * guest has no such device, so the driver stops there (uncore_discovery()
+ * returns false). Their MSRs, SPR_MSR_UNC_CBO_CONFIG (2FFEH) included,
+ * keep raising #GP.
+ */
+static const gcp_msr_range_t gcp_uncore_icx[] = {
+    { 0x703, 0x70A }, { 0x710, 0x71A },
+    { 0xA40, 0xA5B }, { 0xA60, 0xA7B }, { 0xA80, 0xA9B },
+    { 0xAA0, 0xAA7 }, { 0xAB0, 0xAB7 }, { 0xAC0, 0xAC7 },
+    { 0xAD0, 0xAEB }, { 0xAF0, 0xB0B }, { 0xB10, 0xB2B },
+    { 0xB30, 0xB37 }, { 0xB40, 0xB47 }, { 0xB50, 0xB57 },
+    { 0xB60, 0xBB3 },
+    { 0xE00, 0xEFB }, { 0xF0A, 0xFE9 },
+};
+
+#define GCP_ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
+
+const gcp_uncore_model_t gcp_uncore_models[] = {
+    { 6, 0x6A, gcp_uncore_icx, GCP_ARRAY_SIZE(gcp_uncore_icx) },  /* Ice Lake-SP */
+    { 6, 0x6C, gcp_uncore_icx, GCP_ARRAY_SIZE(gcp_uncore_icx) },  /* Ice Lake-D */
+};
+const unsigned gcp_uncore_model_count = GCP_ARRAY_SIZE(gcp_uncore_models);
+
+/* Display family and model from CPUID.1:EAX, as the SDM defines them. */
+static void gcp_cpuid_fm(uint32_t eax, uint32_t *family, uint32_t *model)
+{
+    uint32_t fam = (eax >> 8) & 0xF, mod = (eax >> 4) & 0xF;
+
+    if (fam == 0xF)
+        fam += (eax >> 20) & 0xFF;
+    if (fam == 0x6 || fam >= 0xF)
+        mod |= ((eax >> 16) & 0xF) << 4;
+    *family = fam;
+    *model = mod;
+}
+
+bool gcp_uncore_pmon_msr(uint32_t cpuid1_eax, uint32_t msr)
+{
+    uint32_t family, model;
+
+    gcp_cpuid_fm(cpuid1_eax, &family, &model);
+    for (unsigned i = 0; i < gcp_uncore_model_count; i++) {
+        const gcp_uncore_model_t *m = &gcp_uncore_models[i];
+
+        if (m->family != family || m->model != model)
+            continue;
+        for (unsigned j = 0; j < m->count; j++)
+            if (msr >= m->ranges[j].first && msr <= m->ranges[j].last)
+                return true;
+        return false;
+    }
+    return false;
+}
+
 bool gcp_debugctl_write(uint64_t value, bool bld, uint64_t *out)
 {
     uint64_t allowed = GCP_DEBUGCTL_BTF | (bld ? GCP_DEBUGCTL_BLD : 0);

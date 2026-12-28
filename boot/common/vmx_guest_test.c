@@ -564,6 +564,20 @@ static bool vmx_unrestricted_guest_on(void)
 #define VMX_GUEST_XCR0_HIDDEN \
     (GCP_XFEATURE_BNDREGS | GCP_XFEATURE_BNDCSR | GCP_XFEATURE_XTILE)
 
+/* CPUID.1:EAX as the guest sees it. Both CPUID exit handlers report leaf
+ * 1's EAX (family, model, stepping) unchanged from the host's. */
+static uint32_t vmx_guest_cpuid1_eax(void)
+{
+    static uint32_t eax;
+
+    if (!eax) {
+        cpuid_regs_t r;
+        cpuid(1, 0, &r);
+        eax = r.eax;
+    }
+    return eax;
+}
+
 static bool vmx_msr_is_mtrr_range(uint32_t msr)
 {
     return (msr >= 0x200 && msr <= 0x20F) ||   /* MTRR_PHYSBASE/MASK 0-7 */
@@ -637,6 +651,11 @@ static bool vmx_guest_rdmsr(vmx_vcpu_t *vcpu, uint32_t msr, uint64_t *value)
 
     default:
         if (vmx_msr_is_mtrr_range(msr)) {       /* MTRRCAP reports none */
+            *value = 0;
+            return true;
+        }
+        /* Uncore PMON of the guest's CPU model: an idle unit */
+        if (gcp_uncore_pmon_msr(vmx_guest_cpuid1_eax(), msr)) {
             *value = 0;
             return true;
         }
@@ -775,8 +794,10 @@ static bool vmx_guest_wrmsr(vmx_vcpu_t *vcpu, uint32_t msr, uint64_t value)
 
     default:
         /* MTRRCAP reports no variable or fixed ranges; writes to them are
-         * accepted and have no effect (the host's MTRRs are never touched). */
-        return vmx_msr_is_mtrr_range(msr);
+         * accepted and have no effect (the host's MTRRs are never touched).
+         * The same for the uncore PMON MSRs of the guest's CPU model. */
+        return vmx_msr_is_mtrr_range(msr) ||
+               gcp_uncore_pmon_msr(vmx_guest_cpuid1_eax(), msr);
     }
 }
 

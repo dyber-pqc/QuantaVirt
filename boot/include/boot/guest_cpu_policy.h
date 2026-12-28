@@ -170,6 +170,31 @@ bool gcp_debugctl_write(uint64_t value, bool bld, uint64_t *out);
  * hardware reports them for the XCR0 loaded at the time of the exit. */
 uint32_t gcp_xsave_size(uint64_t xcr0, bool compacted);
 
+/* Uncore PMON MSRs of the CPU model the guest sees: @cpuid1_eax is the
+ * EAX the guest's CPUID leaf 1 returns (family, model). True if @msr is
+ * one of the uncore performance-monitoring registers Linux's uncore driver
+ * (arch/x86/events/intel/uncore*.c) programs on that model by its model
+ * number alone. The guest then reads 0 and its writes are dropped: no
+ * uncore counting is virtualized and nothing reaches the host's MSRs.
+ * Explicit per-model ranges, no catch-all: any other MSR, and every MSR on
+ * a model without an entry, is left to the caller (#GP). See
+ * guest_cpu_policy.c for the table and why other models need none. */
+bool gcp_uncore_pmon_msr(uint32_t cpuid1_eax, uint32_t msr);
+
+/* The table gcp_uncore_pmon_msr() uses (for its unit tests). */
+typedef struct {
+    uint32_t first, last;       /* inclusive */
+} gcp_msr_range_t;
+
+typedef struct {
+    uint32_t family, model;     /* as CPUID.1:EAX displays them */
+    const gcp_msr_range_t *ranges;
+    unsigned count;
+} gcp_uncore_model_t;
+
+extern const gcp_uncore_model_t gcp_uncore_models[];
+extern const unsigned gcp_uncore_model_count;
+
 /* XSETBV. @supported is the XCR0 mask the guest was told about (CPUID 0Dh)
  * and is ANDed with what the host supports. @cpl is the guest's CPL. */
 bool gcp_xsetbv_valid(uint32_t index, uint64_t value, uint64_t supported,

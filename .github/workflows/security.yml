@@ -474,17 +474,12 @@ jobs:
             reads the VMX capability MSRs (first: 0x48
             QV-LINUX-INIT
             QV-KVM-L2-PASS: KVM in QuantaVirt's Linux guest ran an L2 (OUT, then HLT)
-          # Faults the guest's MSR and CPUID policy must not cause: MSRs
-          # every Intel CPU has (Linux reads/writes them with rdmsr/wrmsr,
-          # not the _safe probes), XFD (hidden with AMX), and an XCR0 or
-          # XSAVE size that disagrees with CPUID. (Linux's uncore PMU
-          # driver still writes model-specific PMON MSRs on some models.)
+          # Faults the guest's MSR and CPUID policy must not cause: an MSR
+          # access Linux does not expect to fault (plain rdmsr/wrmsr, not
+          # the _safe probes), and an XCR0 or XSAVE size that disagrees
+          # with CPUID.
           KVM_HW_LINUX_FORBIDDEN: |
-            [LINUX] RDMSR MSR 0x17 not allowed
-            [LINUX] RDMSR MSR 0x1d9 not allowed
-            [LINUX] WRMSR MSR 0x1d9 not allowed
-            [LINUX] WRMSR MSR 0x1c4 not allowed
-            [LINUX] RDMSR MSR 0x345 not allowed
+            unchecked MSR access error
             [LINUX] XSETBV
             XSAVE consistency problem
             x86/fpu: XSAVE disabled
