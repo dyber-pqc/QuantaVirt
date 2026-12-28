@@ -151,7 +151,7 @@ function getAuthHeaders(): Record<string, string> {
 
 async function apiGet<T>(path: string): Promise<T> {
   if (isTauri()) {
-    const { invoke } = await import('@tauri-apps/api/tauri');
+    const { invoke } = await import('@tauri-apps/api/core');
     return invoke('api_get', { path });
   }
   const res = await fetch(`${baseUrl}${path}`, {
@@ -173,7 +173,7 @@ async function apiGet<T>(path: string): Promise<T> {
 
 async function apiPost<T>(path: string, body?: unknown): Promise<T> {
   if (isTauri()) {
-    const { invoke } = await import('@tauri-apps/api/tauri');
+    const { invoke } = await import('@tauri-apps/api/core');
     return invoke('api_post', { path, body: body ? JSON.stringify(body) : null });
   }
   const res = await fetch(`${baseUrl}${path}`, {
@@ -197,7 +197,7 @@ async function apiPost<T>(path: string, body?: unknown): Promise<T> {
 
 async function apiPut<T>(path: string, body?: unknown): Promise<T> {
   if (isTauri()) {
-    const { invoke } = await import('@tauri-apps/api/tauri');
+    const { invoke } = await import('@tauri-apps/api/core');
     return invoke('api_put', { path, body: body ? JSON.stringify(body) : null });
   }
   const res = await fetch(`${baseUrl}${path}`, {
@@ -220,7 +220,7 @@ async function apiPut<T>(path: string, body?: unknown): Promise<T> {
 
 async function apiDel(path: string): Promise<void> {
   if (isTauri()) {
-    const { invoke } = await import('@tauri-apps/api/tauri');
+    const { invoke } = await import('@tauri-apps/api/core');
     return invoke('api_delete', { path });
   }
   const res = await fetch(`${baseUrl}${path}`, {
