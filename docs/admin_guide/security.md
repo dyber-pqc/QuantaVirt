@@ -197,6 +197,10 @@ manifest with the ML-DSA-65 public key built into it before it runs
 anything, and the hypervisor checks the manifest again itself. See
 [Architecture: Secure Boot](../ARCHITECTURE.md#secure-boot).
 
+The live ISO, the USB image and the installed system boot through GRUB, which
+is not signed for UEFI Secure Boot: turn it off for them, or set up `qvboot`
+as described here. The hypervisor checks the manifest either way.
+
 Two keys are involved:
 
 | Key | Algorithm | Signs | Who trusts it |

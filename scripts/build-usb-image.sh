@@ -321,45 +321,23 @@ sudo grub-install "${GRUB_INSTALL_ARGS[@]}" "$LOOP_DEV" 2>/dev/null \
     && log_info "  GRUB BIOS: installed" \
     || log_warn "  GRUB BIOS: skipped (grub-pc-bin may not be installed)"
 
-# Install GRUB for UEFI boot
+# Install GRUB for UEFI boot. It must be GRUB's own build: the signed one that
+# Debian and Ubuntu install by default has no multiboot2 command and refuses to
+# load modules, so it cannot start the hypervisor.
 if [ "$NO_UEFI" = false ]; then
-    sudo mkdir -p "$MNT_ESP/EFI/BOOT"
-    # Copy grub EFI binary
-    GRUB_EFI_SRC=""
-    for candidate in \
-        /usr/lib/grub/x86_64-efi/monolithic/grubx64.efi \
-        /usr/lib/grub/x86_64-efi-signed/grubx64.efi.signed \
-        /usr/share/grub/x86_64-efi/grubx64.efi; do
-        if [ -f "$candidate" ]; then
-            GRUB_EFI_SRC="$candidate"
-            break
-        fi
-    done
-
-    if [ -n "$GRUB_EFI_SRC" ]; then
-        sudo cp "$GRUB_EFI_SRC" "$MNT_ESP/EFI/BOOT/BOOTX64.EFI"
-        log_info "  GRUB UEFI: installed from $GRUB_EFI_SRC"
-    else
-        # Build a standalone GRUB EFI image
-        if command -v grub-mkstandalone &>/dev/null; then
-            sudo grub-mkstandalone \
-                --format=x86_64-efi \
-                --output="$MNT_ESP/EFI/BOOT/BOOTX64.EFI" \
-                --locales="" \
-                --fonts="" \
-                "boot/grub/grub.cfg=$MNT_ROOT/boot/grub/grub.cfg" \
-                2>/dev/null \
-                && log_info "  GRUB UEFI: built standalone EFI image" \
-                || log_warn "  GRUB UEFI: failed (install grub-efi-amd64-bin)"
-        else
-            log_warn "  GRUB UEFI: skipped (no EFI binary found)"
-            log_warn "  Install: sudo apt install grub-efi-amd64-bin"
-        fi
+    GRUB_EFI_ARGS=(
+        --target=x86_64-efi
+        --efi-directory="$MNT_ESP"
+        --boot-directory="$MNT_ROOT/boot"
+        --removable
+        --recheck
+    )
+    if grub-install --help | grep -- --no-uefi-secure-boot >/dev/null; then
+        GRUB_EFI_ARGS+=(--no-uefi-secure-boot)
     fi
-
-    # Also place grub.cfg on the ESP for UEFI discovery
-    sudo mkdir -p "$MNT_ESP/boot/grub"
-    sudo cp "$MNT_ROOT/boot/grub/grub.cfg" "$MNT_ESP/boot/grub/grub.cfg"
+    sudo grub-install "${GRUB_EFI_ARGS[@]}" "$LOOP_DEV" 2>/dev/null \
+        && log_info "  GRUB UEFI: installed" \
+        || log_warn "  GRUB UEFI: skipped (grub-efi-amd64-bin may not be installed)"
 fi
 
 # ---------------------------------------------------------------------------

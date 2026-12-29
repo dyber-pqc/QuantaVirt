@@ -372,25 +372,22 @@ grub-install \
     && log_info "  GRUB BIOS: installed" \
     || log_warn "  GRUB BIOS: skipped (grub-pc-bin not available)"
 
-# Install GRUB for UEFI
-if command -v grub-install &>/dev/null; then
-    grub-install \
-        --target=x86_64-efi \
-        --efi-directory="$MNT_TARGET/boot/efi" \
-        --boot-directory="$MNT_TARGET/boot" \
-        --removable \
-        --recheck \
-        "$TARGET_DISK" 2>/dev/null \
-        && log_info "  GRUB UEFI: installed" \
-        || log_warn "  GRUB UEFI: skipped (grub-efi-amd64-bin not available)"
+# Install GRUB for UEFI. It must be GRUB's own build: the signed one that
+# Debian and Ubuntu install by default has no multiboot2 command and refuses to
+# load modules, so it cannot start the hypervisor.
+GRUB_EFI_ARGS=(
+    --target=x86_64-efi
+    --efi-directory="$MNT_TARGET/boot/efi"
+    --boot-directory="$MNT_TARGET/boot"
+    --removable
+    --recheck
+)
+if grub-install --help | grep -- --no-uefi-secure-boot >/dev/null; then
+    GRUB_EFI_ARGS+=(--no-uefi-secure-boot)
 fi
-
-# Also copy grub.cfg and its theme to EFI partition for UEFI discovery
-mkdir -p "$MNT_TARGET/boot/efi/boot/grub"
-cp "$MNT_TARGET/boot/grub/grub.cfg" "$MNT_TARGET/boot/efi/boot/grub/grub.cfg"
-if [ -d "$MNT_TARGET/boot/grub/themes" ]; then
-    cp -r "$MNT_TARGET/boot/grub/themes" "$MNT_TARGET/boot/efi/boot/grub/"
-fi
+grub-install "${GRUB_EFI_ARGS[@]}" "$TARGET_DISK" 2>/dev/null \
+    && log_info "  GRUB UEFI: installed" \
+    || log_warn "  GRUB UEFI: skipped (grub-efi-amd64-bin not available)"
 
 # ---------------------------------------------------------------------------
 # Step 5: Write fstab and finalize

@@ -37,6 +37,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fonts.
 
 ### Fixed
+- **The installed system and the USB image start under UEFI.** Both got the
+  signed GRUB of Debian and Ubuntu, which has no `multiboot2` command: the USB
+  image stopped at a GRUB prompt, and the installed system showed its menu but
+  could not start the hypervisor. They now get GRUB's own build. That one is
+  not signed, so UEFI Secure Boot must be off (or use `qvboot`). CI boots the live ISO, the USB
+  image and an installed disk with BIOS and UEFI
+  (`scripts/testing/boot-media-test.sh`).
 - **The desktop app can log in to QuantaCenter.** Its login went through the
   webview, which cannot reach a QuantaCenter with the default TLS policy; its
   other requests never carried the login and always went to

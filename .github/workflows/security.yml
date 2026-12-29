@@ -138,7 +138,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake nasm gcc-13 libssl-dev uuid-dev \
-            grub-pc-bin grub-common xorriso mtools qemu-system-x86
+            grub-pc-bin grub-common xorriso mtools qemu-system-x86 \
+            grub-efi-amd64-bin ovmf parted dosfstools
 
       # PQC secure boot: the kernel is built to trust a throwaway ML-DSA-65
       # key made for this job only, and refuses to boot without a valid
@@ -260,6 +261,12 @@ jobs:
         run: |
           QV_SVN=2 bash scripts/testing/secure-boot-tests.sh \
             build-kernel "$RUNNER_TEMP/qvkey/boot_sk.bin"
+
+      - name: Live ISO, USB image and installed disk boot (BIOS and UEFI)
+        if: matrix.build_type == 'Release'
+        run: |
+          sudo QV_SIGN_KEY="$RUNNER_TEMP/qvkey/boot_sk.bin" QV_SVN=2 \
+            bash scripts/testing/boot-media-test.sh
 
       - name: Delete the signing key
         if: always()
