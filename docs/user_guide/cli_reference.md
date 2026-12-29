@@ -64,6 +64,8 @@ quantavirt vm create \
   [--scheduler <credit|rt|numa>] \
   [--pqc-algorithm <algorithm>] \
   [--firmware <uefi|bios>] \
+  [--tpm <simulator|passthrough>] \
+  [--tpm-device <device>] \
   [--config <json-file>]
 ```
 
@@ -72,6 +74,10 @@ Example:
 quantavirt vm create --name webserver --vcpus 4 --memory 8192 \
   --disk /var/lib/quantavirt/images/ubuntu.qcow2 --network bridge --bridge qvbr0
 ```
+
+`--tpm simulator` gives the VM a software TPM 2.0 whose state is sealed to the
+host's key. `--tpm passthrough --tpm-device /dev/tpm0` gives it the host's TPM.
+A VM with a TPM cannot be moved to another host.
 
 ### vm list
 

@@ -71,6 +71,7 @@ The VM list displays all virtual machines with sortable columns:
    - Select or upload a disk image.
    - Choose a network switch and NIC model.
    - Configure PQC settings (algorithm, hardware acceleration).
+   - Optionally choose a TPM 2.0: a software TPM, or a TPM of the host.
 3. Click **Create** to provision the VM.
 4. Click **Start** to boot the VM.
 
