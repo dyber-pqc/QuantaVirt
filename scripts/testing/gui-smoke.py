@@ -14,7 +14,9 @@
 #     survives a reload;
 #   - logged-in requests are authenticated: a host registered in the app is
 #     stored by QuantaCenter and listed;
-#   - the console of a VM, run by a real host agent and QEMU, shows the VM's
+#   - an ISO picked in the app arrives in QuantaCenter's storage unchanged and
+#     can be chosen for a new VM; a cancelled upload leaves nothing there;
+#   - the console of a VM started from that ISO, run by a real host agent and QEMU, shows the VM's
 #     screen, takes keys and Ctrl+Alt+Del, and ends when it is closed, when
 #     the page is reloaded and when the VM is stopped;
 #   - a session that QuantaCenter ended leads back to the login page;
@@ -22,11 +24,14 @@
 #
 #   QV_GUI_PGPASS=... xvfb-run -a gui-smoke.py APP QUANTACENTERD AGENT
 #
+# QV_GUI_ISO_MB sets the ISO's size (default 200).
+#
 # Needs webkit2gtk-driver, openssl, psql, xorriso, qemu-system-x86_64, a
 # /var/lib/quantavirt this user may write to, and a PostgreSQL server on
 # 127.0.0.1:5432 with an empty database "quantacenter" for user "postgres".
 
 import json
+import filecmp
 import os
 import secrets
 import shutil
@@ -43,7 +48,9 @@ VM_NAME = 'smoke-vm-91c2'
 PORT = 18443
 AGENT_PORT = 18444
 AGENT_TOKEN = secrets.token_hex(32)
-DATA_DIR = '/var/lib/quantavirt'
+IMAGE_DIR = '/var/lib/quantavirt/images'
+ISO_NAME = 'Smoke ISO 1.0'
+ISO_MB = int(os.environ.get('QV_GUI_ISO_MB', '200'))
 SERVER = f'https://127.0.0.1:{PORT}'
 DRIVER = 'http://127.0.0.1:4444'
 PGPASS = os.environ['QV_GUI_PGPASS']
@@ -201,12 +208,17 @@ class Agent:
         os.makedirs(self.dir + '/iso')
         with open(self.dir + '/iso/guest.bin', 'wb') as f:
             f.write(GUEST.ljust(2048, b'\0'))
-        os.makedirs(DATA_DIR + '/images', exist_ok=True)
-        self.iso = DATA_DIR + '/images/gui-smoke.iso'
+        # Random, so that a piece lost or swapped on the way is noticed.
+        # In several files, since one can have at most 4 GB.
+        for i in range(ISO_MB):
+            with open(f'{self.dir}/iso/padding{i // 1000}', 'ab') as f:
+                f.write(os.urandom(1 << 20))
+        self.iso = self.dir + '/guest.iso'
         subprocess.run(
             ['xorriso', '-as', 'mkisofs', '-quiet', '-b', 'guest.bin',
              '-no-emul-boot', '-boot-load-size', '4', '-o', self.iso,
              self.dir + '/iso'], check=True)
+        shutil.rmtree(self.dir + '/iso')
 
     def log(self):
         with open(self.dir + '/agent.log') as f:
@@ -242,8 +254,6 @@ class Agent:
             self.proc.terminate()
             self.proc.wait()
         shutil.rmtree(self.dir, ignore_errors=True)
-        if os.path.exists(self.iso):
-            os.remove(self.iso)
 
 
 def driver(method, path, body=None):
@@ -311,6 +321,18 @@ class App:
     def click_button(self, label):
         self.click_text('button', label)
 
+    def reload(self):
+        # Until it is gone, the old page still answers.
+        self.js('window.oldPage = true; location.reload()')
+        wait_for('the page reloads', lambda: self.js(
+            'return !window.oldPage && document.readyState === "complete"'))
+
+    def pick_file(self, css, path):
+        element = driver('POST', self.base + '/element',
+                         {'using': 'css selector', 'value': css})
+        driver('POST', f"{self.base}/element/{next(iter(element.values()))}/value",
+               {'text': path})
+
     def key(self, key):
         driver('POST', self.base + '/actions', {'actions': [
             {'type': 'key', 'id': 'keyboard', 'actions': [
@@ -351,16 +373,70 @@ def near(colour, want):
     return colour is not None and all(abs(a - b) < 12 for a, b in zip(colour, want))
 
 
-def run_console(app, agent):
+def run_upload(app, center, agent):
+    """Returns where QuantaCenter stored the ISO."""
+    os.makedirs(IMAGE_DIR, exist_ok=True)
+    before = set(os.listdir(IMAGE_DIR))
+
+    def new_files():
+        return sorted(set(os.listdir(IMAGE_DIR)) - before)
+
+    app.click_text('.tree-item', 'Images')
+    app.wait('the images are shown', lambda: 'No images found' in app.text())
+    app.click_button('Upload ISO')
+    app.wait('the upload form opens', lambda: app.has('#iso-file'))
+    app.pick_file('#iso-file', agent.iso)
+    app.fill('input[placeholder^="e.g. ubuntu"]', ISO_NAME)
+
+    # Cancel once some of it is on its way.
+    app.js('const button = (t) => [...document.querySelectorAll("button")]'
+           '  .find(b => b.innerText.trim() === t);'
+           'button("Upload").click();'
+           'const poll = () => {'
+           '  const sent = /Uploading .*\\s(\\d+)%/.exec(document.body.innerText);'
+           '  if (sent && +sent[1] >= 10) button("Cancel upload").click();'
+           '  else setTimeout(poll, 5);'
+           '}; poll();')
+    app.wait('an upload can be cancelled',
+             lambda: app.has('#iso-error') and 'cancelled' in app.text())
+    wait_for('QuantaCenter deletes what it got of it',
+             lambda: 'ISO upload failed' in center.log() and not new_files(), 15,
+             detail=lambda: str(new_files()) + center.log())
+
+    start = time.time()
+    app.click_button('Upload')
+    app.wait('the ISO is uploaded', lambda: f'/{ISO_NAME.replace(" ", "_").replace(".", "_")}_'
+             in app.text(), 60 + ISO_MB)
+    print(f'{ISO_MB} MB took {time.time() - start:.1f} s')
+    files = new_files()
+    if len(files) != 1 or files[0].startswith('.'):
+        fail(f'files in the image storage: {files}')
+    path = f'{IMAGE_DIR}/{files[0]}'
+    if not filecmp.cmp(path, agent.iso, shallow=False):
+        fail('the stored ISO differs from the uploaded one')
+    print('PASS: and stored unchanged')
+
+    app.js('document.querySelector(".tree-item").click()')
+    app.wait('back to the datacenter', lambda: 'Create VM' in app.text())
+    app.click_button('Create VM')
+    app.wait('a new VM can boot from it', lambda: app.js(
+        'const s = document.querySelector("#vm-iso");'
+        'return !!s && [...s.options].some(o => o.value === arguments[0]'
+        '  && o.innerText.trim() === arguments[1])', path, ISO_NAME))
+    app.click_button('Cancel')
+    return path
+
+
+def run_console(app, agent, iso):
     host = next(h for h in app.api('GET', '/hosts')['data'] if h['name'] == HOST_NAME)
     app.api('PUT', f"/hosts/{host['id']}/agent-credentials",
             {'agent_token': AGENT_TOKEN, 'tls_pin': agent.fingerprint()})
     vm = app.api('POST', '/vms', {
         'name': VM_NAME, 'vcpus': 1, 'memory_mb': 128, 'host_id': host['id'],
-        'iso_path': agent.iso})
+        'iso_path': iso})
     app.api('POST', f"/vms/{vm['id']}/start")
     try:
-        app.js('location.reload()')
+        app.reload()
 
         def open_console(what):
             app.wait('the host is in the tree', lambda: app.in_tree(HOST_NAME))
@@ -390,7 +466,7 @@ def run_console(app, agent):
                  lambda: not app.has('#console-screen') and agent.open_consoles() == 0, 15)
 
         open_console('it opens again')
-        app.js('location.reload()')
+        app.reload()
         app.wait('reloading the page ends the connection',
                  lambda: agent.open_consoles() == 0, 15)
 
@@ -445,11 +521,11 @@ def run(app, center, agent):
     app.click_button('Register')
     app.wait('QuantaCenter stored the host registered in the app',
              lambda: sql(f"SELECT count(*) FROM hosts WHERE name = '{HOST_NAME}'") == '1')
-    app.js('location.reload()')
+    app.reload()
     app.wait('after a reload the app is still logged in and lists the host',
              lambda: not app.has('#login-pass') and HOST_NAME in app.text())
 
-    run_console(app, agent)
+    run_console(app, agent, run_upload(app, center, agent))
 
     # QuantaCenter ends the session.
     sql('DELETE FROM sessions')

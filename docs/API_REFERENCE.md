@@ -718,10 +718,15 @@ Authorization: Bearer <token>
 ### Upload Image
 
 ```
-POST /api/v1/images
+POST /api/v1/images/upload
 Authorization: Bearer <token>
 Content-Type: multipart/form-data
 ```
+
+Fields: `name` (optional display name) and `file` (the ISO, of any size).
+Answers `201` with the image; use its `file_path` as a VM's `iso_path`. `507`
+means that the image storage is full. An upload that fails or breaks off
+leaves no file.
 
 ### List Images
 

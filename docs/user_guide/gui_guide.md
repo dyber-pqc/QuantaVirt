@@ -62,10 +62,6 @@ above, and again after each renewal.
 
 Connections use TLS 1.3 with the X25519MLKEM768 key exchange, like the CLI's.
 
-### Not in the desktop app yet
-
-- Uploading ISO images.
-
 ## Dashboard
 
 The dashboard provides an at-a-glance overview of the hypervisor:
@@ -128,6 +124,25 @@ Select a VM to view its detail panel, which shows:
 - Performance graphs (CPU usage, memory, disk I/O, network I/O).
 - Snapshot list with create/restore/delete actions.
 - Event log for the selected VM.
+
+## Images
+
+### Uploading an ISO
+
+1. Open **Images** and click **Upload ISO**.
+2. Choose the file and, if you like, another name for it.
+3. Click **Upload**. You need the operator role.
+
+You can look at other panels meanwhile; **Images** shows the progress and has
+**Cancel upload**. Closing the app, reloading it or logging out also cancels
+it. An upload that did not finish leaves nothing on the server.
+
+QuantaCenter keeps uploaded ISOs in `/var/lib/quantavirt/images` on its own
+machine, and **Create VM** lists them under **ISO Image**. A host can only use
+one if it sees the same file at the same path: either it is the same machine,
+or the directory is on [storage they share](../admin_guide/cluster_ha.md).
+
+Deleting an image removes it from the list, not the file from that directory.
 
 ## Crypto Status
 

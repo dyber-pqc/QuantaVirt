@@ -12,20 +12,18 @@
 //
 //   console_open(connection, path, events) -> console id
 //   events: raw bytes from the VM, then one {"closed": reason}
-//   console_send(raw bytes; header console-id)
+//   console_send(raw bytes; header session-id)
 //   console_close(id)
 //
 // Nothing listens on a local port, so no other program or web page on this
 // computer can reach the console through the app.
 
 use crate::commands::{prepare, refused, send_error, ApiError, Connection};
+use crate::sessions::{raw_bytes, Sessions};
 use futures_util::{SinkExt, StreamExt};
 use reqwest::header;
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::Mutex;
 use std::time::Duration;
-use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request};
+use tauri::ipc::{Channel, InvokeResponseBody, Request};
 use tauri::{command, State};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc;
@@ -33,43 +31,9 @@ use tokio_tungstenite::tungstenite::handshake::{client::generate_key, derive_acc
 use tokio_tungstenite::tungstenite::protocol::{Message, Role};
 use tokio_tungstenite::WebSocketStream;
 
-/// Request header of `console_send` that names the console.
-const ID_HEADER: &str = "console-id";
-
 /// The open consoles: where to put what the page sends. Dropping a sender
 /// closes its console.
-#[derive(Default)]
-pub struct Consoles {
-    last_id: AtomicU32,
-    /// Counts page loads; see `add`.
-    page: AtomicU32,
-    open: Mutex<HashMap<u32, mpsc::Sender<Vec<u8>>>>,
-}
-
-impl Consoles {
-    fn map(&self) -> std::sync::MutexGuard<'_, HashMap<u32, mpsc::Sender<Vec<u8>>>> {
-        self.open.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
-    /// Close every console, when the page that showed them goes away.
-    pub fn close_all(&self) {
-        let mut open = self.map();
-        self.page.fetch_add(1, Ordering::Relaxed);
-        open.clear();
-    }
-
-    /// Register a console that was asked for while `page` was shown. `None`
-    /// if that page is gone by now: nobody would ever close the console.
-    fn add(&self, page: u32, tx: mpsc::Sender<Vec<u8>>) -> Option<u32> {
-        let mut open = self.map();
-        if self.page.load(Ordering::Relaxed) != page {
-            return None;
-        }
-        let id = self.last_id.fetch_add(1, Ordering::Relaxed) + 1;
-        open.insert(id, tx);
-        Some(id)
-    }
-}
+pub type Consoles = Sessions<mpsc::Sender<Vec<u8>>>;
 
 /// Open the console WebSocket at `path` as the logged-in user.
 async fn connect(
@@ -162,7 +126,7 @@ pub async fn console_open(
 ) -> Result<u32, ApiError> {
     use tauri::Manager;
     let consoles = app.state::<Consoles>();
-    let page = consoles.page.load(Ordering::Relaxed);
+    let page = consoles.page();
     let ws = connect(&connection, &path).await?;
     let (tx, rx) = mpsc::channel(64);
     let id = consoles.add(page, tx).ok_or(ApiError::Connect {
@@ -174,7 +138,7 @@ pub async fn console_open(
             events.send(InvokeResponseBody::Raw(data)).is_ok()
         })
         .await;
-        app.state::<Consoles>().map().remove(&id);
+        app.state::<Consoles>().remove(id);
         let closed = serde_json::json!({ "closed": reason }).to_string();
         let _ = events.send(InvokeResponseBody::Json(closed));
     });
@@ -188,31 +152,24 @@ pub async fn console_send(
     request: Request<'_>,
     consoles: State<'_, Consoles>,
 ) -> Result<(), String> {
-    let id = request
-        .headers()
-        .get(ID_HEADER)
-        .and_then(|v| v.to_str().ok()?.parse::<u32>().ok())
-        .ok_or("no console id")?;
-    let InvokeBody::Raw(data) = request.body() else {
-        return Err("raw bytes expected".into());
-    };
-    let tx = consoles.map().get(&id).cloned();
+    let (id, data) = raw_bytes(&request)?;
+    let tx = consoles.with(id, Clone::clone);
     tx.ok_or("the console is closed")?
-        .send(data.clone())
+        .send(data)
         .await
         .map_err(|_| "the console is closed".to_string())
 }
 
 #[command]
 pub fn console_close(id: u32, consoles: State<'_, Consoles>) {
-    consoles.map().remove(&id);
+    consoles.remove(id);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::commands::tests::{center_listener, to};
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex};
     use tokio_tungstenite::tungstenite;
     use tungstenite::handshake::server::{ErrorResponse, Request as WsRequest, Response};
 
@@ -291,18 +248,6 @@ mod tests {
     async fn closing_the_console_ends_the_connection() {
         let (_, reason) = run(vec![], false).await;
         assert_eq!(reason, "");
-    }
-
-    #[test]
-    fn a_new_page_closes_the_consoles_of_the_old_one() {
-        let consoles = Consoles::default();
-        let page = consoles.page.load(Ordering::Relaxed);
-        let (tx, mut rx) = mpsc::channel(1);
-        assert!(consoles.add(page, tx.clone()).is_some());
-        consoles.close_all();
-        // One that was still being opened then.
-        assert_eq!(consoles.add(page, tx), None);
-        assert_eq!(rx.try_recv(), Err(mpsc::error::TryRecvError::Disconnected));
     }
 
     #[tokio::test]

@@ -176,14 +176,11 @@ function currentToken(): string | null {
   return typeof localStorage !== 'undefined' ? localStorage.getItem('quantavirt_token') : null;
 }
 
-/** Run one of the app's commands that talk to QuantaCenter (src-tauri/src). */
-async function desktopCommand(command: string, args: Record<string, unknown>, token: string | null): Promise<any> {
+/** Run one of the app's commands (src-tauri/src). */
+async function appCommand(command: string, args: Record<string, unknown>): Promise<any> {
   const { invoke } = await import('@tauri-apps/api/core');
   try {
-    return await invoke(command, {
-      connection: { server: baseUrl, pin: trustedCerts()[baseUrl] ?? null, token },
-      ...args,
-    });
+    return await invoke(command, args);
   } catch (e: any) {
     const err = new ApiError(e?.message || String(e));
     err.status = e?.status;
@@ -192,6 +189,12 @@ async function desktopCommand(command: string, args: Record<string, unknown>, to
     }
     throw err;
   }
+}
+
+/** Run one that connects to QuantaCenter. */
+function desktopCommand(command: string, args: Record<string, unknown>, token: string | null): Promise<any> {
+  const connection = { server: baseUrl, pin: trustedCerts()[baseUrl] ?? null, token };
+  return appCommand(command, { connection, ...args });
 }
 
 function desktopRequest(method: string, path: string, body: unknown, token: string | null): Promise<any> {
@@ -485,6 +488,8 @@ export interface ImageInfo {
   size_bytes: number;
   checksum: string | null;
   tags: string;
+  /** Where QuantaCenter keeps it, e.g. an uploaded ISO. */
+  file_path: string | null;
   description: string | null;
   created_at: string;
 }
@@ -505,67 +510,79 @@ export const createImage = (data: Partial<ImageInfo>): Promise<ImageInfo> =>
 export const deleteImage = (id: string): Promise<void> => apiDel(`/api/v1/images/${id}`);
 export const getRegistrySummary = (): Promise<RegistrySummary> => apiGet('/api/v1/images/summary');
 
-/** Upload an ISO file to the image registry via multipart form data. */
-export async function uploadImage(
-  file: File,
-  name: string,
-  onProgress?: (percent: number) => void
-): Promise<ImageInfo> {
-  if (isTauri()) {
-    throw new Error('Uploading images is not supported in the desktop app yet.');
-  }
-  const formData = new FormData();
-  formData.append('name', name);
-  formData.append('file', file);
+/** Told how much of the file has been sent, in percent. */
+type Progress = (percent: number) => void;
 
-  // Use XMLHttpRequest for progress tracking
-  if (onProgress) {
-    return new Promise((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      xhr.open('POST', `${baseUrl}/api/v1/images/upload`);
+const UPLOAD_CANCELLED = 'The upload was cancelled.';
 
-      // Set auth header
-      const token = currentToken();
-      if (token) {
-        xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+async function browserUpload(file: File, name: string, token: string | null, progress: Progress, signal: AbortSignal): Promise<ImageInfo> {
+  const form = new FormData();
+  form.append('name', name);
+  form.append('file', file);
+  // Not fetch, which does not report progress.
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${baseUrl}/api/v1/images/upload`);
+    if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) progress((e.loaded / e.total) * 100);
+    };
+    xhr.onload = () => {
+      let answer: any = {};
+      try {
+        answer = JSON.parse(xhr.responseText);
+      } catch {}
+      if (xhr.status === 201) {
+        resolve(answer);
+        return;
       }
-
-      xhr.upload.addEventListener('progress', (e) => {
-        if (e.lengthComputable) {
-          onProgress(Math.round((e.loaded / e.total) * 100));
-        }
-      });
-
-      xhr.addEventListener('load', () => {
-        if (xhr.status === 201) {
-          resolve(JSON.parse(xhr.responseText));
-        } else {
-          try {
-            const err = JSON.parse(xhr.responseText);
-            reject(new Error(err.error || xhr.statusText));
-          } catch {
-            reject(new Error(xhr.statusText));
-          }
-        }
-      });
-
-      xhr.addEventListener('error', () => reject(new Error('Upload failed')));
-      xhr.send(formData);
-    });
-  }
-
-  // Simple fetch fallback (no progress)
-  const token = currentToken();
-  const res = await fetch(`${baseUrl}/api/v1/images/upload`, {
-    method: 'POST',
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-    body: formData,
+      const err = new ApiError(answer.error || xhr.statusText || `HTTP ${xhr.status}`);
+      err.status = xhr.status;
+      reject(err);
+    };
+    xhr.onerror = () => reject(new ApiError('The connection to QuantaCenter was lost'));
+    xhr.onabort = () => reject(new ApiError(UPLOAD_CANCELLED));
+    signal.addEventListener('abort', () => xhr.abort());
+    xhr.send(form);
   });
-  if (!res.ok) {
-    const data = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error(data.error || res.statusText);
+}
+
+/** The app makes the request and gets the file in pieces (src-tauri/src/upload.rs). */
+async function desktopUpload(file: File, name: string, token: string | null, progress: Progress, signal: AbortSignal): Promise<ImageInfo> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  const id = await desktopCommand('upload_open', { name, fileName: file.name, size: file.size }, token);
+  const cancel = () => invoke('upload_cancel', { id }).catch(() => {});
+  // At once, even while a piece is waiting for a slow connection.
+  signal.addEventListener('abort', cancel);
+  const PIECE = 4 * 1024 * 1024;
+  try {
+    for (let at = 0; at < file.size && !signal.aborted; at += PIECE) {
+      const piece = new Uint8Array(await file.slice(at, at + PIECE).arrayBuffer());
+      const more = await invoke('upload_send', piece, { headers: { 'session-id': String(id) } });
+      if (!more) break; // upload_finish says why
+      progress((Math.min(at + PIECE, file.size) / file.size) * 100);
+    }
+    if (signal.aborted) throw new ApiError(UPLOAD_CANCELLED);
+    return await appCommand('upload_finish', { id });
+  } catch (e: any) {
+    cancel();
+    if (signal.aborted) throw new ApiError(UPLOAD_CANCELLED);
+    throw e instanceof Error ? e : new ApiError(String(e));
+  } finally {
+    signal.removeEventListener('abort', cancel);
   }
-  return res.json();
+}
+
+/** Upload an ISO file to the image registry. */
+export async function uploadImage(file: File, name: string, progress: Progress, signal: AbortSignal): Promise<ImageInfo> {
+  // Ask first: a server that refuses the login or the role does so without
+  // reading the file, and the answer can get lost while it is being sent.
+  const { effective_permissions } = await apiGet('/api/v1/auth/permissions');
+  if (!effective_permissions.images.write) {
+    throw new ApiError('You need the operator role to upload images.');
+  }
+  const upload = isTauri() ? desktopUpload : browserUpload;
+  return asUser((token) => upload(file, name, token, progress, signal));
 }
 
 // --- Stacks (IaC) ---

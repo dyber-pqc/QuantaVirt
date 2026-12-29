@@ -92,7 +92,7 @@ class DesktopConsole {
           all.set(p, at);
           at += p.length;
         }
-        await invoke('console_send', all, { headers: { 'console-id': String(this.id) } });
+        await invoke('console_send', all, { headers: { 'session-id': String(this.id) } });
       }
     } catch (e: any) {
       this.ended(e?.message || String(e));

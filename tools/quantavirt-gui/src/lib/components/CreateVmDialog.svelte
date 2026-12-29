@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { createVm, listHosts, listStoragePools } from '$lib/api/client';
-  import type { HostInfo, StoragePoolInfo, PortForwardRequest } from '$lib/api/client';
+  import { createVm, listHosts, listImages, listStoragePools } from '$lib/api/client';
+  import type { HostInfo, ImageInfo, StoragePoolInfo, PortForwardRequest } from '$lib/api/client';
   import { onMount, createEventDispatcher } from 'svelte';
 
   const dispatch = createEventDispatcher();
@@ -13,6 +13,9 @@
   let vcpus = 2;
   let memoryMb = 2048;
   let pqcEnabled = false;
+  const OTHER_ISO = 'other';
+  let isos: ImageInfo[] = [];
+  let isoChoice = ''; // path of an uploaded ISO, or OTHER_ISO
   let isoPath = '';
   let diskSizeGb = 20;
   let bootOrder = 'cdrom';
@@ -42,6 +45,15 @@
     } catch {}
   });
 
+  // Each time the dialog opens: one may have been uploaded since.
+  $: if (visible) loadIsos();
+
+  async function loadIsos() {
+    try {
+      isos = (await listImages('iso')).filter((i) => i.file_path);
+    } catch {}
+  }
+
   async function handleCreate() {
     error = '';
     if (!name.trim()) {
@@ -57,11 +69,13 @@
       const validPorts = portForwards.filter(pf => pf.host_port > 0 && pf.guest_port > 0);
       const tpm = tpmMode === 'none' ? undefined : tpmMode;
       const tpmDev = tpmMode === 'passthrough' ? (tpmDevice.trim() || undefined) : undefined;
-      await createVm(name.trim(), vcpus, memoryMb, pqcEnabled, undefined, isoPath.trim() || undefined, diskSizeGb, bootOrder, gpuDevice.trim() || undefined, cloudInitHostname.trim() || undefined, sshKeys, validPorts.length > 0 ? validPorts : undefined, tpm, tpmDev);
+      const iso = isoChoice === OTHER_ISO ? isoPath.trim() : isoChoice;
+      await createVm(name.trim(), vcpus, memoryMb, pqcEnabled, undefined, iso || undefined, diskSizeGb, bootOrder, gpuDevice.trim() || undefined, cloudInitHostname.trim() || undefined, sshKeys, validPorts.length > 0 ? validPorts : undefined, tpm, tpmDev);
       name = '';
       vcpus = 2;
       memoryMb = 2048;
       pqcEnabled = false;
+      isoChoice = '';
       isoPath = '';
       diskSizeGb = 20;
       bootOrder = 'cdrom';
@@ -119,7 +133,16 @@
 
       <div>
         <label class="block text-2xs text-pve-text-muted mb-0.5">ISO Image</label>
-        <input bind:value={isoPath} placeholder="/path/to/alpine.iso" class="bg-gray-800 border border-pve-border text-pve-text-primary rounded px-2 py-1.5 text-xs w-full focus:outline-none focus:ring-1 focus:ring-quantum-500" />
+        <select id="vm-iso" bind:value={isoChoice} class="bg-gray-800 border border-pve-border text-pve-text-primary rounded px-2 py-1.5 text-xs w-full focus:outline-none focus:ring-1 focus:ring-quantum-500">
+          <option value="">None</option>
+          {#each isos as iso}
+            <option value={iso.file_path}>{iso.name}</option>
+          {/each}
+          <option value={OTHER_ISO}>Other file on the host...</option>
+        </select>
+        {#if isoChoice === OTHER_ISO}
+          <input bind:value={isoPath} placeholder="/path/to/alpine.iso" class="mt-1 bg-gray-800 border border-pve-border text-pve-text-primary rounded px-2 py-1.5 text-xs w-full focus:outline-none focus:ring-1 focus:ring-quantum-500" />
+        {/if}
       </div>
 
       <div class="grid grid-cols-2 gap-3">

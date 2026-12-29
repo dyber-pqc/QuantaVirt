@@ -282,6 +282,11 @@ pub async fn api_request(
         Err(e) => return Err(send_error(&base, connection.pin(), e).await),
     };
 
+    answer(&base, resp).await
+}
+
+/// The JSON of an answer (`null` if it is empty), or the error it reports.
+pub async fn answer(base: &Url, resp: reqwest::Response) -> Result<serde_json::Value, ApiError> {
     let status = resp.status();
     if !status.is_success() {
         return Err(refused(resp).await);

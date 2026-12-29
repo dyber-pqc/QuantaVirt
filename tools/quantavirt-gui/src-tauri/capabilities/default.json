@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default capability for the main window. The app only invokes its own IPC commands (api_request, console_*), which need no plugin permission; core:default covers the base window APIs.",
+  "description": "Default capability for the main window. The app only invokes its own IPC commands (api_request, console_*, upload_*), which need no plugin permission; core:default covers the base window APIs.",
   "windows": ["main"],
   "permissions": ["core:default"]
 }

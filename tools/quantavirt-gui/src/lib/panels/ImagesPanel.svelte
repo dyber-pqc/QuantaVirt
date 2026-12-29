@@ -1,6 +1,39 @@
+<script context="module" lang="ts">
+  import { get, writable } from 'svelte/store';
+  import { uploadImage } from '$lib/api/client';
+  import { isAuthenticated } from '$lib/stores/auth';
+
+  // Outside the panel, so that an upload goes on and is still shown when the
+  // user looks at something else in the meantime.
+  const upload = writable<{ name: string; percent: number; controller: AbortController } | null>(null);
+
+  const uploadError = writable('');
+
+  /** Returns whether it worked. */
+  async function runUpload(file: File, name: string): Promise<boolean> {
+    const controller = new AbortController();
+    const progress = (percent: number) => upload.set({ name, percent, controller });
+    progress(0);
+    uploadError.set('');
+    try {
+      await uploadImage(file, name, progress, controller.signal);
+      return true;
+    } catch (e: any) {
+      uploadError.set(e.message || 'Upload failed');
+      return false;
+    } finally {
+      upload.set(null);
+    }
+  }
+
+  isAuthenticated.subscribe((loggedIn) => {
+    if (!loggedIn) get(upload)?.controller.abort();
+  });
+</script>
+
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { listImages, getImage, createImage, deleteImage, getRegistrySummary, uploadImage, listTemplates, deployTemplate } from '$lib/api/client';
+  import { listImages, getImage, createImage, deleteImage, getRegistrySummary, listTemplates, deployTemplate } from '$lib/api/client';
   import type { ImageInfo, RegistrySummary, TemplateInfo } from '$lib/api/client';
   import { activeTab } from '$lib/stores/navigation';
 
@@ -14,13 +47,9 @@
   let deployingId = '';
 
   // ISO Upload
-  let showIsoUpload = false;
+  let showIsoUpload = $upload !== null || $uploadError !== '';
   let isoFile: File | null = null;
   let isoName = '';
-  let uploadProgress = 0;
-  let uploading = false;
-
-  let fileInput: HTMLInputElement;
 
   function handleFileSelect(e: Event) {
     const target = e.target as HTMLInputElement;
@@ -34,22 +63,10 @@
 
   async function handleIsoUpload() {
     if (!isoFile) return;
-    uploading = true;
-    uploadProgress = 0;
-    error = '';
-    try {
-      await uploadImage(isoFile, isoName || isoFile.name, (pct) => {
-        uploadProgress = pct;
-      });
+    if (await runUpload(isoFile, isoName || isoFile.name)) {
       showIsoUpload = false;
       isoFile = null;
       isoName = '';
-      uploadProgress = 0;
-      await load();
-    } catch (e: any) {
-      error = e.message || 'Upload failed';
-    } finally {
-      uploading = false;
     }
   }
 
@@ -99,7 +116,14 @@
     }
   }
 
-  onMount(load);
+  onMount(() => {
+    load();
+    let uploading = false;
+    return upload.subscribe((u) => {
+      if (uploading && !u) load();
+      uploading = u !== null;
+    });
+  });
   export function refresh() { load(); }
 
   async function handleCreate() {
@@ -238,7 +262,7 @@
       class="text-2xs px-3 py-1 rounded bg-blue-700 text-white hover:bg-blue-600"
       on:click={() => { showIsoUpload = !showIsoUpload; if (showIsoUpload) showUpload = false; }}
     >
-      {showIsoUpload ? 'Cancel' : 'Upload ISO'}
+      {showIsoUpload ? 'Hide' : 'Upload ISO'}
     </button>
     <button
       class="text-2xs px-3 py-1 rounded bg-quantum-700 text-white hover:bg-quantum-600"
@@ -260,31 +284,42 @@
         <div>
           <label class="block text-2xs text-pve-text-muted mb-1">ISO File</label>
           <input
-            bind:this={fileInput}
+            id="iso-file"
             type="file"
             accept=".iso"
             on:change={handleFileSelect}
             class="w-full bg-gray-800 border border-pve-border text-xs text-white rounded px-2 py-1 file:mr-2 file:py-0.5 file:px-2 file:rounded file:border-0 file:text-2xs file:bg-blue-800 file:text-blue-200 hover:file:bg-blue-700"
           />
         </div>
-        {#if uploading}
+        {#if $uploadError}
+          <p id="iso-error" class="text-red-300 text-xs" role="alert">{$uploadError}</p>
+        {/if}
+        {#if $upload}
           <div>
             <div class="flex items-center justify-between text-2xs text-pve-text-muted mb-1">
-              <span>Uploading...</span>
-              <span>{uploadProgress}%</span>
+              <span>{$upload.percent < 100 ? `Uploading ${$upload.name}...` : `Storing ${$upload.name}...`}</span>
+              <span>{Math.floor($upload.percent)}%</span>
             </div>
             <div class="w-full bg-gray-700 rounded-full h-1.5">
-              <div class="bg-blue-500 h-1.5 rounded-full transition-all" style="width: {uploadProgress}%"></div>
+              <div class="bg-blue-500 h-1.5 rounded-full transition-all" style="width: {$upload.percent}%"></div>
             </div>
           </div>
         {/if}
-        <div class="flex justify-end">
+        <div class="flex justify-end gap-2">
+          {#if $upload}
+            <button
+              class="text-xs px-4 py-1 rounded bg-gray-700 text-gray-300 hover:bg-gray-600"
+              on:click={() => $upload?.controller.abort()}
+            >
+              Cancel upload
+            </button>
+          {/if}
           <button
             class="text-xs px-4 py-1 rounded bg-blue-700 text-white hover:bg-blue-600 disabled:opacity-50"
-            disabled={!isoFile || uploading}
+            disabled={!isoFile || $upload !== null}
             on:click={handleIsoUpload}
           >
-            {uploading ? 'Uploading...' : 'Upload'}
+            {$upload ? 'Uploading...' : 'Upload'}
           </button>
         </div>
       </div>
@@ -361,6 +396,9 @@
           </div>
           {#if img.description}
             <p class="text-2xs text-pve-text-muted mb-2 line-clamp-2">{img.description}</p>
+          {/if}
+          {#if img.file_path}
+            <p class="text-2xs text-pve-text-muted font-mono break-all mb-2">{img.file_path}</p>
           {/if}
           <div class="flex items-center justify-between text-2xs text-pve-text-muted">
             <span>{img.format.toUpperCase()} | {formatSize(img.size_bytes)}</span>

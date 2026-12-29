@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and Ctrl+Alt+Del. The app opens the connection itself, with the same TLS,
   pinned certificate and login as its other requests, and listens on no local
   port. CI starts a VM through a real agent and checks its screen and keys.
+- **ISO uploads from the desktop app**, over the same TLS and login. Progress
+  stays visible after switching panels, and an upload can be cancelled. The
+  Create VM dialog lists the uploaded ISOs, and the Images panel shows where
+  each is stored. CI uploads an ISO and boots a VM from it.
 
 ### Fixed
 - **The desktop app can log in to QuantaCenter.** Its login went through the
@@ -39,8 +43,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     password is sent, and pinned once trusted; a changed one is refused.
   - When a login expires, the app and the web GUI return to the login page
     instead of showing errors. Changing the server's address logs out.
-  - ISO uploads do not work in the desktop app yet; it now says so.
   - CI logs in to a real QuantaCenter through the app's login page.
+- **ISOs over 2 MB can be uploaded.** `POST /api/v1/images/upload` refused
+  them, since axum's default limit for bodies applied. Uploads also were
+  held in memory as a whole; now they go straight to disk.
+  One that fails or breaks off leaves no file, and the error says why.
 - The web GUI's VM console works again. It loaded noVNC from a CDN address
   that no longer exists; noVNC is now part of the GUI, so no code from
   another site runs on the page that holds the login. `/novnc/vnc.html` is
