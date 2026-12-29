@@ -27,6 +27,9 @@ const initialState: AuthState = {
 
 export const auth = writable<AuthState>(initialState);
 
+/** Why the user is back at the login page, if it was not their choice. */
+export const loginNotice = writable<string>('');
+
 export const isAuthenticated = derived(auth, ($auth) => {
   if (!$auth.token) return false;
   if ($auth.expiresAt && Date.now() / 1000 > $auth.expiresAt) return false;
@@ -50,8 +53,15 @@ function parseJwtClaims(token: string): Record<string, any> | null {
   }
 }
 
+export interface LoginResult {
+  success: boolean;
+  error?: string;
+  /** Set if the server's certificate is not trusted; no password was sent. */
+  certificate?: { fingerprint: string; changed: boolean };
+}
+
 /** Login with username/password via the API client */
-export async function login(username: string, password: string): Promise<{ success: boolean; error?: string }> {
+export async function login(username: string, password: string): Promise<LoginResult> {
   try {
     const { loginApi } = await import('$lib/api/client');
     const data = await loginApi(username, password);
@@ -70,14 +80,16 @@ export async function login(username: string, password: string): Promise<{ succe
       localStorage.setItem('quantavirt_token', token);
     }
 
+    loginNotice.set('');
     return { success: true };
-  } catch (err) {
-    return { success: false, error: err instanceof Error ? err.message : 'Login failed' };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Login failed', certificate: err?.certificate };
   }
 }
 
 /** Logout — clear token and state */
-export function logout(): void {
+export function logout(notice = ''): void {
+  loginNotice.set(notice);
   auth.set(initialState);
   if (typeof localStorage !== 'undefined') {
     localStorage.removeItem('quantavirt_token');

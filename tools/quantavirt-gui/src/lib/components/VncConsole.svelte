@@ -10,7 +10,7 @@
 
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { getVmConsoleInfo, createConsoleTicket } from '$lib/api/client';
+  import { getVmConsoleInfo, createConsoleTicket, isTauri } from '$lib/api/client';
   import type { VmConsoleInfo } from '$lib/api/client';
 
   export let vmId: string;
@@ -38,6 +38,12 @@
 
   async function openNoVncWindow() {
     if (!info) return;
+    if (isTauri()) {
+      // noVNC would open a WebSocket from the webview, which cannot reach
+      // QuantaCenter (see src-tauri/src/commands.rs).
+      error = 'The VM console is not supported in the desktop app yet.';
+      return;
+    }
     // Open the window now, while the click still counts as a user gesture
     // (popup blockers), then point it at noVNC once the ticket arrives.
     const win = window.open('about:blank', `vnc-${vmId}`, 'width=1280,height=800,menubar=no,toolbar=no');

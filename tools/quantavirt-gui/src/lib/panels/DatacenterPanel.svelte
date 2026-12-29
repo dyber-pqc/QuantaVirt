@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
-  import { getClusterStatus, getClusterHealth, getClusterEvents, getCryptoStatus, listHosts } from '$lib/api/client';
+  import { getClusterStatus, getClusterHealth, getClusterEvents, getCryptoStatus, listHosts, getBaseUrl } from '$lib/api/client';
   import type { ClusterStatus, ClusterHealth, EventInfo, CryptoSummary, HostInfo } from '$lib/api/client';
   import { activeTab } from '$lib/stores/navigation';
 
@@ -89,7 +89,7 @@
   {#if error}
     <div class="bg-red-900/40 border border-red-800 rounded p-3 mb-4">
       <p class="text-red-300 text-xs">{error}</p>
-      <p class="text-red-400 text-2xs mt-1">Ensure QuantaCenter is running on localhost:8443</p>
+      <p class="text-red-400 text-2xs mt-1">Ensure QuantaCenter is running{getBaseUrl() ? ` at ${getBaseUrl()}` : ''}</p>
     </div>
   {/if}
 

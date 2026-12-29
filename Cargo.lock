@@ -3556,7 +3556,10 @@ name = "quantavirt-gui"
 version = "1.5.0"
 dependencies = [
  "anyhow",
+ "quantavirt-tls",
+ "rcgen",
  "reqwest 0.12.28",
+ "rustls",
  "serde",
  "serde_json",
  "tauri",

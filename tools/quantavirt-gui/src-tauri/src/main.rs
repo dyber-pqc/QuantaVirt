@@ -15,12 +15,7 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
-            commands::api_get,
-            commands::api_post,
-            commands::api_put,
-            commands::api_delete,
-        ])
+        .invoke_handler(tauri::generate_handler![commands::api_request])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

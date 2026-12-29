@@ -22,14 +22,20 @@
   import VncConsole from '$lib/components/VncConsole.svelte';
   import { selection, activeTab } from '$lib/stores/navigation';
   import type { TreeSelection } from '$lib/stores/navigation';
-  import { auth, isAuthenticated, login, logout, restoreSession } from '$lib/stores/auth';
-  import { restoreBaseUrl } from '$lib/api/client';
+  import { auth, isAuthenticated, login, loginNotice, logout, restoreSession } from '$lib/stores/auth';
+  import type { LoginResult } from '$lib/stores/auth';
+  import { getBaseUrl, isTauri, restoreBaseUrl, setBaseUrl, trustCertificate } from '$lib/api/client';
 
   // --- Login form state ---
   let loginUsername = '';
   let loginPassword = '';
   let loginError = '';
   let loginLoading = false;
+  // Desktop app only: the server's address, and its certificate if the user
+  // has to decide whether to trust it. In a browser both are the browser's.
+  let desktop = false;
+  let loginServer = '';
+  let untrusted: LoginResult['certificate'];
   let initialized = false;
 
   // --- Console state ---
@@ -38,22 +44,40 @@
 
   // --- Initialize: restore saved session and base URL ---
   onMount(() => {
+    desktop = isTauri();
     restoreBaseUrl();
     restoreSession();
     initialized = true;
   });
 
+  // The address may have been changed in Settings, which also logs out.
+  $: if (initialized && !$isAuthenticated) loginServer = getBaseUrl();
+
   async function handleLogin() {
+    if (loginLoading || !loginUsername || !loginPassword) return;
     loginError = '';
+    untrusted = undefined;
     loginLoading = true;
+    if (desktop) {
+      setBaseUrl(loginServer);
+      loginServer = getBaseUrl();
+    }
     const result = await login(loginUsername, loginPassword);
     loginLoading = false;
     if (!result.success) {
+      loginNotice.set('');
       loginError = result.error || 'Login failed';
+      untrusted = result.certificate;
     } else {
       loginUsername = '';
       loginPassword = '';
     }
+  }
+
+  function handleTrust() {
+    if (!untrusted) return;
+    trustCertificate(getBaseUrl(), untrusted.fingerprint);
+    handleLogin();
   }
 
   function handleLogout() {
@@ -163,9 +187,9 @@
     <div class="text-pve-text-muted text-sm">Loading...</div>
   </div>
 {:else if !authenticated}
-  <!-- Login Screen -->
-  <div class="flex h-screen items-center justify-center bg-pve-bg">
-    <div class="w-full max-w-sm">
+  <!-- Login Screen; scrolls if the window is too low for it -->
+  <div class="flex h-screen overflow-y-auto bg-pve-bg">
+    <div class="w-full max-w-sm m-auto py-4">
       <!-- Logo -->
       <div class="text-center mb-6">
         <div class="inline-flex items-center justify-center w-14 h-14 rounded-xl bg-quantum-600 mb-3">
@@ -181,9 +205,53 @@
           <h2 class="text-sm font-semibold text-white">Sign in to QuantaCenter</h2>
         </div>
         <div class="p-5 space-y-4">
+          {#if $loginNotice}
+            <div class="bg-gray-800 border border-pve-border rounded p-2.5 text-pve-text-secondary text-xs">
+              {$loginNotice}
+            </div>
+          {/if}
           {#if loginError}
-            <div class="bg-red-900/40 border border-red-800 rounded p-2.5 text-red-300 text-xs">
-              {loginError}
+            <div class="bg-red-900/40 border border-red-800 rounded p-2.5 text-red-300 text-xs space-y-2" role="alert">
+              <p>{loginError}</p>
+              {#if untrusted}
+                {#if untrusted.changed}
+                  <p>
+                    Either QuantaCenter's certificate was replaced, or someone is
+                    impersonating it. Ask its administrator before you continue.
+                  </p>
+                {/if}
+                <p>Its SHA-256 fingerprint is</p>
+                <p id="login-fingerprint" class="font-mono break-all text-white">{untrusted.fingerprint}</p>
+                <p>
+                  Compare it with the "TLS certificate SHA-256 fingerprint" in
+                  QuantaCenter's startup log. Your password has not been sent.
+                </p>
+                <button
+                  id="login-trust"
+                  on:click={handleTrust}
+                  class="w-full py-2 bg-gray-700 hover:bg-gray-600 text-white rounded text-xs font-medium transition-colors"
+                >
+                  It matches: trust this certificate and sign in
+                </button>
+              {/if}
+            </div>
+          {/if}
+
+          {#if desktop}
+            <div>
+              <label for="login-server" class="block text-2xs text-pve-text-muted mb-1">Server</label>
+              <input
+                id="login-server"
+                bind:value={loginServer}
+                on:input={() => { untrusted = undefined; loginError = ''; }}
+                on:keydown={handleLoginKeydown}
+                placeholder="https://quantacenter.example:8443"
+                autocomplete="off"
+                spellcheck="false"
+                class="w-full bg-gray-800 border border-pve-border text-pve-text-primary rounded px-3 py-2 text-sm
+                       focus:outline-none focus:ring-1 focus:ring-quantum-500 focus:border-quantum-500
+                       placeholder-pve-text-muted"
+              />
             </div>
           {/if}
 
@@ -215,6 +283,7 @@
             />
           </div>
           <button
+            id="login-submit"
             on:click={handleLogin}
             disabled={loginLoading || !loginUsername || !loginPassword}
             class="w-full py-2.5 bg-quantum-600 hover:bg-quantum-500 disabled:opacity-50 disabled:cursor-not-allowed
@@ -225,7 +294,11 @@
         </div>
         <div class="px-5 py-3 border-t border-pve-border text-center">
           <p class="text-2xs text-pve-text-muted">
-            PQC-TLS 1.3 (ML-KEM-768) encrypted connection
+            {#if desktop && loginServer.trim().startsWith('http://')}
+              Unencrypted connection to this computer
+            {:else}
+              PQC-TLS 1.3 (ML-KEM-768) encrypted connection
+            {/if}
           </p>
         </div>
       </div>

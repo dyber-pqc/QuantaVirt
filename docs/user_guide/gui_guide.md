@@ -18,9 +18,9 @@ sudo apt install quantavirt-gui
 sudo dnf install quantavirt-gui
 
 # Or build from source
-cd gui
-npm install
-cargo tauri build
+cd tools/quantavirt-gui
+npm ci
+npx tauri build
 ```
 
 Launch the application from your desktop environment or via command line:
@@ -28,15 +28,44 @@ Launch the application from your desktop environment or via command line:
 quantavirt-gui
 ```
 
-## Connecting to a Hypervisor
+## Connecting to QuantaCenter
 
-On first launch, the GUI prompts for connection details:
+The app manages hosts and VMs through QuantaCenter. Its login page asks for:
 
-- **Host**: Hypervisor address (e.g., `https://localhost:8443`)
-- **API Token**: Bearer token for authentication
-- **TLS CA**: CA certificate for TLS verification (optional for self-signed)
+- **Server**: QuantaCenter's address, `https://localhost:8443` at first. A
+  bare name or IP address means HTTPS on port 8443. Plain `http://` is
+  accepted only for this computer, because it would show your password to the
+  network.
+- **Username** and **Password**: a QuantaCenter user. For the first login see
+  [Quick Start](../QUICK_START.md#3-access-the-management-gui).
 
-Multiple hypervisors can be saved as named connections for quick switching.
+The app remembers the address and keeps you logged in until the login expires
+(24 hours by default), you log out, or you change the address, here or under
+**Settings**.
+
+### Trusting the server's certificate
+
+QuantaCenter usually has a self-signed certificate. The first time you sign in,
+the app shows the certificate's SHA-256 fingerprint and does not send your
+password yet. Compare it with the one QuantaCenter logs when it starts:
+
+```bash
+journalctl -u quantacenterd | grep "certificate SHA-256 fingerprint"
+```
+
+If they match, choose **It matches: trust this certificate and sign in**. From
+then on the app accepts only that certificate for that address. If it changes,
+the app refuses to connect and says so: either QuantaCenter's certificate was
+replaced, or someone is impersonating it. Certificates from a public CA are
+accepted without asking. For one from a private CA, trust its fingerprint as
+above, and again after each renewal.
+
+Connections use TLS 1.3 with the X25519MLKEM768 key exchange, like the CLI's.
+
+### Not in the desktop app yet
+
+- The VM console.
+- Uploading ISO images.
 
 ## Dashboard
 
@@ -77,9 +106,7 @@ The VM list displays all virtual machines with sortable columns:
 
 ### VM Console
 
-Click the **Console** button on a running VM to open an in-app serial
-console. The console supports text input and output, with scrollback
-history.
+The desktop app cannot show a VM's console yet.
 
 ### VM Details Panel
 
@@ -119,7 +146,7 @@ Charts support configurable time ranges (1 hour, 6 hours, 24 hours, 7 days).
 
 The Settings panel allows configuration of:
 
-- **Connection profiles**: Manage saved hypervisor connections.
+- **Server URL**: QuantaCenter's address. Changing it logs you out.
 - **Default VM settings**: Set default VCPUs, memory, network, and PQC
   algorithm for new VMs.
 - **Appearance**: Light and dark theme selection.

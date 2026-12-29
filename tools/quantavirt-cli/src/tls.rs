@@ -10,6 +10,7 @@
 //! hybrid X25519MLKEM768 key exchange required (`quantavirt_tls::pqc`).
 
 use anyhow::{anyhow, bail, Context, Result};
+pub use quantavirt_tls::looks_like_certificate_error;
 use quantavirt_tls::{PqcMode, ServerTrust};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -118,22 +119,6 @@ pub async fn fetch_fingerprint(url: &str) -> Result<quantavirt_tls::Fingerprint>
         (None, Err(e)) => Err(anyhow!(e).context(format!("could not connect to {url}"))),
         (None, Ok(_)) => bail!("{url} did not present a TLS certificate"),
     }
-}
-
-/// True if an error's text (use `{:?}`, which includes the source chain)
-/// looks like a failed certificate check.
-pub fn looks_like_certificate_error(text: &str) -> bool {
-    [
-        "invalid peer certificate",
-        "InvalidCertificate",
-        "UnknownIssuer",
-        "CaUsedAsEndEntity",
-        "NotValidForName",
-        "does not match the pinned fingerprint",
-        "certificate verify failed",
-    ]
-    .iter()
-    .any(|needle| text.contains(needle))
 }
 
 /// True if `err` looks like a failed certificate check.

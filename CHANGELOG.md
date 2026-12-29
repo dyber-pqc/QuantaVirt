@@ -25,6 +25,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `GET /api/v1/system/health` on the agent reports `qemu.tpm`.
 
 ### Fixed
+- **The desktop app can log in to QuantaCenter.** Its login went through the
+  webview, which cannot reach a QuantaCenter with the default TLS policy; its
+  other requests never carried the login and always went to
+  `http://localhost:8443`.
+  - All requests now use the CLI's TLS (TLS 1.3, X25519MLKEM768) and carry
+    the login. The login page asks for the server's address.
+  - A self-signed certificate is shown with its fingerprint before the
+    password is sent, and pinned once trusted; a changed one is refused.
+  - When a login expires, the app and the web GUI return to the login page
+    instead of showing errors. Changing the server's address logs out.
+  - The VM console and ISO uploads do not work in the desktop app yet; it
+    now says so.
+  - CI logs in to a real QuantaCenter through the app's login page.
 - `quantavirt vm create` works against QuantaCenter again: it sent `cpus`
   where the API requires `vcpus`.
 

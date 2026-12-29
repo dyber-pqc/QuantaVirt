@@ -205,6 +205,22 @@ pub fn pinned_client_config(pins: Vec<Fingerprint>) -> Result<rustls::ClientConf
     pqc::client_config(PqcMode::Required, ServerTrust::Pinned(pins))
 }
 
+/// True if an error's text (use `{:?}`, which includes the source chain)
+/// looks like a failed certificate check.
+pub fn looks_like_certificate_error(text: &str) -> bool {
+    [
+        "invalid peer certificate",
+        "InvalidCertificate",
+        "UnknownIssuer",
+        "CaUsedAsEndEntity",
+        "NotValidForName",
+        "does not match the pinned fingerprint",
+        "certificate verify failed",
+    ]
+    .iter()
+    .any(|needle| text.contains(needle))
+}
+
 /// Records the server's certificate and then fails the handshake, so no
 /// request is ever sent. Used to show an operator the fingerprint to compare
 /// against the one the server logs at startup.

@@ -5,6 +5,8 @@
 // SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
 // ===========================================================================
 
+import { logout } from '$lib/stores/auth';
+
 // --- Types ---
 
 export interface VmInfo {
@@ -104,16 +106,22 @@ export interface NetworkSummary {
 
 // --- Config ---
 
-// Default: empty string in dev mode (Vite proxy handles /api/* -> localhost:8443).
-// In production/Tauri, set to the QuantaCenter URL explicitly.
+// In a browser the default is the page's own origin (in dev mode the Vite
+// proxy handles /api/* -> localhost:8443). The desktop app has no such
+// origin and needs an address.
 const DEFAULT_BASE_URL = '';
+const DEFAULT_DESKTOP_URL = 'https://localhost:8443';
 let baseUrl = DEFAULT_BASE_URL;
 
+/** Change QuantaCenter's address. A login is for one server, so it ends. */
 export function setBaseUrl(url: string) {
-  baseUrl = url;
+  const next = url.trim().replace(/\/+$/, '');
+  if (next === baseUrl) return;
+  baseUrl = next;
   if (typeof localStorage !== 'undefined') {
-    localStorage.setItem('quantavirt_base_url', url);
+    localStorage.setItem('quantavirt_base_url', next);
   }
+  logout();
 }
 
 export function getBaseUrl(): string {
@@ -122,140 +130,121 @@ export function getBaseUrl(): string {
 
 /** Restore base URL from localStorage (called once at startup) */
 export function restoreBaseUrl(): void {
-  if (typeof localStorage !== 'undefined') {
-    const saved = localStorage.getItem('quantavirt_base_url');
-    if (saved) {
-      baseUrl = saved;
-    }
-  }
+  const saved =
+    typeof localStorage !== 'undefined' ? localStorage.getItem('quantavirt_base_url') : null;
+  baseUrl = saved || (isTauri() ? DEFAULT_DESKTOP_URL : DEFAULT_BASE_URL);
 }
 
 // --- Detect Tauri ---
 
 // Tauri 2 always defines __TAURI_INTERNALS__; __TAURI__ is there only with
 // withGlobalTauri.
-function isTauri(): boolean {
+export function isTauri(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
-// --- JWT Auth Header ---
+// --- Trusted certificates (desktop app) ---
 
-function getAuthHeaders(): Record<string, string> {
+// QuantaCenter usually has a self-signed certificate. As with SSH host keys,
+// the user compares its fingerprint once and the app then accepts only that
+// certificate for that address. Browsers do their own checking.
+const CERTS_KEY = 'quantavirt_trusted_certs';
+
+function trustedCerts(): Record<string, string> {
+  try {
+    return JSON.parse(localStorage.getItem(CERTS_KEY) || '{}');
+  } catch {
+    return {};
+  }
+}
+
+/** Accept only the certificate with this SHA-256 fingerprint from `server`. */
+export function trustCertificate(server: string, fingerprint: string): void {
+  localStorage.setItem(CERTS_KEY, JSON.stringify({ ...trustedCerts(), [server]: fingerprint }));
+}
+
+// --- Requests ---
+
+/** A failed request. `status` is set if QuantaCenter answered. */
+export class ApiError extends Error {
+  status?: number;
+  /** The certificate the server showed, if it is not trusted. */
+  certificate?: { fingerprint: string; changed: boolean };
+}
+
+function currentToken(): string | null {
+  return typeof localStorage !== 'undefined' ? localStorage.getItem('quantavirt_token') : null;
+}
+
+/** Through the app's api_request command (src-tauri/src/commands.rs). */
+async function desktopRequest(method: string, path: string, body: unknown, token: string | null): Promise<any> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  try {
+    return await invoke('api_request', {
+      connection: { server: baseUrl, pin: trustedCerts()[baseUrl] ?? null, token },
+      method,
+      path,
+      body: body === undefined ? null : JSON.stringify(body),
+    });
+  } catch (e: any) {
+    const err = new ApiError(e?.message || String(e));
+    err.status = e?.status;
+    if (e?.kind === 'certificate') {
+      err.certificate = { fingerprint: e.fingerprint, changed: e.changed };
+    }
+    throw err;
+  }
+}
+
+async function browserRequest(method: string, path: string, body: unknown, token: string | null): Promise<any> {
   const headers: Record<string, string> = {};
-  if (typeof localStorage !== 'undefined') {
-    const token = localStorage.getItem('quantavirt_token');
-    if (token) {
-      headers['Authorization'] = `Bearer ${token}`;
-    }
-  }
-  return headers;
-}
-
-// --- HTTP helpers ---
-
-async function apiGet<T>(path: string): Promise<T> {
-  if (isTauri()) {
-    const { invoke } = await import('@tauri-apps/api/core');
-    return invoke('api_get', { path });
-  }
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
   const res = await fetch(`${baseUrl}${path}`, {
-    headers: { ...getAuthHeaders() },
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (res.status === 401) {
-    // Token expired or invalid — clear it
-    if (typeof localStorage !== 'undefined') {
-      localStorage.removeItem('quantavirt_token');
-    }
-    throw new Error('Session expired. Please log in again.');
-  }
   if (!res.ok) {
-    const body = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error(body.error || res.statusText);
+    const data = await res.json().catch(() => ({}));
+    const err = new ApiError(data.error || res.statusText || `HTTP ${res.status}`);
+    err.status = res.status;
+    throw err;
   }
-  return res.json();
+  const text = await res.text();
+  return text ? JSON.parse(text) : undefined;
 }
 
-async function apiPost<T>(path: string, body?: unknown): Promise<T> {
-  if (isTauri()) {
-    const { invoke } = await import('@tauri-apps/api/core');
-    return invoke('api_post', { path, body: body ? JSON.stringify(body) : null });
-  }
-  const res = await fetch(`${baseUrl}${path}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  if (res.status === 401) {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.removeItem('quantavirt_token');
-    }
-    throw new Error('Session expired. Please log in again.');
-  }
-  if (!res.ok) {
-    const data = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error(data.error || res.statusText);
-  }
-  if (res.status === 204) return undefined as T;
-  return res.json();
+function send(method: string, path: string, body: unknown, token: string | null): Promise<any> {
+  return (isTauri() ? desktopRequest : browserRequest)(method, path, body, token);
 }
 
-async function apiPut<T>(path: string, body?: unknown): Promise<T> {
-  if (isTauri()) {
-    const { invoke } = await import('@tauri-apps/api/core');
-    return invoke('api_put', { path, body: body ? JSON.stringify(body) : null });
-  }
-  const res = await fetch(`${baseUrl}${path}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  if (res.status === 401) {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.removeItem('quantavirt_token');
+const SESSION_EXPIRED = 'Session expired. Please log in again.';
+
+/** Send a request as the logged-in user; back to the login page on 401. */
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const token = currentToken();
+  try {
+    return await send(method, path, body, token);
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) {
+      // Not if the user has logged in again since this request was sent.
+      if (currentToken() === token) logout(SESSION_EXPIRED);
+      throw new Error(SESSION_EXPIRED);
     }
-    throw new Error('Session expired. Please log in again.');
+    throw e;
   }
-  if (!res.ok) {
-    const data = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error(data.error || res.statusText);
-  }
-  return res.json();
 }
 
-async function apiDel(path: string): Promise<void> {
-  if (isTauri()) {
-    const { invoke } = await import('@tauri-apps/api/core');
-    return invoke('api_delete', { path });
-  }
-  const res = await fetch(`${baseUrl}${path}`, {
-    method: 'DELETE',
-    headers: { ...getAuthHeaders() },
-  });
-  if (res.status === 401) {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.removeItem('quantavirt_token');
-    }
-    throw new Error('Session expired. Please log in again.');
-  }
-  if (!res.ok && res.status !== 204) {
-    const data = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error(data.error || res.statusText);
-  }
-}
+export const apiGet = <T = any>(path: string): Promise<T> => request<T>('GET', path);
+export const apiPost = <T = any>(path: string, body?: unknown): Promise<T> => request<T>('POST', path, body);
+export const apiPut = <T = any>(path: string, body?: unknown): Promise<T> => request<T>('PUT', path, body);
+export const apiDel = (path: string): Promise<void> => request<void>('DELETE', path);
 
 // --- Auth ---
 
-export async function loginApi(username: string, password: string): Promise<{ token: string }> {
-  const res = await fetch(`${baseUrl}/api/v1/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username, password }),
-  });
-  if (!res.ok) {
-    const data = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error(data.error || 'Login failed');
-  }
-  return res.json();
+export function loginApi(username: string, password: string): Promise<{ token: string }> {
+  return send('POST', '/api/v1/auth/login', { username, password }, null);
 }
 
 export async function getHealth(): Promise<ClusterHealth> {
@@ -512,6 +501,9 @@ export async function uploadImage(
   name: string,
   onProgress?: (percent: number) => void
 ): Promise<ImageInfo> {
+  if (isTauri()) {
+    throw new Error('Uploading images is not supported in the desktop app yet.');
+  }
   const formData = new FormData();
   formData.append('name', name);
   formData.append('file', file);
@@ -523,11 +515,9 @@ export async function uploadImage(
       xhr.open('POST', `${baseUrl}/api/v1/images/upload`);
 
       // Set auth header
-      if (typeof localStorage !== 'undefined') {
-        const token = localStorage.getItem('quantavirt_token');
-        if (token) {
-          xhr.setRequestHeader('Authorization', `Bearer ${token}`);
-        }
+      const token = currentToken();
+      if (token) {
+        xhr.setRequestHeader('Authorization', `Bearer ${token}`);
       }
 
       xhr.upload.addEventListener('progress', (e) => {
@@ -555,9 +545,10 @@ export async function uploadImage(
   }
 
   // Simple fetch fallback (no progress)
+  const token = currentToken();
   const res = await fetch(`${baseUrl}/api/v1/images/upload`, {
     method: 'POST',
-    headers: { ...getAuthHeaders() },
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
     body: formData,
   });
   if (!res.ok) {

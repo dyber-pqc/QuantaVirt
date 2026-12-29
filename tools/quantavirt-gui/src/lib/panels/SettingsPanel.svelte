@@ -25,6 +25,7 @@
           bind:value={url}
           class="bg-gray-800 border border-pve-border text-pve-text-primary rounded px-2 py-1.5 text-xs w-full focus:outline-none focus:ring-1 focus:ring-quantum-500"
         />
+        <p class="text-2xs text-pve-text-muted mt-1">Changing the address logs you out.</p>
       </div>
       <div class="flex items-center gap-2">
         <button class="pve-btn bg-quantum-600 hover:bg-quantum-500 text-white" on:click={handleSave}>
