@@ -21,9 +21,14 @@
 // A simulator's state is sealed at rest to the host's ML-KEM-768 key (the
 // same key disk passphrases use, see disk_key.rs) with
 // `quantavirt_secret_wrap`, context "<uuid>/tpm". It is unsealed into the
-// state directory when the VM starts and resealed when it stops, so on disk
-// the state is readable only on this host. The emulator and the Unix control
-// socket are Linux-only.
+// state directory when the VM starts and resealed when it stops, so the state
+// of a stopped VM is readable only with this host's key. While the VM runs,
+// and after a crash until it next stops, the directory holds it in clear,
+// readable by the agent's user. The emulator and the Unix control socket are
+// Linux-only.
+//
+// The state belongs to this host: it is not in backups, a VM with a TPM is
+// not live-migrated, and HA restarts it only on this host.
 
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -147,7 +152,12 @@ pub fn passthrough_qemu_args(device: &str) -> Vec<String> {
     let esc = crate::vm_launcher::qemu_opt_escape(device.trim());
     vec![
         "-tpmdev".to_string(),
-        format!("passthrough,id={},path={}", TPMDEV_ID, esc),
+        // A TPM 2.0 driver has no sysfs "cancel" file, which QEMU looks for
+        // and refuses to start without.
+        format!(
+            "passthrough,id={},path={},cancel-path=/dev/null",
+            TPMDEV_ID, esc
+        ),
         "-device".to_string(),
         format!("tpm-crb,tpmdev={}", TPMDEV_ID),
     ]
@@ -214,46 +224,114 @@ pub fn seal_context(uuid: &str) -> String {
 // State sealing (QuantaTPM Path A §3.3)
 // ---------------------------------------------------------------------------
 
+/// `state_dir` with `suffix` added to its name (a sibling directory).
+fn sibling(state_dir: &Path, suffix: &str) -> std::path::PathBuf {
+    let mut name = state_dir.file_name().unwrap_or_default().to_os_string();
+    name.push(suffix);
+    state_dir.with_file_name(name)
+}
+
+fn remove_dir_if_there(dir: &Path) -> Result<(), String> {
+    match std::fs::remove_dir_all(dir) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            Err(format!("cannot remove {}: {}", dir.display(), e))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Whether `state_dir` holds an emulator's state (anything but lock files).
+fn has_state(state_dir: &Path) -> bool {
+    std::fs::read_dir(state_dir).is_ok_and(|entries| {
+        entries
+            .flatten()
+            .any(|e| !e.file_name().to_string_lossy().starts_with(".lock"))
+    })
+}
+
 /// Seal the simulator's state directory to `host_key` and remove the
-/// plaintext. A missing directory seals nothing. If sealing fails (e.g. the
-/// state is improbably large), the plaintext is left in place so state is
-/// never lost — the caller logs the error.
+/// plaintext. Without state there is nothing to seal. The blob replaces the
+/// previous one atomically, and the plaintext goes only once the blob is on
+/// disk; if anything fails it stays, and [`prepare_state`] uses it.
 pub fn seal_state(
     host_key: &HostKey,
     state_dir: &Path,
     sealed_file: &Path,
     context: &str,
 ) -> Result<(), String> {
-    if !state_dir.is_dir() {
+    if !has_state(state_dir) {
         return Ok(());
     }
     let packed = pack_dir(state_dir)?;
     let blob = quantavirt_secret_wrap::wrap(&host_key.public_key(), context, &packed)
         .map_err(|e| format!("cannot seal TPM state: {}", e))?;
-    write_private(sealed_file, &blob)?;
-    // Only now that the sealed blob is safely written, drop the plaintext.
-    std::fs::remove_dir_all(state_dir).map_err(|e| {
+    let tmp = sealed_file.with_extension("tmp");
+    write_private(&tmp, &blob)?;
+    std::fs::rename(&tmp, sealed_file)
+        .map_err(|e| format!("cannot write {}: {}", sealed_file.display(), e))?;
+    #[cfg(unix)]
+    if let Some(dir) = sealed_file.parent() {
+        std::fs::File::open(dir)
+            .and_then(|d| d.sync_all())
+            .map_err(|e| format!("cannot sync {}: {}", dir.display(), e))?;
+    }
+    // Rename first: a crash halfway through the removal must not leave a
+    // directory that looks like complete state.
+    let old = sibling(state_dir, ".old");
+    remove_dir_if_there(&old)?;
+    std::fs::rename(state_dir, &old).map_err(|e| {
         format!(
             "cannot remove plaintext TPM state {}: {}",
             state_dir.display(),
             e
         )
     })?;
-    Ok(())
+    remove_dir_if_there(&old)
 }
 
-/// Unseal the simulator's state into `state_dir` (created if needed). A
-/// missing sealed file restores nothing (a fresh TPM). The sealed file is
-/// kept; the next [`seal_state`] overwrites it.
-pub fn unseal_state(
-    host_key: &HostKey,
+/// Where the state a TPM starts with came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StateSource {
+    /// No state yet: the emulator makes a new TPM.
+    New,
+    /// Unsealed from the sealed file.
+    Unsealed,
+    /// Plaintext that was never sealed: the agent or the host stopped before
+    /// it could be, or there is no host key.
+    Plaintext,
+}
+
+/// Make `state_dir` ready for the emulator.
+///
+/// Plaintext state that is still there is newer than the sealed file, since
+/// [`seal_state`] removes it only after sealing it, so it is used as it is.
+/// Unsealing over it would take the TPM back in time and lose keys.
+///
+/// Fails if there is sealed state that cannot be opened: starting with an
+/// empty TPM instead would silently lose what the guest sealed to it.
+pub fn prepare_state(
+    host_key: Option<&HostKey>,
     sealed_file: &Path,
     state_dir: &Path,
     context: &str,
-) -> Result<(), String> {
-    if !sealed_file.exists() {
-        return Ok(());
+) -> Result<StateSource, String> {
+    let unpacked = sibling(state_dir, ".new");
+    remove_dir_if_there(&unpacked)?;
+    remove_dir_if_there(&sibling(state_dir, ".old"))?;
+    if has_state(state_dir) {
+        return Ok(StateSource::Plaintext);
     }
+    if !sealed_file.exists() {
+        create_private_dir(state_dir)?;
+        return Ok(StateSource::New);
+    }
+    let host_key = host_key.ok_or_else(|| {
+        format!(
+            "the TPM state {} is sealed, and the host key that opens it is not loaded \
+             ([storage] disk_key_file)",
+            sealed_file.display()
+        )
+    })?;
     let blob = std::fs::read(sealed_file).map_err(|e| {
         format!(
             "cannot read sealed TPM state {}: {}",
@@ -264,8 +342,49 @@ pub fn unseal_state(
     let packed = host_key
         .unwrap(context, &blob)
         .map_err(|e| format!("cannot unseal TPM state {}: {}", sealed_file.display(), e))?;
-    // unpack_dir creates state_dir.
-    unpack_dir(&packed, state_dir)
+    unpack_dir(&packed, &unpacked)?;
+    remove_dir_if_there(state_dir)?;
+    std::fs::rename(&unpacked, state_dir)
+        .map_err(|e| format!("cannot create {}: {}", state_dir.display(), e))?;
+    Ok(StateSource::Unsealed)
+}
+
+// ---------------------------------------------------------------------------
+// The emulator process
+// ---------------------------------------------------------------------------
+
+/// Whether `pid` is still the emulator serving `socket`. The PID alone is not
+/// enough: the emulator exits with QEMU, and its PID may be reused.
+fn emulator_running(pid: u32, socket: &Path) -> bool {
+    let Ok(cmdline) = std::fs::read(format!("/proc/{}/cmdline", pid)) else {
+        return false;
+    };
+    String::from_utf8_lossy(&cmdline).contains(&*socket.to_string_lossy())
+}
+
+/// Wait for the emulator to exit, and make it if it does not: QEMU tells it
+/// to when it exits, but not when it is killed. Returns false if it still
+/// runs, so its state must not be touched.
+pub fn stop_emulator(pid: u32, socket: &Path) -> bool {
+    use std::time::{Duration, Instant};
+    for (signal, wait_ms) in [(None, 100), (Some("-TERM"), 3000), (Some("-KILL"), 2000)] {
+        if let Some(signal) = signal {
+            if !emulator_running(pid, socket) {
+                return true;
+            }
+            let _ = std::process::Command::new("kill")
+                .args([signal, &pid.to_string()])
+                .output();
+        }
+        let deadline = Instant::now() + Duration::from_millis(wait_ms);
+        while Instant::now() < deadline {
+            if !emulator_running(pid, socket) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    !emulator_running(pid, socket)
 }
 
 /// Create a directory (and parents) private to the owner.
@@ -460,7 +579,10 @@ mod tests {
 
         let args = passthrough_qemu_args("/dev/tpm0");
         assert_eq!(args[0], "-tpmdev");
-        assert_eq!(args[1], "passthrough,id=tpm0,path=/dev/tpm0");
+        assert_eq!(
+            args[1],
+            "passthrough,id=tpm0,path=/dev/tpm0,cancel-path=/dev/null"
+        );
         assert_eq!(args[3], "tpm-crb,tpmdev=tpm0");
     }
 
@@ -547,7 +669,10 @@ mod tests {
         assert!(quantavirt_secret_wrap::check(&std::fs::read(&sealed).unwrap()).is_ok());
 
         // Unsealing restores the exact bytes.
-        unseal_state(&host_key, &sealed, &state, &ctx).unwrap();
+        assert_eq!(
+            prepare_state(Some(&host_key), &sealed, &state, &ctx).unwrap(),
+            StateSource::Unsealed
+        );
         assert_eq!(
             std::fs::read(state.join("tpm2-00.permall")).unwrap(),
             b"nvram+pcrs+keys"
@@ -555,18 +680,101 @@ mod tests {
 
         // A different host key cannot open it, nor can the wrong context.
         let other = HostKey::generate();
-        assert!(unseal_state(&other, &sealed, &dir.join("x"), &ctx).is_err());
-        assert!(unseal_state(&host_key, &sealed, &dir.join("y"), "vm-1/wrong").is_err());
+        assert!(prepare_state(Some(&other), &sealed, &dir.join("x"), &ctx).is_err());
+        assert!(prepare_state(Some(&host_key), &sealed, &dir.join("y"), "vm-1/wrong").is_err());
+        // Without the key the TPM must not start empty.
+        let err = prepare_state(None, &sealed, &dir.join("z"), &ctx).unwrap_err();
+        assert!(err.contains("host key"), "{err}");
+        assert!(!dir.join("z").exists());
 
         // Sealing a missing directory is a no-op (a fresh TPM).
         let missing = dir.join("none");
         let sealed2 = dir.join("none.qvsm");
         seal_state(&host_key, &missing, &sealed2, &ctx).unwrap();
         assert!(!sealed2.exists());
-        // Unsealing a missing blob restores nothing.
-        unseal_state(&host_key, &sealed2, &missing, &ctx).unwrap();
-        assert!(!missing.exists());
+        // Without a blob the TPM is new.
+        assert_eq!(
+            prepare_state(Some(&host_key), &sealed2, &missing, &ctx).unwrap(),
+            StateSource::New
+        );
+        assert!(missing.is_dir());
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn plaintext_state_is_newer_than_the_sealed_file() {
+        let key = HostKey::generate();
+        let ctx = seal_context("vm-2");
+        let dir = std::env::temp_dir().join(format!("qv-tpm-newer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let state = dir.join("tpm");
+        let sealed = dir.join(SEALED_FILE);
+        std::fs::create_dir_all(&state).unwrap();
+        std::fs::write(state.join("s"), b"first").unwrap();
+        seal_state(&key, &state, &sealed, &ctx).unwrap();
+
+        // The VM runs again and changes its TPM; the agent dies before it
+        // can seal. The next start must not go back to "first".
+        prepare_state(Some(&key), &sealed, &state, &ctx).unwrap();
+        std::fs::write(state.join("s"), b"second").unwrap();
+        assert_eq!(
+            prepare_state(Some(&key), &sealed, &state, &ctx).unwrap(),
+            StateSource::Plaintext
+        );
+        assert_eq!(std::fs::read(state.join("s")).unwrap(), b"second");
+
+        // Sealing replaces the older blob.
+        seal_state(&key, &state, &sealed, &ctx).unwrap();
+        prepare_state(Some(&key), &sealed, &state, &ctx).unwrap();
+        assert_eq!(std::fs::read(state.join("s")).unwrap(), b"second");
+
+        // Remains of an interrupted unseal or removal are not state, and
+        // neither is a directory with only a lock file.
+        std::fs::remove_dir_all(&state).unwrap();
+        for d in ["tpm", "tpm.new", "tpm.old"] {
+            std::fs::create_dir_all(dir.join(d)).unwrap();
+            std::fs::write(dir.join(d).join(".lock"), b"").unwrap();
+        }
+        std::fs::write(dir.join("tpm.new").join("s"), b"par").unwrap();
+        assert_eq!(
+            prepare_state(Some(&key), &sealed, &state, &ctx).unwrap(),
+            StateSource::Unsealed
+        );
+        assert_eq!(std::fs::read(state.join("s")).unwrap(), b"second");
+        assert!(!dir.join("tpm.new").exists() && !dir.join("tpm.old").exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn stop_emulator_checks_whose_pid_it_is() {
+        use std::process::Command;
+        let sock = Path::new("/run/qv-test/vm-3/swtpm-sock");
+        let mut other = Command::new("sleep").arg("60").spawn().unwrap();
+        // A reused PID: not our emulator, so it is left alone.
+        assert!(stop_emulator(other.id(), sock));
+        assert!(other.try_wait().unwrap().is_none());
+        other.kill().unwrap();
+        other.wait().unwrap();
+
+        let ours = Command::new("sh")
+            .args(["-c", "while :; do sleep 0.1; done", &sock.to_string_lossy()])
+            .spawn()
+            .unwrap();
+        let pid = ours.id();
+        // The command line shows up in /proc shortly after the exec.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !emulator_running(pid, sock) {
+            assert!(std::time::Instant::now() < deadline, "helper not found");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let reaper = std::thread::spawn(move || {
+            let mut ours = ours;
+            ours.wait()
+        });
+        assert!(stop_emulator(pid, sock));
+        reaper.join().unwrap().unwrap();
     }
 }

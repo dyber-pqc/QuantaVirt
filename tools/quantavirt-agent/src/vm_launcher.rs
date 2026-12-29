@@ -1072,6 +1072,7 @@ impl VmManager {
             pq_tls: self.qemu_caps.pq_tls,
             sealed_boot_images: self.sealed_boot_images(),
             secret_mlkem: self.qemu_caps.secret_mlkem,
+            tpm: self.qemu_caps.tpm,
             disk_key_fingerprint: self.disk_key.as_ref().map(|k| k.fingerprint()),
         }
     }
@@ -1185,7 +1186,7 @@ impl VmManager {
         let vm = vms
             .get_mut(id)
             .ok_or_else(|| format!("VM {} not found", id))?;
-        Self::refresh_process_state(vm);
+        self.refresh_process_state(vm);
         let ceph = matches!(vm.config.storage_backend, StorageBackend::Ceph { .. });
         let path = if ceph {
             None
@@ -1306,7 +1307,7 @@ impl VmManager {
         let vm = vms
             .get_mut(id)
             .ok_or_else(|| format!("VM {} not found", id))?;
-        Self::refresh_process_state(vm);
+        self.refresh_process_state(vm);
         if vm.state != VmProcessState::Running {
             return Err(format!("VM {} is not running", id));
         }
@@ -1378,33 +1379,42 @@ impl VmManager {
                 let sealed = vm.vm_dir.join(tpm::SEALED_FILE);
                 let context = tpm::seal_context(&vm.config.uuid);
 
-                // Restore the previous state, if any is sealed.
-                let sealed_at_rest = if let Some(key) = self.disk_key.as_deref() {
-                    tpm::unseal_state(key, &sealed, &state, &context)?;
-                    true
-                } else {
+                Self::clear_leftover_emulator(vm)?;
+                let key = self.disk_key.as_deref();
+                if key.is_none() {
                     tracing::warn!(
                         "VM {}: no host key ([storage] disk_key_file) — its TPM state is kept \
                          UNSEALED on disk",
                         vm.config.uuid
                     );
-                    false
-                };
-                std::fs::create_dir_all(&state)
-                    .map_err(|e| format!("cannot create TPM state {}: {}", state.display(), e))?;
-                // A stale control socket from a previous run would block the
-                // emulator binding.
-                let _ = std::fs::remove_file(&sock);
+                }
+                let source = tpm::prepare_state(key, &sealed, &state, &context)?;
+                if source == tpm::StateSource::Plaintext && key.is_some() {
+                    tracing::warn!(
+                        "VM {}: its TPM state was not sealed when it last stopped; using it as \
+                         it is",
+                        vm.config.uuid
+                    );
+                }
 
                 let out = Command::new(&sim)
                     .args(tpm::simulator_args(&state, &sock, &pid_file))
                     .output()
                     .map_err(|e| format!("cannot run TPM emulator {}: {}", sim, e))?;
                 if !out.status.success() {
+                    let stderr = String::from_utf8_lossy(&out.stderr);
+                    // Distributions confine swtpm to libvirt's directories.
+                    let hint = if stderr.contains("Permission denied") {
+                        " (AppArmor or SELinux may not let it use the VM's directory; see \"VM \
+                         TPMs\" in the security guide)"
+                    } else {
+                        ""
+                    };
                     return Err(format!(
-                        "TPM emulator {} failed to start: {}",
+                        "TPM emulator {} failed to start: {}{}",
                         sim,
-                        String::from_utf8_lossy(&out.stderr).trim()
+                        stderr.trim(),
+                        hint
                     ));
                 }
                 vm.tpm_sim_pid = Self::read_pid_file(&pid_file);
@@ -1416,9 +1426,6 @@ impl VmManager {
                     std::thread::sleep(Duration::from_millis(50));
                 }
                 if !sock.exists() {
-                    if let Some(pid) = vm.tpm_sim_pid.take() {
-                        Self::kill_process(pid);
-                    }
                     return Err(format!(
                         "TPM emulator {} did not open its control socket {}",
                         sim,
@@ -1430,32 +1437,60 @@ impl VmManager {
                     cmd.arg(a);
                 }
                 tracing::info!(
-                    "VM {}: TPM 2.0 simulator {} (PID {:?}, state {})",
+                    "VM {}: TPM 2.0 simulator {} (PID {:?}, state: {:?})",
                     vm.config.uuid,
                     sim,
                     vm.tpm_sim_pid,
-                    if sealed_at_rest {
-                        "sealed to the host key"
-                    } else {
-                        "UNSEALED"
-                    }
+                    source
                 );
                 Ok(())
             }
         }
     }
 
-    /// Stop a VM's TPM emulator (if the agent runs one) and reseal its state.
-    /// Safe to call when the VM has no TPM or none was started.
-    fn teardown_tpm(&self, vm: &mut VmProcess) {
-        if let Some(pid) = vm.tpm_sim_pid.take() {
-            Self::kill_process(pid);
+    /// Stop an emulator that an earlier agent left behind for this VM (it
+    /// holds the state's lock). If the VM's QEMU still runs too, the VM is
+    /// in use and must not start a second time.
+    fn clear_leftover_emulator(vm: &VmProcess) -> Result<(), String> {
+        let read = |p: &Path| std::fs::read_to_string(p).ok()?.trim().parse::<u32>().ok();
+        let Some(pid) = read(&vm.vm_dir.join(tpm::PID_FILE)) else {
+            return Ok(());
+        };
+        if let Some(qemu) = read(&vm.pid_file) {
+            let ours = std::fs::read(format!("/proc/{}/cmdline", qemu))
+                .is_ok_and(|c| String::from_utf8_lossy(&c).contains(&*vm.vm_dir.to_string_lossy()));
+            if ours {
+                return Err(format!(
+                    "VM {} already runs (PID {}), started by an earlier agent",
+                    vm.config.uuid, qemu
+                ));
+            }
         }
+        if !tpm::stop_emulator(pid, &vm.vm_dir.join(tpm::SOCKET_FILE)) {
+            return Err(format!("an old TPM emulator (PID {}) does not stop", pid));
+        }
+        Ok(())
+    }
+
+    /// Stop a VM's TPM emulator (if the agent runs one) and reseal its state.
+    /// Safe to call when the VM has no TPM or none was started. QEMU must
+    /// have exited.
+    fn teardown_tpm(&self, vm: &mut VmProcess) {
         let Some(cfg) = vm.config.tpm.as_ref() else {
             return;
         };
         if cfg.mode != TpmMode::Simulator {
             return;
+        }
+        if let Some(pid) = vm.tpm_sim_pid.take() {
+            if !tpm::stop_emulator(pid, &vm.vm_dir.join(tpm::SOCKET_FILE)) {
+                tracing::error!(
+                    "VM {}: TPM emulator (PID {}) does not stop; its state is not sealed",
+                    vm.config.uuid,
+                    pid
+                );
+                return;
+            }
         }
         let _ = std::fs::remove_file(vm.vm_dir.join(tpm::SOCKET_FILE));
         let _ = std::fs::remove_file(vm.vm_dir.join(tpm::PID_FILE));
@@ -2292,6 +2327,9 @@ impl VmManager {
         let vm = vms
             .remove(id)
             .ok_or_else(|| format!("VM {} not found", id))?;
+        if let Some(pid) = vm.tpm_sim_pid {
+            tpm::stop_emulator(pid, &vm.vm_dir.join(tpm::SOCKET_FILE));
+        }
 
         // Clean up runtime directory
         if vm.vm_dir.exists() {
@@ -2310,7 +2348,7 @@ impl VmManager {
             .ok_or_else(|| format!("VM {} not found", id))?;
 
         // Refresh: check if process is still alive
-        Self::refresh_process_state(vm);
+        self.refresh_process_state(vm);
 
         Ok(Self::to_status(id, vm))
     }
@@ -2320,7 +2358,7 @@ impl VmManager {
         let mut vms = self.vms.lock().unwrap_or_else(|e| e.into_inner());
         let mut result = Vec::new();
         for (id, vm) in vms.iter_mut() {
-            Self::refresh_process_state(vm);
+            self.refresh_process_state(vm);
             result.push(Self::to_status(id, vm));
         }
         result
@@ -2667,7 +2705,7 @@ impl VmManager {
     }
 
     /// Refresh process state by checking if the QEMU process is still alive.
-    fn refresh_process_state(vm: &mut VmProcess) {
+    fn refresh_process_state(&self, vm: &mut VmProcess) {
         if vm.state == VmProcessState::Running && (vm.pid.is_some() || vm.child.is_some()) {
             let pid = vm.pid;
             if !Self::vm_alive(vm) {
@@ -2680,6 +2718,8 @@ impl VmManager {
                 vm.pid = None;
                 vm.child = None;
                 vm.started_at = None;
+                // The guest shut itself down, or QEMU was killed.
+                self.teardown_tpm(vm);
             }
         }
     }
@@ -3108,7 +3148,7 @@ impl VmManager {
         let vm = vms
             .get_mut(id)
             .ok_or_else(|| format!("VM {} not found", id))?;
-        Self::refresh_process_state(vm);
+        self.refresh_process_state(vm);
         if vm.state != VmProcessState::Running {
             return Ok(None);
         }
@@ -3138,14 +3178,11 @@ impl VmManager {
         let vm = vms
             .get_mut(id)
             .ok_or_else(|| format!("VM {} not found", id))?;
-        Self::refresh_process_state(vm);
+        self.refresh_process_state(vm);
         if vm.state == VmProcessState::Running {
             return Err(format!("VM {} is running", id));
         }
         vm.error = Some(reason.to_string());
-        // QEMU was killed from outside; stop the orphaned TPM emulator (if
-        // any) and reseal its state.
-        self.teardown_tpm(vm);
         Ok(())
     }
 

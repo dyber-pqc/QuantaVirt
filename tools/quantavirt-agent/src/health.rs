@@ -59,6 +59,9 @@ pub struct QemuHealth {
     pub sealed_boot_images: bool,
     /// QEMU has `secret_mlkem` objects (encrypted disks can start).
     pub secret_mlkem: bool,
+    /// QEMU has the `tpm-crb` device (VMs can have a TPM 2.0).
+    #[serde(default)]
+    pub tpm: bool,
     /// SHA-256 of the host's ML-KEM-768 disk key, if it is loaded.
     pub disk_key_fingerprint: Option<String>,
 }
@@ -119,6 +122,7 @@ mod tests {
                 pq_tls: true,
                 sealed_boot_images: true,
                 secret_mlkem: true,
+                tpm: true,
                 disk_key_fingerprint: None,
             }),
         };
