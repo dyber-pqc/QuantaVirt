@@ -31,6 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stays visible after switching panels, and an upload can be cancelled. The
   Create VM dialog lists the uploaded ISOs, and the Images panel shows where
   each is stored. CI uploads an ISO and boots a VM from it.
+- **The boot menu shows the Dyber duck.** The live ISO, the USB image and the
+  installed system use a GRUB theme (`boot/grub/themes/dyber`) in place of the
+  plain menu. GRUB falls back to the plain one if it cannot load the theme's
+  fonts.
 
 ### Fixed
 - **The desktop app can log in to QuantaCenter.** Its login went through the

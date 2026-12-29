@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
+# Copyright (c) 2026 Dyber, Inc. All rights reserved.
+#
+# Dyber theme for the QuantaVirt boot menu. The duck and the product name are
+# part of background.png, which is scaled to the height of the screen; the menu
+# starts at the middle of the screen, where the name does.
+
+title-text: ""
+desktop-image: "background.png"
+desktop-image-scale-method: "fitheight"
+desktop-color: "#0b0914"
+terminal-font: "DejaVu Sans Regular 14"
+terminal-left: "10%"
+terminal-top: "10%"
+terminal-width: "80%"
+terminal-height: "80%"
+terminal-border: "0"
+
++ boot_menu {
+    left = 48%
+    top = 46%
+    width = 48%
+    height = 38%
+    item_font = "DejaVu Sans Regular 18"
+    item_color = "#c4b5fd"
+    selected_item_color = "#ffffff"
+    icon_width = 0
+    icon_height = 0
+    item_icon_space = 0
+    item_height = 30
+    item_padding = 0
+    item_spacing = 4
+    selected_item_pixmap_style = "select_*.png"
+    scrollbar = false
+}
+
++ label {
+    id = "__timeout__"
+    left = 48%
+    top = 85%
+    width = 48%
+    align = "left"
+    font = "DejaVu Sans Regular 14"
+    color = "#fbbf24"
+    text = "Starting in %d s"
+}
+
++ label {
+    left = 0
+    top = 100%-30
+    width = 100%
+    align = "center"
+    font = "DejaVu Sans Regular 14"
+    color = "#8b83a8"
+    text = "Up/Down: select    Enter: boot    e: edit    c: command line"
+}

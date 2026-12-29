@@ -23,6 +23,7 @@ readonly KERNEL_ELF="$BUILD_DIR/kernel/quantavirt-mb.elf"
 readonly BIOS_BIN="$ROOT_DIR/firmware/dyber-bios/bios.bin"
 readonly PQC_SIG="$BUILD_DIR/quantavirt.sig"
 readonly CONFIG_EXAMPLE="$ROOT_DIR/tools/quantacenter/quantacenter.toml.example"
+readonly GRUB_THEME="$ROOT_DIR/boot/grub/themes/dyber"
 readonly QUANTAVIRT_VERSION="1.0.1"
 
 # Colors
@@ -228,6 +229,12 @@ if [ -n "$SIGNED_SIG" ]; then
     log_info "  Copied: quantavirt.sig ($(du -h "$SIGNED_SIG" | cut -f1))"
 fi
 
+# Boot menu theme
+sudo mkdir -p "$MNT_ROOT/boot/grub/themes"
+sudo cp -r "$GRUB_THEME" "$MNT_ROOT/boot/grub/themes/"
+sudo rm -f "$MNT_ROOT/boot/grub/themes/dyber/make-assets.py"
+log_info "  Copied: boot menu theme"
+
 # Dyber BIOS firmware (optional)
 if [ -f "$BIOS_BIN" ]; then
     sudo cp "$BIOS_BIN" "$MNT_ROOT/boot/bios.bin"
@@ -277,6 +284,9 @@ insmod gfxterm
 if loadfont unicode ; then
     set gfxmode=auto
     terminal_output gfxterm
+    if [ -f /boot/grub/themes/dyber/theme.cfg ]; then
+        source /boot/grub/themes/dyber/theme.cfg
+    fi
 fi
 
 menuentry "QuantaVirt Hypervisor v${QUANTAVIRT_VERSION}" {

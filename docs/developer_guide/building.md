@@ -63,6 +63,29 @@ npm install
 cargo tauri build
 ```
 
+### Boot Menu Theme
+
+`scripts/build-live-iso.sh`, `scripts/build-usb-image.sh` and
+`scripts/install-to-disk.sh` give GRUB the theme in `boot/grub/themes/dyber`:
+
+| File | Purpose |
+|------|---------|
+| `theme.cfg` | Loads the fonts and turns the theme on; `grub.cfg` sources it |
+| `theme.txt` | Layout and colors of the menu, the countdown and the key help |
+| `background.png` | The duck, the product name and the tagline, scaled to the screen height |
+| `select_*.png` | The bar behind the selected entry |
+| `dejavu-*.pf2` | DejaVu Sans for GRUB (license in `DEJAVU-LICENSE`) |
+
+`make-assets.py` regenerates the images and fonts from the duck logo. It needs
+`python3-pil`, `fonts-dejavu-core` and `grub-mkfont`:
+
+```bash
+boot/grub/themes/dyber/make-assets.py dyber-duck.png
+```
+
+The theme needs a graphical console. If GRUB has none, or cannot load the
+fonts, it shows its plain menu with the same entries.
+
 ## CMake Options
 
 | Option                      | Default | Description                          |

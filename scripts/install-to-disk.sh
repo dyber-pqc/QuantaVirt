@@ -19,6 +19,7 @@ readonly LIVE_SIG="/boot/quantavirt.sig"
 readonly LIVE_BIOS="/boot/bios.bin"
 readonly LIVE_CONFIG="/etc/quantavirt/quantacenter.toml"
 readonly LIVE_TOOLS_DIR="/usr/bin"
+readonly LIVE_THEME="/boot/grub/themes/dyber"
 
 # Target layout
 readonly ESP_SIZE_MB=512
@@ -261,6 +262,16 @@ for sig_candidate in "$LIVE_SIG" "/cdrom/boot/quantavirt.sig" "/mnt/boot/quantav
     fi
 done
 
+# Boot menu theme
+for theme_candidate in "$LIVE_THEME" "/cdrom$LIVE_THEME" "/mnt$LIVE_THEME"; do
+    if [ -f "$theme_candidate/theme.cfg" ]; then
+        mkdir -p "$MNT_TARGET/boot/grub/themes"
+        cp -r "$theme_candidate" "$MNT_TARGET/boot/grub/themes/"
+        log_info "  Installed: boot menu theme"
+        break
+    fi
+done
+
 # BIOS firmware
 for bios_candidate in "$LIVE_BIOS" "/cdrom/boot/bios.bin" "/mnt/boot/bios.bin"; do
     if [ -f "$bios_candidate" ]; then
@@ -319,6 +330,9 @@ insmod gfxterm
 if loadfont unicode ; then
     set gfxmode=auto
     terminal_output gfxterm
+    if [ -f /boot/grub/themes/dyber/theme.cfg ]; then
+        source /boot/grub/themes/dyber/theme.cfg
+    fi
 fi
 
 menuentry "QuantaVirt Hypervisor v${QUANTAVIRT_VERSION}" {
@@ -371,9 +385,12 @@ if command -v grub-install &>/dev/null; then
         || log_warn "  GRUB UEFI: skipped (grub-efi-amd64-bin not available)"
 fi
 
-# Also copy grub.cfg to EFI partition for UEFI discovery
+# Also copy grub.cfg and its theme to EFI partition for UEFI discovery
 mkdir -p "$MNT_TARGET/boot/efi/boot/grub"
 cp "$MNT_TARGET/boot/grub/grub.cfg" "$MNT_TARGET/boot/efi/boot/grub/grub.cfg"
+if [ -d "$MNT_TARGET/boot/grub/themes" ]; then
+    cp -r "$MNT_TARGET/boot/grub/themes" "$MNT_TARGET/boot/efi/boot/grub/"
+fi
 
 # ---------------------------------------------------------------------------
 # Step 5: Write fstab and finalize
