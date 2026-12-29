@@ -14,10 +14,12 @@
 #     sealed-boot-images=on under the seccomp sandbox (Seccomp: 2,
 #     NoNewPrivs: 1);
 #   - query-boot-images, asked independently of the agent, reports the
-#     firmware: for "uefi" the sealed memfd with the SHA-256 of the OVMF file
-#     on disk, for "bios" SeaBIOS from QEMU's own firmware directory;
+#     firmware: for "uefi" the sealed memfd with the SHA-256 of the UEFI
+#     firmware in the QEMU package, for "bios" SeaBIOS from QEMU's own
+#     firmware directory;
 #   - the guest boots and its web server answers through the VM's port
 #     forward (so firmware, boot loader, kernel and virtio-net all ran);
+#   - the VM shows the Dyber duck when it starts;
 #   - stopping the VM through the API ends its QEMU.
 #
 # With bios, also an encrypted disk (roadmap item 5 of the QEMU fork): the
@@ -48,7 +50,7 @@
 #
 # Run as root, with the QuantaVirt QEMU unpacked in /opt/quantavirt/qemu.
 # Needs: a distro kernel (linux-image-generic), busybox-static, grub-pc-bin,
-# grub-efi-amd64-bin, xorriso, mtools, zstd, curl, jq, python3; ovmf and a TPM
+# grub-efi-amd64-bin, xorriso, mtools, zstd, curl, jq, python3; a TPM
 # emulator for uefi (AppArmor must let swtpm use /var/lib/quantavirt/vms, see
 # "VM TPMs" in docs/admin_guide/security.md).
 set -euo pipefail
@@ -272,20 +274,18 @@ grep -q '^Seccomp:[[:space:]]*2' "/proc/$QPID/status" && pass "seccomp filter ac
 grep -q '^NoNewPrivs:[[:space:]]*1' "/proc/$QPID/status" && pass "no_new_privs set" ||
     fail "no_new_privs not set on QEMU"
 if [ "$FW" = uefi ]; then
-    grep -q -- '-bios /dev/fdset/' <<<"$cmdline" && pass "OVMF passed as an fdset" ||
-        fail "OVMF not passed through /dev/fdset"
+    grep -q -- '-bios /dev/fdset/' <<<"$cmdline" && pass "UEFI firmware passed as an fdset" ||
+        fail "UEFI firmware not passed through /dev/fdset"
 fi
 
 # ---------------------------------------------------------------------------
 # 6. query-boot-images, asked directly (not through the agent).
 OVMF=
 if [ "$FW" = uefi ]; then
-    # The agent's search order (vm_launcher::firmware_file).
-    for p in /usr/share/OVMF/OVMF_CODE.fd /usr/share/edk2/ovmf/OVMF_CODE.fd \
-             /usr/share/qemu/OVMF.fd; do
-        [ -e "$p" ] && { OVMF="$p"; break; }
-    done
-    echo "OVMF: $OVMF -> $(realpath "$OVMF")"
+    # The package's variable store and code (qemu_build::bundled_uefi).
+    OVMF="$WORK/uefi.fd"
+    cat "$QEMU_DIR/share/qemu/edk2-i386-vars.fd" \
+        "$QEMU_DIR/share/qemu/edk2-x86_64-code.fd" > "$OVMF"
 fi
 python3 - "/var/lib/quantavirt/vms/$VM_ID/qmp.sock" "$FW" "$OVMF" \
     "$QEMU_DIR" > "$WORK/qmp.out" <<'EOF' || true
@@ -318,7 +318,7 @@ if fw == 'uefi':
     match = [i for i in imgs
              if i['sealed'] and i['sha256'] == want
              and i['path'].startswith('/dev/fdset/')]
-    print('OVMF sha256 on disk:', want)
+    print('UEFI firmware sha256 on disk:', want)
     ok = ok and len(match) == 1
 else:
     bios = [i for i in imgs if i['path'].endswith('/bios-256k.bin')]
@@ -329,7 +329,7 @@ EOF
 cat "$WORK/qmp.out"
 if grep -q '^RESULT ok' "$WORK/qmp.out"; then
     [ "$FW" = uefi ] &&
-        pass "QEMU loaded OVMF from a sealed memfd with the file's SHA-256" ||
+        pass "QEMU loaded its package's UEFI firmware from a sealed memfd" ||
         pass "QEMU loaded SeaBIOS from its own firmware directory"
 else
     fail "query-boot-images does not show the expected firmware"
@@ -352,6 +352,55 @@ if grep -q "$MARKER" <<<"$got"; then
 else
     fail "guest did not answer on port $GUEST_PORT"
 fi
+
+# The duck: the firmware shows a dark screen with the duck's orange beak in the
+# middle. With UEFI it is still there, since this guest only writes to its
+# serial port. SeaBIOS clears it: reset the VM and watch the screen.
+if python3 - "/var/lib/quantavirt/vms/$VM_ID/qmp.sock" \
+    "/var/lib/quantavirt/vms/$VM_ID/duck.ppm" <<'EOF'
+import json, socket, sys, time
+
+sock, path = sys.argv[1:3]
+s = socket.socket(socket.AF_UNIX)
+s.settimeout(30)
+s.connect(sock)
+f = s.makefile('rw')
+
+def cmd(name, **args):
+    f.write(json.dumps({'execute': name, 'arguments': args}) + '\n')
+    f.flush()
+    while True:
+        r = json.loads(f.readline())
+        if 'return' in r or 'error' in r:
+            return r
+
+def duck():
+    if 'error' in cmd('screendump', filename=path):
+        return False
+    data = open(path, 'rb').read()
+    w, h = map(int, data.split(None, 3)[1:3])
+    px = data[len(data) - w * h * 3:]
+    beak = 0
+    for y in range(h // 4, 3 * h // 4, 2):
+        for x in range(w // 3, 2 * w // 3, 2):
+            r, g, b = px[(y * w + x) * 3:(y * w + x) * 3 + 3]
+            beak += r > 200 and 120 < g < 210 and b < 90
+    return beak > 100
+
+json.loads(f.readline())
+cmd('qmp_capabilities')
+if duck():
+    sys.exit(0)
+cmd('system_reset')
+end = time.time() + 60
+while time.time() < end:
+    if duck():
+        sys.exit(0)
+    time.sleep(0.1)
+sys.exit(1)
+EOF
+then pass "the VM shows the duck when it starts"
+else fail "no duck on the VM's screen"; fi
 
 # ---------------------------------------------------------------------------
 # 8. Stop through the API.

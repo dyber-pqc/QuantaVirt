@@ -35,6 +35,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   installed system use a GRUB theme (`boot/grub/themes/dyber`) in place of the
   plain menu. GRUB falls back to the plain one if it cannot load the theme's
   fonts.
+- **VMs show the Dyber duck at power-on**, with BIOS and with UEFI firmware.
+  Needs QuantaVirt QEMU 11.1.4-5 on the host.
+
+### Changed
+- **UEFI VMs use the firmware of the QuantaVirt QEMU package** when that is
+  installed, not the distribution's OVMF. Live migration to and from hosts with
+  Ubuntu 24.04's OVMF works. PCR 0 of a VM with a TPM changes at its next
+  start: have recovery passwords at hand (see "Upgrading hosts with UEFI VMs"
+  in `docs/admin_guide/security.md`).
 
 ### Fixed
 - **The installed system and the USB image start under UEFI.** Both got the

@@ -125,6 +125,28 @@ pub fn preferred_binary(configured: Option<&str>) -> Option<String> {
     None
 }
 
+/// The UEFI firmware that comes with a QuantaVirt QEMU package: the files
+/// that make up the image, in order, or `None` if `binary` has none next to
+/// it (`../share/qemu`, where QEMU itself looks).
+///
+/// The package has the image in two parts, the empty variable store and the
+/// code. `-bios` needs both: QEMU refuses the code alone (its size is no
+/// multiple of 64 KiB). Together they are 4 MiB, like the OVMF.fd of current
+/// distributions, so a VM can migrate between a host with this firmware and
+/// one with the distribution's: QEMU only takes a VM whose firmware has the
+/// same size.
+pub fn bundled_uefi(binary: &str) -> Option<Vec<PathBuf>> {
+    // QEMU finds its data directory from its resolved path, too.
+    let bin = std::fs::canonicalize(binary).ok()?;
+    let data = bin.parent()?.parent()?.join("share/qemu");
+    // EDK II's x86_64 build uses the i386 variable store.
+    let parts = vec![
+        data.join("edk2-i386-vars.fd"),
+        data.join("edk2-x86_64-code.fd"),
+    ];
+    parts.iter().all(|p| p.is_file()).then_some(parts)
+}
+
 /// Lowercase hex SHA-256.
 pub fn sha256_hex(data: &[u8]) -> String {
     Sha256::digest(data)
@@ -136,8 +158,8 @@ pub fn sha256_hex(data: &[u8]) -> String {
 /// A boot image copied into a sealed memfd, ready to hand to QEMU.
 #[derive(Debug)]
 pub struct SealedImage {
-    /// The file the bytes were read from.
-    pub source: PathBuf,
+    /// The files the bytes were read from.
+    pub source: Vec<PathBuf>,
     pub size: u64,
     /// SHA-256 of the sealed bytes.
     pub sha256: String,
@@ -149,13 +171,18 @@ pub struct SealedImage {
 
 #[cfg(target_os = "linux")]
 impl SealedImage {
-    /// Read `path` once and seal those bytes into a memfd.
-    pub fn seal(path: &Path) -> Result<Self, String> {
+    /// Read `parts` once and seal their bytes, one after the other, into a
+    /// memfd.
+    pub fn seal(parts: &[PathBuf]) -> Result<Self, String> {
         use std::io::Write;
         use std::os::fd::{AsRawFd, FromRawFd};
 
-        let data = std::fs::read(path)
-            .map_err(|e| format!("cannot read boot image {}: {}", path.display(), e))?;
+        let mut data = Vec::new();
+        for path in parts {
+            let part = std::fs::read(path)
+                .map_err(|e| format!("cannot read boot image {}: {}", path.display(), e))?;
+            data.extend_from_slice(&part);
+        }
         let sha256 = sha256_hex(&data);
 
         let name = b"quantavirt-boot-image\0";
@@ -193,7 +220,7 @@ impl SealedImage {
         drop(memfd);
 
         Ok(SealedImage {
-            source: path.to_path_buf(),
+            source: parts.to_vec(),
             size: data.len() as u64,
             sha256,
             file,
@@ -497,7 +524,7 @@ mod tests {
         let path = dir.join("fw.bin");
         std::fs::write(&path, b"verified firmware").unwrap();
 
-        let img = SealedImage::seal(&path).unwrap();
+        let img = SealedImage::seal(std::slice::from_ref(&path)).unwrap();
         assert_eq!(img.size, 17);
         assert_eq!(img.sha256, sha256_hex(b"verified firmware"));
         assert!(img.is_sealed());
@@ -521,6 +548,38 @@ mod tests {
         // SAFETY: fcntl on a descriptor owned by img.
         let flags = unsafe { libc::fcntl(img.raw_fd(), libc::F_GETFD) };
         assert!(flags & libc::FD_CLOEXEC != 0);
+
+        // Several files become one image, in order.
+        let vars = dir.join("vars.bin");
+        std::fs::write(&vars, b"vars+").unwrap();
+        let img = SealedImage::seal(&[vars, path]).unwrap();
+        assert_eq!(img.sha256, sha256_hex(b"vars+tampered firmware"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn bundled_uefi_needs_both_files() {
+        let dir = std::env::temp_dir().join(format!("qv-uefi-{}", std::process::id()));
+        let data = dir.join("share/qemu");
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        std::fs::create_dir_all(&data).unwrap();
+        let bin = dir.join("bin/qemu-system-x86_64");
+        std::fs::write(&bin, b"").unwrap();
+        let bin = bin.display().to_string();
+
+        assert_eq!(bundled_uefi(&bin), None);
+        std::fs::write(data.join("edk2-x86_64-code.fd"), b"code").unwrap();
+        assert_eq!(bundled_uefi(&bin), None);
+        std::fs::write(data.join("edk2-i386-vars.fd"), b"vars").unwrap();
+        let names: Vec<_> = bundled_uefi(&bin)
+            .unwrap()
+            .iter()
+            .map(|p| p.file_name().unwrap().to_owned())
+            .collect();
+        assert_eq!(names, ["edk2-i386-vars.fd", "edk2-x86_64-code.fd"]);
+
+        // A name found through PATH says nothing about where it is.
+        assert_eq!(bundled_uefi("qemu-system-x86_64-not-here"), None);
         std::fs::remove_dir_all(&dir).ok();
     }
 }

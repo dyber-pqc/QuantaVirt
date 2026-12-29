@@ -130,9 +130,9 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       # Same release as agent-qemu-e2e.yml; the SHA-256 is pinned here.
-      QEMU_TAG: quantavirt-v11.1.4-4
-      QEMU_TARBALL: quantavirt-qemu-11.1.4-0290c1a9c499-ubuntu24.04-x86_64.tar.xz
-      QEMU_SHA256: 2e9d4d5da09f0f0ee0e3b9a0af93fe1b8d59375c12eac64991caaba5a3891084
+      QEMU_TAG: quantavirt-v11.1.4-5
+      QEMU_TARBALL: quantavirt-qemu-11.1.4-66903e8d846d-ubuntu24.04-x86_64.tar.xz
+      QEMU_SHA256: fdd15c4a8f86202fc39c7b65cc29796b161bd2be9d7c65e4514f2fb7169b4474
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 

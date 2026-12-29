@@ -532,7 +532,9 @@ pub fn vnc_arg(listen: &VncListen, vnc_port: u16, vm_dir: &Path) -> String {
 }
 
 /// The host firmware file for a VM's `firmware` setting: OVMF for "uefi",
-/// the Dyber BIOS for "dyber", none for "bios" (QEMU's own SeaBIOS).
+/// the Dyber BIOS for "dyber", none for "bios" (QEMU's own SeaBIOS). With the
+/// QuantaVirt QEMU build, "uefi" is the firmware of its package instead (see
+/// `VmManager::firmware_parts`).
 pub fn firmware_file(firmware: &str) -> Option<String> {
     match firmware {
         "uefi" => {
@@ -1077,6 +1079,21 @@ impl VmManager {
         }
     }
 
+    /// The files that make up the firmware image of a VM with this
+    /// `firmware` setting; none for QEMU's own SeaBIOS. More than one only
+    /// with sealed boot images, where the agent joins them.
+    fn firmware_parts(&self, firmware: &str) -> Vec<PathBuf> {
+        if firmware == "uefi" && self.sealed_boot_images() {
+            if let Some(parts) = qemu_build::bundled_uefi(&self.qemu_binary) {
+                return parts;
+            }
+        }
+        firmware_file(firmware)
+            .map(PathBuf::from)
+            .into_iter()
+            .collect()
+    }
+
     /// Whether VMs get `sealed-boot-images=on` and their firmware in sealed
     /// memfds (QuantaVirt QEMU build, Linux).
     pub fn sealed_boot_images(&self) -> bool {
@@ -1591,11 +1608,17 @@ impl VmManager {
         let mut sealed_images: Vec<qemu_build::SealedImage> = Vec::new();
         #[cfg_attr(not(target_os = "linux"), allow(unused_mut, unused_variables))]
         let mut expected_images: Vec<(String, String)> = Vec::new();
-        if let Some(fw) = firmware_file(&vm.config.firmware) {
+        let firmware = self.firmware_parts(&vm.config.firmware);
+        if !firmware.is_empty() {
+            let fw = firmware
+                .iter()
+                .map(|p| p.display().to_string())
+                .collect::<Vec<_>>()
+                .join(" + ");
             if sealed {
                 #[cfg(target_os = "linux")]
                 {
-                    let img = qemu_build::SealedImage::seal(Path::new(&fw))?;
+                    let img = qemu_build::SealedImage::seal(&firmware)?;
                     if !img.is_sealed() {
                         return Err(format!("firmware {} could not be sealed", fw));
                     }

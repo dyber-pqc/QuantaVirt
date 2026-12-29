@@ -408,14 +408,18 @@ sudo apt-get install --no-install-recommends $(sed -n \
 
 The agent then uses it instead of the distribution's QEMU (set `binary` to use
 another path) and takes `qemu-img` from the same directory. CI boots VMs
-through the agent with the current release, with SeaBIOS and with OVMF
+through the agent with the current release, with SeaBIOS and with UEFI
 (`.github/workflows/agent-qemu-e2e.yml`). At start-up the agent asks
 the binary what it supports and logs it; `GET /api/v1/system/health` reports it
 under `qemu`.
 
 With that build, on Linux:
 
-- firmware other than QEMU's own SeaBIOS (OVMF for `uefi`, the Dyber BIOS for
+- VMs with `uefi` firmware get the UEFI firmware of the QEMU package
+  (`share/qemu/edk2-i386-vars.fd` and `edk2-x86_64-code.fd`, joined into one
+  4 MiB image), not the distribution's OVMF. The `ovmf` package is only needed
+  with another QEMU;
+- firmware other than QEMU's own SeaBIOS (the UEFI firmware, the Dyber BIOS for
   `dyber`) is read once by the agent, hashed, and copied into a memfd sealed
   against writing, growing and shrinking. QEMU gets a read-only descriptor to it
   (`-add-fd`, `-bios /dev/fdset/N`), so the bytes it boots cannot be swapped
@@ -426,6 +430,22 @@ With that build, on Linux:
   replacing the real firmware;
 - once QEMU is up, the agent compares `query-boot-images` with what it sealed
   and stops the VM on any difference.
+
+From release 11.1.4-5, VMs show the Dyber duck at power-on, with BIOS and with
+UEFI firmware. This adds about two seconds to the start of a VM.
+
+**Upgrading hosts with UEFI VMs.** A running VM keeps its firmware until it is
+stopped and started again.
+
+- *Live migration* works between upgraded hosts and hosts that still use an OVMF
+  image of 4 MiB, such as Ubuntu 24.04's. QEMU refuses a VM whose firmware has
+  another size; stop such a VM and start it on the new host.
+- *VMs with a TPM:* the firmware is measured into PCR 0, so PCR 0 changes the
+  first time the VM starts with the new firmware. What the guest sealed to the
+  old value does not open: BitLocker asks for its recovery password once, and
+  LUKS volumes bound to PCR 0 for a passphrase. Have those at hand before
+  restarting such a VM on an upgraded host. The same applies to every later
+  firmware update.
 
 Set `require_quantavirt_build = true` to refuse to start VMs with any other
 QEMU. With the distribution's QEMU the agent works as before and logs a

@@ -2,9 +2,9 @@ name: Agent + QuantaVirt QEMU
 
 # End to end: the agent, built from this commit, boots a VM with the released
 # QuantaVirt QEMU build (github.com/dyber-pqc/qemu), once with SeaBIOS and
-# once with OVMF. The agent must pick the build in /opt/quantavirt/qemu,
+# once with UEFI. The agent must pick the build in /opt/quantavirt/qemu,
 # report it in /api/v1/system/health, start QEMU sandboxed with
-# sealed-boot-images=on, hand OVMF over in a sealed memfd whose SHA-256 QEMU
+# sealed-boot-images=on, hand UEFI firmware over in a sealed memfd whose SHA-256 QEMU
 # reports back, and the guest must boot and answer through its port forward.
 # See scripts/testing/agent-qemu-e2e.sh.
 
@@ -21,9 +21,9 @@ permissions:
 env:
   # The QuantaVirt QEMU release under test. The tarball's SHA-256 is pinned
   # here, not read from the release, so a replaced asset fails the job.
-  QEMU_TAG: quantavirt-v11.1.4-4
-  QEMU_TARBALL: quantavirt-qemu-11.1.4-0290c1a9c499-ubuntu24.04-x86_64.tar.xz
-  QEMU_SHA256: 2e9d4d5da09f0f0ee0e3b9a0af93fe1b8d59375c12eac64991caaba5a3891084
+  QEMU_TAG: quantavirt-v11.1.4-5
+  QEMU_TARBALL: quantavirt-qemu-11.1.4-66903e8d846d-ubuntu24.04-x86_64.tar.xz
+  QEMU_SHA256: fdd15c4a8f86202fc39c7b65cc29796b161bd2be9d7c65e4514f2fb7169b4474
 
 jobs:
   boot:
@@ -42,12 +42,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends linux-image-generic \
             busybox-static grub-pc-bin grub-efi-amd64-bin grub-common \
-            xorriso mtools zstd cpio jq ovmf swtpm
+            xorriso mtools zstd cpio jq swtpm
           # Ubuntu's AppArmor profile confines swtpm to libvirt's directories.
           echo 'owner /var/lib/quantavirt/vms/** rwk,' |
             sudo tee -a /etc/apparmor.d/local/usr.bin.swtpm
           sudo apparmor_parser -r /etc/apparmor.d/usr.bin.swtpm
-          ls -l /dev/kvm /usr/share/OVMF/ /usr/share/qemu/ 2>&1 || true
+          ls -l /dev/kvm 2>&1 || true
 
       - name: Install the QuantaVirt QEMU release
         run: |
