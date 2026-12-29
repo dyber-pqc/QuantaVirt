@@ -192,7 +192,10 @@ run (state running, starting or `ha_pending`) on online hosts:
 - the highest priority first, then the larger VM;
 - only on hosts with enough free vCPUs and memory;
 - never two VMs of the same anti-affinity group on one host. A VM that
-  cannot be placed waits as `ha_pending`.
+  cannot be placed waits as `ha_pending`;
+- a VM with a TPM only on its own host, because the TPM's state is there
+  (see "VM TPMs" in the [security guide](security.md)). It waits as
+  `ha_pending` until the host is back.
 
 Each VM is claimed for its new host with a compare-and-swap on (VM, failed
 host), so it restarts **exactly once** per failure (`ha_restarts` counts the
@@ -235,7 +238,8 @@ is `POST /api/v1/migrations/trigger`.
 its VMs:
 
 - running VMs live-migrate, under the migration limits;
-- stopped VMs are reassigned.
+- stopped VMs are reassigned;
+- VMs with a TPM, running or stopped, are left behind.
 
 Placement is the same as for HA restart. The answer lists the migrations,
 the reassigned VMs, and the VMs left behind with the reason.
@@ -289,6 +293,7 @@ time. With the defaults that is about 85 seconds.
 - Block migration of local disks is not implemented; shared storage is
   required.
 - Postcopy migration is not implemented.
+- VMs with a TPM cannot be migrated or restarted on another host.
 - Lease fencing kills only HA VMs on the fenced host. Non-HA VMs there keep
   running and are not restarted elsewhere.
 - QuantaCenter keeps fencing progress in memory. If QuantaCenter restarts

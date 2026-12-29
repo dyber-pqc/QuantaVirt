@@ -31,13 +31,26 @@
 #   - after a restart the guest reads its data back;
 #   - a passphrase wrapped for another VM id does not open.
 #
+# With uefi, also a VM with a TPM 2.0 (tpm.rs in the agent), whose guest keeps
+# a boot counter in the TPM's NV memory:
+#   - OVMF measured the boot into PCR 0;
+#   - once the VM stops, however it stops (through the API, by itself, QEMU
+#     killed), the emulator is gone and the TPM's state is only there sealed
+#     to the host's ML-KEM-768 key;
+#   - the counter goes on after each of them, so no start uses old state;
+#   - another VM cannot use the sealed state.
+# The emulator is what the agent finds: $QUANTAVIRT_TPM_SIMULATOR,
+# quantatpm-sim or swtpm.
+#
 #   agent-qemu-e2e.sh AGENT_BINARY [bios|uefi]
 #
 # quantavirt-keytool is taken from next to the agent, or from $QV_KEYTOOL.
 #
 # Run as root, with the QuantaVirt QEMU unpacked in /opt/quantavirt/qemu.
 # Needs: a distro kernel (linux-image-generic), busybox-static, grub-pc-bin,
-# grub-efi-amd64-bin, xorriso, mtools, zstd, curl, jq, python3; ovmf for uefi.
+# grub-efi-amd64-bin, xorriso, mtools, zstd, curl, jq, python3; ovmf and a TPM
+# emulator for uefi (AppArmor must let swtpm use /var/lib/quantavirt/vms, see
+# "VM TPMs" in docs/admin_guide/security.md).
 set -euo pipefail
 
 AGENT="$(realpath "$1")"
@@ -122,6 +135,32 @@ if [ -b /dev/vda ]; then
         echo "disk: written" > /www/disk.txt
     fi
 fi
+# A TPM, if there is one: a boot counter in NV index 0x01500001 ("boot0001"
+# after the first boot). Raw commands, so that busybox is enough; owner
+# authorization with an empty password.
+if [ -c /dev/tpm0 ]; then
+    exec 3<>/dev/tpm0
+    tpm() { printf "\$1" >&3; dd bs=4096 count=1 <&3 2>/dev/null; }
+    auth='\\x00\\x00\\x00\\x09\\x40\\x00\\x00\\x09\\x00\\x00\\x00\\x00\\x00'
+    index='\\x40\\x00\\x00\\x01\\x01\\x50\\x00\\x01'
+    # TPM2_NV_Read, 8 bytes; the data starts at byte 16 of the response.
+    last=\$(tpm "\\x80\\x02\\x00\\x00\\x00\\x23\\x00\\x00\\x01\\x4e\$index\$auth\\x00\\x08\\x00\\x00" |
+        dd bs=1 skip=16 count=8 2>/dev/null)
+    if [ -z "\$last" ]; then
+        last=boot0000
+        # TPM2_NV_DefineSpace: 8 bytes, owner and auth read and write, no DA.
+        tpm "\\x80\\x02\\x00\\x00\\x00\\x2d\\x00\\x00\\x01\\x2a\\x40\\x00\\x00\\x01\$auth\\x00\\x00\\x00\\x0e\\x01\\x50\\x00\\x01\\x00\\x0b\\x02\\x06\\x00\\x06\\x00\\x00\\x00\\x08" >/dev/null
+    fi
+    next=\$(printf 'boot%04d' \$((1\${last#boot} - 9999)))
+    # TPM2_NV_Write
+    tpm "\\x80\\x02\\x00\\x00\\x00\\x2b\\x00\\x00\\x01\\x37\$index\$auth\\x00\\x08\$next\\x00\\x00" >/dev/null
+    exec 3>&-
+    echo "tpm: before=\$last pcr0=\$(cat /sys/class/tpm/tpm0/pcr-sha256/0)" > /www/tpm.txt
+fi
+# GET /cgi-bin/off: the guest shuts itself down.
+mkdir -p /www/cgi-bin
+printf '#!/bin/sh\\necho\\necho off\\n(sleep 1; poweroff -f) >/dev/null 2>&1 &\\n' > /www/cgi-bin/off
+chmod 755 /www/cgi-bin/off
 httpd -p 80 -h /www
 echo "e2e guest ready" > /dev/console
 while :; do sleep 3600; done
@@ -476,6 +515,99 @@ PYEOF
     fi
     api DELETE /vms/e2e-enc-other >/dev/null
     api DELETE "/vms/$ENC_ID" >/dev/null
+fi
+
+# ---------------------------------------------------------------------------
+# 10. TPM 2.0 (uefi run only).
+if [ "$FW" = uefi ]; then
+    TPM_ID="e2e-tpm"
+    TPM_DIR="/var/lib/quantavirt/vms/$TPM_ID"
+    [ "$(jq -r .tpm <<<"$q")" = true ] && pass "health: tpm" || fail "health: tpm is not true"
+    grep 'TPM 2.0' "$WORK/agent.log" || true
+
+    tpm_req="$(jq -nc --arg id "$TPM_ID" --arg iso "$ISO" --argjson hp "$GUEST_PORT" \
+        '{id: $id, name: $id, vcpus: 1, memory_mb: 512, firmware: "uefi",
+          cdrom_path: $iso, tpm: {mode: "simulator"},
+          port_forwards: [{protocol: "tcp", host_port: $hp, guest_port: 80}]}')"
+    r="$(api POST /vms "$tpm_req")"
+    [ "$(code "$r")" = 201 ] && pass "TPM VM registered" ||
+        fail "register TPM VM: $(code "$r") $(body "$r")"
+
+    TQPID=
+    TPM_REPORT=
+    tpm_boot() {  # tpm_boot COUNTER WHAT: start; the guest must find COUNTER
+        local got=
+        r="$(api POST "/vms/$TPM_ID/start")"
+        if [ "$(code "$r")" != 200 ]; then
+            # Nothing below can work without it.
+            fail "$2: start: $(code "$r") $(body "$r")"
+            exit 1
+        fi
+        TQPID="$(body "$r" | jq -r .pid)"
+        for _ in $(seq 120); do
+            got="$(curl -s --max-time 3 "http://127.0.0.1:$GUEST_PORT/tpm.txt" || true)"
+            grep -q '^tpm:' <<<"$got" && break
+            sleep 2
+        done
+        echo "guest: $got"
+        grep -q "before=$1 " <<<"$got" && pass "$2: the TPM's counter was $1" ||
+            fail "$2: expected counter $1, guest reports '$got'"
+        TPM_REPORT="$got"
+    }
+    tpm_sealed() {  # tpm_sealed WHAT: after a stop
+        for _ in $(seq 30); do kill -0 "$TQPID" 2>/dev/null || break; sleep 1; done
+        # Asking for the VM's state makes the agent notice that QEMU is gone.
+        r="$(api GET "/vms/$TPM_ID")"
+        [ "$(body "$r" | jq -r .state)" = stopped ] && pass "$1: VM is stopped" ||
+            fail "$1: $(body "$r")"
+        pgrep -f "$TPM_DIR/swtpm-sock" >/dev/null && fail "$1: the TPM emulator still runs" ||
+            pass "$1: the TPM emulator is gone"
+        if [ -s "$TPM_DIR/tpm-state.qvsm" ] && [ ! -e "$TPM_DIR/tpm" ] &&
+            [ ! -e "$TPM_DIR/tpm.old" ] && [ "$(stat -c %a "$TPM_DIR/tpm-state.qvsm")" = 600 ] &&
+            ! grep -qaE 'boot[0-9]{4}' "$TPM_DIR/tpm-state.qvsm"; then
+            pass "$1: TPM state is sealed, no plaintext left"
+        else
+            fail "$1: TPM state is not sealed: $(ls -lA "$TPM_DIR")"
+        fi
+    }
+
+    tpm_boot boot0000 "first boot"
+    grep -q 'tpm-crb,tpmdev=tpm0' < <(tr '\0' ' ' < "/proc/$TQPID/cmdline") &&
+        pass "QEMU has a tpm-crb device" || fail "no tpm-crb on QEMU's command line"
+    if grep -qE 'pcr0=[0-9A-F]{64}$' <<<"$TPM_REPORT" && ! grep -qE 'pcr0=0+$' <<<"$TPM_REPORT"; then
+        pass "OVMF measured the boot into PCR 0"
+    else
+        fail "PCR 0 is empty"
+    fi
+    grep -rqaE 'boot0001' "$TPM_DIR/tpm" && pass "the counter is in the running TPM's state" ||
+        echo "note: the running TPM's state does not show the counter in clear"
+    api POST "/vms/$TPM_ID/stop" >/dev/null
+    tpm_sealed "stopped through the API"
+
+    tpm_boot boot0001 "after a stop"
+    curl -s --max-time 5 "http://127.0.0.1:$GUEST_PORT/cgi-bin/off" >/dev/null || true
+    tpm_sealed "guest shut itself down"
+
+    tpm_boot boot0002 "after the guest shut itself down"
+    kill -9 "$TQPID"
+    tpm_sealed "QEMU killed"
+
+    tpm_boot boot0003 "after QEMU was killed"
+    api POST "/vms/$TPM_ID/stop" >/dev/null
+    tpm_sealed "stopped again"
+
+    # The sealed state, given to another VM.
+    api POST /vms "$(jq -c '.id = "e2e-tpm-other" | .name = .id' <<<"$tpm_req")" >/dev/null
+    cp "$TPM_DIR/tpm-state.qvsm" /var/lib/quantavirt/vms/e2e-tpm-other/
+    r="$(api POST /vms/e2e-tpm-other/start)"
+    if [ "$(code "$r")" != 200 ] && grep -q 'cannot unseal TPM state' <<<"$(body "$r")"; then
+        pass "TPM state sealed for $TPM_ID does not open for another VM"
+    else
+        fail "another VM used $TPM_ID's TPM state: $(code "$r") $(body "$r")"
+    fi
+    api DELETE /vms/e2e-tpm-other >/dev/null
+    api DELETE "/vms/$TPM_ID" >/dev/null
+    [ ! -e "$TPM_DIR" ] && pass "deleting the VM removes its TPM" || fail "$TPM_DIR is still there"
 fi
 
 echo

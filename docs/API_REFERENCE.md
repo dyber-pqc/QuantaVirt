@@ -349,6 +349,13 @@ vault and wraps it to each host's ML-KEM-768 key when the VM starts or
 migrates there; see "Encrypted VM Disks" in `docs/admin_guide/security.md`.
 The VM object then has `"encrypted_disk": true` and `disk_key_secret_id`.
 
+`tpm_mode` gives the VM a TPM 2.0: `"simulator"` (a software TPM that the
+host's agent runs, its state sealed to the host's ML-KEM-768 key) or
+`"passthrough"` with `tpm_device` (a TPM of the host, e.g. `/dev/tpm0`).
+Without it the VM has none. A VM with a TPM runs only on the host it was
+placed on: starting it while that host is not online, and migrating it,
+answer 409. See "VM TPMs" in `docs/admin_guide/security.md`.
+
 **Response (201):** VM object.
 
 ### List VMs

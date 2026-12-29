@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **VMs can have a TPM 2.0.** `tpm_mode` in `POST /api/v1/vms`, `quantavirt vm
+  create --tpm`, or the TPM 2.0 field of the GUI. Needs QuantaVirt QEMU
+  11.1.4-4 on the host.
+  - `simulator`: the agent runs a software TPM (`quantatpm-sim` or `swtpm`)
+    for the VM and seals its state to the host's ML-KEM-768 key whenever the
+    VM stops. `passthrough`: a TPM of the host.
+  - State that could not be sealed (the agent or the host crashed) is used
+    as it is at the next start, never replaced by an older sealed copy, and a
+    VM does not start with an empty TPM when its sealed state cannot be opened.
+  - A VM with a TPM stays on its host: migration, evacuation, DRS and HA do
+    not move it, since it would start elsewhere with an empty TPM.
+  - CI boots a UEFI guest with a TPM and checks that what it stores there
+    survives a stop, its own shutdown and a killed QEMU, and is sealed after
+    each.
+- `GET /api/v1/system/health` on the agent reports `qemu.tpm`.
+
+### Fixed
+- `quantavirt vm create` works against QuantaCenter again: it sent `cpus`
+  where the API requires `vcpus`.
+
 ### Security
 - **QuantaProtect backups can be restored, and verification is real.**
   - `POST /api/v1/protect/restore` used to answer 202 and do nothing, and

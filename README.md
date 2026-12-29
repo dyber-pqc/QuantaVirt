@@ -505,6 +505,9 @@ These capabilities are missing, partial, or not yet validated:
 - **Live migration** of agent-managed VMs copies memory and device state
   only: disks must be on shared storage (Ceph RBD, or the same path on a
   shared filesystem). The kernel's own PQC migration is a self-test.
+- **VM TPMs** (agent-managed VMs) are tied to their host: no live migration,
+  no HA restart elsewhere, and backups do not contain the TPM's state. See
+  "VM TPMs" in the [security guide](docs/admin_guide/security.md).
 
 - **Nested virtualization (nested VMX) is not implemented.** The VMX instruction
   intercepts (`VMXON`/`VMLAUNCH`/`VMREAD`/…) are present as a scaffold but disabled by

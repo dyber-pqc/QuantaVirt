@@ -24,9 +24,9 @@ permissions:
   contents: read
 
 env:
-  QEMU_TAG: quantavirt-v11.1.4-2
-  QEMU_TARBALL: quantavirt-qemu-11.1.4-b356f75d6e47-ubuntu24.04-x86_64.tar.xz
-  QEMU_SHA256: 0bd9b1a09a8305171a2008453c51b92ffa7584940f37c6317650146c40328a34
+  QEMU_TAG: quantavirt-v11.1.4-4
+  QEMU_TARBALL: quantavirt-qemu-11.1.4-0290c1a9c499-ubuntu24.04-x86_64.tar.xz
+  QEMU_SHA256: 2e9d4d5da09f0f0ee0e3b9a0af93fe1b8d59375c12eac64991caaba5a3891084
   CARGO_TERM_COLOR: always
 
 jobs:

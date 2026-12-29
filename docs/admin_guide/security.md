@@ -560,6 +560,62 @@ backup targets (which hold storage credentials and paths on the
 QuantaCenter host) are added and removed by admins only; S3 secret keys in
 a target's config are never returned by the API.
 
+## VM TPMs
+
+A VM can have a TPM 2.0 (a `tpm-crb` device), for BitLocker, `systemd-cryptenroll`,
+measured boot or anything else that needs one. This needs QuantaVirt QEMU
+11.1.4-4 or later (`GET /api/v1/system/health` shows `qemu.tpm`) and a Linux
+host.
+
+- **`simulator`**: the agent runs a software TPM for the VM, a process of its
+  own that QEMU talks to over a Unix socket. The agent uses the emulator named
+  by the environment variable `QUANTAVIRT_TPM_SIMULATOR`, or else
+  `quantatpm-sim` or `swtpm` from its `PATH`. On Debian and Ubuntu, `apt
+  install swtpm`; its AppArmor profile must also allow the VMs' directories:
+
+  ```sh
+  echo 'owner /var/lib/quantavirt/vms/** rwk,' | sudo tee -a /etc/apparmor.d/local/usr.bin.swtpm
+  sudo apparmor_parser -r /etc/apparmor.d/usr.bin.swtpm
+  ```
+
+- **`passthrough`**: the VM gets a TPM of the host (`/dev/tpm0`). Only one VM
+  can use it, and the host then must not.
+
+Create the VM with `"tpm_mode": "simulator"` (`POST /api/v1/vms`), `quantavirt
+vm create --tpm simulator`, or the TPM 2.0 field of the GUI. Directly at an
+agent it is `"tpm": {"mode": "simulator"}`. Use UEFI firmware if the guest
+relies on measured boot: OVMF measures the boot into the TPM's PCRs.
+
+**Where the state is.** A software TPM's state holds the guest's TPM keys.
+When the VM stops, the agent seals it to the host's ML-KEM-768 key (the one
+that opens encrypted disks, see above), with the VM's id as context, as
+`tpm-state.qvsm` in the VM's directory, and deletes the plaintext. The sealed
+file does not open on another host or for another VM. The VM does not start if
+its sealed state cannot be opened, rather than starting with an empty TPM.
+Back up the host key: without it the guest's TPM keys are lost, and with them
+whatever the guest protected only with its TPM.
+
+While the VM runs, its TPM state is on the host's disk in clear, in a
+directory only the agent's user can read. If the agent or the host crashes, it
+stays there until the VM has run and stopped again. The next start uses that
+state, because it is newer than the sealed file. Without a host key (`[storage]
+disk_key_file`) the state is never sealed; the agent logs a warning.
+
+**Limits.**
+
+- The VM stays on its host. It cannot be live-migrated, evacuation leaves it
+  behind, DRS does not suggest moving it, and HA restarts it only on the same
+  host, once that is back.
+- Backups contain disks, not the TPM's state. A disk restored on its own VM
+  finds the TPM as it is now; after deleting a VM, its TPM is gone. Keep the
+  recovery keys of whatever the guest seals to it (for BitLocker, the recovery
+  password).
+- A software TPM protects the guest's keys from the guest's own software and
+  from someone who has the host's disk without its key, not from the host's
+  administrator.
+- `swtpm` has no post-quantum algorithms: the keys inside the TPM are RSA and
+  ECC. What is post-quantum is the sealing of its state.
+
 ## Firewall Rules
 
 Restrict API access to management networks:
