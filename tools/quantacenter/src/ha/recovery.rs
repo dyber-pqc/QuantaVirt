@@ -91,6 +91,28 @@ fn ha_enabled(policies: &HashMap<String, HaPolicy>, vm_id: &str) -> bool {
     policies.get(vm_id).is_some_and(|p| p.enabled)
 }
 
+/// Where to restart `victims`. A VM bound to its host waits for it.
+fn plan_restarts(
+    targets: &[HostCapacity],
+    victims: &[&Vm],
+    policies: &HashMap<String, HaPolicy>,
+) -> Vec<placement::Placement> {
+    let (bound, free): (Vec<&Vm>, Vec<&Vm>) =
+        victims.iter().partition(|v| v.bound_to_host().is_some());
+    let demands: Vec<VmDemand> = free.iter().map(|v| demand(v, policies)).collect();
+    let mut plan = placement::plan(targets, &demands);
+    plan.extend(bound.iter().map(|v| {
+        placement::Placement {
+            vm_id: v.id.clone(),
+            host_id: None,
+            reason: v
+                .bound_to_host()
+                .map(|why| format!("{why}; it restarts there when the host is back")),
+        }
+    }));
+    plan
+}
+
 /// Claim the HA VMs of fenced hosts for healthy hosts. Returns how many
 /// were claimed (they start once their new hosts guard them).
 pub(crate) async fn restart_from_fenced(state: &Arc<AppState>, hosts: &[Host]) -> usize {
@@ -118,8 +140,7 @@ pub(crate) async fn restart_from_fenced(state: &Arc<AppState>, hosts: &[Host]) -
         return 0;
     }
     let targets = capacities(hosts, &vms, &policies, |h| h.state == "online");
-    let demands: Vec<VmDemand> = victims.iter().map(|v| demand(v, &policies)).collect();
-    let plan = placement::plan(&targets, &demands);
+    let plan = plan_restarts(&targets, &victims, &policies);
 
     let mut claimed = 0;
     for p in plan {
@@ -512,12 +533,12 @@ pub async fn simulate_failover(
     let targets = capacities(&hosts, &vms, &policies, |h| {
         h.state == "online" && h.id != host_id
     });
-    let demands: Vec<VmDemand> = on_host
+    let victims: Vec<&Vm> = on_host
         .iter()
         .filter(|v| ha_enabled(&policies, &v.id))
-        .map(|v| demand(v, &policies))
+        .copied()
         .collect();
-    let plan = placement::plan(&targets, &demands);
+    let plan = plan_restarts(&targets, &victims, &policies);
 
     let mut plans = Vec::new();
     let (mut recovered, mut failed) = (0, 0);
@@ -606,6 +627,22 @@ mod tests {
                 anti_affinity_group: group.map(String::from),
             },
         )
+    }
+
+    #[test]
+    fn a_vm_with_a_tpm_is_not_restarted_on_another_host() {
+        let hosts = [host("a", "fenced", 8, 8192), host("b", "online", 8, 8192)];
+        let plain = vm("v1", "a", "running", 2, 2048);
+        let mut tpm = vm("v2", "a", "running", 2, 2048);
+        tpm.tpm_mode = Some("simulator".into());
+        let policies: HashMap<_, _> = [policy("v1", None), policy("v2", None)].into();
+        let vms = [plain.clone(), tpm.clone()];
+        let targets = capacities(&hosts, &vms, &policies, |h| h.state == "online");
+        let plan = plan_restarts(&targets, &[&plain, &tpm], &policies);
+        let of = |id: &str| plan.iter().find(|p| p.vm_id == id).unwrap();
+        assert_eq!(of("v1").host_id.as_deref(), Some("b"));
+        assert_eq!(of("v2").host_id, None);
+        assert!(of("v2").reason.as_deref().unwrap().contains("has a TPM"));
     }
 
     #[test]

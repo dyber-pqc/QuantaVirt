@@ -753,6 +753,11 @@ async fn evacuate_host(
                 vm_id: vm.id.clone(),
                 reason: "a migration of this VM is already under way".into(),
             });
+        } else if let Some(why) = vm.bound_to_host() {
+            unplaced.push(Unplaced {
+                vm_id: vm.id.clone(),
+                reason: why.into(),
+            });
         } else if vm.state == "running" {
             running.push(vm);
         } else if vm.state == "stopped" {

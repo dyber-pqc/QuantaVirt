@@ -213,7 +213,7 @@ pub async fn evaluate_cluster(db: &Database, threshold: f64) -> anyhow::Result<D
         let vms = db.list_vms_on_host(overloaded_id).await?;
 
         for vm in &vms {
-            if vm.state != "running" {
+            if vm.state != "running" || vm.bound_to_host().is_some() {
                 continue;
             }
 
