@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     survives a stop, its own shutdown and a killed QEMU, and is sealed after
     each.
 - `GET /api/v1/system/health` on the agent reports `qemu.tpm`.
+- **The desktop app shows a VM's console**: its screen, keyboard and mouse,
+  and Ctrl+Alt+Del. The app opens the connection itself, with the same TLS,
+  pinned certificate and login as its other requests, and listens on no local
+  port. CI starts a VM through a real agent and checks its screen and keys.
 
 ### Fixed
 - **The desktop app can log in to QuantaCenter.** Its login went through the
@@ -35,9 +39,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     password is sent, and pinned once trusted; a changed one is refused.
   - When a login expires, the app and the web GUI return to the login page
     instead of showing errors. Changing the server's address logs out.
-  - The VM console and ISO uploads do not work in the desktop app yet; it
-    now says so.
+  - ISO uploads do not work in the desktop app yet; it now says so.
   - CI logs in to a real QuantaCenter through the app's login page.
+- The web GUI's VM console works again. It loaded noVNC from a CDN address
+  that no longer exists; noVNC is now part of the GUI, so no code from
+  another site runs on the page that holds the login. `/novnc/vnc.html` is
+  gone.
 - `quantavirt vm create` works against QuantaCenter again: it sent `cpus`
   where the API requires `vcpus`.
 

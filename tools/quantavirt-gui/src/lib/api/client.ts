@@ -176,15 +176,13 @@ function currentToken(): string | null {
   return typeof localStorage !== 'undefined' ? localStorage.getItem('quantavirt_token') : null;
 }
 
-/** Through the app's api_request command (src-tauri/src/commands.rs). */
-async function desktopRequest(method: string, path: string, body: unknown, token: string | null): Promise<any> {
+/** Run one of the app's commands that talk to QuantaCenter (src-tauri/src). */
+async function desktopCommand(command: string, args: Record<string, unknown>, token: string | null): Promise<any> {
   const { invoke } = await import('@tauri-apps/api/core');
   try {
-    return await invoke('api_request', {
+    return await invoke(command, {
       connection: { server: baseUrl, pin: trustedCerts()[baseUrl] ?? null, token },
-      method,
-      path,
-      body: body === undefined ? null : JSON.stringify(body),
+      ...args,
     });
   } catch (e: any) {
     const err = new ApiError(e?.message || String(e));
@@ -194,6 +192,11 @@ async function desktopRequest(method: string, path: string, body: unknown, token
     }
     throw err;
   }
+}
+
+function desktopRequest(method: string, path: string, body: unknown, token: string | null): Promise<any> {
+  const text = body === undefined ? null : JSON.stringify(body);
+  return desktopCommand('api_request', { method, path, body: text }, token);
 }
 
 async function browserRequest(method: string, path: string, body: unknown, token: string | null): Promise<any> {
@@ -221,11 +224,11 @@ function send(method: string, path: string, body: unknown, token: string | null)
 
 const SESSION_EXPIRED = 'Session expired. Please log in again.';
 
-/** Send a request as the logged-in user; back to the login page on 401. */
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+/** Do something as the logged-in user; back to the login page on 401. */
+async function asUser<T>(action: (token: string | null) => Promise<T>): Promise<T> {
   const token = currentToken();
   try {
-    return await send(method, path, body, token);
+    return await action(token);
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) {
       // Not if the user has logged in again since this request was sent.
@@ -235,6 +238,9 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     throw e;
   }
 }
+
+const request = <T>(method: string, path: string, body?: unknown): Promise<T> =>
+  asUser((token) => send(method, path, body, token));
 
 export const apiGet = <T = any>(path: string): Promise<T> => request<T>('GET', path);
 export const apiPost = <T = any>(path: string, body?: unknown): Promise<T> => request<T>('POST', path, body);
@@ -329,6 +335,10 @@ export interface ConsoleTicket {
 
 export const createConsoleTicket = (id: string): Promise<ConsoleTicket> =>
   apiPost(`/api/v1/vms/${id}/console/ticket`);
+
+/** Desktop app: open a VM's console (src-tauri/src/console.rs). */
+export const openDesktopConsole = (id: string, events: unknown): Promise<number> =>
+  asUser((token) => desktopCommand('console_open', { path: `/api/v1/vms/${id}/console`, events }, token));
 
 // --- Storage ---
 

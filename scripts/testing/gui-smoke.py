@@ -14,16 +14,21 @@
 #     survives a reload;
 #   - logged-in requests are authenticated: a host registered in the app is
 #     stored by QuantaCenter and listed;
+#   - the console of a VM, run by a real host agent and QEMU, shows the VM's
+#     screen, takes keys and Ctrl+Alt+Del, and ends when it is closed, when
+#     the page is reloaded and when the VM is stopped;
 #   - a session that QuantaCenter ended leads back to the login page;
 #   - a replaced certificate is refused until it is trusted.
 #
-#   QV_GUI_PGPASS=... xvfb-run -a gui-smoke.py APP QUANTACENTERD
+#   QV_GUI_PGPASS=... xvfb-run -a gui-smoke.py APP QUANTACENTERD AGENT
 #
-# Needs webkit2gtk-driver, openssl, psql and a PostgreSQL server on
+# Needs webkit2gtk-driver, openssl, psql, xorriso, qemu-system-x86_64, a
+# /var/lib/quantavirt this user may write to, and a PostgreSQL server on
 # 127.0.0.1:5432 with an empty database "quantacenter" for user "postgres".
 
 import json
 import os
+import secrets
 import shutil
 import socket
 import subprocess
@@ -34,7 +39,11 @@ import urllib.error
 import urllib.request
 
 HOST_NAME = 'smoke-host-7f3a'
+VM_NAME = 'smoke-vm-91c2'
 PORT = 18443
+AGENT_PORT = 18444
+AGENT_TOKEN = secrets.token_hex(32)
+DATA_DIR = '/var/lib/quantavirt'
 SERVER = f'https://127.0.0.1:{PORT}'
 DRIVER = 'http://127.0.0.1:4444'
 PGPASS = os.environ['QV_GUI_PGPASS']
@@ -57,6 +66,50 @@ dbname = "quantacenter"
 user = "postgres"
 password = "{PGPASS}"
 '''
+
+AGENT_CONFIG = f'''
+[server]
+host = "127.0.0.1"
+port = {AGENT_PORT}
+
+[tls]
+enabled = true
+auto_generate = true
+cert_dir = "certs"
+
+[auth]
+token = "{AGENT_TOKEN}"
+
+[center]
+url = "{SERVER}"
+node_name = "{HOST_NAME}"
+heartbeat_interval_secs = 2
+tls_pin = ["CENTER_PIN"]
+
+[cluster]
+enabled = false
+'''
+
+# A guest in a boot sector: fills the screen (320x200, 256 colours) with
+# blue, then with the colour of each key typed: its ASCII code's low 4 bits.
+GUEST = bytes.fromhex(
+    'fc'        # cld
+    'b81300'    # mov ax, 0x13
+    'cd10'      # int 0x10          ; set the video mode
+    'b800a0'    # mov ax, 0xa000
+    '8ec0'      # mov es, ax
+    'b001'      # mov al, 1
+    'e80b00'    # call fill
+    'b400'      # next: mov ah, 0
+    'cd16'      # int 0x16          ; wait for a key
+    '240f'      # and al, 0x0f
+    'e80200'    # call fill
+    'ebf5'      # jmp next
+    '31ff'      # fill: xor di, di
+    'b900fa'    # mov cx, 64000
+    'f3aa'      # rep stosb
+    'c3')       # ret
+BLUE, GREEN, RED = [0, 0, 170], [0, 170, 0], [170, 0, 0]
 
 
 def fail(what):
@@ -81,6 +134,13 @@ def sql(query):
          '-v', 'ON_ERROR_STOP=1', '-qAtc', query],
         env=dict(os.environ, PGPASSWORD=PGPASS), check=True,
         stdout=subprocess.PIPE, text=True).stdout.strip()
+
+
+def cert_fingerprint(path):
+    out = subprocess.check_output(
+        ['openssl', 'x509', '-in', path, '-noout', '-fingerprint', '-sha256'],
+        text=True)
+    return out.strip().split('=', 1)[1]
 
 
 class Center:
@@ -124,14 +184,66 @@ class Center:
             self.proc = None
 
     def fingerprint(self):
-        out = subprocess.check_output(
-            ['openssl', 'x509', '-in', self.dir + '/certs/quantacenter.crt',
-             '-noout', '-fingerprint', '-sha256'], text=True)
-        return out.strip().split('=', 1)[1]
+        return cert_fingerprint(self.dir + '/certs/quantacenter.crt')
 
     def password(self):
         with open(self.dir + '/initial-admin-password') as f:
             return f.read().strip()
+
+
+class Agent:
+    """A real host agent, for one VM."""
+
+    def __init__(self, binary):
+        self.binary = os.path.abspath(binary)
+        self.dir = tempfile.mkdtemp(prefix='gui-smoke-agent-')
+        self.proc = None
+        os.makedirs(self.dir + '/iso')
+        with open(self.dir + '/iso/guest.bin', 'wb') as f:
+            f.write(GUEST.ljust(2048, b'\0'))
+        os.makedirs(DATA_DIR + '/images', exist_ok=True)
+        self.iso = DATA_DIR + '/images/gui-smoke.iso'
+        subprocess.run(
+            ['xorriso', '-as', 'mkisofs', '-quiet', '-b', 'guest.bin',
+             '-no-emul-boot', '-boot-load-size', '4', '-o', self.iso,
+             self.dir + '/iso'], check=True)
+
+    def log(self):
+        with open(self.dir + '/agent.log') as f:
+            return f.read()
+
+    def start(self, center):
+        with open(self.dir + '/agent.toml', 'w') as f:
+            f.write(AGENT_CONFIG.replace('CENTER_PIN', center.fingerprint()))
+        with open(self.dir + '/agent.log', 'w') as log:
+            self.proc = subprocess.Popen(
+                [self.binary, '--config', 'agent.toml', '--name', HOST_NAME],
+                cwd=self.dir, stdout=log, stderr=subprocess.STDOUT)
+        for _ in range(60):
+            if self.proc.poll() is not None:
+                break
+            try:
+                socket.create_connection(('127.0.0.1', AGENT_PORT), 1).close()
+                return
+            except OSError:
+                time.sleep(0.5)
+        print(self.log())
+        fail('the agent did not start')
+
+    def fingerprint(self):
+        return cert_fingerprint(self.dir + '/certs/quantavirt-agent.crt')
+
+    def open_consoles(self):
+        log = self.log()
+        return log.count('console: session opened') - log.count('console: session closed')
+
+    def stop(self):
+        if self.proc:
+            self.proc.terminate()
+            self.proc.wait()
+        shutil.rmtree(self.dir, ignore_errors=True)
+        if os.path.exists(self.iso):
+            os.remove(self.iso)
 
 
 def driver(method, path, body=None):
@@ -179,14 +291,52 @@ class App:
     def click(self, css):
         driver('POST', self.element(css) + '/click', {})
 
-    def click_button(self, label):
+    def in_tree(self, name):
+        return self.js(
+            'return [...document.querySelectorAll(".tree-item")]'
+            '.some(e => e.innerText.trim() === arguments[0])', name)
+
+    def click_text(self, css, text, inside=None):
+        """Click the element with this text, or the one `inside` it."""
         found = self.js(
-            'const b = [...document.querySelectorAll("button")]'
-            '.find(b => b.innerText.trim() === arguments[0]);'
-            'if (b) b.click(); return !!b;', label)
+            'const [css, text, inside] = arguments;'
+            'const e = [...document.querySelectorAll(css)]'
+            '.find(e => e.innerText.trim() === text);'
+            'if (e) (inside ? e.querySelector(inside) : e).click();'
+            'return !!e;', css, text, inside)
         if not found:
             print(self.text())
-            fail(f'no button {label!r}')
+            fail(f'no {css} {text!r}')
+
+    def click_button(self, label):
+        self.click_text('button', label)
+
+    def key(self, key):
+        driver('POST', self.base + '/actions', {'actions': [
+            {'type': 'key', 'id': 'keyboard', 'actions': [
+                {'type': 'keyDown', 'value': key},
+                {'type': 'keyUp', 'value': key}]}]})
+
+    def api(self, method, path, body=None):
+        """An API request with the app's own command and login."""
+        r = self.js(
+            'const [method, path, body, server] = arguments;'
+            'const pins = JSON.parse(localStorage.quantavirt_trusted_certs);'
+            'return window.__TAURI_INTERNALS__.invoke("api_request", {'
+            '  connection: {server, pin: pins[server], token: localStorage.quantavirt_token},'
+            '  method, path: "/api/v1" + path, body: body && JSON.stringify(body)'
+            '}).then(ok => ({ok}), error => ({error}));', method, path, body, SERVER)
+        if 'error' in r:
+            fail(f"{method} {path}: {r['error']}")
+        return r['ok']
+
+    def screen(self):
+        """The colour in the middle of the VM's screen."""
+        return self.js(
+            'const c = document.querySelector("#console-screen canvas");'
+            'if (!c || !c.width) return null;'
+            'return [...c.getContext("2d").getImageData('
+            '  c.width >> 1, c.height >> 1, 1, 1).data].slice(0, 3);')
 
     def wait(self, what, check, timeout=60):
         wait_for(what, check, timeout, detail=lambda: 'page:\n' + self.text())
@@ -197,7 +347,67 @@ class App:
         self.click('#login-submit')
 
 
-def run(app, center):
+def near(colour, want):
+    return colour is not None and all(abs(a - b) < 12 for a, b in zip(colour, want))
+
+
+def run_console(app, agent):
+    host = next(h for h in app.api('GET', '/hosts')['data'] if h['name'] == HOST_NAME)
+    app.api('PUT', f"/hosts/{host['id']}/agent-credentials",
+            {'agent_token': AGENT_TOKEN, 'tls_pin': agent.fingerprint()})
+    vm = app.api('POST', '/vms', {
+        'name': VM_NAME, 'vcpus': 1, 'memory_mb': 128, 'host_id': host['id'],
+        'iso_path': agent.iso})
+    app.api('POST', f"/vms/{vm['id']}/start")
+    try:
+        app.js('location.reload()')
+
+        def open_console(what):
+            app.wait('the host is in the tree', lambda: app.in_tree(HOST_NAME))
+            if not app.in_tree(VM_NAME):
+                app.click_text('.tree-item', HOST_NAME, 'button')  # expand it
+            app.wait('and the VM under it', lambda: app.in_tree(VM_NAME))
+            app.click_text('.tree-item', VM_NAME)
+            app.wait('the VM has a console button', lambda: app.js(
+                'return [...document.querySelectorAll("button")]'
+                '.some(b => b.innerText.trim() === "Console")'))
+            app.click_button('Console')
+            app.wait(what, lambda: app.has('#console-state')
+                     and 'Connected' in app.text() and app.screen() is not None)
+
+        open_console('the console connects')
+        app.wait("the VM's screen is shown", lambda: near(app.screen(), BLUE))
+        app.key('b')
+        app.wait('the VM gets a key', lambda: near(app.screen(), GREEN), 15)
+        # Longer than the time allowed for opening the connection.
+        time.sleep(35)
+        app.key('d')
+        app.wait('and another one after a while', lambda: near(app.screen(), RED), 15)
+        app.click_button('Ctrl+Alt+Del')
+        app.wait('Ctrl+Alt+Del restarts it', lambda: near(app.screen(), BLUE))
+        app.click_button('Close')
+        app.wait('closing the console ends the connection',
+                 lambda: not app.has('#console-screen') and agent.open_consoles() == 0, 15)
+
+        open_console('it opens again')
+        app.js('location.reload()')
+        app.wait('reloading the page ends the connection',
+                 lambda: agent.open_consoles() == 0, 15)
+
+        open_console('it opens once more')
+        app.api('POST', f"/vms/{vm['id']}/stop")
+        app.wait('a stopped VM ends the console',
+                 lambda: 'Disconnected' in app.text() and app.has('[role=alert]'))
+        print('message:', app.js('return document.querySelector("[role=alert]").innerText'))
+        app.click_button('Reconnect')
+        app.wait('and says why it cannot be opened now',
+                 lambda: "must be 'running'" in app.text())
+        app.click_button('Close')
+    finally:
+        app.api('DELETE', f"/vms/{vm['id']}")
+
+
+def run(app, center, agent):
     app.wait('the login page is shown', lambda: app.has('#login-pass'))
     print('page:', app.js('return location.href'))
     if app.value('#login-server') != 'https://localhost:8443':
@@ -231,13 +441,15 @@ def run(app, center):
     app.click_button('Add Host')
     app.wait('the host dialog opens', lambda: app.has('input[placeholder="node-01"]'))
     app.fill('input[placeholder="node-01"]', HOST_NAME)
-    app.fill('input[placeholder^="https://10.0"]', 'https://127.0.0.1:1')
+    app.fill('input[placeholder^="https://10.0"]', f'https://127.0.0.1:{AGENT_PORT}')
     app.click_button('Register')
     app.wait('QuantaCenter stored the host registered in the app',
              lambda: sql(f"SELECT count(*) FROM hosts WHERE name = '{HOST_NAME}'") == '1')
     app.js('location.reload()')
     app.wait('after a reload the app is still logged in and lists the host',
              lambda: not app.has('#login-pass') and HOST_NAME in app.text())
+
+    run_console(app, agent)
 
     # QuantaCenter ends the session.
     sql('DELETE FROM sessions')
@@ -264,6 +476,7 @@ def run(app, center):
 
 def main():
     center = Center(sys.argv[2])
+    agent = Agent(sys.argv[3])
     # Tauri lets WebDriver in only with this set. A home of its own, so that
     # no earlier run's settings are used.
     home = tempfile.mkdtemp(prefix='gui-smoke-home-')
@@ -273,14 +486,16 @@ def main():
     proc = None
     try:
         center.start()
+        agent.start(center)
         proc = subprocess.Popen(['WebKitWebDriver', '--port=4444'], env=env)
         time.sleep(1)
         app = App(sys.argv[1])
-        run(app, center)
+        run(app, center, agent)
         driver('DELETE', app.base)
     finally:
         if proc:
             proc.kill()
+        agent.stop()
         center.stop()
         shutil.rmtree(center.dir, ignore_errors=True)
         shutil.rmtree(home, ignore_errors=True)

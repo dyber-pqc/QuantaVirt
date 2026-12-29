@@ -29,6 +29,7 @@
     "vite": "^5.0.8"
   },
   "dependencies": {
+    "@novnc/novnc": "1.5.0",
     "@tauri-apps/api": "^2.0.0",
     "chart.js": "^4.4.1",
     "lucide-svelte": "^0.294.0"

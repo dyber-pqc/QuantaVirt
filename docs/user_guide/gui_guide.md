@@ -64,7 +64,6 @@ Connections use TLS 1.3 with the X25519MLKEM768 key exchange, like the CLI's.
 
 ### Not in the desktop app yet
 
-- The VM console.
 - Uploading ISO images.
 
 ## Dashboard
@@ -106,7 +105,20 @@ The VM list displays all virtual machines with sortable columns:
 
 ### VM Console
 
-The desktop app cannot show a VM's console yet.
+Select a running VM and click **Console** to see its screen and use its
+keyboard and mouse. You need the operator role for the VM.
+
+- The screen is scaled to the window. All keys go to the VM, Escape included;
+  the buttons above the screen are the app's own.
+- **Ctrl+Alt+Del** sends that key combination, which your own computer would
+  otherwise catch.
+- **Close** ends the connection; the VM keeps running. If the connection
+  breaks or the VM stops, the console says so and offers **Reconnect**.
+
+The connection goes through QuantaCenter to the VM's host. In the desktop app
+it uses the same TLS and trusted certificate as everything else, and opens no
+port on your computer. The web GUI has the same console; each connection there
+is authorized by a ticket that works once, within 30 seconds.
 
 ### VM Details Panel
 

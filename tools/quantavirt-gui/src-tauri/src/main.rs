@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod commands;
+mod console;
 
 use tauri::Manager;
 
@@ -15,7 +16,18 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![commands::api_request])
+        .manage(console::Consoles::default())
+        .on_page_load(|webview, payload| {
+            if payload.event() == tauri::webview::PageLoadEvent::Started {
+                webview.state::<console::Consoles>().close_all();
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::api_request,
+            console::console_open,
+            console::console_send,
+            console::console_close,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

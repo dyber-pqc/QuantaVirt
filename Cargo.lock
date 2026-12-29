@@ -3556,6 +3556,7 @@ name = "quantavirt-gui"
 version = "1.5.0"
 dependencies = [
  "anyhow",
+ "futures-util",
  "quantavirt-tls",
  "rcgen",
  "reqwest 0.12.28",
@@ -3566,6 +3567,7 @@ dependencies = [
  "tauri-build",
  "thiserror 1.0.69",
  "tokio",
+ "tokio-tungstenite",
  "tracing",
  "uuid",
 ]

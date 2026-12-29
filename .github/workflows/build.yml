@@ -98,7 +98,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev \
             libayatana-appindicator3-dev librsvg2-dev libssl-dev \
-            webkit2gtk-driver xvfb dbus-x11 postgresql
+            webkit2gtk-driver xvfb dbus-x11 postgresql \
+            qemu-system-x86 xorriso
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
@@ -120,11 +121,13 @@ jobs:
       - name: Unit tests
         run: cargo test --locked -p quantavirt-gui
 
-      - name: Build QuantaCenter
-        run: cargo build --release --locked -p quantacenter
+      - name: Build QuantaCenter and the host agent
+        run: cargo build --release --locked -p quantacenter -p quantavirt-agent
 
-      - name: Smoke test (log in to a real QuantaCenter)
+      - name: Smoke test (real QuantaCenter, host agent and VM)
         run: |
+          sudo install -d -o "$USER" /var/lib/quantavirt
+          [ ! -e /dev/kvm ] || sudo chmod 666 /dev/kvm
           sudo systemctl start postgresql.service
           QV_GUI_PGPASS="$(openssl rand -hex 16)"
           export QV_GUI_PGPASS
@@ -132,7 +135,8 @@ jobs:
           sudo -u postgres createdb quantacenter
           dbus-run-session -- xvfb-run -a \
             python3 scripts/testing/gui-smoke.py \
-            target/release/quantavirt-gui target/release/quantacenterd
+            target/release/quantavirt-gui target/release/quantacenterd \
+            target/release/quantavirt-agent
 
   build-asan:
     name: AddressSanitizer Build

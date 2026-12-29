@@ -1,150 +1,93 @@
 <!--
-  QuantaVirt GUI — VNC Console Component
+  QuantaVirt GUI — VM Console
   File: tools/quantavirt-gui/src/lib/components/VncConsole.svelte
   Copyright (c) 2024 Dyber, Inc.
   SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
 
-  Displays VNC connection details for a running VM and provides a button
-  to open a noVNC session via the QuantaCenter WebSocket proxy.
+  Shows a running VM's screen over the whole window and sends it the keyboard
+  and mouse, with noVNC. QuantaCenter relays the connection to the VM's host
+  (see $lib/api/console.ts); the VM's VNC server itself listens only there.
 -->
 
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import { getVmConsoleInfo, createConsoleTicket, isTauri } from '$lib/api/client';
-  import type { VmConsoleInfo } from '$lib/api/client';
+  import { onDestroy, onMount } from 'svelte';
+  import type RFB from '@novnc/novnc/lib/rfb';
+  import { getVmConsoleInfo } from '$lib/api/client';
+  import { connectConsole } from '$lib/api/console';
 
   export let vmId: string;
   export let vmName: string = '';
+  export let onClose: (() => void) | undefined = undefined;
 
-  let info: VmConsoleInfo | null = null;
-  let loading = true;
+  let screen: HTMLDivElement;
+  let rfb: RFB | null = null;
+  let state: 'connecting' | 'connected' | 'closed' = 'connecting';
   let error = '';
+  let gone = false;
 
-  onMount(async () => {
-    await fetchConsoleInfo();
+  onMount(connect);
+  onDestroy(() => {
+    gone = true;
+    rfb?.disconnect();
   });
 
-  async function fetchConsoleInfo() {
-    loading = true;
+  async function connect() {
+    state = 'connecting';
     error = '';
     try {
-      info = await getVmConsoleInfo(vmId);
-    } catch (e: any) {
-      error = e.message || 'Failed to get console info';
-    } finally {
-      loading = false;
-    }
-  }
-
-  async function openNoVncWindow() {
-    if (!info) return;
-    if (isTauri()) {
-      // noVNC would open a WebSocket from the webview, which cannot reach
-      // QuantaCenter (see src-tauri/src/commands.rs).
-      error = 'The VM console is not supported in the desktop app yet.';
-      return;
-    }
-    // Open the window now, while the click still counts as a user gesture
-    // (popup blockers), then point it at noVNC once the ticket arrives.
-    const win = window.open('about:blank', `vnc-${vmId}`, 'width=1280,height=800,menubar=no,toolbar=no');
-    try {
-      // Browsers cannot send an Authorization header on a WebSocket: the
-      // console WebSocket is authenticated by a single-use ticket valid for
-      // 30 seconds, never by the login token.
-      const t = await createConsoleTicket(vmId);
-      const wsPath = t.websocket_path.replace(/^\//, '');
-      const noVncUrl = `/novnc/vnc.html?autoconnect=true&resize=scale&path=${encodeURIComponent(wsPath)}`;
-      if (win) {
-        win.location.href = noVncUrl;
-      } else {
-        window.open(noVncUrl, `vnc-${vmId}`, 'width=1280,height=800,menubar=no,toolbar=no');
+      // Also says why, if the VM has no console now (it is stopped, ...).
+      const info = await getVmConsoleInfo(vmId);
+      vmName = info.vm_name;
+      const { default: Rfb } = await import('@novnc/novnc/lib/rfb');
+      const connection = await connectConsole(vmId, (reason) => (error = reason));
+      if (gone) {
+        connection.close();
+        return;
       }
+      const view = new Rfb(screen, connection);
+      rfb = view;
+      view.scaleViewport = true;
+      view.background = '#000';
+      view.addEventListener('connect', () => {
+        state = 'connected';
+        view.focus();
+      });
+      view.addEventListener('disconnect', (e) => {
+        if (rfb !== view) return;
+        rfb = null;
+        state = 'closed';
+        if (!(e as CustomEvent).detail.clean) error ||= 'The connection was lost';
+      });
+      view.addEventListener('securityfailure', (e) => {
+        error = (e as CustomEvent).detail.reason || 'The VM refused the console';
+      });
     } catch (e: any) {
-      win?.close();
-      error = e.message || 'Failed to open the console';
+      state = 'closed';
+      error = e?.message || 'The console could not be opened';
     }
   }
 
-  export let onClose: (() => void) | undefined = undefined;
+  function sendCtrlAltDel() {
+    rfb?.sendCtrlAltDel();
+    rfb?.focus();
+  }
 </script>
 
-<!-- svelte-ignore a11y-click-events-have-key-events a11y-no-noninteractive-element-interactions -->
-<div class="fixed inset-0 bg-black/60 flex items-center justify-center z-50" on:click|self={() => onClose?.()} role="dialog" aria-modal="true" aria-label="VNC Console">
-  <div class="bg-gray-800 rounded-lg p-6 w-full max-w-lg shadow-xl border border-gray-700">
-    <div class="flex items-center justify-between mb-4">
-      <h3 class="text-lg text-white font-semibold">
-        VNC Console: {vmName || vmId}
-      </h3>
-      {#if onClose}
-        <button on:click={onClose} class="text-gray-400 hover:text-white text-xl leading-none">&times;</button>
-      {/if}
-    </div>
-
-    {#if loading}
-      <div class="flex items-center justify-center py-8">
-        <div class="text-gray-400 text-sm">Querying console info...</div>
-      </div>
-    {:else if error}
-      <div class="bg-red-900/50 border border-red-700 rounded-lg p-3 text-red-300 text-sm mb-4">
-        {error}
-      </div>
-      <button on:click={fetchConsoleInfo} class="px-4 py-2 bg-gray-700 hover:bg-gray-600 text-white rounded text-sm transition-colors">
-        Retry
-      </button>
-    {:else if info}
-      <div class="space-y-4">
-        <!-- Browser Console (WebSocket proxy) -->
-        <div class="bg-gray-900 rounded-lg p-4">
-          <div class="text-xs text-gray-500 uppercase tracking-wider mb-2">Browser Console</div>
-          <button
-            on:click={openNoVncWindow}
-            class="w-full px-4 py-3 bg-quantum-600 hover:bg-quantum-500 text-white rounded-lg text-sm font-medium transition-colors flex items-center justify-center gap-2"
-          >
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-            </svg>
-            Open noVNC in Browser
-          </button>
-          <p class="text-xs text-gray-500 mt-2">
-            WebSocket proxy through QuantaCenter (PQC-TLS protected).
-          </p>
-        </div>
-
-        <!-- Host VNC is local only -->
-        <p class="text-xs text-gray-500">
-          The VM's VNC server listens only on its host (127.0.0.1:{info.vnc_port}), so VNC
-          clients cannot connect to it directly. Use the browser console, which QuantaCenter
-          relays through the host agent's authenticated TLS connection.
-        </p>
-
-        <!-- Connection details -->
-        <div class="text-xs text-gray-500 border-t border-gray-700 pt-3">
-          <div class="flex justify-between">
-            <span>VM ID:</span>
-            <span class="text-gray-400 font-mono">{info.vm_id.slice(0, 8)}...</span>
-          </div>
-          <div class="flex justify-between mt-1">
-            <span>Host:</span>
-            <span class="text-gray-400">{info.host}</span>
-          </div>
-          <div class="flex justify-between mt-1">
-            <span>VNC Port (host-local):</span>
-            <span class="text-gray-400">{info.vnc_port}</span>
-          </div>
-          <div class="flex justify-between mt-1">
-            <span>WebSocket Proxy:</span>
-            <span class="text-gray-400 font-mono">{info.websocket_url}</span>
-          </div>
-        </div>
-      </div>
+<div class="fixed inset-0 z-50 flex flex-col bg-black" role="dialog" aria-modal="true" aria-label="VM console">
+  <div class="flex items-center gap-3 px-3 py-2 bg-pve-bg-card border-b border-pve-border text-xs">
+    <span class="font-semibold text-white truncate">{vmName || vmId}</span>
+    <span id="console-state" class={state === 'connected' ? 'text-green-400' : 'text-pve-text-muted'}>
+      {state === 'connected' ? 'Connected' : state === 'connecting' ? 'Connecting...' : 'Disconnected'}
+    </span>
+    <span class="flex-1"></span>
+    {#if state === 'closed'}
+      <button class="pve-btn-default" on:click={connect}>Reconnect</button>
     {/if}
-
-    <div class="flex justify-end mt-6">
-      {#if onClose}
-        <button on:click={onClose} class="px-4 py-2 bg-gray-700 hover:bg-gray-600 text-white rounded text-sm transition-colors">
-          Close
-        </button>
-      {/if}
-    </div>
+    <button class="pve-btn-default" disabled={state !== 'connected'} on:click={sendCtrlAltDel}>Ctrl+Alt+Del</button>
+    <button class="pve-btn-default" on:click={() => onClose?.()}>Close</button>
   </div>
+  {#if error}
+    <div class="bg-red-900/60 border-b border-red-800 px-3 py-2 text-red-200 text-xs" role="alert">{error}</div>
+  {/if}
+  <div id="console-screen" class="flex-1 min-h-0" bind:this={screen}></div>
 </div>

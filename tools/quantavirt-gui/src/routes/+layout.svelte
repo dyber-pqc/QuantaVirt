@@ -41,6 +41,8 @@
   // --- Console state ---
   let showConsole = false;
   let consoleVmId = '';
+  // Not to be open again after the next login.
+  $: if (!authenticated) showConsole = false;
 
   // --- Initialize: restore saved session and base URL ---
   onMount(() => {

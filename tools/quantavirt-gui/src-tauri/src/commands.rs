@@ -36,6 +36,12 @@ pub struct Connection {
     token: Option<String>,
 }
 
+impl Connection {
+    pub fn pin(&self) -> Option<&str> {
+        self.pin.as_deref().filter(|p| !p.is_empty())
+    }
+}
+
 /// Why a request failed, as the page receives it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -192,7 +198,7 @@ fn describe(err: &reqwest::Error) -> String {
     }
 }
 
-async fn send_error(base: &Url, pin: Option<&str>, err: reqwest::Error) -> ApiError {
+pub async fn send_error(base: &Url, pin: Option<&str>, err: reqwest::Error) -> ApiError {
     let server = base.as_str().trim_end_matches('/');
     if quantavirt_tls::looks_like_certificate_error(&format!("{err:?}")) {
         if let Some(fingerprint) = presented_fingerprint(base).await {
@@ -227,6 +233,35 @@ fn error_message(status: StatusCode, body: &str) -> String {
         .unwrap_or_else(|| format!("QuantaCenter answered {status}"))
 }
 
+/// The error for an answer with a status that is not a success.
+pub async fn refused(resp: reqwest::Response) -> ApiError {
+    let status = resp.status();
+    let body = resp.text().await.unwrap_or_default();
+    ApiError::Http {
+        status: status.as_u16(),
+        message: error_message(status, &body),
+    }
+}
+
+/// A request to QuantaCenter with the user's login, and the address it goes
+/// to (for `send_error`).
+pub fn prepare(
+    connection: &Connection,
+    method: Method,
+    path: &str,
+) -> Result<(Url, reqwest::RequestBuilder), ApiError> {
+    let address = |message| ApiError::Address { message };
+    let base = base_url(&connection.server).map_err(address)?;
+    let url = api_url(&base, path).map_err(address)?;
+    let mut req = client(connection.pin())
+        .map_err(address)?
+        .request(method, url);
+    if let Some(token) = connection.token.as_deref().filter(|t| !t.is_empty()) {
+        req = req.bearer_auth(token);
+    }
+    Ok((base, req))
+}
+
 /// Send one API request and return the JSON answer (`null` if it is empty).
 #[command]
 pub async fn api_request(
@@ -235,34 +270,25 @@ pub async fn api_request(
     path: String,
     body: Option<String>,
 ) -> Result<serde_json::Value, ApiError> {
-    let address = |message| ApiError::Address { message };
-    let base = base_url(&connection.server).map_err(address)?;
-    let url = api_url(&base, &path).map_err(address)?;
-    let method = Method::from_bytes(method.as_bytes()).map_err(|e| address(e.to_string()))?;
-    let pin = connection.pin.as_deref().filter(|p| !p.is_empty());
-
-    let mut req = client(pin).map_err(address)?.request(method, url);
-    if let Some(token) = connection.token.as_deref().filter(|t| !t.is_empty()) {
-        req = req.bearer_auth(token);
-    }
+    let method = Method::from_bytes(method.as_bytes()).map_err(|e| ApiError::Address {
+        message: e.to_string(),
+    })?;
+    let (base, mut req) = prepare(&connection, method, &path)?;
     if let Some(body) = body {
         req = req.header("Content-Type", "application/json").body(body);
     }
     let resp = match req.send().await {
         Ok(resp) => resp,
-        Err(e) => return Err(send_error(&base, pin, e).await),
+        Err(e) => return Err(send_error(&base, connection.pin(), e).await),
     };
 
     let status = resp.status();
+    if !status.is_success() {
+        return Err(refused(resp).await);
+    }
     let text = resp.text().await.map_err(|e| ApiError::Connect {
         message: format!("The answer broke off: {}", describe(&e)),
     })?;
-    if !status.is_success() {
-        return Err(ApiError::Http {
-            status: status.as_u16(),
-            message: error_message(status, &text),
-        });
-    }
     if text.trim().is_empty() {
         return Ok(serde_json::Value::Null);
     }
@@ -276,7 +302,7 @@ pub async fn api_request(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::io::{Read, Write};
     use std::net::TcpListener;
@@ -358,10 +384,12 @@ mod tests {
         assert!(error_message(s, "").contains("502"));
     }
 
+    pub type Tls = rustls::StreamOwned<rustls::ServerConnection, std::net::TcpStream>;
+
     /// An HTTPS server with QuantaCenter's default TLS policy and a
-    /// self-signed certificate. Answers every request with the request's
-    /// head and body as JSON. Returns its address and fingerprint.
-    fn center() -> (String, String, Arc<Mutex<Vec<String>>>) {
+    /// self-signed certificate that hands each connection to `serve`.
+    /// Returns its address and fingerprint.
+    pub fn center_listener(serve: impl Fn(Tls) + Send + 'static) -> (String, String) {
         let cert = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
         let der = cert.cert.der().clone();
         let pin = quantavirt_tls::format_fingerprint(&quantavirt_tls::fingerprint_der(&der));
@@ -375,35 +403,42 @@ mod tests {
             "https://127.0.0.1:{}",
             listener.local_addr().unwrap().port()
         );
-        let requests = Arc::new(Mutex::new(Vec::new()));
-        let seen = requests.clone();
         std::thread::spawn(move || {
             for tcp in listener.incoming().flatten() {
                 let conn = rustls::ServerConnection::new(config.clone()).unwrap();
-                let mut tls = rustls::StreamOwned::new(conn, tcp);
-                let mut buf = vec![0u8; 16384];
-                let Ok(n) = tls.read(&mut buf) else { continue };
-                let request = String::from_utf8_lossy(&buf[..n]).to_string();
-                let status = if request.contains("Bearer expired") {
-                    "401 Unauthorized"
-                } else {
-                    "200 OK"
-                };
-                seen.lock().unwrap().push(request);
-                let body = r#"{"error":"Invalid or expired token"}"#;
-                let _ = write!(
-                    tls,
-                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                tls.conn.send_close_notify();
-                let _ = tls.flush();
+                serve(rustls::StreamOwned::new(conn, tcp));
             }
+        });
+        (address, pin)
+    }
+
+    /// A server that answers every request alike, and the requests it got.
+    fn center() -> (String, String, Arc<Mutex<Vec<String>>>) {
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let seen = requests.clone();
+        let (address, pin) = center_listener(move |mut tls| {
+            let mut buf = vec![0u8; 16384];
+            let Ok(n) = tls.read(&mut buf) else { return };
+            let request = String::from_utf8_lossy(&buf[..n]).to_string();
+            let status = if request.contains("Bearer expired") {
+                "401 Unauthorized"
+            } else {
+                "200 OK"
+            };
+            seen.lock().unwrap().push(request);
+            let body = r#"{"error":"Invalid or expired token"}"#;
+            let _ = write!(
+                tls,
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            tls.conn.send_close_notify();
+            let _ = tls.flush();
         });
         (address, pin, requests)
     }
 
-    fn to(server: &str, pin: Option<&str>, token: Option<&str>) -> Connection {
+    pub fn to(server: &str, pin: Option<&str>, token: Option<&str>) -> Connection {
         Connection {
             server: server.into(),
             pin: pin.map(Into::into),
