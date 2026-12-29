@@ -72,6 +72,12 @@ pub(crate) async fn check_migration(
             format!("VM must be running to migrate (current: {})", vm.state),
         ));
     }
+    if let Some(why) = vm.bound_to_host() {
+        return Err(api_err(
+            StatusCode::CONFLICT,
+            format!("VM '{}' cannot be migrated: {}", vm.id, why),
+        ));
+    }
     let src_host_id = match vm.host_id.clone() {
         Some(h) if !h.is_empty() => h,
         _ => {

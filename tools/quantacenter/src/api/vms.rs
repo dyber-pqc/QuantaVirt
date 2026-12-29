@@ -282,7 +282,17 @@ async fn start_vm(
     };
     let host = match current {
         Some(h) if h.state == "online" => h,
-        _ => {
+        other => {
+            if let Some(why) = vm.bound_to_host() {
+                return Err(vm_error(
+                    StatusCode::CONFLICT,
+                    format!(
+                        "the VM can only start on its host, which is {}: {}",
+                        other.map_or("unknown".to_string(), |h| h.state),
+                        why
+                    ),
+                ));
+            }
             let hosts = state.db.list_hosts().await.unwrap_or_default();
             let vms = state.db.list_vms().await.unwrap_or_default();
             let policies = state.db.list_ha_policies().await.unwrap_or_default();

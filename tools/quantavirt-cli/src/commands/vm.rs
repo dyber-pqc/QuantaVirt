@@ -97,6 +97,8 @@ pub struct SnapshotInfo {
 #[derive(Debug, Serialize)]
 pub struct VmCreateRequest {
     pub name: String,
+    /// QuantaCenter calls it `vcpus` and requires it.
+    #[serde(rename = "vcpus")]
     pub cpus: u32,
     pub memory_mb: u64,
     pub disk_path: String,
@@ -849,7 +851,7 @@ mod tests {
         };
         let json = serde_json::to_string(&req).unwrap();
         assert!(json.contains("\"name\":\"web-01\""));
-        assert!(json.contains("\"cpus\":2"));
+        assert!(json.contains("\"vcpus\":2"));
         assert!(json.contains("\"memory_mb\":1024"));
         // TPM fields are omitted when unset.
         assert!(!json.contains("tpm_mode"));

@@ -49,6 +49,17 @@ pub struct Vm {
     pub tpm_device: Option<String>,
 }
 
+impl Vm {
+    /// Why this VM can only run on the host it is on, if so. A TPM's state is
+    /// on that host, sealed to its key (or in its TPM chip): elsewhere the VM
+    /// would start with an empty TPM, and removing it from its host would
+    /// delete the real one.
+    pub fn bound_to_host(&self) -> Option<&'static str> {
+        (self.tpm_mode.is_some() && self.host_id.is_some())
+            .then_some("the VM has a TPM, whose state is on its host")
+    }
+}
+
 #[derive(Debug, Default, Deserialize)]
 pub struct CreateVm {
     pub name: String,
