@@ -130,8 +130,10 @@ export function restoreBaseUrl(): void {
 
 // --- Detect Tauri ---
 
+// Tauri 2 always defines __TAURI_INTERNALS__; __TAURI__ is there only with
+// withGlobalTauri.
 function isTauri(): boolean {
-  return typeof window !== 'undefined' && '__TAURI__' in window;
+  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
 // --- JWT Auth Header ---
