@@ -86,6 +86,42 @@ jobs:
           name: quantavirt-cli
           path: target/release/quantavirt
 
+  build-gui:
+    name: Desktop GUI (build, smoke test)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev librsvg2-dev libssl-dev \
+            webkit2gtk-driver xvfb dbus-x11
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+
+      - name: Cache cargo registry
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: ${{ runner.os }}-cargo-gui-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Build the app
+        working-directory: tools/quantavirt-gui
+        run: |
+          npm ci
+          npx tauri build --no-bundle -- --locked
+
+      - name: Smoke test
+        run: |
+          dbus-run-session -- xvfb-run -a \
+            python3 scripts/testing/gui-smoke.py target/release/quantavirt-gui
+
   build-asan:
     name: AddressSanitizer Build
     runs-on: ubuntu-24.04
