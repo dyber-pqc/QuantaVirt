@@ -64,6 +64,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     new host. HA now leaves a VM alone until its migration is settled.
   - A migration no longer fails because the source agent missed one status
     request.
+- **Hosts that return together after a network split no longer fence each
+  other.** The first ones back could complete the majority that fenced a host
+  whose heartbeat was still on its way, and its HA VMs were restarted for
+  nothing. QuantaCenter now asks such a host before fencing it.
   - CI kills QuantaCenter while all nodes are healthy, during a fencing,
     after HA claimed the VMs, and during migrations
     (`scripts/testing/multi-node-ha.sh`, scenario F).

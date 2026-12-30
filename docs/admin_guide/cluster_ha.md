@@ -133,7 +133,9 @@ and what blocks it.
 
 A faulted or fencing host can come back before its revocation took hold. If
 it does, fencing is aborted and the host returns to service; nothing was
-restarted.
+restarted. A host that answers QuantaCenter but whose heartbeat has not
+arrived yet is given `suspect_after_secs` for it, so that hosts which return
+together when a network split heals do not fence each other.
 
 A fenced host that comes back is not put straight back in service.
 QuantaCenter first stops and removes the VMs that were restarted elsewhere,

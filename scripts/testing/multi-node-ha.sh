@@ -716,7 +716,13 @@ jq -e --arg id "${VMID[vc]}" '.self_fenced_vms | index($id)' <<<"$c" >/dev/null 
     fail "vc not self-fenced on n1 (QEMU: $(qemu_pids vc))"
 
 echo "healing the partition"
-for n in 1 2 3; do ip netns exec "n$n" iptables -F; done
+# n2's heartbeats arrive last, when n1 and n3 are already enough to fence it.
+ip netns exec n2 iptables -I OUTPUT -d "$QC_IP" -p tcp --dport 8443 -j DROP
+for src in "$QC_IP" 10.77.0.11; do ip netns exec n2 iptables -D OUTPUT -d "$src" -j DROP; done
+ip netns exec n2 iptables -F INPUT
+for n in 1 3; do ip netns exec "n$n" iptables -F; done
+sleep 4
+ip netns exec n2 iptables -F
 wait_for 90 "all hosts online after the partition" all_online &&
     pass "n2 and n3 online again (fencing aborted, nothing restarted)"
 wait_for 60 "all hold the lease" all_hold_lease && pass "every agent holds its lease again"

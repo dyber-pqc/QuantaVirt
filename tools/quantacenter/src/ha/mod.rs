@@ -98,6 +98,12 @@ pub(crate) struct Monitor {
     pub revocations: HashMap<String, fence::Revocation>,
     /// Hosts being fenced by the fence command -> when it last ran.
     pub fence_cmd: HashMap<String, Instant>,
+    /// Failed hosts that answered when asked whether they are back -> since
+    /// when.
+    pub answered: HashMap<String, Instant>,
+    /// Those of them that are not fenced for now, because their heartbeat
+    /// should arrive any moment.
+    pub answering: HashSet<String>,
     /// Messages already logged once.
     pub logged: HashSet<String>,
 }
@@ -108,6 +114,8 @@ impl Monitor {
             watching_since: Instant::now(),
             revocations: HashMap::new(),
             fence_cmd: HashMap::new(),
+            answered: HashMap::new(),
+            answering: HashSet::new(),
             logged: HashSet::new(),
         }
     }
@@ -396,6 +404,7 @@ pub(crate) async fn push_membership(
     let mut revoked: Vec<String> = hosts
         .iter()
         .filter(|h| matches!(h.state.as_str(), "fencing" | "fenced"))
+        .filter(|h| h.state == "fenced" || !mon.answering.contains(&h.id))
         .filter(|h| member_ids.contains(h.id.as_str()))
         .map(|h| h.id.clone())
         .collect();

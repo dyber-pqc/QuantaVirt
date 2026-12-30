@@ -43,6 +43,9 @@ pub const MANUAL: &str = "manual";
 const FENCE_CMD_RETRY: Duration = Duration::from_secs(30);
 const FENCE_CMD_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// How long a host may take to answer when QuantaCenter asks if it is back.
+const ASK_TIMEOUT: Duration = Duration::from_secs(1);
+
 /// How a faulted host can be fenced.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
@@ -161,8 +164,10 @@ pub(crate) async fn begin(
     cluster_id: &str,
 ) {
     let db = &state.db;
+    ask_if_back(state, mon, hosts).await;
     for h in hosts {
         match h.state.as_str() {
+            "faulted" if mon.answering.contains(&h.id) => {}
             "faulted" => {
                 let method = method_for(
                     &h.id,
@@ -230,6 +235,12 @@ pub(crate) async fn begin(
                     let _ = db.insert_ha_event("fence_aborted", &h.id, &msg).await;
                     continue;
                 }
+                if mon.answering.contains(&h.id) {
+                    // Its revocation is withdrawn for now, so nothing that
+                    // was acknowledged so far counts.
+                    mon.revocations.remove(&h.id);
+                    continue;
+                }
                 // Fencing under way that this QuantaCenter knows nothing of:
                 // it was started before a restart (or the member set changed
                 // and changed back).
@@ -259,6 +270,48 @@ pub(crate) async fn begin(
     }
 }
 
+/// Ask the hosts that are failed, but not certain to be fenced yet, whether
+/// they are back. When a network split heals, the first host to return can
+/// complete the majority that fences the others, whose heartbeats are only
+/// just on their way. One that answers gets `suspect_after_secs` for its
+/// heartbeat to arrive; after that its fencing goes on.
+async fn ask_if_back(state: &Arc<AppState>, mon: &mut Monitor, hosts: &[Host]) {
+    let failed: Vec<&Host> = hosts
+        .iter()
+        .filter(|h| matches!(h.state.as_str(), "faulted" | "fencing"))
+        .collect();
+    mon.answered
+        .retain(|id, _| failed.iter().any(|h| &h.id == id));
+    mon.answering.clear();
+    let mut set = tokio::task::JoinSet::new();
+    for h in failed {
+        let committed = mon
+            .revocations
+            .get(&h.id)
+            .is_some_and(|r| r.ready_at.is_some());
+        if committed || fresh(state, h) {
+            continue;
+        }
+        let req = state
+            .agent_http
+            .get(format!("{}/api/v1/cluster/status", h.address))
+            .timeout(ASK_TIMEOUT);
+        let id = h.id.clone();
+        set.spawn(async move {
+            let r = crate::migration::agent_json::<serde_json::Value>(req, "cluster status").await;
+            r.is_ok().then_some(id)
+        });
+    }
+    let grace = Duration::from_secs(state.ha.suspect_after_secs);
+    while let Some(r) = set.join_next().await {
+        let Ok(Some(id)) = r else { continue };
+        let first = mon.answered.entry(id.clone()).or_insert_with(Instant::now);
+        if first.elapsed() < grace {
+            mon.answering.insert(id);
+        }
+    }
+}
+
 /// Advance fencing with this round's acknowledgements.
 pub(crate) async fn progress(
     state: &Arc<AppState>,
@@ -275,6 +328,9 @@ pub(crate) async fn progress(
     let now = Instant::now();
 
     for h in fencing {
+        if mon.answering.contains(&h.id) {
+            continue;
+        }
         let hold = hold_for(h, state.ha.lease_ttl_secs, state.ha.fence_margin_secs);
         if let Some(rev) = mon.revocations.get_mut(&h.id) {
             let before = rev.ready_at;
@@ -449,13 +505,23 @@ pub(crate) fn views(mon: &Monitor, hosts: &[Host], push: &Push, now: Instant) ->
                 }
             } else {
                 let cmd = mon.fence_cmd.contains_key(&h.id);
+                let back = mon.answering.contains(&h.id);
                 FenceView {
                     host_id: h.id.clone(),
-                    method: if cmd { FENCE_COMMAND } else { MANUAL }.into(),
+                    method: match (back, cmd) {
+                        (true, _) => QUORUM_LEASE,
+                        (_, true) => FENCE_COMMAND,
+                        _ => MANUAL,
+                    }
+                    .into(),
                     acks: vec![],
                     acks_needed: needed,
                     fenced_in_secs: None,
-                    blocked: (!cmd).then(|| "waiting for an admin's confirmation".into()),
+                    blocked: if back {
+                        Some("the host answers again; waiting for its heartbeat".into())
+                    } else {
+                        (!cmd).then(|| "waiting for an admin's confirmation".into())
+                    },
                 }
             }
         })
