@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 use crate::metrics;
+use crate::offload::blocking;
 use crate::state::AgentState;
 
 /// Response returned on GET /health (simple liveness check).
@@ -80,10 +81,14 @@ pub async fn health_check(State(state): State<Arc<AgentState>>) -> Json<HealthRe
 /// GET /api/v1/system/health — Resource report for QuantaCenter poller.
 /// Includes VM allocation data from the controller.
 pub async fn system_health(State(state): State<Arc<AgentState>>) -> Json<SystemHealthResponse> {
-    let sys = metrics::collect_system_info_with_vms(&state.config.system, &state.vm_controller);
-
-    // Aggregate per-VM resource usage from running VMs
-    let (vms_cpu, vms_mem) = state.vm_controller.aggregate_resource_usage();
+    let (sys, (vms_cpu, vms_mem), qemu) = blocking(|| {
+        (
+            metrics::collect_system_info_with_vms(&state.config.system, &state.vm_controller),
+            // Per-VM resource usage of the running VMs, added up
+            state.vm_controller.aggregate_resource_usage(),
+            state.vm_controller.vm_manager.qemu_health(),
+        )
+    });
 
     Json(SystemHealthResponse {
         vcpus_total: sys.vcpus_total,
@@ -95,7 +100,7 @@ pub async fn system_health(State(state): State<Arc<AgentState>>) -> Json<SystemH
         vms_running: sys.vms_running,
         vms_cpu_percent: vms_cpu,
         vms_memory_bytes: vms_mem,
-        qemu: Some(state.vm_controller.vm_manager.qemu_health()),
+        qemu: Some(qemu),
     })
 }
 

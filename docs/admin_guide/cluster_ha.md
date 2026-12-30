@@ -98,7 +98,9 @@ of these methods that applies:
      took the revocation. No majority can then renew the host's lease.
    - It then waits `lease_ttl_secs + fence_margin_secs` more. By then the
      host has killed its HA VMs: the agent does this itself, or the fence
-     watchdog does it if the agent is dead.
+     watchdog does it if the agent is dead or hangs. If the TTL was lowered
+     and the host never heard of it, the wait covers the longer TTL that the
+     host still has.
 2. **Fence command** (`fence_method = fence_command`). `[ha] fence_command`
    runs through `sh -c` with these variables set:
    - `QV_HOST_ID`
@@ -107,7 +109,8 @@ of these methods that applies:
 
    Exit status 0 means the host is powered off. A typical command is an
    IPMI or PDU power-off script. A failed command is retried every 30
-   seconds.
+   seconds, and a command that was running when QuantaCenter stopped is run
+   again, so it must do no harm when the host is already off.
 3. **Admin confirmation** (`fence_method = manual`). Power the host off,
    then call `POST /api/v1/ha/hosts/:id/confirm-fenced`
    (`quantavirt ha confirm-fenced <host>`).
@@ -136,13 +139,61 @@ A fenced host that comes back is not put straight back in service.
 QuantaCenter first stops and removes the VMs that were restarted elsewhere,
 then sets the host online.
 
+### When QuantaCenter restarts
+
+VMs keep running and leases keep renewing while QuantaCenter is down;
+nothing is fenced or restarted. It may stop, or be killed, at any moment.
+When it starts again:
+
+- **It takes up a fencing that was under way** (event `fence_resumed`). It
+  revokes the lease again and waits the full time again, because it cannot
+  know how much of the wait had passed. For this, QuantaCenter stores which
+  member set each host is on. The record is cleared before a host is sent
+  another set and written once the host answered, so it is never wrong,
+  only sometimes missing. A host without one needs the fence command or an
+  admin's confirmation, as before.
+- **It does not blame hosts for its own absence.** Every host's last
+  heartbeat is old by then. A host counts as suspect or faulted only after
+  it was silent for `suspect_after_secs` or `faulted_after_secs` *while
+  QuantaCenter was watching*. The same holds after QuantaCenter could not
+  reach its database, or its machine was suspended.
+- **It takes up unfinished migrations.** The agents finish a migration
+  without QuantaCenter, so the VM may run on either host. QuantaCenter asks
+  the source, and if that does not answer, the destination. Queued
+  migrations run.
+- **It finishes HA restarts.** A VM that was claimed for a host is started
+  there; it is not claimed twice.
+
+A VM whose migration is unfinished is never restarted by HA, since it might
+be running on the destination. If neither host answers, QuantaCenter waits
+(migration event `unresolved`) until one of them does, or until the
+destination is fenced or removed.
+
 ### The fence watchdog
 
-If the agent dies, its QEMU processes keep running, and nothing would kill
-them when the lease ends. Run the fence watchdog beside every agent:
+If the agent hangs, or dies and leaves its QEMU processes behind, nothing
+would kill them when the lease ends. The fence watchdog does. It is the same
+program as the agent, run as a service of its own:
 
 ```
-quantavirt-agent --config /etc/quantavirt/agent.toml --fence-watchdog [--hw-watchdog /dev/watchdog]
+systemctl status quantavirt-fence-watchdog
+```
+
+The packages and `installer/linux/install.sh` install
+`quantavirt-fence-watchdog.service`. Starting `quantavirt-agent` starts it;
+stopping or restarting the agent does not stop it. On a host outside a
+cluster it has nothing to do.
+
+**Check that every host has one**: without it, a host whose agent hangs may
+keep its HA VMs running after QuantaCenter restarted them elsewhere.
+`cluster.without_watchdog` in `GET /api/v1/ha/status` (`quantavirt ha
+status`) lists the members where it does not run, and QuantaCenter logs a
+warning if such a host has HA VMs. It is a warning only: HA still fences
+these hosts through the lease. If you run the agent without systemd, start
+the watchdog yourself:
+
+```
+quantavirt-agent --config /etc/quantavirt/agent.toml --fence-watchdog
 ```
 
 While the agent holds its lease, it writes a lease file
@@ -156,24 +207,18 @@ reused PID.
 
 With `--hw-watchdog`, it also pets the hardware watchdog device. If a
 killed QEMU survives for 5 seconds, it stops petting, so the hardware
-resets the host.
-
-Run the watchdog as its own systemd service, not as part of the agent's.
-This is an example unit (one is not packaged yet):
+resets the host. The device also resets the host if the watchdog itself
+stops, so this is off by default. To turn it on, run `systemctl edit
+quantavirt-fence-watchdog` and enter:
 
 ```ini
-[Unit]
-Description=QuantaVirt fence watchdog
-After=local-fs.target
-
 [Service]
-ExecStart=/usr/bin/quantavirt-agent --config /etc/quantavirt/agent.toml --fence-watchdog
-Restart=always
-RestartSec=1
-
-[Install]
-WantedBy=multi-user.target
+PrivateDevices=no
+ExecStart=
+ExecStart=/usr/bin/quantavirt-agent --config /etc/quantavirt/agent.toml --fence-watchdog --hw-watchdog /dev/watchdog
 ```
+
+`--hw-watchdog` has not been tested on real hardware.
 
 ## HA restart
 
@@ -296,10 +341,10 @@ time. With the defaults that is about 85 seconds.
 - VMs with a TPM cannot be migrated or restarted on another host.
 - Lease fencing kills only HA VMs on the fenced host. Non-HA VMs there keep
   running and are not restarted elsewhere.
-- QuantaCenter keeps fencing progress in memory. If QuantaCenter restarts
-  during a fencing:
-  - the host goes back online if it returns;
-  - otherwise it needs the fence command or an admin's confirmation.
 - There is one QuantaCenter. VMs keep running and leases keep renewing
   without it, but nothing is fenced or restarted while it is down.
-- The fence watchdog is not packaged as a systemd unit yet.
+- **An agent that restarts forgets its VMs.** systemd stops an agent's QEMU
+  processes together with the agent, so restarting or upgrading
+  `quantavirt-agent` ends the VMs on that host. HA does not notice, because
+  the host itself is healthy: these VMs have to be started by hand. Evacuate
+  the host first.

@@ -903,7 +903,7 @@ Authorization: Bearer <token>
   "lease_ttl_secs": 30, "fence_command": false,
   "cluster": {
     "cluster_id": "9f2c...", "members": ["h1", "h2", "h3"], "reachable": ["h2", "h3"],
-    "majority": 2, "has_quorum": true,
+    "majority": 2, "has_quorum": true, "without_watchdog": [],
     "fencing": [ { "host_id": "h1", "method": "quorum_lease", "acks": ["h2", "h3"],
                    "acks_needed": 2, "fenced_in_secs": 12, "blocked": null } ],
     "last_check": "..."
@@ -912,7 +912,8 @@ Authorization: Bearer <token>
 ```
 
 `has_quorum` false means QuantaCenter reaches only a minority of the
-members. It then fences and restarts nothing.
+members. It then fences and restarts nothing. `without_watchdog` lists the
+reachable members where the fence watchdog does not run.
 
 ### VM HA Policy
 
@@ -965,7 +966,7 @@ Authorization: Bearer <token>
 These events are recorded:
 
 - `host_faulted`, `host_fencing`, `host_fenced`, `fence_aborted`,
-  `host_rejoined`;
+  `fence_resumed` (QuantaCenter restarted during a fencing), `host_rejoined`;
 - `vm_restart_claimed`, `vm_restarted`, `vm_unplaced`;
 - `ha_blocked`, `fence_command_failed`.
 

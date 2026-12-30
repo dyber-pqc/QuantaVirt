@@ -188,6 +188,13 @@ async fn handle_status(ctx: &CliContext) -> Result<()> {
                 );
                 println!("  Members:           {}", list("members"));
                 println!("  Reachable:         {}", list("reachable"));
+                let unguarded = list("without_watchdog");
+                if !unguarded.is_empty() {
+                    println!(
+                        "  No fence watchdog: {} (start quantavirt-fence-watchdog.service there)",
+                        unguarded.red()
+                    );
+                }
                 for f in c
                     .get("fencing")
                     .and_then(|v| v.as_array())

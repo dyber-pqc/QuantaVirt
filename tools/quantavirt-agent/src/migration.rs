@@ -42,6 +42,7 @@ use tokio::time::Instant;
 use tokio_rustls::{TlsAcceptor, TlsConnector};
 
 use crate::controller::VmState;
+use crate::offload::blocking;
 use crate::state::AgentState;
 
 /// Sent by the destination once it has authenticated the source and
@@ -421,7 +422,7 @@ pub async fn prepare_incoming(
     let cfg = &state.config.migration;
     let source_pin = parse_peer_pin(source_cert_sha256, &cfg.trusted_peers)?;
 
-    let vm = state.vm_controller.get_vm(vm_id)?;
+    let vm = blocking(|| state.vm_controller.get_vm(vm_id))?;
     if vm.state == VmState::Running {
         return Err(format!(
             "VM {vm_id} is already running on this host; register it stopped to receive a migration"
@@ -433,11 +434,9 @@ pub async fn prepare_incoming(
     let listener = bind_in_range(&cfg.listen_host, cfg.port_min, cfg.port_max).await?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
 
-    let vm_dir = state.vm_controller.vm_dir(vm_id)?;
+    let vm_dir = blocking(|| state.vm_controller.vm_dir(vm_id))?;
     let endpoint = local::incoming_endpoint(&vm_dir).await?;
-    state
-        .vm_controller
-        .start_vm_incoming(vm_id, &endpoint.uri)?;
+    blocking(|| state.vm_controller.start_vm_incoming(vm_id, &endpoint.uri))?;
 
     let deadline = Instant::now() + Duration::from_secs(cfg.incoming_timeout_secs);
     tracing::info!(
@@ -526,11 +525,11 @@ pub async fn start_outgoing(
         return Err("invalid destination port 0".into());
     }
 
-    let vm = state.vm_controller.get_vm(vm_id)?;
+    let vm = blocking(|| state.vm_controller.get_vm(vm_id))?;
     if vm.state != VmState::Running {
         return Err(format!("VM {vm_id} is not running (state: {})", vm.state));
     }
-    let vm_dir = state.vm_controller.vm_dir(vm_id)?;
+    let vm_dir = blocking(|| state.vm_controller.vm_dir(vm_id))?;
     let timeout = Duration::from_secs(cfg.connect_timeout_secs);
 
     // 1. Nothing leaves this host until the destination has proved its
@@ -559,7 +558,7 @@ pub async fn start_outgoing(
         .map_err(|e| e.to_string())??;
     }
     let out = local::bind_out(&vm_dir).await?;
-    state.vm_controller.migrate_vm_local(vm_id, &out.uri)?;
+    blocking(|| state.vm_controller.migrate_vm_local(vm_id, &out.uri))?;
 
     // 3. Carry the stream in the background; progress via migrate/status.
     let id = vm_id.to_string();

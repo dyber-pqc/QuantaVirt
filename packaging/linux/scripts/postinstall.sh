@@ -60,6 +60,8 @@ fi
 # so an upgrade takes effect.
 if [ -d /run/systemd/system ]; then
     systemctl daemon-reload >/dev/null 2>&1 || true
+    # (An agent that is running starts the fence watchdog, if it is new.)
+    systemctl try-restart quantavirt-fence-watchdog.service >/dev/null 2>&1 || true
     systemctl try-restart quantacenterd.service quantavirt-agent.service >/dev/null 2>&1 || true
 fi
 
@@ -71,6 +73,8 @@ QuantaVirt is installed (services not started).
      /etc/quantavirt/agent.toml ([auth] token; set the same value as
      [agent] token in quantacenter.toml).
   2. systemctl enable --now quantacenterd quantavirt-agent
+     (the agent also starts quantavirt-fence-watchdog, which high
+     availability relies on)
   3. Log in as admin with the password in
      /var/lib/quantavirt/initial-admin-password (written on first start),
      change it, then delete that file.

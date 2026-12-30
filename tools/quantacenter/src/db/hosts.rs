@@ -41,6 +41,12 @@ pub struct Host {
     pub fenced_at: Option<String>,
     #[serde(default)]
     pub fence_method: Option<String>,
+    /// The cluster member set the host is on, and the longest lease (seconds)
+    /// it may hold under it. None while QuantaCenter cannot be sure.
+    #[serde(default)]
+    pub cluster_acked_id: Option<String>,
+    #[serde(default)]
+    pub cluster_acked_ttl_secs: Option<i64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -73,12 +79,15 @@ fn map_host(row: &tokio_postgres::Row) -> Host {
         cluster_port: row.get::<_, Option<i32>>(13).map(|p| p as i64),
         fenced_at: row.get(14),
         fence_method: row.get(15),
+        cluster_acked_id: row.get(16),
+        cluster_acked_ttl_secs: row.get(17),
     }
 }
 
 const HOST_COLS: &str = "id, name, address, state, vcpus_total, vcpus_used, \
     memory_mb, memory_used, pqc_capable, version, last_seen, created_at, \
-    cluster_cert_sha256, cluster_port, fenced_at, fence_method";
+    cluster_cert_sha256, cluster_port, fenced_at, fence_method, \
+    cluster_acked_id, cluster_acked_ttl_secs";
 
 /// Host states a heartbeat or a successful poll does not override: an
 /// admin's maintenance mode, and fencing in progress or done (the HA monitor
@@ -187,6 +196,20 @@ impl Database {
             .execute(
                 "UPDATE hosts SET cluster_cert_sha256 = $1, cluster_port = $2 WHERE id = $3",
                 &[&cert_sha256, &port, &id],
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// Record which member set a host is on and the longest lease it may hold
+    /// under it; None: not known (any more).
+    pub async fn set_host_cluster_ack(&self, id: &str, ack: Option<(&str, i64)>) -> Result<()> {
+        let client = self.pool.get().await?;
+        let (cluster_id, ttl) = (ack.map(|a| a.0), ack.map(|a| a.1));
+        client
+            .execute(
+                "UPDATE hosts SET cluster_acked_id = $1, cluster_acked_ttl_secs = $2 WHERE id = $3",
+                &[&cluster_id, &ttl, &id],
             )
             .await?;
         Ok(())
@@ -433,5 +456,16 @@ mod tests {
         let h = db.get_host("hs-2").await.unwrap();
         assert_eq!(h.cluster_cert_sha256.as_deref(), Some("AB:CD"));
         assert_eq!(h.cluster_port, Some(49151));
+
+        assert_eq!(h.cluster_acked_id, None);
+        db.set_host_cluster_ack("hs-2", Some(("c1", 30)))
+            .await
+            .unwrap();
+        let h = db.get_host("hs-2").await.unwrap();
+        assert_eq!(h.cluster_acked_id.as_deref(), Some("c1"));
+        assert_eq!(h.cluster_acked_ttl_secs, Some(30));
+        db.set_host_cluster_ack("hs-2", None).await.unwrap();
+        let h = db.get_host("hs-2").await.unwrap();
+        assert_eq!(h.cluster_acked_id, None);
     }
 }

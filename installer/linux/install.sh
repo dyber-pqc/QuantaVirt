@@ -275,8 +275,8 @@ UNIT
 [Unit]
 Description=QuantaVirt Host Agent
 Documentation=https://docs.dyber.org/quantavirt
-After=network-online.target
-Wants=network-online.target
+After=network-online.target quantavirt-fence-watchdog.service
+Wants=network-online.target quantavirt-fence-watchdog.service
 
 [Service]
 Type=simple
@@ -312,6 +312,68 @@ UMask=0077
 
 Environment=QUANTAVIRT_LOG=info
 Environment=QUANTAVIRT_LOG_DIR=/var/log/quantavirt
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+    cat > "${unitdir}/quantavirt-fence-watchdog.service" <<'UNIT'
+# ===========================================================================
+# QuantaVirt Fence Watchdog — systemd unit
+# Copyright (c) 2024 Dyber, Inc.
+# SPDX-License-Identifier: Apache-2.0 OR GPL-2.0
+# ===========================================================================
+#
+# Kills this host's HA VMs when the host's cluster lease ends and the agent
+# does not do it, so that QuantaCenter can restart them elsewhere. It is a
+# service of its own: it must run while the agent hangs, stops or restarts.
+# quantavirt-agent.service starts it; it has nothing to do on a host outside
+# a cluster.
+
+[Unit]
+Description=QuantaVirt Fence Watchdog
+Documentation=https://docs.dyber.org/quantavirt
+After=local-fs.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/local/bin/quantavirt-agent --config /etc/quantavirt/agent.toml --fence-watchdog
+Restart=always
+RestartSec=1
+
+# It has to act on a host that is out of memory or overloaded.
+OOMScoreAdjust=-1000
+Nice=-10
+
+# Security hardening. It reads the lease file and /proc, writes its sign of
+# life beside the lease file, and sends SIGKILL; it needs no network. For
+# --hw-watchdog, a drop-in has to set PrivateDevices=no and ExecStart.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=-/var/lib/quantavirt
+PrivateNetwork=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=CAP_KILL CAP_DAC_OVERRIDE
+UMask=0077
+
+Environment=QUANTAVIRT_LOG=info
 
 [Install]
 WantedBy=multi-user.target
@@ -424,6 +486,7 @@ init_database() {
 start_services() {
     info "Enabling and starting services..."
     systemctl enable --now quantacenterd.service
+    systemctl enable --now quantavirt-fence-watchdog.service
     systemctl enable --now quantavirt-agent.service
     ok "Services started."
 }
@@ -458,6 +521,7 @@ print_summary() {
     echo "  Service status:"
     echo "    systemctl status quantacenterd"
     echo "    systemctl status quantavirt-agent"
+    echo "    systemctl status quantavirt-fence-watchdog"
     echo ""
     echo "  Documentation: https://docs.dyber.org/quantavirt"
     echo ""

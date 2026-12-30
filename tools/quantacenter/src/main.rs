@@ -316,6 +316,7 @@ async fn main() -> Result<()> {
             shutdown_rx.clone(),
         ),
     );
+    state.migrations.resume(state.clone()).await;
     service_registry.register(
         "ha_monitor",
         ha::start_ha_monitor(state.clone(), shutdown_rx.clone()),

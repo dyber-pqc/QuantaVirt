@@ -15,6 +15,9 @@ case "${1:-}" in
         if [ -d /run/systemd/system ]; then
             systemctl disable --now quantacenterd.service quantavirt-agent.service \
                 >/dev/null 2>&1 || true
+            # Last: the agent wants it.
+            systemctl disable --now quantavirt-fence-watchdog.service \
+                >/dev/null 2>&1 || true
         fi
         ;;
 esac

@@ -15,10 +15,15 @@
 //                  so within one lease TTL it has killed its HA VMs (the
 //                  agent, or its fence watchdog if the agent is gone, does
 //                  this on its own clock). QuantaCenter waits TTL + margin
-//                  from the last needed acknowledgement.
+//                  from the last needed acknowledgement. Which set the host
+//                  acknowledged is in the database, so a QuantaCenter that
+//                  restarted during a fencing takes it up again: it collects
+//                  the acknowledgements and waits anew (the wait is not
+//                  carried over, as it is measured on a clock of its own).
 //   fence_command  `[ha] fence_command` (e.g. an IPMI power-off script),
 //                  run with QV_HOST_ID / QV_HOST_NAME / QV_HOST_ADDRESS;
-//                  exit status 0 means the host is off.
+//                  exit status 0 means the host is off. After a failure,
+//                  or a QuantaCenter restart, it runs again.
 //   manual         An admin confirms the host is off:
 //                  POST /api/v1/ha/hosts/:id/confirm-fenced.
 //
@@ -27,7 +32,7 @@
 use super::{heartbeat, quorum, FenceView, Monitor, Push};
 use crate::api::AppState;
 use crate::db::hosts::Host;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -47,18 +52,19 @@ pub enum Method {
     Manual,
 }
 
-/// Pick the fencing method for faulted host `host_id`.
+/// Pick the fencing method for faulted host `host_id`, which is on member set
+/// `acked`.
 pub fn method_for(
     host_id: &str,
     members: &[quorum::Member],
     cluster_id: &str,
-    acked: &HashMap<String, String>,
+    acked: Option<&str>,
     has_command: bool,
 ) -> Method {
     let member = members.iter().any(|m| m.host_id == host_id);
     // The host must have taken the current member set: under an older set
     // it might hold a lease the current members cannot revoke.
-    if member && members.len() >= 2 && acked.get(host_id).map(String::as_str) == Some(cluster_id) {
+    if member && members.len() >= 2 && acked == Some(cluster_id) {
         Method::QuorumLease
     } else if has_command {
         Method::Command
@@ -128,6 +134,18 @@ impl Revocation {
     }
 }
 
+/// How long to wait once enough members revoked `h`'s lease: the longest
+/// lease it may hold (its TTL may be older than the configured one), plus the
+/// margin.
+fn hold_for(h: &Host, ttl_secs: u64, margin_secs: u64) -> Duration {
+    let ttl = h
+        .cluster_acked_ttl_secs
+        .map(|t| t.max(0) as u64)
+        .unwrap_or(0)
+        .max(ttl_secs);
+    Duration::from_secs(ttl.saturating_add(margin_secs))
+}
+
 fn fresh(state: &AppState, h: &Host) -> bool {
     heartbeat::age_secs(h.last_seen.as_deref(), &chrono::Utc::now())
         .is_some_and(|a| a < state.ha.suspect_after_secs as i64)
@@ -150,7 +168,7 @@ pub(crate) async fn begin(
                     &h.id,
                     members,
                     cluster_id,
-                    &mon.acked,
+                    h.cluster_acked_id.as_deref(),
                     state.ha.fence_command.is_some(),
                 );
                 if method == Method::Manual {
@@ -210,6 +228,30 @@ pub(crate) async fn begin(
                         .insert_event("host", &h.id, "ha_fence_aborted", Some(&msg))
                         .await;
                     let _ = db.insert_ha_event("fence_aborted", &h.id, &msg).await;
+                    continue;
+                }
+                // Fencing under way that this QuantaCenter knows nothing of:
+                // it was started before a restart (or the member set changed
+                // and changed back).
+                let method = method_for(
+                    &h.id,
+                    members,
+                    cluster_id,
+                    h.cluster_acked_id.as_deref(),
+                    state.ha.fence_command.is_some(),
+                );
+                if method == Method::QuorumLease && !mon.revocations.contains_key(&h.id) {
+                    mon.revocations
+                        .insert(h.id.clone(), Revocation::new(cluster_id));
+                    let msg = format!(
+                        "fencing of host {} ({}) was under way; revoking its quorum lease again",
+                        h.name, h.id
+                    );
+                    tracing::warn!("HA: {msg}");
+                    let _ = db
+                        .insert_event("host", &h.id, "ha_fencing", Some(&msg))
+                        .await;
+                    let _ = db.insert_ha_event("fence_resumed", &h.id, &msg).await;
                 }
             }
             _ => {}
@@ -230,10 +272,10 @@ pub(crate) async fn progress(
         .retain(|id, _| fencing.iter().any(|h| &h.id == id));
     mon.fence_cmd
         .retain(|id, _| fencing.iter().any(|h| &h.id == id));
-    let hold = Duration::from_secs(state.ha.lease_ttl_secs + state.ha.fence_margin_secs);
     let now = Instant::now();
 
     for h in fencing {
+        let hold = hold_for(h, state.ha.lease_ttl_secs, state.ha.fence_margin_secs);
         if let Some(rev) = mon.revocations.get_mut(&h.id) {
             let before = rev.ready_at;
             match rev.record(&h.id, push, hold, now) {
@@ -309,9 +351,9 @@ pub(crate) async fn progress(
             }
         } else {
             let msg = format!(
-                "fencing of host {} ({}) cannot finish automatically (QuantaCenter restarted \
-                 during it, or its lease cannot be revoked); once it is powered off, confirm \
-                 with POST /api/v1/ha/hosts/{}/confirm-fenced",
+                "fencing of host {} ({}) cannot finish automatically (its lease cannot be \
+                 revoked under the current member set and no [ha] fence_command is set); once \
+                 it is powered off, confirm with POST /api/v1/ha/hosts/{}/confirm-fenced",
                 h.name, h.id, h.id
             );
             mon.once(state, format!("manual:{}", h.id), &h.id, &msg)
@@ -440,6 +482,7 @@ mod tests {
             cluster_id: "c1".into(),
             revoked: revoked.iter().map(|s| s.to_string()).collect(),
             reachable: reachable.iter().map(|s| s.to_string()).collect(),
+            without_watchdog: vec![],
         }
     }
 
@@ -448,29 +491,35 @@ mod tests {
     #[test]
     fn method_needs_current_membership() {
         let m = members(3);
-        let mut acked = HashMap::new();
+        let f = |id, m: &[quorum::Member], acked, cmd| method_for(id, m, "c1", acked, cmd);
         // Never acknowledged a member set: command if any, else manual.
-        assert_eq!(method_for("h0", &m, "c1", &acked, false), Method::Manual);
-        assert_eq!(method_for("h0", &m, "c1", &acked, true), Method::Command);
+        assert_eq!(f("h0", &m, None, false), Method::Manual);
+        assert_eq!(f("h0", &m, None, true), Method::Command);
         // Acknowledged an older set.
-        acked.insert("h0".to_string(), "c0".to_string());
-        assert_eq!(method_for("h0", &m, "c1", &acked, false), Method::Manual);
+        assert_eq!(f("h0", &m, Some("c0"), false), Method::Manual);
         // Acknowledged the current set.
-        acked.insert("h0".to_string(), "c1".to_string());
-        assert_eq!(
-            method_for("h0", &m, "c1", &acked, false),
-            Method::QuorumLease
-        );
-        assert_eq!(
-            method_for("h0", &m, "c1", &acked, true),
-            Method::QuorumLease
-        );
+        assert_eq!(f("h0", &m, Some("c1"), false), Method::QuorumLease);
+        assert_eq!(f("h0", &m, Some("c1"), true), Method::QuorumLease);
         // Not a member, or a one-member cluster.
-        assert_eq!(method_for("h9", &m, "c1", &acked, false), Method::Manual);
-        assert_eq!(
-            method_for("h0", &members(1), "c1", &acked, false),
-            Method::Manual
-        );
+        assert_eq!(f("h9", &m, Some("c1"), false), Method::Manual);
+        assert_eq!(f("h0", &members(1), Some("c1"), false), Method::Manual);
+    }
+
+    /// QuantaCenter was restarted with a shorter lease TTL while the host
+    /// was gone: the host never heard of it.
+    #[test]
+    fn the_hold_covers_the_lease_the_host_really_has() {
+        let mut h: Host = serde_json::from_value(serde_json::json!({
+            "id": "h0", "name": "h0", "address": "https://h0:8443", "state": "fencing",
+            "vcpus_total": 1, "vcpus_used": 0, "memory_mb": 1, "memory_used": 0,
+            "pqc_capable": true, "created_at": "",
+        }))
+        .unwrap();
+        assert_eq!(hold_for(&h, 10, 5), Duration::from_secs(15));
+        h.cluster_acked_ttl_secs = Some(60);
+        assert_eq!(hold_for(&h, 10, 5), Duration::from_secs(65));
+        h.cluster_acked_ttl_secs = Some(5);
+        assert_eq!(hold_for(&h, 10, 5), Duration::from_secs(15));
     }
 
     #[test]

@@ -35,6 +35,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   installed system use a GRUB theme (`boot/grub/themes/dyber`) in place of the
   plain menu. GRUB falls back to the plain one if it cannot load the theme's
   fonts.
+- **The fence watchdog is a packaged service**,
+  `quantavirt-fence-watchdog.service`. It kills a host's HA VMs when the
+  host's lease ends and the agent does not do it. It had to be set up by hand
+  before. The agent starts it, and it keeps running when the agent stops or
+  hangs. `quantavirt ha status` lists hosts where it does not run.
 - **VMs show the Dyber duck at power-on**, with BIOS and with UEFI firmware.
   Needs QuantaVirt QEMU 11.1.4-5 on the host.
 
@@ -46,6 +51,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in `docs/admin_guide/security.md`).
 
 ### Fixed
+- **Failover carries on when QuantaCenter restarts in the middle of it.**
+  - A fencing under way is taken up again through the quorum lease. Before,
+    it waited for an admin to confirm that the host was off.
+  - Hosts are no longer declared failed because QuantaCenter itself was down.
+    After an outage longer than `faulted_after_secs`, every host was, and one
+    whose next heartbeat came late could lose its HA VMs to a needless
+    failover.
+  - Migrations under way are taken up again. Before, QuantaCenter lost track
+    of the VM: it could not be migrated again, and if its old host then
+    failed, HA would have started a second copy while the first ran on the
+    new host. HA now leaves a VM alone until its migration is settled.
+  - A migration no longer fails because the source agent missed one status
+    request.
+  - CI kills QuantaCenter while all nodes are healthy, during a fencing,
+    after HA claimed the VMs, and during migrations
+    (`scripts/testing/multi-node-ha.sh`, scenario F).
+- **A QEMU that is slow to answer no longer costs a host its HA VMs.** The
+  agent waited for QEMU on the threads that also renew the host's lease,
+  answer QuantaCenter and carry migrations. A status request at the wrong
+  moment of a live migration could therefore stop the whole agent; after
+  `lease_ttl_secs` the host lost its lease, and its HA VMs were killed and
+  restarted. Such calls no longer hold up the rest of the agent, and the lease
+  has threads of its own.
 - **The installed system and the USB image start under UEFI.** Both got the
   signed GRUB of Debian and Ubuntu, which has no `multiboot2` command: the USB
   image stopped at a GRUB prompt, and the installed system showed its menu but

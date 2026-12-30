@@ -30,6 +30,7 @@ mod host_paths;
 mod hw;
 mod metrics;
 mod migration;
+mod offload;
 mod san;
 mod sdn;
 mod state;

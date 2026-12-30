@@ -353,6 +353,19 @@ impl Database {
         Ok(n == 1)
     }
 
+    /// A migration moved the VM: assign it to `to_host` if it is `from_host`'s
+    /// (or `to_host`'s already).
+    pub async fn move_vm(&self, id: &str, from_host: &str, to_host: &str) -> Result<bool> {
+        let client = self.pool.get().await?;
+        let n = client
+            .execute(
+                "UPDATE vms SET host_id = $1 WHERE id = $2 AND host_id IN ($1, $3)",
+                &[&to_host, &id, &from_host],
+            )
+            .await?;
+        Ok(n == 1)
+    }
+
     pub async fn update_vm_host(&self, id: &str, host_id: &str) -> Result<()> {
         let client = self.pool.get().await?;
         client

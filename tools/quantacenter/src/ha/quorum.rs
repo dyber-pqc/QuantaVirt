@@ -109,6 +109,8 @@ mod tests {
             cluster_port: port,
             fenced_at: None,
             fence_method: None,
+            cluster_acked_id: None,
+            cluster_acked_ttl_secs: None,
         }
     }
 

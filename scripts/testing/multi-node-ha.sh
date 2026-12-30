@@ -16,6 +16,7 @@
 #      guest keeps its boot id, keeps counting, and finds no lost write.
 #   B. A bandwidth-capped migration, cancelled with the CLI: the VM stays on
 #      its source and keeps running.
+#      B2: a QEMU that does not answer does not cost its host the lease.
 #   C. Evacuation of a node: all its VMs move (anti-affinity respected, one
 #      migration at a time per host), and the guests keep running.
 #   D. A node's agent is killed and its network cut: its fence watchdog kills
@@ -27,6 +28,16 @@
 #      restarted; the majority side's VMs run on untouched; n1, alone,
 #      self-fences its HA VM. After healing, everything returns, and n1's VM
 #      restarts in place.
+#   F. QuantaCenter is killed (SIGKILL) and started again:
+#      F1. down for longer than any failure timeout, with healthy nodes:
+#          nothing is fenced or restarted;
+#      F2. while a node is being fenced, and again right after its VMs were
+#          claimed: fencing finishes by itself through the quorum lease, and
+#          each HA VM restarts exactly once;
+#      F3. during a live migration that finishes without it: the VM is found
+#          on its destination;
+#      F4. as F3, and the source node is lost as well: the source is fenced,
+#          and the VM, which runs on the destination, is not started again.
 #
 #   multi-node-ha.sh BIN_DIR
 #
@@ -81,6 +92,7 @@ cleanup() {
     for n in 1 2 3; do
         for f in "$WORK/n$n/"*.log; do cp "$f" "$LOG_DIR/n$n-$(basename "$f")" 2>/dev/null; done
         ip netns del "n$n" 2>/dev/null
+        ip link del "vn$n" 2>/dev/null   # if something still holds the namespace
     done
     cp "$WORK/qc/"*.log "$LOG_DIR/" 2>/dev/null
     cp "$WORK"/*.json "$LOG_DIR/" 2>/dev/null
@@ -175,10 +187,12 @@ pass "nodes reach each other and QuantaCenter"
 mkdir -p /var/lib/quantavirt   # bind-mount target for each node's directory
 
 # Run a command as node N: its network namespace, and a mount namespace in
-# which its own directory is /var/lib/quantavirt, images shared.
+# which its own directory is /var/lib/quantavirt, images shared. Replaces the
+# shell: run it with `&`, so that $! is the command itself (killing a shell
+# around the agent would leave the agent running).
 node_exec() {
     local n="$1"; shift
-    ip netns exec "n$n" unshare -m --propagation private sh -c '
+    exec ip netns exec "n$n" unshare -m --propagation private sh -c '
         mount --bind "$0/n$1" /var/lib/quantavirt &&
         mount --bind "$0/images" /var/lib/quantavirt/images &&
         shift && exec "$@"' "$SRV" "$n" "$@"
@@ -238,20 +252,28 @@ downtime_limit_ms = 500
 auto_converge = true
 timeout_secs = 600
 EOF
-(cd "$WORK/qc" && RUST_LOG=quantacenterd=info,quantacenter=info \
-    exec "$QCD" --config quantacenter.toml > "$WORK/qc/quantacenter.log" 2>&1) &
-PIDS[qc]=$!
-for _ in $(seq 90); do
-    curl -sk -o /dev/null "$QC_URL/api/v1/openapi.json" && break
-    kill -0 "${PIDS[qc]}" 2>/dev/null || { cat "$WORK/qc/quantacenter.log"; exit 1; }
-    sleep 1
-done
+start_qc() {  # start QuantaCenter, wait until it answers, log in (sets JWT)
+    (cd "$WORK/qc" && RUST_LOG=quantacenterd=info,quantacenter=info \
+        exec "$QCD" --config quantacenter.toml >> "$WORK/qc/quantacenter.log" 2>&1) &
+    PIDS[qc]=$!
+    for _ in $(seq 180); do
+        curl -sk --max-time 5 -o /dev/null "$QC_URL/api/v1/openapi.json" && break
+        kill -0 "${PIDS[qc]}" 2>/dev/null || { cat "$WORK/qc/quantacenter.log"; exit 1; }
+        sleep 0.5
+    done
+    ADMIN_PW="$(cat "$WORK/qc/initial-admin-password")"
+    JWT="$(curl -sk -X POST -H 'Content-Type: application/json' \
+        --data "$(jq -nc --arg p "$ADMIN_PW" '{username: "admin", password: $p}')" \
+        "$QC_URL/api/v1/auth/login" | jq -r .token)"
+    [ -n "$JWT" ] && [ "$JWT" != null ] || { echo "::error::login failed" >&2; exit 1; }
+}
+kill_qc() {
+    kill -9 "${PIDS[qc]}"
+    wait "${PIDS[qc]}" 2>/dev/null || true
+    echo "QuantaCenter killed at $(date +%T)"
+}
+start_qc
 QC_FP="$(openssl x509 -in "$WORK/qc/certs/quantacenter.crt" -noout -fingerprint -sha256 | cut -d= -f2)"
-ADMIN_PW="$(cat "$WORK/qc/initial-admin-password")"
-JWT="$(curl -sk -X POST -H 'Content-Type: application/json' \
-    --data "$(jq -nc --arg p "$ADMIN_PW" '{username: "admin", password: $p}')" \
-    "$QC_URL/api/v1/auth/login" | jq -r .token)"
-[ -n "$JWT" ] && [ "$JWT" != null ] || { echo "::error::login failed" >&2; exit 1; }
 pass "QuantaCenter up (certificate $QC_FP), admin logged in"
 
 qc() {  # qc METHOD PATH [JSON]: body, then the HTTP code on the last line
@@ -369,6 +391,9 @@ wait_for 60 "cluster of three with quorum" cluster_formed &&
 wait_for 60 "every agent holds its quorum lease" all_hold_lease &&
     pass "every agent holds its quorum lease (votes from a majority, mTLS X25519MLKEM768)"
 ha_status > "$WORK/ha-status-formed.json"
+no_unguarded() { ha_status | jq -e '.cluster.without_watchdog == []' >/dev/null; }
+wait_for 15 "every node reports its fence watchdog" no_unguarded &&
+    pass "every node reports a running fence watchdog"
 
 # ---------------------------------------------------------------------------
 step "5. VMs"
@@ -474,6 +499,31 @@ wait_for 30 "vc's QEMU only on n1" only_on vc 1 &&
 check_guest_continued vc "$boot_c" "$p0" "a cancelled migration"
 
 # ---------------------------------------------------------------------------
+step "B2. A QEMU that does not answer (vc on n1)"
+# The agent asks QEMU for the state of a migration and may wait 10 s for it.
+# That must not keep the host from renewing its lease: it would lose it, and
+# its HA VMs with it.
+s0="$(gstatus vc)"; boot_c="$(gfield "$s0" boot_id)"; p0="$(gfield "$s0" pass)"
+pid_c="$(qemu_pids vc)"
+kill -STOP "$pid_c"
+asks=()
+for _ in $(seq $(($(nproc) * 2 + 4))); do   # more than the agent has runtime threads
+    agent 1 GET "/vms/${VMID[vc]}/migrate/status" >/dev/null 2>&1 & asks+=($!)
+done
+late=0; end=$((SECONDS + TTL + 5))
+while [ $SECONDS -lt $end ]; do
+    holds_lease 1 || late=$((late + 1))
+    sleep 1
+done
+kill -CONT "$pid_c" 2>/dev/null || true
+wait "${asks[@]}" 2>/dev/null || true
+[ "$late" = 0 ] && pass "n1's agent answered and held its lease for $((TTL + 5))s beside a stopped QEMU" ||
+    fail "n1's agent did not answer or had no lease ($late checks)"
+[ "$(agent 1 GET /cluster/status | jq -r .self_fenced_at)" = null ] && [ "$(qemu_pids vc)" = "$pid_c" ] &&
+    pass "no self-fence; vc still runs in QEMU $pid_c" || fail "vc was killed (QEMU: $(qemu_pids vc))"
+check_guest_continued vc "$boot_c" "$p0" "a stopped QEMU"
+
+# ---------------------------------------------------------------------------
 step "C. Evacuate n3 (va, vd)"
 s_va="$(gstatus va)"; s_vd="$(gstatus vd)"
 cli cluster evacuate "${HOSTID[3]}" --wait > "$WORK/cli-evacuate.out" 2>&1 &
@@ -526,6 +576,9 @@ t0="$(date +%s)"
 kill -9 "${PIDS[agent1]}"
 ip -n n1 link set eth0 down
 echo "n1 agent killed and network cut at $(date +%T)"
+sleep 1
+! pgrep -f "^$AGENT .*--name n1\$" >/dev/null && pass "n1's agent is dead; only its fence watchdog is left" ||
+    fail "n1's agent survived SIGKILL"
 
 declare -A GONE=() MOVED=()
 for _ in $(seq 150); do
@@ -674,6 +727,181 @@ for v in va vb vc vd; do
     [ "$r" = "${ERESTARTS[$v]}" ] && pass "$v ha_restarts unchanged ($r)" || fail "$v ha_restarts $r (was ${ERESTARTS[$v]})"
 done
 qcj GET "/ha/events" > "$WORK/ha-events.json"
+
+# ---------------------------------------------------------------------------
+# F needs to know where a VM is while QuantaCenter is down, so it asks for
+# QEMU processes, not for QuantaCenter's records.
+snapshot() {  # remember every VM's node, QEMU, boot id, passes, restarts
+    local v s
+    for v in va vb vc vd; do
+        ENODE[$v]="$(vm_node "$v")"; EPID[$v]="$(qemu_pids "$v")"
+        s="$(gstatus "$v" "${ENODE[$v]}")"
+        EBOOT[$v]="$(gfield "$s" boot_id)"; EPASS[$v]="$(gfield "$s" pass)"
+        ERESTARTS[$v]="$(vm "$v" | jq -r .ha_restarts)"
+        echo "$v on n${ENODE[$v]} QEMU ${EPID[$v]} $s"
+    done
+}
+check_untouched() {  # check_untouched LABEL VM...: same place, QEMU and boot
+    local what="$1" v s; shift
+    for v in "$@"; do
+        s="$(gstatus "$v" "${ENODE[$v]}")"
+        [ "$(vm_node "$v")" = "${ENODE[$v]}" ] && [ "$(qemu_pids "$v")" = "${EPID[$v]}" ] &&
+            [ "$(gfield "$s" boot_id)" = "${EBOOT[$v]}" ] &&
+            [ "$(vm "$v" | jq -r .ha_restarts)" = "${ERESTARTS[$v]}" ] &&
+            pass "$v untouched $what" ||
+            fail "$v changed $what: on n$(vm_node "$v"), QEMU $(qemu_pids "$v") on $(qemu_nodes "$v"), $s"
+    done
+}
+last_event() { qcj GET /ha/events | jq -r '[.[].id] | max // 0'; }
+events_since() {  # events_since ID TYPE [ENTITY]: how many
+    qcj GET /ha/events | jq --argjson i "$1" --arg t "$2" --arg e "${3:-}" \
+        '[.[] | select(.id > $i and .event_type == $t and ($e == "" or .entity_id == $e))] | length'
+}
+settled() { all_online && all_hold_lease; }
+
+step "F1. QuantaCenter down for longer than any timeout, all nodes healthy"
+wait_for 60 "cluster settled" settled || true
+snapshot
+ev="$(last_event)"
+kill_qc
+DOWN=$(( FAULTED + TTL + MARGIN + 10 ))
+sleep "$DOWN"
+start_qc
+echo "QuantaCenter back at $(date +%T) after ${DOWN}s"
+for _ in $(seq $(( FAULTED + TTL + MARGIN + 5 ))); do sleep 1; done
+for t in host_faulted host_fencing host_fenced vm_restart_claimed; do
+    n="$(events_since "$ev" "$t")"
+    [ "$n" = 0 ] && pass "no $t event after the outage" || fail "$n $t event(s) after the outage"
+done
+wait_for 30 "cluster settled after the outage" settled && pass "all nodes online, holding their leases"
+check_untouched "by a ${DOWN}s QuantaCenter outage" va vb vc vd
+
+# ---------------------------------------------------------------------------
+step "F2. QuantaCenter killed while it fences a node, and after it claimed the VMs"
+F="${ENODE[va]}"
+victims=()
+for v in va vb vc vd; do
+    [ "${ENODE[$v]}" = "$F" ] && [ "$v" != vd ] && victims+=("$v")
+done
+others=()
+for v in va vb vc vd; do [ "${ENODE[$v]}" = "$F" ] || others+=("$v"); done
+echo "losing n$F with HA VMs: ${victims[*]}"
+ev="$(last_event)"
+kill -9 "${PIDS[agent$F]}"
+ip -n "n$F" link set eth0 down
+holding() {
+    ha_status | jq -e --arg h "${HOSTID[$F]}" \
+        '.cluster.fencing[] | select(.host_id == $h and .fenced_in_secs != null)' >/dev/null
+}
+wait_for 60 "QuantaCenter waits for n$F's lease to end" holding &&
+    pass "n$F is being fenced; its lease was revoked"
+kill_qc
+sleep 2
+start_qc
+[ "$(events_since "$ev" host_fenced)" = 0 ] && pass "QuantaCenter stopped before n$F was fenced" ||
+    fail "n$F was fenced before QuantaCenter was killed: F2 tested nothing"
+resumed() { [ "$(events_since "$ev" fence_resumed "${HOSTID[$F]}")" = 1 ]; }
+wait_for 30 "fencing taken up again" resumed && pass "the new QuantaCenter took up the fencing of n$F"
+claimed() { for v in "${victims[@]}"; do [ "$(vm_node "$v")" != "$F" ] || return 1; done; }
+t0="$(date +%s)"
+for _ in $(seq 600); do claimed 2>/dev/null && break; sleep 0.1; done
+for v in "${victims[@]}"; do
+    kill -0 "${EPID[$v]}" 2>/dev/null &&
+        fail "$v was claimed for another host while its old QEMU ran" ||
+        pass "$v: its old QEMU was gone when it was claimed"
+done
+claimed && pass "HA VMs claimed $(( $(date +%s) - t0 ))s later, without an admin" ||
+    fail "HA VMs of n$F not claimed: $(ha_status | jq -c .cluster.fencing)"
+# Again, before (or while) they start.
+kill_qc
+start_qc
+running_again() {
+    for v in "${victims[@]}"; do
+        [ "$(vm "$v" | jq -r .state)" = running ] && guest_up "$v" || return 1
+    done
+}
+wait_for 180 "HA VMs of n$F up again" running_again && pass "HA VMs of n$F run again"
+h="$(qcj GET "/hosts/${HOSTID[$F]}")"
+[ "$(jq -r .state <<<"$h")" = fenced ] && [ "$(jq -r .fence_method <<<"$h")" = quorum_lease ] &&
+    pass "n$F was fenced through the quorum lease" || fail "n$F: $(jq -c '{state, fence_method}' <<<"$h")"
+sleep 20
+for v in "${victims[@]}"; do
+    r="$(vm "$v" | jq -r .ha_restarts)"; q="$(qemu_nodes "$v")"
+    [ "$r" = $(( ERESTARTS[$v] + 1 )) ] && [ "$q" = "n$(vm_node "$v") " ] &&
+        pass "$v restarted exactly once, across two QuantaCenter restarts (QEMU on $q)" ||
+        fail "$v: ha_restarts=$r (was ${ERESTARTS[$v]}), QEMU on: $q"
+done
+check_untouched "by the failure of n$F" "${others[@]}"
+echo "n$F returns"
+ip -n "n$F" link set eth0 up
+start_agent "$F"
+wait_for 90 "cluster settled with n$F" settled && pass "n$F back in service"
+
+# ---------------------------------------------------------------------------
+# Start a migration of VM $1 to node $2, kill QuantaCenter once memory is being
+# copied, and wait until QEMU has finished it. Sets MID.
+migrate_and_kill_qc() {
+    local v="$1" dst="$2" m
+    m="$(qcj POST /migrations/trigger "$(jq -nc --arg v "${VMID[$v]}" --arg d "${HOSTID[$dst]}" \
+        '{vm_id: $v, dst_host_id: $d, max_bandwidth_mbps: 400}')")"
+    MID="$(jq -r .id <<<"$m")"
+    for _ in $(seq 600); do
+        qcj GET "/migrations/$MID" | jq -e '.state == "in_progress" and .progress.ram.transferred > 0' >/dev/null && break
+        sleep 0.1
+    done
+    kill_qc
+    guest_on_dst() { [ -n "$(gfield "$(gstatus "$v" "$dst")" pass)" ]; }
+    wait_for 240 "$v's guest reaches n$dst without QuantaCenter" guest_on_dst &&
+        pass "$v's migration to n$dst finished without QuantaCenter"
+}
+mig_state() { [ "$(qcj GET "/migrations/$MID" | jq -r .state)" = "$1" ]; }
+other_node() {  # a node without VM $1
+    local n
+    for n in 1 2 3; do
+        [ "$n" != "${ENODE[$1]}" ] && { echo "$n"; return; }
+    done
+}
+
+step "F3. QuantaCenter killed during a live migration"
+snapshot
+S="${ENODE[vc]}"; T="$(other_node vc)"
+migrate_and_kill_qc vc "$T"
+start_qc
+taken_up() { grep -q "Migration $MID of VM .* taking it up" "$WORK/qc/quantacenter.log"; }
+wait_for 15 "migration taken up" taken_up && pass "the new QuantaCenter took up the migration"
+wait_for 60 "migration settled" mig_state completed && pass "migration recorded as completed"
+[ "$(vm_node vc)" = "$T" ] && pass "QuantaCenter places vc on n$T" || fail "vc is on n$(vm_node vc)"
+wait_for 30 "vc's source QEMU exits" only_on vc "$T" && pass "vc runs on n$T only"
+check_guest_continued vc "${EBOOT[vc]}" "${EPASS[vc]}" "a migration without QuantaCenter"
+
+# ---------------------------------------------------------------------------
+step "F4. The same, and the source node is lost before QuantaCenter returns"
+wait_for 60 "cluster settled" settled || true
+snapshot
+S="${ENODE[vc]}"; T="$(other_node vc)"
+ev="$(last_event)"
+migrate_and_kill_qc vc "$T"
+kill -9 "${PIDS[agent$S]}"
+ip -n "n$S" link set eth0 down
+echo "n$S lost at $(date +%T)"
+start_qc
+wait_for 90 "migration settled by the destination" mig_state completed &&
+    pass "migration settled by asking the destination"
+source_fenced() { [ "$(host_state "$S")" = fenced ]; }
+wait_for 90 "n$S fenced" source_fenced && pass "n$S fenced"
+sleep 20
+r="$(vm vc | jq -r .ha_restarts)"
+[ "$(vm_node vc)" = "$T" ] && [ "$r" = "${ERESTARTS[vc]}" ] &&
+    pass "vc was not restarted: it runs on n$T" ||
+    fail "vc: on n$(vm_node vc), ha_restarts=$r (was ${ERESTARTS[vc]})"
+only_on vc "$T" && pass "one QEMU runs vc, on n$T" || fail "vc's QEMU on: $(qemu_nodes vc)"
+check_guest_continued vc "${EBOOT[vc]}" "${EPASS[vc]}" "losing its old host"
+echo "n$S returns"
+ip -n "n$S" link set eth0 up
+start_agent "$S"
+wait_for 90 "cluster settled with n$S" settled && pass "n$S back in service"
+
+qcj GET "/ha/events" > "$WORK/ha-events-f.json"
 qcj GET /migrations > "$WORK/migrations.json"
 
 echo

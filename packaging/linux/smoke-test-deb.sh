@@ -41,6 +41,8 @@ for u in quantacenterd quantavirt-agent; do
     [ -f "$f" ] || fail "$f missing"
     grep -q "^ExecStart=/usr/bin/$u " "$f" || fail "$f does not start /usr/bin/$u"
 done
+f=/usr/lib/systemd/system/quantavirt-fence-watchdog.service
+grep -q '^ExecStart=/usr/bin/quantavirt-agent .*--fence-watchdog' "$f" || fail "$f missing or wrong ExecStart"
 pass "binaries and unit files present"
 
 conffiles="$(dpkg-query -W -f='${Conffiles}' quantavirt)"
@@ -83,8 +85,9 @@ fi
 # --- systemd ----------------------------------------------------------------
 if [ -d /run/systemd/system ]; then
     systemd-analyze verify /usr/lib/systemd/system/quantacenterd.service \
-        /usr/lib/systemd/system/quantavirt-agent.service || fail "systemd-analyze verify failed"
-    for u in quantacenterd quantavirt-agent; do
+        /usr/lib/systemd/system/quantavirt-agent.service \
+        /usr/lib/systemd/system/quantavirt-fence-watchdog.service || fail "systemd-analyze verify failed"
+    for u in quantacenterd quantavirt-agent quantavirt-fence-watchdog; do
         systemctl cat "$u.service" >/dev/null || fail "systemd does not know $u.service"
         [ "$(systemctl is-enabled "$u.service" || true)" = "disabled" ] || fail "$u.service should not be enabled by the package"
     done
@@ -111,6 +114,39 @@ if [ -d /run/systemd/system ]; then
     [ -f /etc/quantavirt/tls/quantavirt-agent.crt ] || fail "agent did not write its certificate to /etc/quantavirt/tls"
     systemctl stop quantavirt-agent.service
     pass "quantavirt-agent starts under systemd and refuses classical-only TLS clients"
+
+    # The fence watchdog: started by the agent, outlives it, comes back when
+    # it is killed, and inside its sandbox still kills the VMs of an expired
+    # lease (and only those: a process that merely has a listed PID survives).
+    wd=quantavirt-fence-watchdog.service
+    [ "$(systemctl is-active $wd)" = active ] || fail "the agent did not start $wd, or $wd stopped with it"
+    pass "the agent started the fence watchdog, which outlives it"
+    kill -9 "$(systemctl show -p MainPID --value $wd)"
+    for _ in $(seq 1 10); do sleep 1; [ "$(systemctl is-active $wd)" = active ] && break; done
+    [ "$(systemctl is-active $wd)" = active ] || fail "$wd did not come back after SIGKILL"
+    pass "the fence watchdog restarts after SIGKILL"
+    dir="$(mktemp -d)"; mkdir "$dir/vm-smoke"; touch "$dir/vm-smoke/log"
+    (exec -a qemu-system-x86_64 tail -f "$dir/vm-smoke/log") & vm=$!
+    sleep 600 & other=$!
+    lease=/var/lib/quantavirt/ha/lease
+    mkdir -p "$(dirname $lease)"
+    write_lease() {
+        printf 'QVLEASE1\nclock boottime\ndeadline_ns %s\nvm vm-smoke %s\nvm vm-other %s\n' \
+            "$1" "$vm" "$other" > $lease.tmp && mv $lease.tmp $lease
+    }
+    write_lease 999999999999999999
+    sleep 3
+    kill -0 "$vm" || fail "the fence watchdog killed a VM whose lease is valid"
+    write_lease 1
+    for _ in $(seq 1 20); do kill -0 "$vm" 2>/dev/null || break; sleep 0.5; done
+    if kill -0 "$vm" 2>/dev/null; then
+        journalctl -u $wd --no-pager | tail -n 30
+        fail "the fence watchdog did not kill a VM whose lease had expired"
+    fi
+    kill -0 "$other" || fail "the fence watchdog killed a process that is not the listed VM"
+    [ -s /var/lib/quantavirt/ha/lease.watchdog ] || fail "no sign of life from the fence watchdog"
+    kill "$other"; rm -rf "$dir" $lease
+    pass "the fence watchdog kills the VM of an expired lease, and nothing else"
 
     # 2. This runner's curl (OpenSSL < 3.5) has no ML-KEM: allow classical
     #    key exchange for a moment to check /health and the API over TLS.
@@ -168,6 +204,9 @@ pass "reinstall keeps edited config"
 apt-get remove -y quantavirt
 [ ! -e /usr/bin/quantacenterd ] || fail "binary left after remove"
 [ ! -e /usr/lib/systemd/system/quantacenterd.service ] || fail "unit left after remove"
+if [ -d /run/systemd/system ]; then
+    [ "$(systemctl is-active quantavirt-fence-watchdog.service || true)" != active ] || fail "fence watchdog still runs after remove"
+fi
 [ -f /etc/quantavirt/agent.toml ] || fail "config removed by 'remove' (only purge should)"
 apt-get purge -y quantavirt
 [ ! -e /etc/quantavirt/agent.toml ] || fail "config left after purge"

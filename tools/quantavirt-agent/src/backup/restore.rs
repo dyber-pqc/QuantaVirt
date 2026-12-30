@@ -140,9 +140,7 @@ pub async fn disk_restore(
     let expected = expected_sha256(&headers).map_err(bad_request)?;
     // Resolve once to validate the names before claiming the VM.
     DiskTarget::resolve_with(&state, &vm_id, &disk, false)?;
-    let _claim = state
-        .vm_controller
-        .begin_disk_restore(&vm_id)
+    let _claim = blocking(|| state.vm_controller.begin_disk_restore(&vm_id))
         .map_err(BackupError::conflict)?;
     // Now that the VM cannot start: its current state.
     let t = DiskTarget::resolve_with(&state, &vm_id, &disk, false)?;

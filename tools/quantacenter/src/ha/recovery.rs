@@ -15,10 +15,14 @@
 //   * HA VMs that their own host killed when it lost its lease (self-fence)
 //     are restarted in place once the host holds its lease again and
 //     QuantaCenter reaches a majority of the cluster.
+//   * A VM whose migration is unfinished may be running on the destination.
+//     It is restarted only once the migration is settled (migration/mod.rs)
+//     or the destination is fenced as well.
 //   * A fenced host that comes back is cleaned of the VMs that moved away
 //     and returns to service.
 
 use crate::api::AppState;
+use crate::db::events::MigrationRecord;
 use crate::db::ha::HaPolicy;
 use crate::db::hosts::Host;
 use crate::db::vms::Vm;
@@ -91,6 +95,20 @@ fn ha_enabled(policies: &HashMap<String, HaPolicy>, vm_id: &str) -> bool {
     policies.get(vm_id).is_some_and(|p| p.enabled)
 }
 
+/// The VMs that may be running on the destination of a migration.
+fn in_transit(migrations: &[MigrationRecord], hosts: &[Host]) -> HashSet<String> {
+    migrations
+        .iter()
+        .filter(|m| m.state != "queued")
+        .filter(|m| {
+            hosts
+                .iter()
+                .any(|h| h.id == m.dst_host && h.state != "fenced")
+        })
+        .map(|m| m.vm_id.clone())
+        .collect()
+}
+
 /// Where to restart `victims`. A VM bound to its host waits for it.
 fn plan_restarts(
     targets: &[HostCapacity],
@@ -125,15 +143,21 @@ pub(crate) async fn restart_from_fenced(state: &Arc<AppState>, hosts: &[Host]) -
         return 0;
     }
     let db = &state.db;
+    // The migrations first: one that finishes in between has moved its VM.
+    let Ok(migrations) = db.list_active_migrations().await else {
+        return 0;
+    };
     let (Ok(policies), Ok(vms)) = (db.list_ha_policies().await, db.list_vms().await) else {
         return 0;
     };
+    let in_transit = in_transit(&migrations, hosts);
     let victims: Vec<&Vm> = vms
         .iter()
         .filter(|v| {
             v.host_id.as_deref().is_some_and(|h| fenced.contains(h))
                 && ha_enabled(&policies, &v.id)
                 && RESTART_STATES.contains(&v.state.as_str())
+                && !in_transit.contains(&v.id)
         })
         .collect();
     if victims.is_empty() {
@@ -421,6 +445,10 @@ struct AgentClusterStatus {
 /// host holds the lease again. Only called while QuantaCenter reaches a
 /// majority of the members.
 pub(crate) async fn restart_self_fenced(state: &Arc<AppState>, hosts: &[Host], push: &super::Push) {
+    let Ok(migrations) = state.db.list_active_migrations().await else {
+        return;
+    };
+    let in_transit = in_transit(&migrations, hosts);
     let Ok(vms) = state.db.list_vms().await else {
         return;
     };
@@ -438,6 +466,7 @@ pub(crate) async fn restart_self_fenced(state: &Arc<AppState>, hosts: &[Host], p
                 v.host_id.as_deref() == Some(h.id.as_str())
                     && matches!(v.state.as_str(), "running" | "starting")
                     && ha_enabled(&policies, &v.id)
+                    && !in_transit.contains(&v.id)
             })
             .collect();
         if mine.is_empty() {
@@ -602,6 +631,8 @@ mod tests {
             cluster_port: None,
             fenced_at: None,
             fence_method: None,
+            cluster_acked_id: None,
+            cluster_acked_ttl_secs: None,
         }
     }
 
@@ -627,6 +658,42 @@ mod tests {
                 anti_affinity_group: group.map(String::from),
             },
         )
+    }
+
+    #[test]
+    fn a_vm_in_transit_waits_for_its_destination() {
+        let mig = |vm: &str, dst: &str, state: &str| MigrationRecord {
+            id: format!("m-{vm}"),
+            vm_id: vm.into(),
+            src_host: "a".into(),
+            dst_host: dst.into(),
+            state: state.into(),
+            started_at: None,
+            completed_at: None,
+            error: None,
+            options: None,
+            progress: None,
+            reason: None,
+            updated_at: None,
+        };
+        let hosts = [
+            host("a", "fenced", 8, 8192),
+            host("b", "online", 8, 8192),
+            host("c", "faulted", 8, 8192),
+            host("d", "fenced", 8, 8192),
+        ];
+        let migs = [
+            mig("to-online", "b", "in_progress"),
+            mig("to-faulted", "c", "in_progress"),
+            mig("to-fenced", "d", "in_progress"),
+            mig("to-removed", "x", "in_progress"),
+            mig("waiting", "b", "queued"),
+        ];
+        let t = in_transit(&migs, &hosts);
+        assert_eq!(
+            t,
+            HashSet::from(["to-online".to_string(), "to-faulted".to_string()])
+        );
     }
 
     #[test]

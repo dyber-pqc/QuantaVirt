@@ -8,6 +8,8 @@
 // Manages VM lifecycle on the local host. Tracks VMs in-memory and spawns
 // real QEMU/KVM processes via VmManager. Falls back to state-tracking-only
 // mode when QEMU is not available (useful for testing and development).
+//
+// Everything here blocks; async code calls it through offload::blocking().
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -394,7 +396,7 @@ impl VmController {
     }
 
     /// Start a VM by spawning a real QEMU process.
-    pub async fn start_vm(&self, id: &str) -> Result<VmRecord, String> {
+    pub fn start_vm(&self, id: &str) -> Result<VmRecord, String> {
         self.start_vm_inner(id, None)
     }
 
@@ -460,7 +462,7 @@ impl VmController {
     }
 
     /// Stop a VM — sends ACPI shutdown, then force-kills if needed.
-    pub async fn stop_vm(&self, id: &str) -> Result<VmRecord, String> {
+    pub fn stop_vm(&self, id: &str) -> Result<VmRecord, String> {
         // Update state to Stopping
         {
             let mut vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
@@ -497,7 +499,7 @@ impl VmController {
     }
 
     /// Backup a VM — delegates to VmManager and updates controller state.
-    pub async fn backup_vm(&self, id: &str, backup_path: &str) -> Result<String, String> {
+    pub fn backup_vm(&self, id: &str, backup_path: &str) -> Result<String, String> {
         {
             let vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
             if !vms.contains_key(id) {
@@ -527,7 +529,7 @@ impl VmController {
     }
 
     /// Restore a VM from a backup — delegates to VmManager and updates controller state.
-    pub async fn restore_vm(&self, id: &str, backup_path: &str) -> Result<VmRecord, String> {
+    pub fn restore_vm(&self, id: &str, backup_path: &str) -> Result<VmRecord, String> {
         let _restore = self.begin_restore_any_state(id)?;
 
         // The disk content is about to jump back in time behind QEMU's
@@ -836,11 +838,10 @@ mod tests {
         let claim = ctrl.begin_disk_restore("vm-1").unwrap();
         let err = ctrl.begin_disk_restore("vm-1").err().unwrap();
         assert!(err.contains("already in progress"), "{err}");
-        let err = ctrl.start_vm("vm-1").await.unwrap_err();
+        let err = ctrl.start_vm("vm-1").unwrap_err();
         assert!(err.contains("being restored"), "{err}");
         let err = ctrl
             .restore_vm("vm-1", "/nonexistent/backup.qcow2")
-            .await
             .unwrap_err();
         assert!(err.contains("already in progress"), "{err}");
         assert_eq!(ctrl.get_vm("vm-1").unwrap().state, VmState::Stopped);
@@ -867,7 +868,7 @@ mod tests {
         ctrl.register_vm(&make_vm_req("vm-1", "test", 2, 2048))
             .unwrap();
         // This will fail if QEMU is not installed — that is correct behavior
-        let result = ctrl.start_vm("vm-1").await;
+        let result = ctrl.start_vm("vm-1");
         // We just verify it doesn't panic; the result depends on QEMU availability
         let _ = result;
     }
@@ -884,7 +885,7 @@ mod tests {
                 vm.state = VmState::Running;
             }
         }
-        let err = ctrl.start_vm("vm-1").await.unwrap_err();
+        let err = ctrl.start_vm("vm-1").unwrap_err();
         assert!(err.contains("already running"));
     }
 
@@ -893,7 +894,7 @@ mod tests {
         let ctrl = make_controller();
         ctrl.register_vm(&make_vm_req("vm-1", "test", 1, 1024))
             .unwrap();
-        let err = ctrl.stop_vm("vm-1").await.unwrap_err();
+        let err = ctrl.stop_vm("vm-1").unwrap_err();
         assert!(err.contains("already stopped"));
     }
 
@@ -908,7 +909,6 @@ mod tests {
         // was marked invalid: a partial restore must not keep a bitmap.
         assert!(ctrl
             .restore_vm("vm-1", "/nonexistent/backup.qcow2")
-            .await
             .is_err());
         assert!(marker.exists());
         std::fs::remove_file(&marker).unwrap();

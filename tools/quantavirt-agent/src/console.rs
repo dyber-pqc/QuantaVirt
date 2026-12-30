@@ -28,6 +28,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
+use crate::offload::blocking;
 use crate::state::AgentState;
 use crate::vm_launcher::VncEndpoint;
 
@@ -46,10 +47,10 @@ pub async fn vm_console(
     Path(id): Path<String>,
     ws: WebSocketUpgrade,
 ) -> Response {
-    if let Err(e) = state.vm_controller.ensure_registered(&id) {
+    if let Err(e) = blocking(|| state.vm_controller.ensure_registered(&id)) {
         return error(StatusCode::NOT_FOUND, e);
     }
-    let endpoint = match state.vm_controller.vm_manager.vnc_endpoint(&id) {
+    let endpoint = match blocking(|| state.vm_controller.vm_manager.vnc_endpoint(&id)) {
         Ok(ep) => ep,
         Err(e) => return error(StatusCode::CONFLICT, e),
     };

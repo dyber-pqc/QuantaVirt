@@ -97,6 +97,7 @@ use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, Mutex};
 
+use crate::offload::blocking;
 use crate::state::AgentState;
 use crate::vm_launcher::{disk_format, qemu_opt_escape, validate_vm_id};
 use qmp::{Qmp, QmpError};
@@ -297,9 +298,7 @@ impl DiskTarget {
     ) -> Result<Self, BackupError> {
         validate_vm_id(vm_id).map_err(|e| BackupError::new(StatusCode::BAD_REQUEST, e))?;
         validate_disk_name(disk).map_err(|e| BackupError::new(StatusCode::BAD_REQUEST, e))?;
-        let info = state
-            .vm_controller
-            .disk_info(vm_id)
+        let info = blocking(|| state.vm_controller.disk_info(vm_id))
             .map_err(|e| BackupError::new(StatusCode::NOT_FOUND, e))?;
         if info.ceph {
             return Err(BackupError::new(
@@ -1435,9 +1434,7 @@ pub async fn list_disks(
     UrlPath(vm_id): UrlPath<String>,
 ) -> Result<Json<Vec<DiskEntry>>, BackupError> {
     validate_vm_id(&vm_id).map_err(|e| BackupError::new(StatusCode::BAD_REQUEST, e))?;
-    let info = state
-        .vm_controller
-        .disk_info(&vm_id)
+    let info = blocking(|| state.vm_controller.disk_info(&vm_id))
         .map_err(|e| BackupError::new(StatusCode::NOT_FOUND, e))?;
     Ok(Json(
         info.path

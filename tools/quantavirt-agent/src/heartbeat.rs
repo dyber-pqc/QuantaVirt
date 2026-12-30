@@ -10,6 +10,7 @@
 // so the HA manager (3B.1) can detect host failures.
 
 use crate::metrics;
+use crate::offload::blocking;
 use crate::state::AgentState;
 use serde::Serialize;
 use std::sync::Arc;
@@ -111,8 +112,9 @@ pub fn center_client(cfg: &crate::config::CenterConfig) -> Result<reqwest::Clien
 
 /// Send a single heartbeat to QuantaCenter.
 async fn send_heartbeat(state: &AgentState, client: &reqwest::Client) {
-    let sys_info =
-        metrics::collect_system_info_with_vms(&state.config.system, &state.vm_controller);
+    let sys_info = blocking(|| {
+        metrics::collect_system_info_with_vms(&state.config.system, &state.vm_controller)
+    });
 
     let payload = HeartbeatPayload {
         node_name: state.node_name.clone(),

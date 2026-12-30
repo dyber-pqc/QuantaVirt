@@ -33,6 +33,7 @@ use tower_http::trace::TraceLayer;
 use crate::controller::{RegisterVmRequest, ResourceSummary, VmRecord};
 use crate::health;
 use crate::metrics;
+use crate::offload::blocking;
 use crate::state::AgentState;
 
 #[derive(Serialize)]
@@ -47,7 +48,7 @@ async fn metrics_endpoint(State(state): State<Arc<AgentState>>) -> Json<metrics:
 
 /// GET /api/v1/vms — List all VMs on this host.
 async fn list_vms(State(state): State<Arc<AgentState>>) -> Json<Vec<VmRecord>> {
-    Json(state.vm_controller.list_vms())
+    Json(blocking(|| state.vm_controller.list_vms()))
 }
 
 /// POST /api/v1/vms — Register a new VM with this host's controller.
@@ -55,7 +56,7 @@ async fn register_vm(
     State(state): State<Arc<AgentState>>,
     Json(req): Json<RegisterVmRequest>,
 ) -> Result<(StatusCode, Json<VmRecord>), (StatusCode, Json<ErrorResponse>)> {
-    match state.vm_controller.register_vm(&req) {
+    match blocking(|| state.vm_controller.register_vm(&req)) {
         Ok(vm) => Ok((StatusCode::CREATED, Json(vm))),
         Err(e) => Err((
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -69,7 +70,7 @@ async fn get_vm(
     State(state): State<Arc<AgentState>>,
     Path(id): Path<String>,
 ) -> Result<Json<VmRecord>, (StatusCode, Json<ErrorResponse>)> {
-    match state.vm_controller.get_vm(&id) {
+    match blocking(|| state.vm_controller.get_vm(&id)) {
         Ok(vm) => Ok(Json(vm)),
         Err(e) => Err((StatusCode::NOT_FOUND, Json(ErrorResponse { error: e }))),
     }
@@ -86,7 +87,7 @@ async fn start_vm(
         tracing::warn!("Refusing to start VM {}: {}", id, e);
         return Err((StatusCode::CONFLICT, Json(ErrorResponse { error: e })));
     }
-    match state.vm_controller.start_vm(&id).await {
+    match blocking(|| state.vm_controller.start_vm(&id)) {
         Ok(vm) => {
             // Changed-block tracking: give the disk its persistent dirty
             // bitmap if it has none (in the background; best effort).
@@ -108,7 +109,7 @@ async fn stop_vm(
     State(state): State<Arc<AgentState>>,
     Path(id): Path<String>,
 ) -> Result<Json<VmRecord>, (StatusCode, Json<ErrorResponse>)> {
-    match state.vm_controller.stop_vm(&id).await {
+    match blocking(|| state.vm_controller.stop_vm(&id)) {
         Ok(vm) => Ok(Json(vm)),
         Err(e) => Err((StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e }))),
     }
@@ -119,7 +120,7 @@ async fn unregister_vm(
     State(state): State<Arc<AgentState>>,
     Path(id): Path<String>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
-    match state.vm_controller.unregister_vm(&id) {
+    match blocking(|| state.vm_controller.unregister_vm(&id)) {
         Ok(()) => Ok(StatusCode::NO_CONTENT),
         Err(e) => Err((StatusCode::NOT_FOUND, Json(ErrorResponse { error: e }))),
     }
@@ -144,7 +145,7 @@ async fn backup_vm(
     Path(id): Path<String>,
     Json(req): Json<BackupRestoreRequest>,
 ) -> Result<Json<BackupResponse>, (StatusCode, Json<ErrorResponse>)> {
-    match state.vm_controller.backup_vm(&id, &req.path).await {
+    match blocking(|| state.vm_controller.backup_vm(&id, &req.path)) {
         Ok(meta_path) => Ok(Json(BackupResponse {
             message: format!("VM {} backed up successfully", id),
             metadata_path: meta_path,
@@ -159,7 +160,7 @@ async fn restore_vm(
     Path(id): Path<String>,
     Json(req): Json<BackupRestoreRequest>,
 ) -> Result<Json<VmRecord>, (StatusCode, Json<ErrorResponse>)> {
-    match state.vm_controller.restore_vm(&id, &req.path).await {
+    match blocking(|| state.vm_controller.restore_vm(&id, &req.path)) {
         Ok(vm) => Ok(Json(vm)),
         Err(e) => Err((StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e }))),
     }
@@ -187,7 +188,7 @@ async fn create_snapshot(
     Path(id): Path<String>,
     Json(req): Json<SnapshotRequest>,
 ) -> Result<Json<SnapshotResponse>, (StatusCode, Json<ErrorResponse>)> {
-    match state.vm_controller.snapshot_vm(&id, &req.name) {
+    match blocking(|| state.vm_controller.snapshot_vm(&id, &req.name)) {
         Ok(()) => Ok(Json(SnapshotResponse {
             message: format!("Snapshot '{}' created for VM {}", req.name, id),
         })),
@@ -201,7 +202,7 @@ async fn restore_snapshot(
     Path(id): Path<String>,
     Json(req): Json<SnapshotRequest>,
 ) -> Result<Json<SnapshotResponse>, (StatusCode, Json<ErrorResponse>)> {
-    match state.vm_controller.restore_snapshot(&id, &req.name) {
+    match blocking(|| state.vm_controller.restore_snapshot(&id, &req.name)) {
         Ok(()) => Ok(Json(SnapshotResponse {
             message: format!("Snapshot '{}' restored for VM {}", req.name, id),
         })),
@@ -214,7 +215,7 @@ async fn delete_snapshot(
     State(state): State<Arc<AgentState>>,
     Path((id, name)): Path<(String, String)>,
 ) -> Result<Json<SnapshotResponse>, (StatusCode, Json<ErrorResponse>)> {
-    match state.vm_controller.delete_snapshot(&id, &name) {
+    match blocking(|| state.vm_controller.delete_snapshot(&id, &name)) {
         Ok(()) => Ok(Json(SnapshotResponse {
             message: format!("Snapshot '{}' deleted for VM {}", name, id),
         })),
@@ -418,10 +419,10 @@ async fn migrate_status(
     State(state): State<Arc<AgentState>>,
     Path(id): Path<String>,
 ) -> Result<Json<MigrateResponse>, (StatusCode, Json<ErrorResponse>)> {
-    if let Err(e) = state.vm_controller.ensure_registered(&id) {
+    if let Err(e) = blocking(|| state.vm_controller.ensure_registered(&id)) {
         return Err((StatusCode::NOT_FOUND, Json(ErrorResponse { error: e })));
     }
-    match state.vm_controller.vm_manager.migrate_info(&id) {
+    match blocking(|| state.vm_controller.vm_manager.migrate_info(&id)) {
         Ok(info) => Ok(Json(MigrateResponse {
             message: format!("Migration status for VM {}", id),
             status: Some(
@@ -443,10 +444,10 @@ async fn migrate_cancel(
     State(state): State<Arc<AgentState>>,
     Path(id): Path<String>,
 ) -> Result<Json<MigrateResponse>, (StatusCode, Json<ErrorResponse>)> {
-    if let Err(e) = state.vm_controller.ensure_registered(&id) {
+    if let Err(e) = blocking(|| state.vm_controller.ensure_registered(&id)) {
         return Err((StatusCode::NOT_FOUND, Json(ErrorResponse { error: e })));
     }
-    match state.vm_controller.vm_manager.migrate_cancel(&id) {
+    match blocking(|| state.vm_controller.vm_manager.migrate_cancel(&id)) {
         Ok(()) => {
             tracing::warn!("VM {}: outgoing migration cancelled", id);
             Ok(Json(MigrateResponse {
@@ -481,7 +482,7 @@ async fn cluster_status(
 
 /// GET /api/v1/vms/summary — Resource allocation summary.
 async fn vm_summary(State(state): State<Arc<AgentState>>) -> Json<ResourceSummary> {
-    Json(state.vm_controller.resource_summary())
+    Json(blocking(|| state.vm_controller.resource_summary()))
 }
 
 /// Constant-time byte comparison, to avoid leaking the token via timing.

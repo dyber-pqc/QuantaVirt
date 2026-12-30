@@ -25,6 +25,12 @@
 // Nothing is restarted while a host might still run it: a host is fenced
 // only through a lease revocation a majority acknowledged, a fence command
 // that succeeded, or an admin's confirmation.
+//
+// QuantaCenter may stop at any point of this. What it needs to carry on is in
+// the database: host and VM states, and which member set each host is on
+// (hosts.cluster_acked_id). A fencing found under way at the start is run
+// again from the revocation (fence.rs); a VM is claimed by a compare-and-swap,
+// so it is not restarted twice.
 
 pub mod fence;
 pub mod heartbeat;
@@ -46,6 +52,10 @@ const PUSH_STATES: &[&str] = &["online", "suspect", "offline", "maintenance", "r
 /// How long a membership push may take.
 const PUSH_TIMEOUT: Duration = Duration::from_secs(3);
 
+/// A check that comes this much later than it should, or a database that
+/// takes this long to answer, means QuantaCenter was not watching.
+const STALL: Duration = Duration::from_secs(5);
+
 /// What QuantaCenter's HA monitor sees (GET /api/v1/ha/status).
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct HaView {
@@ -59,6 +69,9 @@ pub struct HaView {
     /// QuantaCenter reaches a majority of the members. Without it,
     /// QuantaCenter fences nothing and restarts nothing.
     pub has_quorum: bool,
+    /// Reachable members without a running fence watchdog: if the agent there
+    /// hangs, nothing kills the host's HA VMs when its lease ends.
+    pub without_watchdog: Vec<String>,
     pub fencing: Vec<FenceView>,
     pub last_check: Option<String>,
 }
@@ -76,12 +89,11 @@ pub struct FenceView {
     pub blocked: Option<String>,
 }
 
-/// State kept between checks (in memory: after a QuantaCenter restart,
-/// fencing that was under way starts over, or waits for an admin).
-#[derive(Default)]
+/// State kept between checks, in memory only: everything here can be lost to
+/// a QuantaCenter restart (fence.rs starts revocations again).
 pub(crate) struct Monitor {
-    /// Host id -> the cluster id that host last acknowledged.
-    pub acked: HashMap<String, String>,
+    /// Since when QuantaCenter has been watching the hosts without a break.
+    pub watching_since: Instant,
     /// Hosts being fenced through the quorum lease.
     pub revocations: HashMap<String, fence::Revocation>,
     /// Hosts being fenced by the fence command -> when it last ran.
@@ -91,6 +103,21 @@ pub(crate) struct Monitor {
 }
 
 impl Monitor {
+    fn new() -> Self {
+        Monitor {
+            watching_since: Instant::now(),
+            revocations: HashMap::new(),
+            fence_cmd: HashMap::new(),
+            logged: HashSet::new(),
+        }
+    }
+
+    /// QuantaCenter was not watching until now: old `last_seen` times say
+    /// nothing about the hosts.
+    fn start_watching(&mut self) {
+        self.watching_since = Instant::now();
+    }
+
     /// Log `msg` (and record an event) the first time `key` is seen.
     pub async fn once(&mut self, state: &AppState, key: String, host_id: &str, msg: &str) {
         if self.logged.insert(key) {
@@ -107,6 +134,8 @@ pub(crate) struct Push {
     pub revoked: Vec<String>,
     /// Members that took this round's membership.
     pub reachable: HashSet<String>,
+    /// Those of them that reported no running fence watchdog.
+    pub without_watchdog: Vec<String>,
 }
 
 impl Push {
@@ -127,11 +156,14 @@ pub fn start_ha_monitor(
             return;
         }
         let interval = Duration::from_secs(state.ha.check_interval_secs.max(1));
-        let mut mon = Monitor::default();
+        let mut mon = Monitor::new();
         loop {
             if let Err(e) = tick(&state, &mut mon).await {
                 tracing::error!("HA monitor: {e:#}");
+                // Without the database no heartbeat was recorded either.
+                mon.start_watching();
             }
+            let slept_from = chrono::Utc::now();
             tokio::select! {
                 _ = tokio::time::sleep(interval) => {}
                 _ = state.ha_kick.notified() => {}
@@ -140,8 +172,29 @@ pub fn start_ha_monitor(
                     break;
                 }
             }
+            if stalled(slept_from, chrono::Utc::now(), interval) {
+                tracing::warn!(
+                    "HA monitor: QuantaCenter was suspended or the clock changed; \
+                     host failure times start over"
+                );
+                mon.start_watching();
+            }
         }
     })
+}
+
+/// Whether a sleep of `interval` that ran from `from` to `to` on the wall
+/// clock was no sleep of `interval` (the process or the machine was stopped,
+/// or the clock was set).
+fn stalled(
+    from: chrono::DateTime<chrono::Utc>,
+    to: chrono::DateTime<chrono::Utc>,
+    interval: Duration,
+) -> bool {
+    match to.signed_duration_since(from).to_std() {
+        Ok(d) => d > interval + STALL,
+        Err(_) => true,
+    }
 }
 
 async fn tick(state: &Arc<AppState>, mon: &mut Monitor) -> anyhow::Result<()> {
@@ -149,17 +202,27 @@ async fn tick(state: &Arc<AppState>, mon: &mut Monitor) -> anyhow::Result<()> {
     let ha = &state.ha;
 
     // 1. Cluster identities.
+    let asked = Instant::now();
     let hosts = db.list_hosts().await?;
+    if asked.elapsed() > STALL {
+        // Heartbeats waited for the database as well.
+        mon.start_watching();
+    }
     learn_identities(state, &hosts).await;
 
     // 2. Failure detection.
     let hosts = db.list_hosts().await?;
     let now = chrono::Utc::now();
+    let watched = mon.watching_since.elapsed().as_secs() as i64;
     for h in &hosts {
         let age = heartbeat::age_secs(h.last_seen.as_deref(), &now);
-        let Some(next) =
-            heartbeat::next_state(&h.state, age, ha.suspect_after_secs, ha.faulted_after_secs)
-        else {
+        let Some(next) = heartbeat::next_state(
+            &h.state,
+            age,
+            watched,
+            ha.suspect_after_secs,
+            ha.faulted_after_secs,
+        ) else {
             continue;
         };
         if db.cas_host_state(&h.id, &[h.state.as_str()], next).await? {
@@ -224,6 +287,7 @@ async fn tick(state: &Arc<AppState>, mon: &mut Monitor) -> anyhow::Result<()> {
         },
         majority: quorum::majority(push.members.len().max(1)),
         has_quorum: push.has_quorum(),
+        without_watchdog: push.without_watchdog.clone(),
         fencing: fence::views(mon, &hosts, &push, now_i),
         last_check: Some(chrono::Utc::now().to_rfc3339()),
     };
@@ -288,6 +352,37 @@ async fn learn_identities(state: &Arc<AppState>, hosts: &[Host]) {
     }
 }
 
+/// What to store about a host before sending it member set `cluster_id` with
+/// lease TTL `ttl` (seconds), given what is stored. The host may take the push
+/// without QuantaCenter ever learning it, so from here on the row must be true
+/// whether or not it did. None: it is already.
+fn ack_before_push(
+    acked: Option<(&str, i64)>,
+    cluster_id: &str,
+    ttl: i64,
+) -> Option<Option<(String, i64)>> {
+    match acked {
+        Some((id, t)) if id == cluster_id => (t < ttl).then(|| Some((id.to_string(), ttl))),
+        Some(_) => Some(None),
+        None => None,
+    }
+}
+
+/// The longest lease (seconds) a host may hold once it answered a push with
+/// lease TTL `ttl`: what it earned under earlier settings runs on.
+fn ack_ttl(status: &serde_json::Value, members: usize, ttl: i64) -> i64 {
+    // A single member always holds its lease; nobody could revoke it.
+    if members < 2 {
+        return ttl;
+    }
+    let left = status
+        .get("lease_remaining_ms")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0)
+        .div_ceil(1000);
+    ttl.max(i64::try_from(left).unwrap_or(i64::MAX))
+}
+
 /// Push the current membership to every member QuantaCenter considers
 /// alive. Each push the agent took also acknowledges the revocations in it.
 pub(crate) async fn push_membership(
@@ -317,6 +412,15 @@ pub(crate) async fn push_membership(
             ha_vms.entry(host).or_default().push(vm.id.clone());
         }
     }
+    // A VM that is migrating may start running on the destination any moment:
+    // the destination guards it as well.
+    let moving = state.db.list_active_migrations().await?;
+    for m in moving.iter().filter(|m| m.state != "queued") {
+        let list = ha_vms.entry(m.dst_host.as_str()).or_default();
+        if policies.get(&m.vm_id).is_some_and(|p| p.enabled) && !list.contains(&m.vm_id) {
+            list.push(m.vm_id.clone());
+        }
+    }
 
     let specs: Vec<serde_json::Value> = members
         .iter()
@@ -328,6 +432,7 @@ pub(crate) async fn push_membership(
             })
         })
         .collect();
+    let ttl = state.ha.lease_ttl_secs as i64;
     let ttl_ms = state.ha.lease_ttl_secs * 1000;
     let renew_ms = state.ha.lease_renew_ms;
 
@@ -335,6 +440,14 @@ pub(crate) async fn push_membership(
     for h in hosts {
         if !member_ids.contains(h.id.as_str()) || !PUSH_STATES.contains(&h.state.as_str()) {
             continue;
+        }
+        let acked = h
+            .cluster_acked_id
+            .as_deref()
+            .map(|id| (id, h.cluster_acked_ttl_secs.unwrap_or(i64::MAX)));
+        if let Some(ack) = ack_before_push(acked, &cluster_id, ttl) {
+            let ack = ack.as_ref().map(|(id, t)| (id.as_str(), *t));
+            state.db.set_host_cluster_ack(&h.id, ack).await?;
         }
         let body = serde_json::json!({
             "cluster_id": cluster_id,
@@ -358,12 +471,34 @@ pub(crate) async fn push_membership(
         });
     }
     let mut reachable = HashSet::new();
+    let mut without_watchdog = Vec::new();
     while let Some(res) = set.join_next().await {
         let Ok((id, name, r)) = res else { continue };
         match r {
-            Ok(_) => {
+            Ok(status) => {
                 mon.logged.remove(&format!("push:{id}"));
-                mon.acked.insert(id.clone(), cluster_id.clone());
+                let took = (cluster_id.as_str(), ack_ttl(&status, members.len(), ttl));
+                let stored = hosts.iter().find(|h| h.id == id).and_then(|h| {
+                    Some((h.cluster_acked_id.as_deref()?, h.cluster_acked_ttl_secs?))
+                });
+                if stored != Some(took) {
+                    state.db.set_host_cluster_ack(&id, Some(took)).await?;
+                }
+                // Agents from before the report say nothing.
+                let watchdog = status.get("fence_watchdog").and_then(|v| v.as_bool());
+                let key = format!("watchdog:{id}");
+                if watchdog == Some(false) {
+                    without_watchdog.push(id.clone());
+                    let guards = ha_vms.get(id.as_str()).is_some_and(|v| !v.is_empty());
+                    if guards && mon.logged.insert(key) {
+                        tracing::warn!(
+                            "HA: host {name} runs HA VMs without a fence watchdog; start \
+                             quantavirt-fence-watchdog.service there"
+                        );
+                    }
+                } else {
+                    mon.logged.remove(&key);
+                }
                 reachable.insert(id);
             }
             Err(e) => {
@@ -373,11 +508,13 @@ pub(crate) async fn push_membership(
             }
         }
     }
+    without_watchdog.sort();
     Ok(Push {
         members,
         cluster_id,
         revoked,
         reachable,
+        without_watchdog,
     })
 }
 
@@ -397,7 +534,54 @@ mod tests {
             cluster_id: "c".into(),
             revoked: vec![],
             reachable: reachable.iter().map(|s| s.to_string()).collect(),
+            without_watchdog: vec![],
         }
+    }
+
+    /// QuantaCenter may stop between any two steps of a push; the stored
+    /// acknowledgement has to hold for a host that took it and one that did
+    /// not.
+    #[test]
+    fn stored_ack_is_safe_before_the_push() {
+        // Nothing known, or nothing changes: nothing to write.
+        assert_eq!(ack_before_push(None, "c1", 30), None);
+        assert_eq!(ack_before_push(Some(("c1", 30)), "c1", 30), None);
+        // Another set: from now on the host may be on either.
+        assert_eq!(ack_before_push(Some(("c0", 30)), "c1", 30), Some(None));
+        // A longer lease counts before the host has it, a shorter one only
+        // once the host answered.
+        assert_eq!(
+            ack_before_push(Some(("c1", 10)), "c1", 30),
+            Some(Some(("c1".to_string(), 30)))
+        );
+        assert_eq!(ack_before_push(Some(("c1", 60)), "c1", 30), None);
+    }
+
+    #[test]
+    fn acked_ttl_covers_a_lease_earned_under_longer_settings() {
+        let st = |ms: serde_json::Value| serde_json::json!({ "lease_remaining_ms": ms });
+        assert_eq!(ack_ttl(&st(9_300.into()), 3, 10), 10);
+        assert_eq!(ack_ttl(&st(serde_json::Value::Null), 3, 10), 10);
+        // The TTL was lowered from 60 s; the lease held still has 41.2 s.
+        assert_eq!(ack_ttl(&st(41_200.into()), 3, 10), 42);
+        // A single member reports an endless lease.
+        assert_eq!(ack_ttl(&st((u64::MAX / 1_000_000).into()), 1, 10), 10);
+    }
+
+    #[test]
+    fn a_stopped_quantacenter_is_noticed() {
+        let t = chrono::Utc::now();
+        let s = |ms: i64| {
+            stalled(
+                t,
+                t + chrono::Duration::milliseconds(ms),
+                Duration::from_secs(5),
+            )
+        };
+        assert!(!s(0), "kicked at once");
+        assert!(!s(5_100));
+        assert!(s(60_000), "suspended");
+        assert!(s(-3_000), "clock set back");
     }
 
     #[test]

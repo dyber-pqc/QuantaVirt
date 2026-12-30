@@ -8,7 +8,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 status=0
-for u in quantacenterd.service quantavirt-agent.service; do
+for u in quantacenterd.service quantavirt-agent.service quantavirt-fence-watchdog.service; do
     embedded=$(awk -v start="    cat > \"\${unitdir}/$u\" <<'UNIT'" '
         $0 == start { on = 1; next }
         on && $0 == "UNIT" { exit }

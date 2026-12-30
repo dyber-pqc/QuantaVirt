@@ -7,8 +7,8 @@
 [Unit]
 Description=QuantaVirt Host Agent
 Documentation=https://docs.dyber.org/quantavirt
-After=network-online.target
-Wants=network-online.target
+After=network-online.target quantavirt-fence-watchdog.service
+Wants=network-online.target quantavirt-fence-watchdog.service
 
 [Service]
 Type=simple

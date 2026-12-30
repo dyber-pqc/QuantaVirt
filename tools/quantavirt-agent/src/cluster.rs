@@ -323,6 +323,9 @@ pub struct ClusterStatus {
     pub peers: Vec<PeerStatus>,
     pub self_fenced_at: Option<String>,
     pub self_fenced_vms: Vec<String>,
+    /// The fence watchdog runs on this host. Without it, nothing kills the
+    /// HA VMs of an agent that hangs when its lease ends.
+    pub fence_watchdog: bool,
 }
 
 impl Cluster {
@@ -421,6 +424,7 @@ impl Cluster {
     }
 
     pub fn status(&self) -> ClusterStatus {
+        let fence_watchdog = watchdog_alive(&self.lease_file, now_ns());
         let inner = self.lock();
         let now = now_ns();
         let Some(a) = &inner.active else {
@@ -439,6 +443,7 @@ impl Cluster {
                 peers: vec![],
                 self_fenced_at: inner.self_fenced_at.clone(),
                 self_fenced_vms: inner.self_fenced_vms.clone(),
+                fence_watchdog,
             };
         };
         let fresh = |t: &u64| now.saturating_sub(*t) < a.ttl_ns;
@@ -484,6 +489,7 @@ impl Cluster {
                 .collect(),
             self_fenced_at: inner.self_fenced_at.clone(),
             self_fenced_vms: inner.self_fenced_vms.clone(),
+            fence_watchdog,
         }
     }
 
@@ -597,6 +603,34 @@ pub fn parse_lease_file(text: &str) -> Result<LeaseFile, String> {
         return Err("no deadline".into());
     }
     Ok(LeaseFile { deadline, vms })
+}
+
+/// The watchdog's sign of life, beside the lease file: the `CLOCK_BOOTTIME`
+/// of its last pass. It is only reported (`fence_watchdog`), never relied on.
+fn beat_path(lease_file: &Path) -> PathBuf {
+    lease_file.with_extension("watchdog")
+}
+
+const BEAT_EVERY_NS: u64 = 1_000_000_000;
+const BEAT_FRESH_NS: u64 = 5_000_000_000;
+
+#[cfg(any(target_os = "linux", test))]
+fn write_beat(lease_file: &Path, now: u64) -> std::io::Result<()> {
+    if let Some(dir) = lease_file.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let path = beat_path(lease_file);
+    let tmp = lease_file.with_extension("watchdog-tmp");
+    std::fs::write(&tmp, format!("{now}\n"))?;
+    std::fs::rename(&tmp, path)
+}
+
+fn watchdog_alive(lease_file: &Path, now: u64) -> bool {
+    std::fs::read_to_string(beat_path(lease_file))
+        .ok()
+        .and_then(|t| t.trim().parse::<u64>().ok())
+        // A time ahead of the clock is from before the last boot.
+        .is_some_and(|t| t <= now && now - t < BEAT_FRESH_NS)
 }
 
 // ---------------------------------------------------------------------------
@@ -884,27 +918,41 @@ async fn self_fence(state: &Arc<AgentState>, ha_vms: HashSet<String>) {
     inner.self_fenced_vms = killed;
 }
 
-/// Bind the lease listener and start the cluster tasks.
+/// Bind the lease listener and start the cluster tasks. They get threads of
+/// their own: a host whose lease is not renewed in time loses its HA VMs, so
+/// nothing else in the agent may hold them up.
 pub async fn start(state: Arc<AgentState>) -> anyhow::Result<()> {
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .thread_name("cluster-lease")
+        .enable_all()
+        .build()?;
     let cfg = &state.config.cluster;
-    let listener = TcpListener::bind((cfg.listen_host.as_str(), cfg.port))
-        .await
-        .map_err(|e| {
-            anyhow::anyhow!(
+    let addr = (cfg.listen_host.clone(), cfg.port);
+    let bound = rt.spawn(TcpListener::bind(addr)).await;
+    let listener = match bound.map_err(std::io::Error::other).and_then(|r| r) {
+        Ok(l) => l,
+        Err(e) => {
+            // Dropping a runtime in async code panics.
+            rt.shutdown_background();
+            anyhow::bail!(
                 "cannot listen for cluster leases on {}:{}: {e}",
                 cfg.listen_host,
                 cfg.port
-            )
-        })?;
+            );
+        }
+    };
     tracing::info!(
         "Cluster: lease listener on {}:{} (TLS 1.3, {} only, pinned peers)",
         cfg.listen_host,
         cfg.port,
         hybrid::REQUIRED_GROUP_NAME
     );
-    tokio::spawn(serve(state.clone(), listener));
-    tokio::spawn(renew_loop(state.clone()));
-    tokio::spawn(evaluate_loop(state));
+    rt.spawn(serve(state.clone(), listener));
+    rt.spawn(renew_loop(state.clone()));
+    rt.spawn(evaluate_loop(state));
+    // These run as long as the process does.
+    std::mem::forget(rt);
     Ok(())
 }
 
@@ -959,8 +1007,21 @@ pub fn run_watchdog(lease_file: &Path, hw_watchdog: Option<&Path>) -> anyhow::Re
     let mut killed: HashSet<u32> = HashSet::new();
     let mut survivor_since: Option<u64> = None;
     let mut last_state = String::new();
+    let mut last_beat = 0;
     loop {
         let now = now_ns();
+        if now - last_beat >= BEAT_EVERY_NS {
+            // Only reported to QuantaCenter; enforcing goes on without it.
+            if let Err(e) = write_beat(lease_file, now) {
+                if last_beat == 0 {
+                    tracing::warn!(
+                        "Fence watchdog: cannot write {}: {e}",
+                        beat_path(lease_file).display()
+                    );
+                }
+            }
+            last_beat = now;
+        }
         let lease = match std::fs::read_to_string(lease_file) {
             Ok(text) => parse_lease_file(&text).map_err(|e| e.to_string()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(LeaseFile {
@@ -1125,6 +1186,19 @@ mod tests {
         assert!(parse_lease_file("garbage\n").is_err());
         assert!(parse_lease_file("QVLEASE1\nclock boottime\n").is_err());
         assert!(parse_lease_file("QVLEASE1\nclock realtime\ndeadline_ns 1\n").is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn watchdog_sign_of_life() {
+        let dir = tempfile_dir();
+        let lease = dir.join("ha").join("lease");
+        assert!(!watchdog_alive(&lease, 10 * S), "never ran");
+        write_beat(&lease, 10 * S).unwrap();
+        assert!(watchdog_alive(&lease, 10 * S));
+        assert!(watchdog_alive(&lease, 14 * S));
+        assert!(!watchdog_alive(&lease, 15 * S), "stopped");
+        assert!(!watchdog_alive(&lease, 3 * S), "from before a reboot");
         let _ = std::fs::remove_dir_all(dir);
     }
 

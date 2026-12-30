@@ -57,6 +57,10 @@ contents:
     dst: /usr/lib/systemd/system/quantavirt-agent.service
     file_info:
       mode: 0644
+  - src: target/packaging/units/quantavirt-fence-watchdog.service
+    dst: /usr/lib/systemd/system/quantavirt-fence-watchdog.service
+    file_info:
+      mode: 0644
 
   # Configuration. Owned by root in the package; postinstall gives the
   # quantavirt group read access to quantacenter.toml (the user does not

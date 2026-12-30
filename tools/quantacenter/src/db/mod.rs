@@ -341,6 +341,12 @@ impl Database {
             .batch_execute(sql_027)
             .await
             .context("Failed to run migration 027_vm_tpm")?;
+        // Which member set each host is on, for fencing after a restart
+        let sql_028 = include_str!("../../migrations/028_ha_restart.sql");
+        client
+            .batch_execute(sql_028)
+            .await
+            .context("Failed to run migration 028_ha_restart")?;
         Ok(())
     }
 

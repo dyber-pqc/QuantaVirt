@@ -37,6 +37,8 @@ done
 for u in quantacenterd quantavirt-agent; do
     grep -q "^ExecStart=/usr/bin/$u " "/usr/lib/systemd/system/$u.service" || fail "$u.service missing or wrong ExecStart"
 done
+grep -q "^ExecStart=/usr/bin/quantavirt-agent .*--fence-watchdog" \
+    /usr/lib/systemd/system/quantavirt-fence-watchdog.service || fail "fence watchdog unit missing or wrong ExecStart"
 pass "binaries and unit files present"
 
 cfg="$(rpm -qc quantavirt)"

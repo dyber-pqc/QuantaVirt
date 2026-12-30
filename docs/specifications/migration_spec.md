@@ -302,7 +302,8 @@ each agent:
 
 `GET /api/v1/cluster/status` returns the lease (`holds_lease`,
 `lease_remaining_ms`, `votes` of `votes_needed`), each peer's last grant or
-error, and `self_fenced_at` / `self_fenced_vms`. The full design (lease arithmetic,
+error, `self_fenced_at` / `self_fenced_vms`, and `fence_watchdog`: whether the
+fence watchdog runs on the host. The full design (lease arithmetic,
 self-fencing, the fence watchdog, how QuantaCenter fences) is in
 `docs/admin_guide/cluster_ha.md`.
 

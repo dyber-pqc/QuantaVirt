@@ -67,7 +67,7 @@ fi
 # installer/linux/*.service point at /usr/local/bin (where install.sh puts the
 # binaries); packages install to /usr/bin.
 mkdir -p "$WORK/units"
-for u in quantacenterd.service quantavirt-agent.service; do
+for u in quantacenterd.service quantavirt-agent.service quantavirt-fence-watchdog.service; do
     sed 's#/usr/local/bin/#/usr/bin/#g' "installer/linux/$u" > "$WORK/units/$u"
     grep -q '^ExecStart=/usr/bin/' "$WORK/units/$u" || die "$u: ExecStart does not point at /usr/bin"
 done

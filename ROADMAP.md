@@ -116,8 +116,10 @@ and finishing the data-protection stack.
 - [x] Tested in CI on three emulated nodes on one runner (migration under memory load, evacuation, fencing, partition)
 - [ ] Block migration of VMs on local disks
 - [ ] Postcopy migration
-- [ ] Fencing that survives a QuantaCenter restart, and redundant QuantaCenter
-- [ ] Fence watchdog packaged as a systemd unit
+- [x] Fencing, HA restarts and migrations carry on after a QuantaCenter restart
+- [x] Fence watchdog packaged as a systemd service
+- [ ] VMs that survive an agent restart or upgrade (today systemd stops them with the agent, and HA does not notice)
+- [ ] Redundant QuantaCenter (needs numbered membership pushes, so that a late one from the old instance is refused)
 - [ ] Validated on a real multi-host cluster with shared storage and power fencing
 - [ ] Independent security assessment; FIPS 140-3 (CMVP) submission only after the vetted implementations are in
 - [ ] Complete documentation suite
