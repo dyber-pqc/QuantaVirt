@@ -34,7 +34,18 @@ extern bool tpm_is_initialized(tpm_state_t *tpm);
  * ===========================================================================
  */
 
-/* TIS Base Address */
+/*
+ * TIS Base Address.
+ *
+ * NOTE: this is the SAME MMIO base as the CRB interface (tpm_crb.c,
+ * TPM_CRB_BASE) and the vTPM (devices/tpm/vtpm.h, VTPM_MMIO_BASE). TIS and CRB
+ * are mutually exclusive — a guest sees one TPM interface, not both, at this
+ * address. The QuantaVirt vTPM exposes the CRB interface, and the guest ACPI
+ * TPM2 table / MSFT0101 device (boot/common/guest_acpi.c) advertise CRB. This
+ * TIS implementation is therefore NOT instantiated for the guest alongside the
+ * CRB vTPM; it is retained for hosts/firmware that require the legacy TIS FIFO
+ * interface and must be given a distinct base if ever enabled concurrently.
+ */
 #define TPM_TIS_BASE 0xFED40000
 #define TPM_TIS_SIZE 0x5000          /* 20KB for 5 localities */
 #define TPM_TIS_LOCALITY_SIZE 0x1000 /* 4KB per locality */
