@@ -38,6 +38,15 @@
 #          on its destination;
 #      F4. as F3, and the source node is lost as well: the source is fenced,
 #          and the VM, which runs on the destination, is not started again.
+#   G. Agents are killed (SIGKILL) and started again:
+#      G1. all of them at once: every VM runs on in the same QEMU, and can
+#          be managed (migrated) by the new agent;
+#      G2. an HA VM's QEMU is killed: it starts again on its node;
+#      G3. the same while the node's agent is down;
+#      G4. an agent stays away for longer than its lease: the HA VM is fenced
+#          and restarted elsewhere, the other VM runs on and is taken back;
+#      G5. an agent restarts during a live migration to, then from, its node:
+#          the guest runs on, in one QEMU.
 #
 #   multi-node-ha.sh BIN_DIR
 #
@@ -740,6 +749,8 @@ qcj GET "/ha/events" > "$WORK/ha-events.json"
 snapshot() {  # remember every VM's node, QEMU, boot id, passes, restarts
     local v s
     for v in va vb vc vd; do
+        # (It may still be booting after the step before.)
+        wait_for 120 "guest $v up" guest_up "$v" || true
         ENODE[$v]="$(vm_node "$v")"; EPID[$v]="$(qemu_pids "$v")"
         s="$(gstatus "$v" "${ENODE[$v]}")"
         EBOOT[$v]="$(gfield "$s" boot_id)"; EPASS[$v]="$(gfield "$s" pass)"
@@ -908,6 +919,111 @@ start_agent "$S"
 wait_for 90 "cluster settled with n$S" settled && pass "n$S back in service"
 
 qcj GET "/ha/events" > "$WORK/ha-events-f.json"
+
+# ---------------------------------------------------------------------------
+agent_vm() { agent "$1" GET "/vms/${VMID[$2]}"; }
+taken_back() { [ "$(agent_vm "$1" "$2" | jq -r '"\(.state) \(.pid)"')" = "running $3" ]; }
+restart_agent() { kill -9 "${PIDS[agent$1]}"; wait "${PIDS[agent$1]}" 2>/dev/null || true; start_agent "$1"; }
+
+no_failover() {  # no_failover EVENT_ID LABEL: HA has done nothing since
+    local t n
+    for t in host_fencing host_fenced vm_restart_claimed vm_lost; do
+        n="$(events_since "$1" "$t")"
+        [ "$n" = 0 ] && pass "no $t event $2" || fail "$n $t event(s) $2"
+    done
+}
+
+step "G1. Every agent is killed and started again; the VMs run on"
+snapshot
+ev="$(last_event)"
+for n in 1 2 3; do restart_agent "$n"; done
+for v in va vb vc vd; do
+    wait_for 20 "$v known to its host's new agent" taken_back "${ENODE[$v]}" "$v" "${EPID[$v]}" &&
+        pass "$v: the new agent on n${ENODE[$v]} took back QEMU ${EPID[$v]}"
+done
+wait_for 60 "cluster settled" settled && pass "every node in service, holding its lease"
+sleep $((TTL + 5))
+for v in va vb vc vd; do
+    [ "$(qemu_pids "$v")" = "${EPID[$v]}" ] && pass "$v still runs in the same QEMU" ||
+        fail "$v's QEMU: $(qemu_pids "$v") (was ${EPID[$v]})"
+    check_guest_continued "$v" "${EBOOT[$v]}" "${EPASS[$v]}" "an agent restart"
+done
+no_failover "$ev" "after the agent restarts"
+S="${ENODE[vc]}"; T="$(other_node vc)"
+m="$(qcj POST /migrations/trigger "$(jq -nc --arg v "${VMID[vc]}" --arg d "${HOSTID[$T]}" \
+    '{vm_id: $v, dst_host_id: $d}')")"
+MID="$(jq -r .id <<<"$m")"
+wait_for 120 "migration of a VM that was taken back" mig_state completed &&
+    pass "vc, taken back on n$S, migrated to n$T"
+wait_for 30 "vc only on n$T" only_on vc "$T" && pass "vc runs on n$T only"
+check_guest_continued vc "${EBOOT[vc]}" "${EPASS[vc]}" "an agent restart and a migration"
+
+step "G2. An HA VM's QEMU is killed on a healthy node"
+wait_for 60 "cluster settled" settled || true
+snapshot
+N="${ENODE[vc]}"
+kill -9 "${EPID[vc]}"
+restarted() { local p; p="$(qemu_pids vc)"; [ -n "$p" ] && [ "$p" != "${EPID[vc]}" ] && guest_up vc; }
+wait_for 90 "vc restarted" restarted && pass "vc runs again"
+only_on vc "$N" && pass "vc restarted in place, on n$N" || fail "vc's QEMU on: $(qemu_nodes vc)"
+[ "$(host_state "$N")" = online ] && pass "n$N was not fenced for it" || fail "n$N: $(host_state "$N")"
+
+step "G3. The same while the node's agent is down"
+wait_for 60 "cluster settled" settled || true
+snapshot
+kill -9 "${PIDS[agent$N]}"; wait "${PIDS[agent$N]}" 2>/dev/null || true
+kill -9 "${EPID[vc]}"
+sleep 1
+start_agent "$N"
+wait_for 90 "vc restarted" restarted && pass "vc, killed while no agent watched, runs again"
+only_on vc "$N" && pass "one QEMU runs vc, on n$N" || fail "vc's QEMU on: $(qemu_nodes vc)"
+
+step "G4. An agent stays away for longer than its lease"
+wait_for 60 "cluster settled" settled || true
+snapshot
+N="${ENODE[vd]}"     # vd is not HA-protected
+if [ "${ENODE[vc]}" != "$N" ]; then     # an HA VM beside it
+    m="$(qcj POST /migrations/trigger "$(jq -nc --arg v "${VMID[vc]}" --arg d "${HOSTID[$N]}" \
+        '{vm_id: $v, dst_host_id: $d}')")"
+    MID="$(jq -r .id <<<"$m")"
+    wait_for 120 "vc on n$N" mig_state completed || true
+    snapshot
+fi
+kill -9 "${PIDS[agent$N]}"; wait "${PIDS[agent$N]}" 2>/dev/null || true
+moved_vc() { [ "$(vm_node vc)" != "$N" ] && guest_up vc; }
+wait_for 120 "vc restarted elsewhere" moved_vc && pass "vc, HA-protected, was fenced and runs on n$(vm_node vc)"
+[ "$(qemu_pids vd)" = "${EPID[vd]}" ] && pass "vd, not HA-protected, runs on without an agent" ||
+    fail "vd's QEMU: $(qemu_pids vd) (was ${EPID[vd]})"
+start_agent "$N"
+wait_for 90 "cluster settled with n$N" settled && pass "n$N back in service"
+taken_back "$N" vd "${EPID[vd]}" && pass "vd taken back" || fail "vd: $(agent_vm "$N" vd)"
+check_guest_continued vd "${EBOOT[vd]}" "${EPASS[vd]}" "a long agent outage"
+[ "$(wc -w <<<"$(qemu_nodes vc)")" = 1 ] && pass "one QEMU runs vc" || fail "vc's QEMU on: $(qemu_nodes vc)"
+
+step "G5. An agent restarts during a live migration"
+for side in destination source; do
+    wait_for 90 "cluster settled" settled || true
+    snapshot
+    S="${ENODE[vc]}"; T="$(other_node vc)"
+    m="$(qcj POST /migrations/trigger "$(jq -nc --arg v "${VMID[vc]}" --arg d "${HOSTID[$T]}" \
+        '{vm_id: $v, dst_host_id: $d, max_bandwidth_mbps: 200}')")"
+    MID="$(jq -r .id <<<"$m")"
+    for _ in $(seq 600); do
+        qcj GET "/migrations/$MID" | jq -e '.state == "in_progress" and .progress.ram.transferred > 0' >/dev/null && break
+        sleep 0.1
+    done
+    if [ "$side" = source ]; then restart_agent "$S"; else restart_agent "$T"; fi
+    settled_mig() { qcj GET "/migrations/$MID" | jq -e '.state | IN("completed", "failed", "cancelled")' >/dev/null; }
+    wait_for 120 "migration settled" settled_mig &&
+        pass "$side agent restarted: migration $(qcj GET "/migrations/$MID" | jq -r .state)"
+    sleep 15
+    n="$(vm_node vc)"
+    only_on vc "$n" && pass "one QEMU runs vc, on n$n, where QuantaCenter has it" ||
+        fail "vc is on n$n, its QEMU on: $(qemu_nodes vc)"
+    check_guest_continued vc "${EBOOT[vc]}" "${EPASS[vc]}" "a restart of the $side agent"
+done
+
+qcj GET "/ha/events" > "$WORK/ha-events-g.json"
 qcj GET /migrations > "$WORK/migrations.json"
 
 echo

@@ -30,7 +30,7 @@ use crate::scheduler::placement::{self, HostCapacity, VmDemand};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// VM states an HA restart takes over: the VM was meant to be running.
 pub const RESTART_STATES: &[&str] = &["running", "starting", "ha_pending"];
@@ -223,6 +223,9 @@ struct AgentVm {
     state: String,
     #[serde(default)]
     error: Option<String>,
+    /// Stopped without anyone having stopped it. (Older agents do not say.)
+    #[serde(default)]
+    lost: bool,
 }
 
 /// Start `vm` on `host` (registering it first). Ok(true): it runs now;
@@ -437,14 +440,77 @@ pub(crate) async fn rejoin(state: &Arc<AppState>, hosts: &[Host]) {
 struct AgentClusterStatus {
     #[serde(default)]
     holds_lease: bool,
-    #[serde(default)]
-    self_fenced_vms: Vec<String>,
 }
 
-/// HA VMs that their host killed on losing its lease run again once the
-/// host holds the lease again. Only called while QuantaCenter reaches a
-/// majority of the members.
-pub(crate) async fn restart_self_fenced(state: &Arc<AppState>, hosts: &[Host], push: &super::Push) {
+/// Why an HA VM that should run on its host does not, if it needs a restart.
+/// `agent`: what the host's agent says about it, None if it does not know it.
+fn lost(agent: Option<&AgentVm>) -> Option<&'static str> {
+    match agent {
+        None => Some("is unknown to the agent of its host"),
+        Some(a) if a.state != "stopped" => None,
+        Some(a)
+            if a.error
+                .as_deref()
+                .is_some_and(|e| e.contains("self-fenced")) =>
+        {
+            Some("self-fenced")
+        }
+        Some(a) if a.lost => Some("died"),
+        // The guest shut itself down.
+        Some(_) => None,
+    }
+}
+
+/// How long an agent must not know a VM before that counts as a loss.
+const UNKNOWN_FOR: Duration = Duration::from_secs(10);
+
+/// How often a VM was restarted in place, so that one that keeps dying is
+/// not restarted all the time.
+pub(crate) struct Relapse {
+    count: u32,
+    last: Instant,
+}
+
+impl Relapse {
+    const FORGET: Duration = Duration::from_secs(600);
+
+    /// Whether to restart the VM now. If so, it is counted.
+    fn restart(seen: &mut HashMap<String, Relapse>, id: &str, now: Instant) -> bool {
+        let Some(r) = seen.get_mut(id) else {
+            let first = Relapse {
+                count: 1,
+                last: now,
+            };
+            seen.insert(id.to_string(), first);
+            return true;
+        };
+        let since = now.duration_since(r.last);
+        // 10 s, 20 s, 40 s ... 5 min
+        let wait = Duration::from_secs((10u64 << (r.count - 1).min(5)).min(300));
+        if since < wait {
+            return false;
+        }
+        r.count = if since > wait + Self::FORGET {
+            1
+        } else {
+            r.count + 1
+        };
+        r.last = now;
+        true
+    }
+}
+
+/// HA VMs that died while their host lives on start again in place: those the
+/// host killed on losing its lease, once it holds it again, and those whose
+/// QEMU crashed, was killed or went down with a host that was back before it
+/// was fenced. Only called while QuantaCenter reaches a majority of the
+/// members.
+pub(crate) async fn restart_lost(
+    state: &Arc<AppState>,
+    mon: &mut super::Monitor,
+    hosts: &[Host],
+    push: &super::Push,
+) {
     let Ok(migrations) = state.db.list_active_migrations().await else {
         return;
     };
@@ -472,35 +538,48 @@ pub(crate) async fn restart_self_fenced(state: &Arc<AppState>, hosts: &[Host], p
         if mine.is_empty() {
             continue;
         }
-        let st: AgentClusterStatus = match crate::migration::agent_json(
-            http.get(format!("{}/api/v1/cluster/status", h.address))
-                .timeout(AGENT_TIMEOUT),
+        let get = |path: &str| {
+            http.get(format!("{}/api/v1/{path}", h.address))
+                .timeout(AGENT_TIMEOUT)
+        };
+        let agent_vms: Vec<AgentVm> =
+            match crate::migration::agent_json(get("vms"), "list VMs").await {
+                Ok(v) => v,
+                Err(_) => continue,
+            };
+        let dead: Vec<(&Vm, &str)> = mine
+            .into_iter()
+            .filter_map(|v| {
+                let agent = agent_vms.iter().find(|a| a.id == v.id);
+                // Unknown to the agent for a moment: it is being deleted.
+                if agent.is_some() {
+                    mon.unknown.remove(&v.id);
+                } else if mon
+                    .unknown
+                    .entry(v.id.clone())
+                    .or_insert_with(Instant::now)
+                    .elapsed()
+                    < UNKNOWN_FOR
+                {
+                    return None;
+                }
+                Some((v, lost(agent)?))
+            })
+            .collect();
+        if dead.is_empty() {
+            continue;
+        }
+        match crate::migration::agent_json::<AgentClusterStatus>(
+            get("cluster/status"),
             "cluster status",
         )
         .await
         {
-            Ok(s) => s,
-            Err(_) => continue,
-        };
-        if !st.holds_lease || st.self_fenced_vms.is_empty() {
-            continue;
+            Ok(st) if st.holds_lease => {}
+            _ => continue,
         }
-        for vm in mine.iter().filter(|v| st.self_fenced_vms.contains(&v.id)) {
-            let a: AgentVm = match crate::migration::agent_json(
-                http.get(format!("{}/api/v1/vms/{}", h.address, vm.id))
-                    .timeout(AGENT_TIMEOUT),
-                "VM status",
-            )
-            .await
-            {
-                Ok(a) => a,
-                Err(_) => continue,
-            };
-            let self_fenced = a
-                .error
-                .as_deref()
-                .is_some_and(|e| e.contains("self-fenced"));
-            if a.state != "stopped" || !self_fenced {
+        for (vm, why) in dead {
+            if !Relapse::restart(&mut mon.relapses, &vm.id, Instant::now()) {
                 continue;
             }
             if state
@@ -510,15 +589,17 @@ pub(crate) async fn restart_self_fenced(state: &Arc<AppState>, hosts: &[Host], p
                 .unwrap_or(false)
             {
                 let msg = format!(
-                    "VM {} ({}) self-fenced on host {}, which holds its lease again: \
-                     restarting it there",
+                    "VM {} ({}) {why} on host {}, which holds its lease: restarting it there",
                     vm.name, vm.id, h.name
                 );
                 tracing::warn!("HA: {msg}");
-                let _ = state
-                    .db
-                    .insert_event("vm", &vm.id, "ha_self_fenced", Some(&msg))
-                    .await;
+                let event = if why == "self-fenced" {
+                    "ha_self_fenced"
+                } else {
+                    "ha_vm_lost"
+                };
+                let _ = state.db.insert_event("vm", &vm.id, event, Some(&msg)).await;
+                let _ = state.db.insert_ha_event("vm_lost", &vm.id, &msg).await;
             }
         }
     }
@@ -612,6 +693,42 @@ mod tests {
     use crate::db::hosts::CreateHost;
     use crate::db::vms::CreateVm;
     use crate::db::Database;
+
+    #[test]
+    fn which_vms_are_lost() {
+        let a = |state: &str, lost: bool, error: Option<&str>| AgentVm {
+            id: "v".into(),
+            state: state.into(),
+            error: error.map(Into::into),
+            lost,
+        };
+        assert_eq!(lost(Some(&a("running", false, None))), None);
+        assert_eq!(lost(Some(&a("stopped", true, None))), Some("died"));
+        // The guest shut itself down: it stays down.
+        assert_eq!(lost(Some(&a("stopped", false, None))), None);
+        // An older agent, which does not report `lost`.
+        let fenced = a("stopped", false, Some("self-fenced: lease lost"));
+        assert_eq!(lost(Some(&fenced)), Some("self-fenced"));
+        assert!(lost(None).is_some());
+    }
+
+    #[test]
+    fn a_vm_that_keeps_dying_waits_longer() {
+        let mut seen = HashMap::new();
+        let t = Instant::now();
+        let mut at = |s: u64| Relapse::restart(&mut seen, "v", t + Duration::from_secs(s));
+        assert!(at(0), "the first time at once");
+        assert!(!at(5));
+        assert!(at(10));
+        assert!(!at(25), "then after 20 s");
+        assert!(at(30));
+        assert!(!at(65));
+        assert!(at(70));
+        // It ran for a long time: starts over.
+        assert!(at(2000));
+        assert!(!at(2005));
+        assert!(at(2010));
+    }
 
     fn host(id: &str, state: &str, vcpus: i64, mem: i64) -> Host {
         Host {

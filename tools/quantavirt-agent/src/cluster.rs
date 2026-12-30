@@ -280,6 +280,10 @@ struct Inner {
     /// renewed and is capped at one TTL from the change.
     carry: Option<u64>,
     deadline: Option<u64>,
+    /// The lease an earlier agent on this host held (from the lease file),
+    /// while HA VMs it started still run and until QuantaCenter sends the
+    /// membership: deadline and those VMs.
+    inherited: Option<(u64, HashSet<String>)>,
     acceptor: Option<TlsAcceptor>,
     self_fenced_at: Option<String>,
     self_fenced_vms: Vec<String>,
@@ -379,11 +383,21 @@ impl Cluster {
                         // Grants from another member set do not count, but
                         // the lease they earned runs out on its own.
                         let now = now_ns();
-                        inner.carry = inner.active.as_ref().and_then(|old| {
-                            current_deadline(&inner, old)
+                        // So does the lease of the agent before this one.
+                        // (One that has already run out stays where it is,
+                        // for evaluate_loop to act on.)
+                        inner.carry = match &inner.active {
+                            Some(old) => current_deadline(&inner, old)
                                 .map(|d| d.min(now.saturating_add(old.ttl_ns)))
-                                .filter(|d| *d > now)
-                        });
+                                .filter(|d| *d > now),
+                            None => inner
+                                .inherited
+                                .take_if(|(d, _)| *d > now)
+                                .map(|(d, _)| d.min(now.saturating_add(a.ttl_ns))),
+                        };
+                        if inner.carry.is_some() {
+                            inner.held = true;
+                        }
                         inner.grants.clear();
                         inner.granted_to.clear();
                         inner.acceptor = if pins.is_empty() {
@@ -846,6 +860,14 @@ pub async fn evaluate_loop(state: Arc<AgentState>) {
     let mut ticker = tokio::time::interval(EVALUATE_EVERY);
     loop {
         ticker.tick().await;
+        let inherited = state
+            .cluster
+            .lock()
+            .inherited
+            .take_if(|(end, _)| *end <= now_ns());
+        if let Some((_, vms)) = inherited {
+            self_fence(&state, vms).await;
+        }
         let (lost, ha_vms) = {
             let mut inner = state.cluster.lock();
             let Some(a) = inner.active.clone() else {
@@ -918,6 +940,40 @@ async fn self_fence(state: &Arc<AgentState>, ha_vms: HashSet<String>) {
     inner.self_fenced_vms = killed;
 }
 
+impl Cluster {
+    /// Take over the lease of an earlier agent on this host whose HA VMs
+    /// still run, as the lease file gives it: until it ends they may run, and
+    /// then they must not, whether or not QuantaCenter is there to say so.
+    fn inherit(&self, is_running: impl Fn(u32, &str) -> bool) {
+        let Ok(text) = std::fs::read_to_string(&self.lease_file) else {
+            return;
+        };
+        let Ok(LeaseFile {
+            deadline: Some(deadline),
+            vms,
+        }) = parse_lease_file(&text)
+        else {
+            return;
+        };
+        // A QEMU that runs is from this boot, and so is the deadline's clock.
+        let running: Vec<(String, u32)> = vms
+            .into_iter()
+            .filter(|(id, pid)| is_running(*pid, id))
+            .collect();
+        if running.is_empty() {
+            return;
+        }
+        tracing::info!(
+            "Cluster: {} HA VMs of an earlier agent run on; its lease ends in {} ms",
+            running.len(),
+            deadline.saturating_sub(now_ns()) / 1_000_000
+        );
+        self.lock().inherited =
+            Some((deadline, running.iter().map(|(id, _)| id.clone()).collect()));
+        *self.lease_pids.lock().unwrap_or_else(|e| e.into_inner()) = running;
+    }
+}
+
 /// Bind the lease listener and start the cluster tasks. They get threads of
 /// their own: a host whose lease is not renewed in time loses its HA VMs, so
 /// nothing else in the agent may hold them up.
@@ -948,6 +1004,8 @@ pub async fn start(state: Arc<AgentState>) -> anyhow::Result<()> {
         cfg.port,
         hybrid::REQUIRED_GROUP_NAME
     );
+    #[cfg(target_os = "linux")]
+    state.cluster.inherit(crate::vm_launcher::is_vm_qemu);
     rt.spawn(serve(state.clone(), listener));
     rt.spawn(renew_loop(state.clone()));
     rt.spawn(evaluate_loop(state));
@@ -960,33 +1018,13 @@ pub async fn start(state: Arc<AgentState>) -> anyhow::Result<()> {
 // Fence watchdog (separate process: quantavirt-agent --fence-watchdog)
 // ---------------------------------------------------------------------------
 
-/// Whether `pid` is a QEMU process running VM `vm_id` (so a recycled PID is
-/// never killed).
-#[cfg(target_os = "linux")]
-fn is_vm_qemu(pid: u32, vm_id: &str) -> bool {
-    let Ok(raw) = std::fs::read(format!("/proc/{pid}/cmdline")) else {
-        return false;
-    };
-    let args: Vec<String> = raw
-        .split(|b| *b == 0)
-        .map(|a| String::from_utf8_lossy(a).into_owned())
-        .collect();
-    let is_qemu = args.first().is_some_and(|a| {
-        a.rsplit('/')
-            .next()
-            .unwrap_or("")
-            .starts_with("qemu-system")
-    });
-    let dir = format!("/{vm_id}/");
-    is_qemu && args.iter().any(|a| a.contains(&dir))
-}
-
 /// Run the fence watchdog until killed. Every 250 ms: once the lease
 /// deadline in `lease_file` has passed, SIGKILL every listed QEMU still
 /// running. With `hw_watchdog`, pet that device while the lease is valid or
 /// every listed VM is dead; stop petting (host reset) if a VM survives.
 #[cfg(target_os = "linux")]
 pub fn run_watchdog(lease_file: &Path, hw_watchdog: Option<&Path>) -> anyhow::Result<()> {
+    use crate::vm_launcher::is_vm_qemu;
     use std::io::Write;
     let mut hw = match hw_watchdog {
         Some(dev) => Some(
@@ -1332,6 +1370,46 @@ mod tests {
         again.cluster_id = "c3".into();
         cluster.set_membership(&again).unwrap();
         assert!(cluster.lock().carry.is_none());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_new_agent_inherits_the_lease_of_vms_that_still_run() {
+        let (a, b, c) = (identity(), identity(), identity());
+        let dir = tempfile_dir();
+        let file = dir.join("lease");
+        let vms = [("vm1".to_string(), 10), ("vm2".to_string(), 11)];
+        let start = |deadline: u64, running: &[u32]| {
+            write_lease_file(&file, Some(deadline), &vms).unwrap();
+            let cluster = Cluster::new(Some(Arc::new(a.clone())), file.clone());
+            cluster.inherit(|pid, _| running.contains(&pid));
+            cluster
+        };
+        let join = |cluster: &Cluster| {
+            cluster
+                .set_membership(&membership(&[&a, &b, &c], 0, &[]))
+                .unwrap()
+        };
+
+        // vm1 runs on: the lease goes on to its end, without new votes.
+        let end = now_ns() + S;
+        let cluster = start(end, &[10]);
+        assert_eq!(cluster.lease_pids.lock().unwrap().len(), 1);
+        assert!(join(&cluster).holds_lease);
+        assert!(cluster.lock().held, "its end will be noticed");
+        assert_eq!(cluster.lock().carry, Some(end));
+        assert!(cluster.lock().inherited.is_none());
+
+        // It has run out already: no lease, and the VM is still to be fenced.
+        let cluster = start(now_ns() - 1, &[10]);
+        assert!(!join(&cluster).holds_lease);
+        let left = cluster.lock().inherited.clone().unwrap();
+        assert!(left.1.contains("vm1") && !left.1.contains("vm2"));
+
+        // Nothing runs (after a reboot the file's clock means nothing).
+        let cluster = start(now_ns() + S, &[]);
+        assert!(!join(&cluster).holds_lease);
+        assert!(cluster.lock().inherited.is_none());
         let _ = std::fs::remove_dir_all(dir);
     }
 

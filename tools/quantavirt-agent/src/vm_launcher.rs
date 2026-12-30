@@ -11,7 +11,10 @@
 
 #![allow(dead_code)]
 
+mod adopt;
 mod qemu_build;
+#[cfg(target_os = "linux")]
+pub use adopt::is_vm_qemu;
 pub use qemu_build::QemuCaps;
 
 use crate::tpm::{self, TpmConfig, TpmMode};
@@ -802,6 +805,8 @@ pub struct VmStatus {
     pub started_at: Option<String>,
     pub error: Option<String>,
     pub pqc_enabled: bool,
+    /// Its QEMU ended without the guest or the agent having stopped it.
+    pub lost: bool,
 }
 
 /// Process-level VM state.
@@ -867,6 +872,10 @@ struct VmProcess {
     state: VmProcessState,
     started_at: Option<String>,
     error: Option<String>,
+    /// Its QEMU ended without the guest or the agent having stopped it.
+    lost: bool,
+    /// The boot of the host in which it was last started.
+    boot_id: String,
     /// Path to the QMP monitor socket.
     monitor_socket: PathBuf,
     /// Path to the PID file.
@@ -1269,6 +1278,8 @@ impl VmManager {
             state: VmProcessState::Created,
             started_at: None,
             error: None,
+            lost: false,
+            boot_id: String::new(),
             monitor_socket,
             pid_file,
             vm_dir,
@@ -1276,6 +1287,12 @@ impl VmManager {
         };
 
         let mut vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
+        if let Some(old) = vms.get_mut(&id) {
+            self.refresh_process_state(old);
+            if old.state == VmProcessState::Running {
+                return Err(format!("VM {} is already registered and running", id));
+            }
+        }
         vms.insert(id.clone(), process);
 
         tracing::info!("VM created: {}", id);
@@ -2006,9 +2023,35 @@ impl VmManager {
             vm.config.firmware,
         );
 
+        // The next agent finds the VM by this record (adopt.rs). A leftover
+        // PID file would make a clean shutdown look like a crash.
+        let _ = std::fs::remove_file(&vm.pid_file);
+        vm.lost = false;
+        vm.boot_id = adopt::boot_id();
+        let mut record = adopt::RunRecord {
+            config: vm.config.clone(),
+            started_at: chrono::Utc::now().to_rfc3339(),
+            boot_id: vm.boot_id.clone(),
+            incoming: incoming.is_some(),
+            pid: None,
+        };
+        if let Err(e) = record.save(&vm.vm_dir) {
+            self.teardown_tpm(vm);
+            vm.state = VmProcessState::Error;
+            vm.error = Some(e.clone());
+            return Err(e);
+        }
+
         // Spawn QEMU
         match cmd.spawn() {
             Ok(mut child) => {
+                if foreground {
+                    record.pid = Some(child.id());
+                    if let Err(e) = record.save(&vm.vm_dir) {
+                        // The PID file will do.
+                        tracing::warn!("VM {}: {}", id, e);
+                    }
+                }
                 if foreground {
                     // QEMU runs as our child (sandboxed, or Windows): keep
                     // the handle so it is reaped when it exits.
@@ -2018,6 +2061,7 @@ impl VmManager {
                         let _ = child.kill();
                         let _ = child.wait();
                         self.teardown_tpm(vm);
+                        Self::cleanup_vm_runtime(&vm.monitor_socket, &vm.pid_file);
                         let msg = if self.policy.sandbox_active() {
                             format!(
                                 "{} (QEMU runs with -sandbox; if this QEMU was built \
@@ -2042,6 +2086,7 @@ impl VmManager {
 
                     if !exit_status.success() {
                         self.teardown_tpm(vm);
+                        Self::cleanup_vm_runtime(&vm.monitor_socket, &vm.pid_file);
                         let msg =
                             format!("QEMU exited with status {} during daemonize", exit_status);
                         vm.state = VmProcessState::Error;
@@ -2095,7 +2140,7 @@ impl VmManager {
                     }
                 }
                 vm.state = VmProcessState::Running;
-                vm.started_at = Some(chrono::Utc::now().to_rfc3339());
+                vm.started_at = Some(record.started_at);
                 vm.error = None;
 
                 let monitor_addr = {
@@ -2120,6 +2165,7 @@ impl VmManager {
             }
             Err(e) => {
                 self.teardown_tpm(vm);
+                Self::cleanup_vm_runtime(&vm.monitor_socket, &vm.pid_file);
                 let msg = format!("Failed to spawn QEMU: {}", e);
                 vm.state = VmProcessState::Error;
                 vm.error = Some(msg.clone());
@@ -2210,7 +2256,44 @@ impl VmManager {
                 Err(_) => {}
             }
         }
-        vm.pid.is_some_and(Self::is_process_alive)
+        let id = &vm.config.uuid;
+        vm.pid.is_some_and(|pid| Self::is_vm_process(pid, id))
+    }
+
+    /// Whether `pid` is alive and (where that can be told) still this VM's
+    /// QEMU. One that is not our child can exit, and its PID be reused,
+    /// without us noticing.
+    fn is_vm_process(pid: u32, id: &str) -> bool {
+        #[cfg(target_os = "linux")]
+        return is_vm_qemu(pid, id);
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = id;
+            Self::is_process_alive(pid)
+        }
+    }
+
+    /// Whether a process that was this VM's QEMU has yet to exit. It loses
+    /// its command line first and closes its disks after that.
+    fn still_exiting(pid: u32, id: &str) -> bool {
+        #[cfg(target_os = "linux")]
+        {
+            let _ = id;
+            std::fs::read_to_string(format!("/proc/{pid}/stat"))
+                .ok()
+                .and_then(|s| s.rsplit(')').next()?.trim_start().chars().next())
+                .is_some_and(|state| !matches!(state, 'Z' | 'X'))
+        }
+        #[cfg(not(target_os = "linux"))]
+        Self::is_vm_process(pid, id)
+    }
+
+    /// Wait for a killed QEMU that is not our child to be gone.
+    fn wait_gone(pid: u32, id: &str) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Self::still_exiting(pid, id) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 
     /// Read PID from a pidfile, retrying briefly since QEMU writes it async.
@@ -2319,8 +2402,7 @@ impl VmManager {
                 let _ = child.wait();
                 vm.child = None;
             } else {
-                // Brief wait to confirm
-                std::thread::sleep(Duration::from_millis(500));
+                Self::wait_gone(pid, id);
             }
             if Self::vm_alive(vm) {
                 tracing::error!("VM {} (PID {}) could not be killed!", id, pid);
@@ -2721,8 +2803,12 @@ impl VmManager {
         }
     }
 
-    /// Clean up runtime files (socket, pidfile) after VM stops.
+    /// Remove what belongs to a run of a VM (its record, socket and PID
+    /// file) after it was stopped on purpose.
     fn cleanup_vm_runtime(monitor_socket: &Path, pid_file: &Path) {
+        if let Some(vm_dir) = pid_file.parent() {
+            adopt::RunRecord::remove(vm_dir);
+        }
         let _ = std::fs::remove_file(monitor_socket);
         let _ = std::fs::remove_file(pid_file);
     }
@@ -2737,12 +2823,8 @@ impl VmManager {
                     vm.config.name,
                     pid
                 );
-                vm.state = VmProcessState::Stopped;
-                vm.pid = None;
-                vm.child = None;
-                vm.started_at = None;
                 // The guest shut itself down, or QEMU was killed.
-                self.teardown_tpm(vm);
+                self.ended(vm);
             }
         }
     }
@@ -3182,14 +3264,18 @@ impl VmManager {
         if let Some(child) = vm.child.as_mut() {
             let _ = child.kill();
             let _ = child.wait();
+        } else if let Some(pid) = pid {
+            Self::wait_gone(pid, id);
         }
         vm.state = VmProcessState::Stopped;
         vm.pid = None;
         vm.child = None;
         vm.started_at = None;
         vm.error = Some(reason.to_string());
+        // Nobody asked for the VM to stop. The run record and the PID file
+        // stay, so that a later agent still knows.
+        vm.lost = true;
         self.teardown_tpm(vm);
-        Self::cleanup_vm_runtime(&vm.monitor_socket, &vm.pid_file);
         Ok(pid)
     }
 
@@ -3222,6 +3308,7 @@ impl VmManager {
             started_at: vm.started_at.clone(),
             error: vm.error.clone(),
             pqc_enabled: vm.config.pqc_enabled,
+            lost: vm.lost,
         }
     }
 }
@@ -3288,6 +3375,7 @@ mod tests {
             started_at: Some("2026-03-23T12:00:00Z".to_string()),
             error: None,
             pqc_enabled: true,
+            lost: false,
         };
         let json = serde_json::to_string(&status).unwrap();
         assert!(json.contains("\"state\":\"running\""));

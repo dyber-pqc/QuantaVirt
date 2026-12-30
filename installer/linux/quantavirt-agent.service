@@ -18,6 +18,14 @@ Restart=always
 RestartSec=3
 LimitNOFILE=65536
 
+# The VMs outlive the agent: stopping, restarting or upgrading it leaves its
+# QEMU processes running, and it takes them back when it starts. Only when the
+# host shuts down do they go with it. One VM that runs out of memory does not
+# stop the agent either.
+KillMode=process
+OOMPolicy=continue
+ExecStopPost=-/bin/sh -c '[ "$$(systemctl is-system-running)" != stopping ] || systemctl kill --signal=SIGTERM quantavirt-agent.service'
+
 # Security hardening. The agent stays root: it opens /dev/kvm (and VFIO
 # devices for passthrough), runs QEMU and writes VM disks wherever
 # [storage] image_dirs / backup_dirs point, so devices and /home stay

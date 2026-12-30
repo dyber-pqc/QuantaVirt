@@ -118,7 +118,7 @@ and finishing the data-protection stack.
 - [ ] Postcopy migration
 - [x] Fencing, HA restarts and migrations carry on after a QuantaCenter restart
 - [x] Fence watchdog packaged as a systemd service
-- [ ] VMs that survive an agent restart or upgrade (today systemd stops them with the agent, and HA does not notice)
+- [x] VMs survive an agent restart or upgrade; HA restarts VMs that die on a healthy host
 - [ ] Redundant QuantaCenter (needs numbered membership pushes, so that a late one from the old instance is refused)
 - [ ] Validated on a real multi-host cluster with shared storage and power fencing
 - [ ] Independent security assessment; FIPS 140-3 (CMVP) submission only after the vetted implementations are in

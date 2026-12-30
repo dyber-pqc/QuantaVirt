@@ -76,6 +76,10 @@ pub struct VmRecord {
     /// Real resident memory in bytes (from /proc or tasklist).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub memory_bytes: Option<u64>,
+    /// Stopped, and neither the guest nor QuantaCenter stopped it: its QEMU
+    /// crashed, was killed or went down with the host.
+    #[serde(default)]
+    pub lost: bool,
 }
 
 /// Summary of resource allocation across all tracked VMs.
@@ -379,6 +383,7 @@ impl VmController {
             pid: None,
             cpu_percent: None,
             memory_bytes: None,
+            lost: false,
         };
 
         let mut vms = self.vms.lock().map_err(|e| format!("Lock error: {}", e))?;
@@ -393,6 +398,31 @@ impl VmController {
             vnc_port,
         );
         Ok(record)
+    }
+
+    /// Take back the VMs an earlier agent left (see vm_launcher/adopt.rs).
+    /// Call once, before the agent serves requests.
+    pub fn adopt(&self) {
+        let found = self.vm_manager.adopt();
+        let mut vms = self.vms.lock().unwrap_or_else(|e| e.into_inner());
+        for s in found {
+            let record = VmRecord {
+                id: s.id.clone(),
+                name: s.name,
+                vcpus: s.vcpus.into(),
+                memory_mb: s.memory_mb.into(),
+                state: VmState::from(s.state),
+                pqc_enabled: s.pqc_enabled,
+                started_at: s.started_at,
+                error: s.error,
+                vnc_port: Some(s.vnc_port),
+                pid: s.pid,
+                cpu_percent: None,
+                memory_bytes: None,
+                lost: s.lost,
+            };
+            vms.insert(s.id, record);
+        }
     }
 
     /// Start a VM by spawning a real QEMU process.
@@ -441,6 +471,7 @@ impl VmController {
                 vm.pid = status.pid;
                 vm.vnc_port = Some(status.vnc_port);
                 vm.error = None;
+                vm.lost = false;
 
                 tracing::info!(
                     "VM {} started (PID {:?}, VNC :{})",
@@ -581,6 +612,7 @@ impl VmController {
                 vm.pid = status.pid;
                 vm.started_at = status.started_at;
                 vm.error = status.error;
+                vm.lost = status.lost;
                 // Populate real resource usage
                 if let Some((cpu, mem)) = self.vm_manager.get_vm_resource_usage(id) {
                     vm.cpu_percent = Some(cpu);
@@ -611,6 +643,7 @@ impl VmController {
                 vm.pid = status.pid;
                 vm.started_at = status.started_at.clone();
                 vm.error = status.error.clone();
+                vm.lost = status.lost;
                 // Populate real resource usage
                 if let Some((cpu, mem)) = self.vm_manager.get_vm_resource_usage(&status.id) {
                     vm.cpu_percent = Some(cpu);
@@ -870,7 +903,11 @@ mod tests {
         // This will fail if QEMU is not installed — that is correct behavior
         let result = ctrl.start_vm("vm-1");
         // We just verify it doesn't panic; the result depends on QEMU availability
-        let _ = result;
+        if result.is_ok() {
+            ctrl.vm_manager
+                .force_kill("vm-1", "end of the test")
+                .unwrap();
+        }
     }
 
     #[tokio::test]
@@ -950,6 +987,7 @@ mod tests {
             pid: Some(12345),
             cpu_percent: Some(15.3),
             memory_bytes: Some(2147483648),
+            lost: false,
         };
         let json = serde_json::to_string(&record).unwrap();
         assert!(json.contains("\"state\":\"running\""));

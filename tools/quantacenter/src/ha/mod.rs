@@ -104,6 +104,10 @@ pub(crate) struct Monitor {
     /// Those of them that are not fenced for now, because their heartbeat
     /// should arrive any moment.
     pub answering: HashSet<String>,
+    /// VMs the agent of their host does not know -> since when.
+    pub unknown: HashMap<String, Instant>,
+    /// VMs restarted in place after they died.
+    pub relapses: HashMap<String, recovery::Relapse>,
     /// Messages already logged once.
     pub logged: HashSet<String>,
 }
@@ -116,6 +120,8 @@ impl Monitor {
             fence_cmd: HashMap::new(),
             answered: HashMap::new(),
             answering: HashSet::new(),
+            unknown: HashMap::new(),
+            relapses: HashMap::new(),
             logged: HashSet::new(),
         }
     }
@@ -273,7 +279,7 @@ async fn tick(state: &Arc<AppState>, mon: &mut Monitor) -> anyhow::Result<()> {
     let hosts = db.list_hosts().await?;
     recovery::rejoin(state, &hosts).await;
     if push.has_quorum() {
-        recovery::restart_self_fenced(state, &hosts, &push).await;
+        recovery::restart_lost(state, mon, &hosts, &push).await;
     }
     if recovery::restart_from_fenced(state, &hosts).await > 0 {
         // Claimed VMs changed hosts: their new hosts must guard them (count

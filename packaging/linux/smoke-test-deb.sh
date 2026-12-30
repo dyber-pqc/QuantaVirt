@@ -148,6 +148,47 @@ if [ -d /run/systemd/system ]; then
     kill "$other"; rm -rf "$dir" $lease
     pass "the fence watchdog kills the VM of an expired lease, and nothing else"
 
+    # VMs outlive the agent. No QEMU here: a process of that name, put where
+    # the agent's QEMU would run (its control group), with the agent's record
+    # of the VM.
+    ag=quantavirt-agent.service
+    vmdir=/var/lib/quantavirt/vms/smoke-1
+    mkdir -p "$vmdir"; touch "$vmdir/log"
+    (exec -a qemu-system-x86_64 tail -f "$vmdir/log") & kept=$!
+    disown "$kept"
+    echo "$kept" > "$vmdir/qemu.pid"
+    cat > "$vmdir/run.json" <<JSON
+{"config": {"name": "kept", "uuid": "smoke-1", "vcpus": 1, "memory_mb": 64, "disk_path": null,
+  "cdrom_path": null, "vnc_port": 5999, "boot_order": "cdn", "pqc_enabled": false,
+  "firmware": "bios", "disk_size_gb": 0, "gpu_passthrough": null, "cloud_init": null},
+ "started_at": "2026-01-01T00:00:00+00:00", "boot_id": "$(cat /proc/sys/kernel/random/boot_id)"}
+JSON
+    taken_back() {  # taken_back COUNT WHAT
+        for _ in $(seq 1 30); do
+            [ "$(journalctl -u $ag --no-pager | grep -c "VM smoke-1 (kept) runs on: taken back")" -ge "$1" ] && break
+            sleep 1
+        done
+        if [ "$(journalctl -u $ag --no-pager | grep -c "VM smoke-1 (kept) runs on: taken back")" -lt "$1" ]; then
+            journalctl -u $ag --no-pager | tail -n 40
+            fail "the agent did not take back a running VM after $2"
+        fi
+        kill -0 "$kept" 2>/dev/null || fail "$2 ended a VM"
+        pass "a VM runs on through $2, and the agent takes it back"
+    }
+    systemctl start $ag
+    taken_back 1 "a start of the agent"
+    echo "$kept" > "/sys/fs/cgroup$(systemctl show -p ControlGroup --value $ag)/cgroup.procs"
+    systemctl restart $ag
+    taken_back 2 "systemctl restart"
+    kill -9 "$(systemctl show -p MainPID --value $ag)"
+    taken_back 3 "a crash of the agent"
+    apt-get install -y --no-install-recommends --reinstall "$DEB" >/dev/null
+    taken_back 4 "a package upgrade"
+    systemctl stop $ag
+    kill -0 "$kept" 2>/dev/null || fail "stopping the agent ended a VM"
+    pass "stopping the agent leaves its VMs running"
+    kill "$kept"; rm -rf "$vmdir"
+
     # 2. This runner's curl (OpenSSL < 3.5) has no ML-KEM: allow classical
     #    key exchange for a moment to check /health and the API over TLS.
     cp -p /etc/quantavirt/agent.toml /tmp/agent.toml.orig

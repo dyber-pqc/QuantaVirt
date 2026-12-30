@@ -262,12 +262,26 @@ async fn main() -> Result<()> {
     }
     let agent_state = Arc::new(agent_state);
 
+    // VMs of an earlier agent run on. Take them back before anything asks
+    // for VMs, and before the lease is evaluated.
+    let receiving = offload::blocking(|| {
+        agent_state.vm_controller.adopt();
+        agent_state.vm_controller.vm_manager.started_for_migration()
+    });
+
     // Cluster quorum lease (needs the agent certificate).
     if cfg.cluster.enabled && agent_state.migration_identity.is_some() {
         cluster::start(agent_state.clone()).await?;
     } else if cfg.cluster.enabled {
         tracing::warn!("Cluster membership disabled: this agent has no certificate");
     }
+
+    let st = agent_state.clone();
+    tokio::task::spawn_blocking(move || {
+        st.vm_controller
+            .vm_manager
+            .drop_broken_migrations(receiving)
+    });
 
     // Build router with request tracing and unique request IDs
     let x_request_id = axum::http::HeaderName::from_static("x-request-id");

@@ -355,7 +355,7 @@ pub fn prepare_state(
 
 /// Whether `pid` is still the emulator serving `socket`. The PID alone is not
 /// enough: the emulator exits with QEMU, and its PID may be reused.
-fn emulator_running(pid: u32, socket: &Path) -> bool {
+pub fn emulator_running(pid: u32, socket: &Path) -> bool {
     let Ok(cmdline) = std::fs::read(format!("/proc/{}/cmdline", pid)) else {
         return false;
     };

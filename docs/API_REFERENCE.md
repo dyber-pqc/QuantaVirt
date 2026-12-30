@@ -967,6 +967,8 @@ These events are recorded:
 
 - `host_faulted`, `host_fencing`, `host_fenced`, `fence_aborted`,
   `fence_resumed` (QuantaCenter restarted during a fencing), `host_rejoined`;
+- `vm_lost` (an HA VM died on a healthy host, or was self-fenced there, and
+  starts again in place);
 - `vm_restart_claimed`, `vm_restarted`, `vm_unplaced`;
 - `ha_blocked`, `fence_command_failed`.
 

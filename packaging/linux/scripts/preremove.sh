@@ -18,6 +18,9 @@ case "${1:-}" in
             # Last: the agent wants it.
             systemctl disable --now quantavirt-fence-watchdog.service \
                 >/dev/null 2>&1 || true
+            if pgrep -f '^[^ ]*qemu-system[^ ]* .*/var/lib/quantavirt/vms/' >/dev/null 2>&1; then
+                echo "quantavirt: this host's VMs keep running, now without an agent."
+            fi
         fi
         ;;
 esac

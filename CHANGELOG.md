@@ -35,6 +35,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   installed system use a GRUB theme (`boot/grub/themes/dyber`) in place of the
   plain menu. GRUB falls back to the plain one if it cannot load the theme's
   fonts.
+- **VMs survive the agent.** Stopping, restarting or upgrading
+  `quantavirt-agent`, or a crash of it, no longer ends the host's VMs: the
+  agent takes them back when it starts. Before, systemd killed them along with
+  it, and nothing restarted them. Upgrading *from* 1.5.0 or older still ends
+  them, so evacuate each host before that upgrade.
+- **HA restarts VMs that die on a healthy host**, for example when QEMU
+  crashes, with growing pauses if it happens again (event `vm_lost`).
 - **The fence watchdog is a packaged service**,
   `quantavirt-fence-watchdog.service`. It kills a host's HA VMs when the
   host's lease ends and the agent does not do it. It had to be set up by hand

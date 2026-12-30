@@ -171,6 +171,35 @@ be running on the destination. If neither host answers, QuantaCenter waits
 (migration event `unresolved`) until one of them does, or until the
 destination is fenced or removed.
 
+### When the agent restarts
+
+VMs outlive the agent. `systemctl restart quantavirt-agent`, a crash of the
+agent or a package upgrade leaves them running, and the agent takes them back
+when it starts: it finds each one by the record (`run.json`) in the VM's
+directory. Consoles and backups that were open break off, and so does a live
+migration to or from that host; the guest then runs on at the source.
+
+- **HA VMs need the agent back before the lease ends** (`lease_ttl_secs`,
+  minus the time since the last renewal). The new agent takes over what is
+  left of the lease. If it comes too late, the fence watchdog has killed the
+  host's HA VMs by then, and they restart as after any failure.
+- `systemctl stop quantavirt-agent` leaves the VMs running **without
+  management**. To take a host out of service, evacuate it first. The same
+  goes for removing the package.
+- When the host shuts down or reboots, its VMs are ended (not shut down
+  cleanly by the guest). Stop or evacuate them first.
+
+**The upgrade from 1.5.0 or older still ends the host's VMs**, because that
+agent kept no records: evacuate each host before it.
+
+### VMs that die on a healthy host
+
+If an HA VM's QEMU crashes or is killed, or the host reboots faster than it is
+declared failed, QuantaCenter starts the VM again on the same host (event
+`vm_lost`). One that keeps dying is restarted after 10 s, then 20 s, and so on
+up to 5 minutes. A guest that shuts itself down stays down. A VM without HA
+stays down in both cases; the agent reports it as `lost`.
+
 ### The fence watchdog
 
 If the agent hangs, or dies and leaves its QEMU processes behind, nothing
@@ -345,8 +374,3 @@ time. With the defaults that is about 85 seconds.
   running and are not restarted elsewhere.
 - There is one QuantaCenter. VMs keep running and leases keep renewing
   without it, but nothing is fenced or restarted while it is down.
-- **An agent that restarts forgets its VMs.** systemd stops an agent's QEMU
-  processes together with the agent, so restarting or upgrading
-  `quantavirt-agent` ends the VMs on that host. HA does not notice, because
-  the host itself is healthy: these VMs have to be started by hand. Evacuate
-  the host first.
